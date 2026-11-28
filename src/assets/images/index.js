@@ -1,5 +1,8 @@
 // src/assets/images/index.js
 import cbcLogo from './CBC Logo.jpeg';
+import rubenPhoto from './Leadership/Rev_G_RubenRavi Kumar.png';
+import stephenPhoto from './Leadership/Prof_StephenSureshBabu.png';
+import rajuPhoto from './Leadership/Prof_EmmanuelRaju.png';
 
 function formatBatchOrdinal(num) {
   const mod100 = num % 100;
@@ -75,7 +78,6 @@ const batchContext = require.context(
 
 export let dynamicBatches = loadBatchesFromContext(batchContext);
 
-// Automatically re-read the batches folder whenever files/folders are added or removed
 if (module.hot) {
   module.hot.accept(batchContext.id, () => {
     const updatedContext = require.context(
@@ -87,5 +89,11 @@ if (module.hot) {
     window.dispatchEvent(new CustomEvent('cbc-batches-updated', { detail: dynamicBatches }));
   });
 }
+
+export const leaderImages = {
+  rubenPhoto,
+  stephenPhoto,
+  rajuPhoto,
+};
 
 export { cbcLogo };

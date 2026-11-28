@@ -10,16 +10,16 @@
 .leadership-intro-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 40px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02);
+  border-radius: 14px;
+  padding: 42px 46px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
 }
 
 .intro-tag {
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-  color: #64748b;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  color: #1e3a8a;
   text-transform: uppercase;
   display: block;
   margin-bottom: 8px;
@@ -29,22 +29,125 @@
   font-size: 32px;
   font-weight: 800;
   color: #0f172a;
-  margin: 0 0 12px 0;
+  margin: 0 0 10px 0;
 }
 
 .intro-desc {
   font-size: 16px;
   color: #475569;
   margin: 0;
-  line-height: 1.5;
+  line-height: 1.6;
+}
+
+.leadership-divider {
+  border: none;
+  border-top: 1px solid #e2e8f0;
+  margin: 26px 0;
+}
+
+.cbc-about-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.cbc-about-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+}
+
+.cbc-meta-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cbc-meta-badge {
+  background: #eff6ff;
+  color: #1e3a8a;
+  border: 1px solid #bfdbfe;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 999px;
+}
+
+.cbc-about-text {
+  font-size: 15.5px;
+  line-height: 1.75;
+  color: #334155;
+  margin: 0 0 16px 0;
+}
+
+.cbc-motto-callout {
+  margin-top: 22px;
+  background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+  border-left: 4px solid #1e3a8a;
+  border-radius: 0 10px 10px 0;
+  padding: 16px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cbc-motto-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #1e3a8a;
+  text-transform: uppercase;
+}
+
+.cbc-motto-quote {
+  font-size: 17px;
+  font-weight: 700;
+  font-style: italic;
+  color: #0f172a;
+  margin: 0;
 }
 
 .leader-profile-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 45px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.leader-card-split {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 36px;
+}
+
+.leader-card-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.leader-photo-panel {
+  flex: 0 0 260px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.leader-portrait-img {
+  width: 100%;
+  height: 310px;
+  object-fit: cover;
+  object-position: top center;
+  border-radius: 8px;
+  display: block;
 }
 
 .leader-card-header {
@@ -75,15 +178,25 @@
 }
 
 .leader-badge {
-  display: inline-block;
-  background-color: #f1f5f9;
-  color: #475569;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  padding: 4px 10px;
-  border-radius: 4px;
-  margin-bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+  color: #1e3a8a;
+  border: 1px solid #bfdbfe;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  padding: 5px 12px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+
+.leader-badge--featured {
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+  color: #ffffff;
+  border-color: #1e3a8a;
 }
 
 .leader-name {
@@ -129,24 +242,30 @@
   line-height: 1.7;
 }
 
-.leader-badge--featured {
-  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
-  color: #ffffff;
-  border-color: #1e3a8a;
+@media (max-width: 900px) {
+  .leader-card-split {
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .leader-photo-panel {
+    width: 100%;
+    max-width: 300px;
+    flex: none;
+  }
 }
 
-.leader-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
-  color: #1e3a8a;
-  border: 1px solid #bfdbfe;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  padding: 5px 12px;
-  border-radius: 999px;
-  margin-bottom: 10px;
+@media (max-width: 768px) {
+  .leadership-intro-card,
+  .leader-profile-card {
+    padding: 26px 20px;
+  }
+
+  .intro-title {
+    font-size: 26px;
+  }
+
+  .leader-name {
+    font-size: 22px;
+  }
 }

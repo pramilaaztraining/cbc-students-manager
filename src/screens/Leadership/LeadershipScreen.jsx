@@ -1,5 +1,6 @@
 import React from 'react';
 import './LeadershipScreen.css';
+import { leaderImages } from '../../assets/images';
 
 export default function LeadershipScreen() {
   return (
@@ -7,64 +8,173 @@ export default function LeadershipScreen() {
 
       {/* Introduction / Header Card */}
       <div className="leadership-intro-card">
-        <span className="intro-tag">SHEPHERDING & CARE</span>
+        <span className="intro-tag">SHEPHERDING &amp; CARE</span>
         <h1 className="intro-title">Our Leadership</h1>
         <p className="intro-desc">
           Serving the church through faithful teaching, shepherding, prayer, and pastoral care.
         </p>
-      </div>
 
+        <hr className="leadership-divider" />
+
+        <div className="cbc-about-section">
+          <div className="cbc-about-header">
+            <h2 className="cbc-about-title">About Christ Bible College (CBC)</h2>
+            <div className="cbc-meta-badges">
+              <span className="cbc-meta-badge">📍 Gauribidanur, Bengaluru, Karnataka, India</span>
+              <span className="cbc-meta-badge">📅 Established: August 15, 2022</span>
+            </div>
+          </div>
+
+          <p className="cbc-about-text">
+            Christ Bible College (CBC) was founded with a God-given vision to teach the fundamental
+            doctrines of the Holy Bible and to equip pastors, evangelists, missionaries, and Christian
+            leaders across India. Since its inception, CBC has been committed to providing free Bible
+            training and theological education to hundreds of students, helping them grow in biblical
+            knowledge, spiritual maturity, and practical ministry.
+          </p>
+
+          <p className="cbc-about-text">
+            Through structured Bible courses, missionary training, practical ministry programs, and both
+            online and offline instruction, CBC prepares faithful servants of God for effective Christian
+            service. We are firmly committed to the authority of God’s Word, sound biblical teaching,
+            evangelism, missionary work, discipleship, and the spiritual development of God’s servants
+            for the advancement of His Kingdom.
+          </p>
+
+          <div className="cbc-motto-callout">
+            <span className="cbc-motto-label">OUR MOTTO</span>
+            <p className="cbc-motto-quote">“Each One Reach One – Each One Teach One.”</p>
+          </div>
+        </div>
+      </div>
 
       {/* Leader 1: Rev. G. Ruben Ravi Kumar */}
       <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">GRR</div>
-          <div className="leader-title-area">
-            <span className="leader-badge leader-badge--featured">
-              Founder &amp; President · YCPM Trust
-            </span>
+        <div className="leader-card-split">
+          <div className="leader-card-main">
+            <div className="leader-card-header">
+              <div className="leader-avatar">GRR</div>
+              <div className="leader-title-area">
+                <span className="leader-badge leader-badge--featured">
+                  Founder &amp; President · YCPM Trust
+                </span>
 
-            <h2 className="leader-name">Rev. G. Ruben Ravi Kumar</h2>
-            <p className="leader-short-bio">M.Th; M.Tech; M.Div</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+                <h2 className="leader-name">Rev. G. Ruben Ravi Kumar</h2>
+                <p className="leader-short-bio">M.Th; M.Tech; M.Div</p>
+                <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+              </div>
+            </div>
+
+            <div className="leader-quote-box">
+              <p>
+                <em>
+                  "Rev. G. Ruben Ravi Kumar is a dedicated servant of God who has been actively involved in Christian ministry since the year 2000, serving under the guidance and leading of the Holy Spirit.
+
+                  With a strong burden for evangelism and church planting, he has faithfully proclaimed the Gospel by reaching out to numerous villages, often travelling on foot to share the message of Jesus Christ. His ministry reflects a deep commitment to pastoral care, evangelism, and establishing local churches.
+
+                  With a God-given vision for church growth and the expansion of God's Kingdom, he continues to serve as a visionary leader, equipping and encouraging people to fulfil God's purpose through the ministry."
+                </em>
+              </p>
+            </div>
+
+            <div className="leader-bio-content">
+              <p>
+                Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+              </p>
+            </div>
           </div>
-        </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"As Founder and President of YCPM Trust, Rev. G. Ruben Ravi Kumar provides visionary spiritual and academic leadership for Christ Bible College. Combining strong theological scholarship with a background in technology and administration, he is passionate about making sound biblical training accessible—mentoring students in Scripture, Christ-like character, and practical ministry."</em>
-          </p>
-        </div>
-
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
+          <aside className="leader-photo-panel">
+            <img
+              src={leaderImages.rubenPhoto}
+              alt="Rev. G. Ruben Ravi Kumar"
+              className="leader-portrait-img"
+            />
+          </aside>
         </div>
       </div>
 
       {/* Leader 2: Prof. Stephen Suresh Babu */}
       <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">SSB</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY & DIRECTOR</span>
-            <h2 className="leader-name">Prof. Stephen Suresh Babu, Director of CBC</h2>
-            <p className="leader-short-bio">M.Tech; M.Th (Director and Register), Bangalore</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+        <div className="leader-card-split">
+          <div className="leader-card-main">
+            <div className="leader-card-header">
+              <div className="leader-avatar">SSB</div>
+              <div className="leader-title-area">
+                <span className="leader-badge">FACULTY &amp; DIRECTOR</span>
+                <h2 className="leader-name">Prof. Stephen Suresh Babu, Director of CBC</h2>
+                <p className="leader-short-bio">M.Tech; M.Th | Director &amp; Registrar – Christ Bible College (CBC), Bengaluru</p>
+                <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+              </div>
+            </div>
+
+            <div className="leader-quote-box">
+              <p>
+                <em>
+                  "Prof. Stephen Suresh Babu was called into Christian ministry on 8th October 2011. He began his ministry journey serving as an evangelist for six years, faithfully proclaiming the Gospel and reaching people with the Word of God.
+
+                  Subsequently, he served for five years as a responsible church pastor in a Korean mission, gaining valuable experience in pastoral ministry, leadership, and spiritual formation.
+
+                  With a growing burden for missions, theological education, and equipping God's servants, he established Christ Bible College (CBC) on 15th August 2022.
+
+                  Through CBC, he has been actively involved in missionary training, Bible teaching, and leadership development. His vision is to equip faithful men and women with sound biblical knowledge and practical ministry skills so that they can effectively serve God and advance His Kingdom.
+
+                  Through various Bible training programmes, including the free Online Bible Training Course (BTC), CBC has been equipping hundreds of students from different regions with the knowledge of God's Word and a passion for Christian ministry."
+                </em>
+              </p>
+            </div>
+
+            <div className="leader-bio-content">
+              <p>
+                Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+              </p>
+            </div>
           </div>
-        </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. Stephen Suresh Babu serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
+          <aside className="leader-photo-panel">
+            <img
+              src={leaderImages.stephenPhoto}
+              alt="Prof. Stephen Suresh Babu"
+              className="leader-portrait-img"
+            />
+          </aside>
         </div>
+      </div>
 
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
+       {/* Leader 14: Prof. Raju */}
+      <div className="leader-profile-card">
+        <div className="leader-card-split">
+          <div className="leader-card-main">
+            <div className="leader-card-header">
+              <div className="leader-avatar">R</div>
+              <div className="leader-title-area">
+                <span className="leader-badge">FACULTY</span>
+                <h2 className="leader-name">Prof. Raju</h2>
+                <p className="leader-short-bio">B. Sc; DMB (Technical Advisor for Online course), Bangalore City.</p>
+                <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+              </div>
+            </div>
+
+            <div className="leader-quote-box">
+              <p>
+                <em>"Prof. Raju serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+              </p>
+            </div>
+
+            <div className="leader-bio-content">
+              <p>
+                Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+              </p>
+            </div>
+          </div>
+
+          <aside className="leader-photo-panel">
+            <img
+              src={leaderImages.rajuPhoto}
+              alt="Prof. Emmanuel Raju"
+              className="leader-portrait-img"
+            />
+          </aside>
         </div>
       </div>
 
@@ -125,7 +235,7 @@ export default function LeadershipScreen() {
           <div className="leader-title-area">
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Ratna Raju</h2>
-            <p className="leader-short-bio"> M.Div; M.Min; B.Th; B.Min (Academic Dean), Andhra Pradesh.</p>
+            <p className="leader-short-bio">M.Div; M.Min; B.Th; B.Min (Academic Dean), Andhra Pradesh.</p>
             <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
@@ -150,7 +260,7 @@ export default function LeadershipScreen() {
           <div className="leader-title-area">
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Barnabas</h2>
-            <p className="leader-short-bio"> M Th; M.Div (Advisor), Tamilnadu.</p>
+            <p className="leader-short-bio">M Th; M.Div (Advisor), Tamilnadu.</p>
             <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
@@ -175,7 +285,7 @@ export default function LeadershipScreen() {
           <div className="leader-title-area">
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Dr. K. Vijay</h2>
-            <p className="leader-short-bio"> MBBS; B.D; M.Th; D.div, Missionary, Adoni</p>
+            <p className="leader-short-bio">MBBS; B.D; M.Th; D.div, Missionary, Adoni</p>
             <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
@@ -325,7 +435,7 @@ export default function LeadershipScreen() {
           <div className="leader-title-area">
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Ram</h2>
-            <p className="leader-short-bio">M.Div M.Com, Kurnool City </p>
+            <p className="leader-short-bio">M.Div M.Com, Kurnool City</p>
             <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
@@ -343,30 +453,7 @@ export default function LeadershipScreen() {
         </div>
       </div>
 
-      {/* Leader 14: Prof. Raju */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">R</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Raju</h2>
-            <p className="leader-short-bio">B. Sc; DMB(Technical Advisor for Online course), Bangalore City.</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
-          </div>
-        </div>
-
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. Raju serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
-
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
+     
 
       {/* Leader 15: Prof. Baskar */}
       <div className="leader-profile-card">
@@ -374,7 +461,7 @@ export default function LeadershipScreen() {
           <div className="leader-avatar">B</div>
           <div className="leader-title-area">
             <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Baskar </h2>
+            <h2 className="leader-name">Prof. Baskar</h2>
             <p className="leader-short-bio">Ph.D; M.Th; M.Div</p>
             <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
@@ -399,7 +486,7 @@ export default function LeadershipScreen() {
           <div className="leader-avatar">RJ</div>
           <div className="leader-title-area">
             <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Rahul John </h2>
+            <h2 className="leader-name">Prof. Rahul John</h2>
             <p className="leader-short-bio">M.Div; B.Th</p>
             <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
