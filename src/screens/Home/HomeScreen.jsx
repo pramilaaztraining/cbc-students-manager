@@ -16,7 +16,10 @@ export default function HomeScreen({ setActiveScreen }) {
       >
         <div className="hero-overlay-content">
           <h1 className="welcome-tagline-small">— Welcome to CBC Bengaluru</h1>
-          <h1 className="hero-main-title">THE MINISTRY OF THE WORD AND DISCIPLESHIP</h1> 
+       {/*   <h1 className="hero-main-title">THE MINISTRY OF THE WORD AND DISCIPLESHIP</h1>   */}
+           <h1 className="hero-main-title">Bible Training Course</h1>  
+
+
           <p className="hero-bible-verse">
             ""Whoever wants to be my disciple must deny themselves and take up their cross daily and follow me."
 <span>LUKE 9:23</span>

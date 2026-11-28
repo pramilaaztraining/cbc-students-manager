@@ -46,12 +46,6 @@
   border-radius: 6px;
 }
 
-.footer-brand-title {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.1;
-}
-
 .brand-christ {
   font-size: 18px;
   font-weight: 800;
@@ -134,4 +128,35 @@
   font-size: 13px;
   margin: 2px 0 0 0;
   line-height: 1.5;
+}
+
+
+.footer-logo-img {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #f59e0b; /* Subtle gold ring so the dark outer edge of the logo stands out against the dark footer */
+  flex-shrink: 0;
+}
+
+.footer-brand-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.brand-main {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.brand-sub {
+  font-size: 13px;
+  font-style: italic;
+  font-family: serif;
+  color: #cbd5e1;
 }

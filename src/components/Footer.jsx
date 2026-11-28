@@ -1,5 +1,6 @@
 import React from 'react';
 import './Footer.css';
+import { cbcLogo } from '../assets/images';
 
 export default function Footer() {
   return (
@@ -9,16 +10,20 @@ export default function Footer() {
         {/* Left Column: Logo & Description */}
         <div className="footer-col footer-brand-col">
           <div className="footer-logo-row">
-            <div className="footer-crest">✝</div>
+            <img 
+              src={cbcLogo} 
+              alt="Christ Bible College Logo" 
+              className="footer-logo-img" 
+            />
             <div className="footer-brand-title">
-              <span className="brand-christ">CHRIST</span>
-              <span className="brand-church">BIBLE COLLEGE</span>
+              <span className="brand-main">CHRIST BIBLE COLLEGE (CBC), Bangalore</span>
+              <span className="brand-sub">Love. Serve. Share.</span>
             </div>
           </div>
           <p className="footer-desc">
             We are a Bible-believing, Christ-exalting, local church congregation situated in Gauribidanur, Karnataka. Seeking to make disciples of Jesus Christ who glorify God.
           </p>
-          <p className="footer-copy">© 2026 CHRIST BIBLE COLLEGE BENGALURU.</p>
+          <p className="footer-copy">© 2026 CHRIST BIBLE COLLEGE (CBC), BANGALORE.</p>
         </div>
 
         {/* Middle Column: Quick Links */}

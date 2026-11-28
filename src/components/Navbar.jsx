@@ -1,5 +1,6 @@
 import React from 'react';
 import './Navbar.css';
+import { cbcLogo } from '../assets/images'; // Automatically reads index.js!
 
 export default function Navbar({ activeScreen, setCurrentScreen }) {
   return (
@@ -8,9 +9,13 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
         
         {/* Brand Logo & Title */}
         <div className="nav-brand-section" onClick={() => setCurrentScreen('home')} style={{ cursor: 'pointer' }}>
-          <div className="nav-logo-crest">✝</div>
+          <img 
+            src={cbcLogo} 
+            alt="Christ Bible College Logo" 
+            className="nav-logo-img" 
+          />
           <div className="nav-brand-titles">
-            <span className="nav-brand-main">CHRIST BIBLE COLLEGE</span>
+            <span className="nav-brand-main">CHRIST BIBLE COLLEGE(CBC), Bangalore</span>
             <span className="nav-brand-sub">Love. Serve. Share.</span>
           </div>
         </div>
@@ -57,9 +62,9 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
             COURSES
           </button>
 
-          <a href="#form-section" className="nav-item">SONGBOOK</a>
+          {/* <a href="#form-section" className="nav-item">SONGBOOK</a>
           <a href="#form-section" className="nav-item">PASTORAL INTERNSHIP</a>
-          <a href="#form-section" className="nav-item">MINISTRIES</a>
+          <a href="#form-section" className="nav-item">MINISTRIES</a>*/}
           
           {/* CONTACT */}
           <button 
