@@ -51,7 +51,7 @@ export default function HomeScreen({ setActiveScreen }) {
         <div className="info-card-item">
           <div className="info-icon">📍</div>
           <div className="info-text-group">
-            <h4>Worship Location</h4>
+            <h4>CBC Bible College Location</h4>
             <p>#521, Alkapura Gate, Gauribidanur, Karnataka, India</p>
           </div>
         </div>
