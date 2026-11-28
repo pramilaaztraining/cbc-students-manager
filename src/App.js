@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import './App.css';
 import Navbar from './components/Navbar';
 import HomeScreen from './screens/Home/HomeScreen';
 import StudentFormScreen from './screens/StudentDetail/StudentFormScreen';
@@ -14,6 +15,7 @@ import Footer from './components/Footer';
 import FloatingSocialBar from './components/FloatingSocialBar';
 import FlashAnnouncement from './components/FlashAnnouncement';
 import LoginView from './screens/Login/LoginView';
+import BatchesScreen from './screens/Batches/BatchesScreen';
 
 import { apiFetch } from './utils/api';
 
@@ -63,12 +65,13 @@ function App() {
   }, [currentUser]);
 
   const handleScreenChange = (screenName) => {
-    const publicScreens = ['home', 'courses', 'contact', 'leadership', 'login'];
+    const publicScreens = ['home', 'courses', 'batches', 'contact', 'leadership', 'login'];
     if (!publicScreens.includes(screenName) && !currentUser) {
       setActiveScreen('login');
       return;
     }
     setActiveScreen(screenName);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleLogout = () => {
@@ -219,7 +222,7 @@ function App() {
     }
   };
 
-  const isManagerScreen = !['home', 'courses', 'contact', 'leadership', 'login'].includes(activeScreen);
+  const isManagerScreen = !['home', 'courses', 'batches', 'contact', 'leadership', 'login'].includes(activeScreen);
 
   return (
     <div className="app-layout">
@@ -246,6 +249,8 @@ function App() {
           <HomeScreen setActiveScreen={handleScreenChange} />
         ) : activeScreen === 'courses' ? (
           <CoursesScreen />
+        ) : activeScreen === 'batches' ? (
+          <BatchesScreen setCurrentScreen={handleScreenChange} />
         ) : activeScreen === 'contact' ? (
           <ContactScreen />
         ) : activeScreen === 'leadership' ? (
