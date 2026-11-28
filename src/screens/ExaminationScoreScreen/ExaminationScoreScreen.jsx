@@ -31,6 +31,45 @@ function getLoggedInUser(currentUser) {
   return { email: fallbackEmail, role: fallbackRole };
 }
 
+// Normalize subject labels so slight spelling variants map to the same key
+function normalizeSubjectKey(name) {
+  const cleaned = String(name || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ');
+
+  const aliases = {
+    PENTATECH: 'PENTATEUCH',
+    PENTATEUCH: 'PENTATEUCH',
+    'LIFFE OF CHRIST': 'LIFE OF CHRIST',
+    'LIFE OF CHRIST': 'LIFE OF CHRIST',
+    'ACTS & LETTERS': 'ACTS & LETTERS',
+    'EVANGELISM MINISTRY AND MISSIOON': 'EVANGELISM MINISTRY AND MISSION',
+    'EVANGELISM MINISTRY AND MISSION': 'EVANGELISM MINISTRY AND MISSION'
+  };
+
+  return aliases[cleaned] || cleaned;
+}
+
+function normalizeNameKey(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function getStudentFullName(student) {
+  return [student.title_prefix, student.first_name, student.last_name]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+}
+
+function getStudentBatchLabel(student) {
+  const b = student?.batch ? String(student.batch).trim() : '';
+  return b || 'Unassigned Batch';
+}
+
 // Fisher-Yates shuffle so questions randomize on every page load / subject switch
 function shuffleArray(list) {
   const arr = [...list];
@@ -62,12 +101,15 @@ const ExaminationScoreScreen = ({ currentUser }) => {
   const isExaminer = userRole === 'admin' || userRole === 'faculty';
 
   const [students, setStudents] = useState([]);
-  const [allScoresMap, setAllScoresMap] = useState({});
+  // Map of all students' attempted exam scores: { [lookupKey]: { [normSubject]: score } }
+  const [submittedScoresByStudent, setSubmittedScoresByStudent] = useState({});
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedSheetBatch, setSelectedSheetBatch] = useState('ALL_GROUPED');
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState('sheet'); // 'sheet' | 'exam' | 'schedule'
 
   const subjectsList = [
+    { id: 'science_quiz', label: 'SCIENCE QUIZ' },
     { id: 'pentateuch', label: 'PENTATECH' },
     { id: 'synoptic_gospel', label: 'SYNOPTIC GOSPEL' },
     { id: 'historical_books', label: 'HISTORICAL BOOKS' },
@@ -80,26 +122,26 @@ const ExaminationScoreScreen = ({ currentUser }) => {
     { id: 'major_prophets', label: 'MAJOR PROPHETS' }
   ];
 
-  // Logged-in Student Profile from Database (Read-Only) & Locked Current Date
+  // Logged-in User / Student Profile from Database (Read-Only) & Locked Current Date
   const todayLocalISO = getTodayLocalDate();
   const [studentName, setStudentName] = useState('');
   const [studentId, setStudentId] = useState('');
   const [studentBatch, setStudentBatch] = useState('ALL');
   const [studentProfileWarning, setStudentProfileWarning] = useState('');
   const [examSubject, setExamSubject] = useState(EXAM_SUBJECT_OPTIONS[0]);
-  const [examDate] = useState(todayLocalISO); // Fixed to current date; cannot be changed by student
+  const [examDate] = useState(todayLocalISO);
 
-  // Batch schedule map for today: { 'SCIENCE QUIZ': true, ... }
+  // Batch schedule map for today
   const [enabledTodayMap, setEnabledTodayMap] = useState({});
   const [loadingSchedule, setLoadingSchedule] = useState(false);
 
-  // Examiner schedule controls (selected batch + schedule map for that batch)
+  // Examiner schedule controls
   const [examinerBatch, setExaminerBatch] = useState('ALL');
   const [examinerScheduleMap, setExaminerScheduleMap] = useState({});
   const [togglingSubject, setTogglingSubject] = useState('');
   const [scheduleMessage, setScheduleMessage] = useState('');
 
-  // Map of already attempted subjects for the logged-in student: { 'SCIENCE QUIZ': submissionObj, ... }
+  // Map of already attempted subjects for the logged-in student
   const [attemptedSubjectsMap, setAttemptedSubjectsMap] = useState({});
   const [loadingAttempts, setLoadingAttempts] = useState(false);
 
@@ -111,18 +153,21 @@ const ExaminationScoreScreen = ({ currentUser }) => {
   const [examResult, setExamResult] = useState(null);
   const [showUnansweredHighlight, setShowUnansweredHighlight] = useState(false);
 
-  // Distinct batches from students table for examiner selection
-  const availableBatches = useMemo(() => {
-    const set = new Set(['ALL']);
+  // Distinct batches sorted naturally (e.g., Batch 1, Batch 2, ..., Batch 8)
+  const studentBatchOptions = useMemo(() => {
+    const set = new Set();
     students.forEach((s) => {
-      if (s.batch && String(s.batch).trim() !== '') {
-        set.add(String(s.batch).trim());
-      }
+      set.add(getStudentBatchLabel(s));
     });
-    return Array.from(set);
+    return Array.from(set).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+    );
   }, [students]);
 
-  // Fetch schedule for a given batch on today's date
+  const availableBatches = useMemo(() => {
+    return ['ALL', ...studentBatchOptions.filter((b) => b !== 'Unassigned Batch')];
+  }, [studentBatchOptions]);
+
   const fetchScheduleForBatch = useCallback(async (batchName, isStudentView = true) => {
     if (isStudentView) {
       setLoadingSchedule(true);
@@ -133,7 +178,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
       });
       const map = {};
       (res.data?.schedules || []).forEach((item) => {
-        const key = (item.subject || '').trim().toUpperCase();
+        const key = normalizeSubjectKey(item.subject);
         if (key) {
           map[key] = Boolean(item.is_enabled);
         }
@@ -154,7 +199,6 @@ const ExaminationScoreScreen = ({ currentUser }) => {
     }
   }, [todayLocalISO]);
 
-  // Fetch past exam submissions for the logged-in student
   const fetchStudentAttempts = useCallback(async (sid, batchName, autoSelectSubject = false) => {
     if (!sid) return {};
     setLoadingAttempts(true);
@@ -166,7 +210,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
 
       const attemptMap = {};
       (subRes.data || []).forEach((sub) => {
-        const key = (sub.subject || '').trim().toUpperCase();
+        const key = normalizeSubjectKey(sub.subject);
         if (key) {
           attemptMap[key] = sub;
         }
@@ -174,16 +218,15 @@ const ExaminationScoreScreen = ({ currentUser }) => {
       setAttemptedSubjectsMap(attemptMap);
 
       if (autoSelectSubject) {
-        // Prefer an unattempted subject that is enabled today for this batch
         const enabledUnattempted = EXAM_SUBJECT_OPTIONS.find((subj) => {
-          const upper = subj.trim().toUpperCase();
-          return !attemptMap[upper] && schedMap[upper] === true;
+          const norm = normalizeSubjectKey(subj);
+          return !attemptMap[norm] && schedMap[norm] === true;
         });
         if (enabledUnattempted) {
           setExamSubject(enabledUnattempted);
         } else {
           const anyUnattempted = EXAM_SUBJECT_OPTIONS.find(
-            (subj) => !attemptMap[subj.trim().toUpperCase()]
+            (subj) => !attemptMap[normalizeSubjectKey(subj)]
           );
           if (anyUnattempted) {
             setExamSubject(anyUnattempted);
@@ -203,15 +246,34 @@ const ExaminationScoreScreen = ({ currentUser }) => {
   const fetchAllData = useCallback(async () => {
     setLoading(true);
     try {
-      const [studentsRes, scoresRes] = await Promise.all([
+      const [studentsRes, allSubmissionsRes] = await Promise.all([
         axios.get(`${API_BASE_URL}/api/students`),
-        axios.get(`${API_BASE_URL}/api/exam-scores/all`).catch(() => ({ data: [] }))
+        axios.get(`${API_BASE_URL}/api/exams/submissions`).catch(() => ({ data: [] }))
       ]);
 
       const fetchedStudents = studentsRes.data || [];
       setStudents(fetchedStudents);
 
-      // Match logged-in student from database by email
+      // Index submitted scores by both student_id and normalized student_name
+      const byLookupKey = {};
+      (allSubmissionsRes.data || []).forEach((sub) => {
+        const subjKey = normalizeSubjectKey(sub.subject);
+        if (!subjKey) return;
+
+        const sidKey = String(sub.student_id || '').trim();
+        if (sidKey) {
+          if (!byLookupKey[`id:${sidKey}`]) byLookupKey[`id:${sidKey}`] = {};
+          byLookupKey[`id:${sidKey}`][subjKey] = sub.score;
+        }
+
+        const nameKey = normalizeNameKey(sub.student_name);
+        if (nameKey) {
+          if (!byLookupKey[`name:${nameKey}`]) byLookupKey[`name:${nameKey}`] = {};
+          byLookupKey[`name:${nameKey}`][subjKey] = sub.score;
+        }
+      });
+      setSubmittedScoresByStudent(byLookupKey);
+
       let resolvedId = '';
       let resolvedBatch = 'ALL';
 
@@ -220,10 +282,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
           (s) => (s.email || '').trim().toLowerCase() === loggedEmail.toLowerCase()
         );
         if (matched) {
-          const fullName = [matched.title_prefix, matched.first_name, matched.last_name]
-            .filter(Boolean)
-            .join(' ')
-            .trim();
+          const fullName = getStudentFullName(matched);
           resolvedId = String(matched.id);
           resolvedBatch = (matched.batch && String(matched.batch).trim()) || 'ALL';
           setStudentName(fullName);
@@ -242,6 +301,12 @@ const ExaminationScoreScreen = ({ currentUser }) => {
             setStudentBatch(resolvedBatch);
             setStudentProfileWarning('');
           } catch (lookupErr) {
+            const fallbackDisplayName =
+              effectiveUser?.name || loggedEmail.split('@')[0].toUpperCase();
+            const fallbackBatch =
+              (effectiveUser?.batch && String(effectiveUser.batch).trim()) || 'ALL';
+            setStudentName(fallbackDisplayName);
+            setStudentBatch(fallbackBatch);
             if (!isExaminer) {
               setStudentProfileWarning(
                 `No student record in database matched your login email (${loggedEmail}). Please ensure your student profile is created in Section 1.`
@@ -249,10 +314,10 @@ const ExaminationScoreScreen = ({ currentUser }) => {
             }
           }
         }
-      } else if (effectiveUser?.id && effectiveUser?.name) {
-        resolvedId = String(effectiveUser.id);
+      } else if (effectiveUser?.id || effectiveUser?.name) {
+        resolvedId = effectiveUser.id ? String(effectiveUser.id) : '';
         resolvedBatch = (effectiveUser.batch && String(effectiveUser.batch).trim()) || 'ALL';
-        setStudentName(effectiveUser.name);
+        setStudentName(effectiveUser.name || '');
         setStudentId(resolvedId);
         setStudentBatch(resolvedBatch);
       }
@@ -260,17 +325,8 @@ const ExaminationScoreScreen = ({ currentUser }) => {
       if (resolvedId) {
         await fetchStudentAttempts(resolvedId, resolvedBatch, true);
       } else {
-        await fetchScheduleForBatch('ALL', true);
+        await fetchScheduleForBatch(resolvedBatch || 'ALL', true);
       }
-
-      const scoreMap = {};
-      (scoresRes.data || []).forEach((item) => {
-        if (!scoreMap[item.student_id]) {
-          scoreMap[item.student_id] = {};
-        }
-        scoreMap[item.student_id][item.subject_id] = item.score ?? item.examStatus ?? '';
-      });
-      setAllScoresMap(scoreMap);
     } catch (error) {
       console.error('Error fetching exam score sheet:', error);
     } finally {
@@ -282,7 +338,6 @@ const ExaminationScoreScreen = ({ currentUser }) => {
     fetchAllData();
   }, [fetchAllData]);
 
-  // Load examiner schedule list whenever Examiner Schedule tab opens or examinerBatch changes
   useEffect(() => {
     if (viewMode === 'schedule' && isExaminer) {
       setScheduleMessage('');
@@ -303,9 +358,8 @@ const ExaminationScoreScreen = ({ currentUser }) => {
       });
       setExaminerScheduleMap((prev) => ({
         ...prev,
-        [subj.trim().toUpperCase()]: nextEnabled
+        [normalizeSubjectKey(subj)]: nextEnabled
       }));
-      // Refresh student view schedule too if it applies to studentBatch
       if (
         examinerBatch.trim().toUpperCase() === 'ALL' ||
         examinerBatch.trim().toLowerCase() === studentBatch.trim().toLowerCase()
@@ -325,25 +379,22 @@ const ExaminationScoreScreen = ({ currentUser }) => {
     }
   };
 
-  // Unattempted subjects available for this student
   const unattemptedSubjects = useMemo(() => {
     return EXAM_SUBJECT_OPTIONS.filter(
-      (subj) => !attemptedSubjectsMap[subj.trim().toUpperCase()]
+      (subj) => !attemptedSubjectsMap[normalizeSubjectKey(subj)]
     );
   }, [attemptedSubjectsMap]);
 
-  // Unattempted subjects that are ALSO enabled for today for this student's batch
   const enabledUnattemptedSubjects = useMemo(() => {
     return unattemptedSubjects.filter(
-      (subj) => enabledTodayMap[subj.trim().toUpperCase()] === true
+      (subj) => enabledTodayMap[normalizeSubjectKey(subj)] === true
     );
   }, [unattemptedSubjects, enabledTodayMap]);
 
-  const upperSelectedSubject = examSubject.trim().toUpperCase();
-  const currentSubjectAttempt = attemptedSubjectsMap[upperSelectedSubject] || null;
-  const isCurrentSubjectEnabledToday = enabledTodayMap[upperSelectedSubject] === true;
+  const normSelectedSubject = normalizeSubjectKey(examSubject);
+  const currentSubjectAttempt = attemptedSubjectsMap[normSelectedSubject] || null;
+  const isCurrentSubjectEnabledToday = enabledTodayMap[normSelectedSubject] === true;
 
-  // Fetch & shuffle questions only when subject is unattempted AND enabled today for student's batch
   const fetchExamQuestions = useCallback(
     async (selectedSubject) => {
       setExamError('');
@@ -351,8 +402,8 @@ const ExaminationScoreScreen = ({ currentUser }) => {
       setExamResult(null);
       setShowUnansweredHighlight(false);
 
-      const upper = selectedSubject.trim().toUpperCase();
-      if (attemptedSubjectsMap[upper] || enabledTodayMap[upper] !== true) {
+      const norm = normalizeSubjectKey(selectedSubject);
+      if (attemptedSubjectsMap[norm] || enabledTodayMap[norm] !== true) {
         setQuestions([]);
         return;
       }
@@ -392,7 +443,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
     const candidateList =
       enabledUnattemptedSubjects.length > 0 ? enabledUnattemptedSubjects : unattemptedSubjects;
     const nextSubj =
-      candidateList.find((subj) => subj.trim().toUpperCase() !== upperSelectedSubject) ||
+      candidateList.find((subj) => normalizeSubjectKey(subj) !== normSelectedSubject) ||
       candidateList[0];
 
     if (nextSubj) {
@@ -443,7 +494,6 @@ const ExaminationScoreScreen = ({ currentUser }) => {
       return;
     }
 
-    // Strictly prevent accidental submission before ALL questions are answered
     const unansweredQuestions = questions
       .map((q, idx) => ({ id: q.id, number: idx + 1 }))
       .filter((item) => !answers[item.id]);
@@ -475,10 +525,9 @@ const ExaminationScoreScreen = ({ currentUser }) => {
 
       setShowUnansweredHighlight(false);
 
-      // Mark this subject as attempted immediately in state
       setAttemptedSubjectsMap((prev) => ({
         ...prev,
-        [upperSelectedSubject]: res.data.submission || {
+        [normSelectedSubject]: res.data.submission || {
           subject: examSubject,
           score: res.data.score,
           total_marks: res.data.totalMarks,
@@ -509,61 +558,84 @@ const ExaminationScoreScreen = ({ currentUser }) => {
     }
   };
 
-  const handleScoreChange = (studentIdKey, subjectId, value) => {
-    setAllScoresMap((prev) => ({
-      ...prev,
-      [studentIdKey]: {
-        ...(prev[studentIdKey] || {}),
-        [subjectId]: value
-      }
-    }));
-  };
-
-  const handleSaveStudent = async (studentIdKey) => {
-    try {
-      const studentScores = allScoresMap[studentIdKey] || {};
-      const evaluationsArray = Object.entries(studentScores).map(([subId, score]) => ({
-        subject_id: subId,
-        score: score
-      }));
-
-      await axios.put(`${API_BASE_URL}/api/exam-scores/${studentIdKey}`, {
-        evaluations: evaluationsArray
-      });
-      alert(`Scores saved successfully for Student #${studentIdKey}!`);
-    } catch (error) {
-      console.error('Error saving scores:', error);
-      alert('Failed to save scores.');
-    }
-  };
-
   const exportToPDF = () => {
     window.print();
   };
 
-  const filteredStudents = students.filter((student) => {
-    const fullName = `${student.first_name || ''} ${student.last_name || ''}`.toLowerCase();
-    const place = (student.district || student.place || '').toLowerCase();
-    const query = searchTerm.toLowerCase();
-    return fullName.includes(query) || place.includes(query) || String(student.id).includes(query);
-  });
+  // Filter by selected batch + search query
+  const filteredStudents = useMemo(() => {
+    return students.filter((student) => {
+      const batchLabel = getStudentBatchLabel(student);
+      if (selectedSheetBatch !== 'ALL_GROUPED' && batchLabel !== selectedSheetBatch) {
+        return false;
+      }
+
+      const fullName = `${student.first_name || ''} ${student.last_name || ''}`.toLowerCase();
+      const place = (student.district || student.place || '').toLowerCase();
+      const batchLower = batchLabel.toLowerCase();
+      const query = searchTerm.toLowerCase();
+      return (
+        fullName.includes(query) ||
+        place.includes(query) ||
+        batchLower.includes(query) ||
+        String(student.id).includes(query)
+      );
+    });
+  }, [students, selectedSheetBatch, searchTerm]);
+
+  // Group filtered students batch-wise (sorted naturally by batch name)
+  const groupedStudentsByBatch = useMemo(() => {
+    const groupsMap = {};
+    filteredStudents.forEach((student) => {
+      const batchLabel = getStudentBatchLabel(student);
+      if (!groupsMap[batchLabel]) {
+        groupsMap[batchLabel] = [];
+      }
+      groupsMap[batchLabel].push(student);
+    });
+
+    return Object.entries(groupsMap)
+      .sort(([batchA], [batchB]) =>
+        batchA.localeCompare(batchB, undefined, { numeric: true, sensitivity: 'base' })
+      )
+      .map(([batchName, batchStudents]) => ({
+        batchName,
+        students: batchStudents
+      }));
+  }, [filteredStudents]);
 
   const answeredCount = Object.keys(answers).length;
   const allQuestionsAnswered = questions.length > 0 && answeredCount === questions.length;
   const remainingEnabledUnattempted = enabledUnattemptedSubjects.filter(
-    (s) => s.trim().toUpperCase() !== upperSelectedSubject
+    (s) => normalizeSubjectKey(s) !== normSelectedSubject
   );
+
+  const loggedDisplayLabel = studentName || loggedEmail || 'Guest';
 
   return (
     <div className="exam-score-container">
       <div className="section-intro">
-        <h2>Section 4: Examination Score</h2>
-        <p className="subtitle">
-          Manage student examination scores across all theological subjects or take the online examination.
-        </p>
+        <div className="section-intro-row">
+          <div>
+            <h2>Section 4: Examination Score</h2>
+            <p className="subtitle">
+              View batch-wise attempted examination scores across theological subjects or take the online examination.
+            </p>
+          </div>
+          {(loggedEmail || studentName) && (
+            <div className="logged-user-batch-badge">
+              <span>
+                👤 Logged in: <strong>{loggedDisplayLabel}</strong>
+              </span>
+              <span className="logged-user-batch-divider">|</span>
+              <span>
+                🏷️ Batch No: <strong>{studentBatch || 'ALL'}</strong>
+              </span>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Sub-Section View Toggle Tabs */}
       <div className="exam-view-toggle">
         <button
           type="button"
@@ -591,7 +663,6 @@ const ExaminationScoreScreen = ({ currentUser }) => {
       </div>
 
       {viewMode === 'schedule' && isExaminer ? (
-        /* Examiner Batch Schedule Manager */
         <div className="live-exam-portal-card">
           <div className="live-exam-header">
             <div>
@@ -618,7 +689,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
 
           <div className="exam-schedule-list">
             {EXAM_SUBJECT_OPTIONS.map((subj) => {
-              const isEnabled = examinerScheduleMap[subj.trim().toUpperCase()] === true;
+              const isEnabled = examinerScheduleMap[normalizeSubjectKey(subj)] === true;
               const isBusy = togglingSubject === subj;
               return (
                 <div key={subj} className="exam-schedule-row">
@@ -653,7 +724,6 @@ const ExaminationScoreScreen = ({ currentUser }) => {
           </div>
         </div>
       ) : viewMode === 'exam' ? (
-        /* Student Live Exam Portal */
         <div className="live-exam-portal-card">
           <div className="live-exam-header">
             <div>
@@ -677,7 +747,6 @@ const ExaminationScoreScreen = ({ currentUser }) => {
           </div>
 
           <form onSubmit={handleSubmitExam}>
-            {/* Auto-populated & Locked Student Details + Subject Selector + Current Date */}
             <div className="exam-student-meta-grid">
               <div className="exam-field">
                 <label htmlFor="exam-student-name">Student Full Name * (Auto-filled)</label>
@@ -685,7 +754,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                   id="exam-student-name"
                   type="text"
                   value={studentName}
-                  placeholder="Fetching logged-in student..."
+                  placeholder="Fetching logged-in user..."
                   readOnly
                   disabled
                   className="exam-input-locked"
@@ -697,7 +766,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                 <input
                   id="exam-student-id"
                   type="text"
-                  value={studentId}
+                  value={studentId || (isExaminer ? userRole.toUpperCase() : '')}
                   placeholder="Auto ID"
                   readOnly
                   disabled
@@ -706,16 +775,29 @@ const ExaminationScoreScreen = ({ currentUser }) => {
               </div>
 
               <div className="exam-field">
-                <label htmlFor="exam-subject">Exam Subject * (Batch: {studentBatch})</label>
+                <label htmlFor="exam-student-batch">Batch No * (Auto-filled)</label>
+                <input
+                  id="exam-student-batch"
+                  type="text"
+                  value={studentBatch || 'ALL'}
+                  placeholder="Auto Batch"
+                  readOnly
+                  disabled
+                  className="exam-input-locked"
+                />
+              </div>
+
+              <div className="exam-field">
+                <label htmlFor="exam-subject">Exam Subject *</label>
                 <select
                   id="exam-subject"
                   value={examSubject}
                   onChange={(e) => setExamSubject(e.target.value)}
                 >
                   {EXAM_SUBJECT_OPTIONS.map((subj) => {
-                    const upper = subj.trim().toUpperCase();
-                    const past = attemptedSubjectsMap[upper];
-                    const enabledForToday = enabledTodayMap[upper] === true;
+                    const norm = normalizeSubjectKey(subj);
+                    const past = attemptedSubjectsMap[norm];
+                    const enabledForToday = enabledTodayMap[norm] === true;
                     let label = `${subj} (🔒 Not Enabled Today)`;
                     if (past) {
                       label = `${subj} (✓ Completed - Score: ${past.score}/${past.total_marks})`;
@@ -750,7 +832,6 @@ const ExaminationScoreScreen = ({ currentUser }) => {
 
             {examError && <div className="exam-alert-error">{examError}</div>}
 
-            {/* 1. Just Submitted Result Card */}
             {examResult ? (
               <div className="exam-result-card">
                 <span className="exam-result-badge">✅ EXAM SUBMITTED &amp; SCORE SAVED</span>
@@ -760,7 +841,8 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                 </div>
                 <p className="exam-result-detail">
                   <strong>Student Name:</strong> {examResult.studentName} &nbsp;|&nbsp;{' '}
-                  <strong>Student ID:</strong> {examResult.studentId}
+                  <strong>Student ID:</strong> {examResult.studentId} &nbsp;|&nbsp;{' '}
+                  <strong>Batch No:</strong> {studentBatch}
                 </p>
                 <p className="exam-result-detail">
                   <strong>Subject:</strong> {examResult.subject} &nbsp;|&nbsp;{' '}
@@ -788,7 +870,6 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                 )}
               </div>
             ) : currentSubjectAttempt ? (
-              /* 2. Selected Subject Was Already Attempted Previously — Block Re-attempt */
               <div className="exam-attempted-card">
                 <span className="exam-attempted-badge">🔒 EXAM ALREADY COMPLETED</span>
                 <h4>You have already attempted {examSubject}</h4>
@@ -797,7 +878,8 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                 </div>
                 <p className="exam-result-detail">
                   <strong>Student Name:</strong> {studentName} &nbsp;|&nbsp;{' '}
-                  <strong>Student ID:</strong> {studentId}
+                  <strong>Student ID:</strong> {studentId} &nbsp;|&nbsp;{' '}
+                  <strong>Batch No:</strong> {studentBatch}
                 </p>
                 <p className="exam-result-detail">
                   <strong>Attempted Date:</strong>{' '}
@@ -821,7 +903,6 @@ const ExaminationScoreScreen = ({ currentUser }) => {
             ) : loadingAttempts || loadingSchedule ? (
               <p className="loading-text">Checking batch exam schedule for today...</p>
             ) : !isCurrentSubjectEnabledToday ? (
-              /* 3. Subject Not Enabled by Examiner for This Batch Today */
               <div className="exam-attempted-card">
                 <span className="exam-attempted-badge">🔒 NOT ENABLED FOR TODAY</span>
                 <h4>
@@ -849,7 +930,6 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                 No questions found in the database for <strong>{examSubject}</strong>.
               </div>
             ) : (
-              /* 4. Enabled & Unattempted Subject — Show Shuffled Questions */
               <>
                 <div className="exam-questions-list">
                   {questions.map((q, idx) => {
@@ -932,15 +1012,29 @@ const ExaminationScoreScreen = ({ currentUser }) => {
           </form>
         </div>
       ) : (
-        /* Master Score Sheet */
+        /* Batch-Wise Read-Only Examination Score Sheet */
         <div className="summary-section">
           <div className="summary-header-wrapper">
-            <h3 className="summary-section-title">Examination Score Sheet</h3>
+            <h3 className="summary-section-title">Examination Score Sheet (Batch-Wise)</h3>
 
             <div className="summary-controls-group">
+              <select
+                aria-label="Filter by Batch"
+                value={selectedSheetBatch}
+                onChange={(e) => setSelectedSheetBatch(e.target.value)}
+                className="grid-batch-select"
+              >
+                <option value="ALL_GROUPED">All Batches (Batch-Wise)</option>
+                {studentBatchOptions.map((batchName) => (
+                  <option key={batchName} value={batchName}>
+                    {batchName}
+                  </option>
+                ))}
+              </select>
+
               <input
                 type="text"
-                placeholder="Search by name, district, ID..."
+                placeholder="Search by name, district, batch, ID..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="grid-search-input"
@@ -953,7 +1047,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
           </div>
 
           {loading ? (
-            <p className="loading-text">Loading examination score sheet...</p>
+            <p className="loading-text">Loading batch-wise examination score sheet...</p>
           ) : (
             <div className="summary-table-container">
               <div className="table-wrapper">
@@ -963,7 +1057,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                       <th className="yellow-header" style={{ width: '50px', textAlign: 'center' }}>
                         Sno
                       </th>
-                      <th className="yellow-header" style={{ width: '180px' }}>
+                      <th className="yellow-header" style={{ width: '190px' }}>
                         Name / District
                       </th>
                       {subjectsList.map((sub) => (
@@ -971,59 +1065,85 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                           {sub.label}
                         </th>
                       ))}
-                      <th className="yellow-header" style={{ textAlign: 'center', width: '80px' }}>
-                        Action
-                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredStudents.length > 0 ? (
-                      filteredStudents.map((student, index) => {
-                        const studentScores = allScoresMap[student.id] || {};
-                        const fullName = `${student.first_name || ''} ${
-                          student.last_name || ''
-                        }`.toUpperCase();
-                        const placeName = student.district || student.place || 'NELLORE';
-
-                        return (
-                          <tr key={student.id}>
-                            <td style={{ textAlign: 'center', fontWeight: '600' }}>{index + 1}</td>
-                            <td style={{ fontWeight: '600' }}>
-                              {fullName} ({placeName})
-                            </td>
-                            {subjectsList.map((sub) => {
-                              const val = studentScores[sub.id] ?? '';
-                              const isAbsent = String(val).toUpperCase() === 'AB';
-
-                              return (
-                                <td key={sub.id} style={{ textAlign: 'center' }}>
-                                  <input
-                                    type="text"
-                                    value={val}
-                                    onChange={(e) =>
-                                      handleScoreChange(student.id, sub.id, e.target.value)
-                                    }
-                                    className={`spreadsheet-input ${isAbsent ? 'absent-text' : ''}`}
-                                  />
-                                </td>
-                              );
-                            })}
-                            <td style={{ textAlign: 'center' }}>
-                              <button
-                                type="button"
-                                onClick={() => handleSaveStudent(student.id)}
-                                className="evaluate-action-btn"
-                              >
-                                Save
-                              </button>
+                    {groupedStudentsByBatch.length > 0 ? (
+                      groupedStudentsByBatch.map((group) => (
+                        <React.Fragment key={group.batchName}>
+                          <tr className="batch-group-header-row">
+                            <td colSpan={subjectsList.length + 2}>
+                              <div className="batch-group-header-inner">
+                                <span>📚 {group.batchName}</span>
+                                <span className="batch-group-count">
+                                  {group.students.length}{' '}
+                                  {group.students.length === 1 ? 'Student' : 'Students'}
+                                </span>
+                              </div>
                             </td>
                           </tr>
-                        );
-                      })
+                          {group.students.map((student, index) => {
+                            const idScores =
+                              submittedScoresByStudent[`id:${String(student.id).trim()}`] || {};
+                            const fullName = getStudentFullName(student);
+                            const nameScores =
+                              submittedScoresByStudent[`name:${normalizeNameKey(fullName)}`] || {};
+                            const studentAttemptedScores = { ...nameScores, ...idScores };
+
+                            const displayName = `${student.first_name || ''} ${
+                              student.last_name || ''
+                            }`.toUpperCase();
+                            const placeName = student.district || student.place || 'NELLORE';
+
+                            return (
+                              <tr key={student.id}>
+                                <td style={{ textAlign: 'center', fontWeight: '600' }}>
+                                  {index + 1}
+                                </td>
+                                <td style={{ fontWeight: '600' }}>
+                                  {displayName} ({placeName})
+                                </td>
+                                {subjectsList.map((sub) => {
+                                  const normSubj = normalizeSubjectKey(sub.label);
+                                  const hasAttempted = Object.prototype.hasOwnProperty.call(
+                                    studentAttemptedScores,
+                                    normSubj
+                                  );
+                                  const displayScore = hasAttempted
+                                    ? studentAttemptedScores[normSubj]
+                                    : '';
+
+                                  return (
+                                    <td key={sub.id} style={{ textAlign: 'center' }}>
+                                      <input
+                                        type="text"
+                                        value={displayScore}
+                                        readOnly
+                                        disabled
+                                        aria-readonly="true"
+                                        title={
+                                          hasAttempted
+                                            ? `${sub.label} Score: ${displayScore} (Read-only)`
+                                            : `${sub.label} not yet attempted`
+                                        }
+                                        className={`spreadsheet-readonly-score ${
+                                          hasAttempted
+                                            ? 'spreadsheet-readonly-score--attempted'
+                                            : ''
+                                        }`}
+                                      />
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            );
+                          })}
+                        </React.Fragment>
+                      ))
                     ) : (
                       <tr>
-                        <td colSpan={subjectsList.length + 3} className="no-data">
-                          No student records found matching your search.
+                        <td colSpan={subjectsList.length + 2} className="no-data">
+                          No student records found matching your batch or search filter.
                         </td>
                       </tr>
                     )}
@@ -1032,7 +1152,10 @@ const ExaminationScoreScreen = ({ currentUser }) => {
               </div>
 
               <div className="summary-footer-banner">
-                <span className="footer-banner-label">👥 Total Evaluated Students:</span>
+                <span className="footer-banner-label">
+                  👥 Total Students ({groupedStudentsByBatch.length}{' '}
+                  {groupedStudentsByBatch.length === 1 ? 'Batch' : 'Batches'}):
+                </span>
                 <span className="footer-banner-badge">✨ {filteredStudents.length} Students</span>
               </div>
             </div>

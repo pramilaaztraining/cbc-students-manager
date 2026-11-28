@@ -362,7 +362,6 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ==================== STUDENTS ROUTES ====================
-    // Lookup logged-in student by email (checks students table, falls back to app_users)
     if (url.pathname === '/api/students/by-email' && req.method === 'GET') {
       const email = url.searchParams.get('email');
       if (!email || email.trim() === '') {
@@ -538,7 +537,6 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ==================== EXAM SCHEDULE & LIVE EXAM PORTAL ROUTES ====================
-    // 0a. Fetch schedule statuses for a given date (and optional ?batch=)
     if (url.pathname === '/api/exams/schedule' && req.method === 'GET') {
       const targetDate = url.searchParams.get('date') || getTodayServerDate();
       const batchParam = url.searchParams.get('batch');
@@ -563,7 +561,6 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 0b. Examiner/Admin toggles whether a subject is enabled for a specific batch and date
     if (url.pathname === '/api/exams/schedule/toggle' && req.method === 'POST') {
       const { batch, subject, examDate, isEnabled, enabledBy } = await parseBody(req);
       const targetDate = examDate || getTodayServerDate();
@@ -606,7 +603,6 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 1. Fetch & shuffle questions for a given subject (only if enabled for student's batch today)
     if (url.pathname === '/api/exams/questions' && req.method === 'GET') {
       const subject = url.searchParams.get('subject');
       if (!subject || subject.trim() === '') {
@@ -647,7 +643,6 @@ const server = http.createServer(async (req, res) => {
         [subject.trim()]
       );
 
-      // Fisher-Yates shuffle on the server so question order changes on every load
       const questions = [...result.rows];
       for (let i = questions.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -665,7 +660,6 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 2. Grade submitted exam & store score (blocks if not enabled for batch today, already attempted, or incomplete)
     if (url.pathname === '/api/exams/submit' && req.method === 'POST') {
       const { studentName, studentId, email, subject, answers } = await parseBody(req);
 
@@ -675,7 +669,6 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      // Resolve verified Student ID and Full Name from database
       let verifiedStudentId = studentId ? String(studentId).trim() : '';
       let verifiedStudentName = studentName ? String(studentName).trim() : '';
 
@@ -720,7 +713,6 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      // Enforce server's current date and check batch schedule for today
       const lockedExamDate = getTodayServerDate();
       const studentBatch = await getStudentBatch({ studentId: verifiedStudentId, email });
       const enabledToday = await isSubjectEnabledForBatchAndDate(
@@ -740,7 +732,6 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      // Check if this student has ALREADY attempted this subject
       const existingAttempt = await pool.query(
         `SELECT id, score, total_marks, exam_date
          FROM exam_submissions
@@ -769,7 +760,6 @@ const server = http.createServer(async (req, res) => {
         [subject.trim()]
       );
 
-      // Strictly block incomplete exam submissions
       const unansweredIds = keyResult.rows
         .filter((q) => {
           const chosen = (answers[q.id] || '').toString().trim().toUpperCase();
@@ -828,7 +818,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 3. List exam submissions (optional filter by ?subject= or ?studentId=)
+    // List exam submissions (optional filter by ?subject= or ?studentId=; returns all when unfiltered)
     if (url.pathname === '/api/exams/submissions' && req.method === 'GET') {
       const subject = url.searchParams.get('subject');
       const studentId = url.searchParams.get('studentId');
