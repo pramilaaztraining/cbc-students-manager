@@ -1,0 +1,259 @@
+.live-exam-portal-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 28px 32px;
+  margin-top: 20px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.live-exam-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.live-exam-eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #1e3a8a;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.live-exam-header h3 {
+  font-size: 22px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+}
+
+.live-exam-progress-pill {
+  background: #eff6ff;
+  color: #1e3a8a;
+  border: 1px solid #bfdbfe;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 999px;
+}
+
+.exam-student-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 24px;
+}
+
+.exam-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.exam-field label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.exam-field input,
+.exam-field select {
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 14px;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.exam-field input:focus,
+.exam-field select:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.exam-questions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.exam-question-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 20px 22px;
+}
+
+.exam-question-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.exam-q-number {
+  font-weight: 800;
+  color: #1e3a8a;
+  font-size: 16px;
+}
+
+.exam-q-text {
+  flex: 1;
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.5;
+}
+
+.exam-q-marks {
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.exam-options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.exam-option-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  cursor: pointer;
+  font-size: 14px;
+  color: #1e293b;
+  transition: all 0.15s ease;
+}
+
+.exam-option-item:hover {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.exam-option-item--selected {
+  border-color: #1e3a8a;
+  background: #dbeafe;
+  font-weight: 700;
+}
+
+.exam-option-key {
+  font-weight: 800;
+  color: #1e3a8a;
+}
+
+.exam-submit-bar {
+  margin-top: 24px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.exam-btn {
+  padding: 12px 24px;
+  border-radius: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+  border: none;
+}
+
+.exam-btn--primary {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.exam-btn--primary:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.exam-btn--secondary {
+  margin-top: 14px;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.exam-alert--error {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  padding: 12px 16px;
+  border-radius: 8px;
+  margin-bottom: 18px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.exam-loading-box,
+.exam-empty-box {
+  text-align: center;
+  padding: 32px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+  color: #475569;
+  font-size: 14.5px;
+}
+
+.exam-result-card {
+  text-align: center;
+  background: linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%);
+  border: 1px solid #86efac;
+  border-radius: 14px;
+  padding: 32px 24px;
+}
+
+.exam-result-badge {
+  display: inline-block;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 5px 14px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+
+.exam-result-score {
+  font-size: 42px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 10px 0;
+}
+
+.exam-result-score span {
+  font-size: 22px;
+  color: #64748b;
+}
+
+@media (max-width: 768px) {
+  .live-exam-portal-card {
+    padding: 20px 16px;
+  }
+
+  .exam-options-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -397,3 +397,127 @@ ALTER TABLE students ADD COLUMN title_prefix VARCHAR(50);
 UPDATE students 
 SET title_prefix = 'Sis.' 
 WHERE title_prefix IS NULL OR title_prefix = '';
+
+-- Drop existing tables if you want a completely fresh start (optional)
+DROP TABLE IF EXISTS exam_submissions;
+DROP TABLE IF EXISTS exam_questions;
+
+-- 1. Questions Table (supports 2, 3, or 4 options)
+CREATE TABLE exam_questions (
+  id SERIAL PRIMARY KEY,
+  subject VARCHAR(100) NOT NULL,
+  question_text TEXT NOT NULL,
+  option_a TEXT NOT NULL,
+  option_b TEXT NOT NULL,
+  option_c TEXT NULL,
+  option_d TEXT NULL,
+  correct_option CHAR(1) NOT NULL CHECK (correct_option IN ('A', 'B', 'C', 'D')),
+  marks INT NOT NULL DEFAULT 1,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Index for fast subject filtering
+CREATE INDEX idx_exam_questions_subject ON exam_questions (subject);
+
+-- 2. Student Exam Submissions & Scores Table
+CREATE TABLE exam_submissions (
+  id SERIAL PRIMARY KEY,
+  student_name VARCHAR(150) NOT NULL,
+  student_id VARCHAR(80) NOT NULL,
+  subject VARCHAR(100) NOT NULL,
+  exam_date DATE NOT NULL,
+  score INT NOT NULL,
+  total_marks INT NOT NULL,
+  answers_json TEXT,
+  submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes for searching by student ID, subject, or date
+CREATE INDEX idx_exam_submissions_student_id ON exam_submissions (student_id);
+CREATE INDEX idx_exam_submissions_subject ON exam_submissions (subject);
+
+-- 3. Seed Data: Exact 8 Questions from your Quiz Form
+INSERT INTO exam_questions
+  (subject, question_text, option_a, option_b, option_c, option_d, correct_option, marks)
+VALUES
+  (
+    'SCIENCE QUIZ',
+    'Rabbits are born blind.',
+    'True',
+    'False',
+    NULL,
+    NULL,
+    'A',
+    1
+  ),
+  (
+    'SCIENCE QUIZ',
+    'What makes up nearly all (99%) of a Giant Panda''s Diet?',
+    'Bamboo',
+    'Strawberries',
+    'Bananas',
+    NULL,
+    'A',
+    1
+  ),
+  (
+    'SCIENCE QUIZ',
+    'Mice live up to 10 years',
+    'True',
+    'False',
+    NULL,
+    NULL,
+    'B',
+    1
+  ),
+  (
+    'SCIENCE QUIZ',
+    'What is the name of the phobia that involves an abnormal fear of spiders?',
+    'Agoraphobia',
+    'Arachnophobia',
+    NULL,
+    NULL,
+    'B',
+    1
+  ),
+  (
+    'SCIENCE QUIZ',
+    'What is the largest type of ''big cat'' in the world?',
+    'Tiger',
+    'Puma',
+    NULL,
+    NULL,
+    'A',
+    1
+  ),
+  (
+    'SCIENCE QUIZ',
+    'Crocodiles have no sweat glands so they use their mouths to release heat.',
+    'True',
+    'False',
+    NULL,
+    NULL,
+    'A',
+    1
+  ),
+  (
+    'SCIENCE QUIZ',
+    'Are butterflies insects?',
+    'Yes',
+    'No',
+    NULL,
+    NULL,
+    'A',
+    1
+  ),
+  (
+    'SCIENCE QUIZ',
+    'What are female elephants called?',
+    'Nelly',
+    'Cows',
+    'Horses',
+    NULL,
+    'B',
+    1
+  );
