@@ -521,3 +521,23 @@ VALUES
     'B',
     1
   );
+
+
+  CREATE TABLE IF NOT EXISTS exam_schedules (
+  id SERIAL PRIMARY KEY,
+  batch VARCHAR(100) NOT NULL DEFAULT 'ALL',
+  subject VARCHAR(100) NOT NULL,
+  exam_date DATE NOT NULL,
+  is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  enabled_by VARCHAR(150),
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- If upgrading an existing exam_schedules table without batch:
+ALTER TABLE exam_schedules
+  ADD COLUMN IF NOT EXISTS batch VARCHAR(100) NOT NULL DEFAULT 'ALL';
+
+DROP INDEX IF EXISTS uq_exam_schedule_subject_date;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_exam_schedule_batch_subject_date
+  ON exam_schedules (LOWER(TRIM(batch)), LOWER(TRIM(subject)), exam_date);
