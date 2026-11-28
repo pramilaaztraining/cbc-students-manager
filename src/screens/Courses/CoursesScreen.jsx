@@ -2,6 +2,25 @@ import React, { useState } from 'react';
 import './CoursesScreen.css';
 import { cbcCoursesPoster } from '../../assets/images';
 
+const DOWNLOADABLE_DOCS = [
+  {
+    id: 'prospectus',
+    title: 'CBC Official Prospectus',
+    subtitle: 'Complete guide: Vision, Courses, Eligibility, Fee Structure, Syllabus & Policies (5 Pages)',
+    fileUrl: `${process.env.PUBLIC_URL}/documents/CBC-Prospectus.pdf`,
+    downloadName: 'CBC-Prospectus.pdf',
+    badge: 'PDF · 5 Pages',
+  },
+  {
+    id: 'application',
+    title: 'CBC Student Application Form',
+    subtitle: 'Printable admission form for C.Th, D.Th, B.Th, M.Min, M.Div & M.Th programs (2 Pages)',
+    fileUrl: `${process.env.PUBLIC_URL}/documents/CBC-Application-Form.pdf`,
+    downloadName: 'CBC-Application-Form.pdf',
+    badge: 'PDF · 2 Pages',
+  },
+];
+
 export default function CoursesScreen() {
   const [isPosterOpen, setIsPosterOpen] = useState(false);
 
@@ -16,6 +35,49 @@ export default function CoursesScreen() {
         <p className="courses-languages">
           🌐 Medium of Instruction: <strong>English, Telugu, Kannada &amp; Hindi</strong>
         </p>
+      </div>
+
+      {/* Prospectus & Application Form Downloads */}
+      <div className="courses-downloads-card">
+        <div className="courses-downloads-header">
+          <div>
+            <span className="courses-eyebrow">STUDENT RESOURCES</span>
+            <h3>Prospectus &amp; Admission Forms</h3>
+          </div>
+          <p className="courses-downloads-note">
+            Download or view the official CBC Prospectus and Application Form below.
+          </p>
+        </div>
+
+        <div className="courses-downloads-grid">
+          {DOWNLOADABLE_DOCS.map((doc) => (
+            <div key={doc.id} className="download-doc-item">
+              <div className="download-doc-info">
+                <span className="download-doc-badge">{doc.badge}</span>
+                <h4>{doc.title}</h4>
+                <p>{doc.subtitle}</p>
+              </div>
+
+              <div className="download-doc-actions">
+                <a
+                  href={doc.fileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="doc-btn doc-btn--view"
+                >
+                  👁️ View
+                </a>
+                <a
+                  href={doc.fileUrl}
+                  download={doc.downloadName}
+                  className="doc-btn doc-btn--download"
+                >
+                  ⬇️ Download PDF
+                </a>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Featured Course Poster Banner */}
@@ -37,6 +99,7 @@ export default function CoursesScreen() {
         </div>
       </div>
 
+      {/* Courses List */}
       <div className="courses-grid-card">
         {/* Course 1 */}
         <div className="course-item-box highlight-box">
@@ -44,7 +107,7 @@ export default function CoursesScreen() {
           <div className="course-details">
             <h3>C.Th (Certificate in Theology)</h3>
             <p className="course-duration">
-              ⏱️ 1 Year — Available in Campus / Online / Offline / Correspondence
+              ⏱️ 1 Year · Requirement: 2 Years of Ministry Experience — Available in Campus / Online / Offline / Correspondence
             </p>
             <p className="course-badge">
               ✅ ఉచిత Admission, Tuition Fee &amp; Bible Study Books
@@ -58,7 +121,7 @@ export default function CoursesScreen() {
           <div className="course-details">
             <h3>D.Th (Diploma in Theology)</h3>
             <p className="course-duration">
-              ⏱️ 2 Years (1 Year Practical Ministry) — Available in Campus / Online / Offline / Correspondence
+              ⏱️ 2 Years (1 Year Practical Ministry) · Requirement: 10th Class — Available in Campus / Online / Offline / Correspondence
             </p>
             <p className="course-badge">
               ✅ ఉచిత Admission, Tuition Fee &amp; Bible Study Books
@@ -72,10 +135,43 @@ export default function CoursesScreen() {
           <div className="course-details">
             <h3>B.Th (Bachelor of Theology)</h3>
             <p className="course-duration">
-              ⏱️ 3 Years (1 Year Practical Ministry) — Available in Campus / Online / Offline / Correspondence
+              ⏱️ 3 Years (1 Year Practical Ministry) · Requirement: 12th Class / Diploma — Available in Campus / Online / Offline / Correspondence
             </p>
             <p className="course-badge">
               ✅ ఉచిత Admission, Tuition Fee &amp; Bible Study Books
+            </p>
+          </div>
+        </div>
+
+        {/* Course 4 */}
+        <div className="course-item-box">
+          <span className="course-number">4</span>
+          <div className="course-details">
+            <h3>M.Min (Master of Ministry)</h3>
+            <p className="course-duration">
+              ⏱️ 2 Years (1 Year Practical Ministry) — Available in Campus / Online / Offline / Correspondence
+            </p>
+          </div>
+        </div>
+
+        {/* Course 5 */}
+        <div className="course-item-box">
+          <span className="course-number">5</span>
+          <div className="course-details">
+            <h3>M.Div (Master of Divinity)</h3>
+            <p className="course-duration">
+              ⏱️ 2 Years (1 Year Practical Ministry) · Requirement: Any Degree / B.Th — Available in Campus / Online / Offline / Correspondence
+            </p>
+          </div>
+        </div>
+
+        {/* Course 6 */}
+        <div className="course-item-box">
+          <span className="course-number">6</span>
+          <div className="course-details">
+            <h3>M.Th (Master of Theology)</h3>
+            <p className="course-duration">
+              ⏱️ 2 Years (1 Year Practical Ministry &amp; Thesis) · Requirement: M.A. / M.Sc. / M.Com. / M.Div — Available in Campus / Online / Offline / Correspondence
             </p>
           </div>
         </div>
@@ -85,7 +181,7 @@ export default function CoursesScreen() {
       <div className="courses-contact-box">
         <h3>📞 Admissions &amp; Registration Contact</h3>
         <p className="whatsapp-info">
-          💬 Phone / WhatsApp: <strong>8885831588, 8074852725, 9632521428</strong>
+          💬 Phone / WhatsApp: <strong>8885831588, 8074852725, 9886311614, 9632521428, 9398200126</strong>
         </p>
         <p className="location-info">
           📍 Location: Yesu Kristhana Prathana Mandhira Trust, Alakapura Gate, Gauribidanur, Bengaluru, Karnataka 561213

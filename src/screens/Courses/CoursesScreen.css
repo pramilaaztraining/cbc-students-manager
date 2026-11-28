@@ -46,6 +46,117 @@
   margin: 4px 0 0 0;
 }
 
+/* Downloads & Prospectus Card */
+.courses-downloads-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 28px 30px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+}
+
+.courses-downloads-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.courses-downloads-header h3 {
+  font-size: 21px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+}
+
+.courses-downloads-note {
+  font-size: 13.5px;
+  color: #64748b;
+  margin: 0;
+}
+
+.courses-downloads-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 18px;
+}
+
+.download-doc-item {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.download-doc-badge {
+  display: inline-block;
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+}
+
+.download-doc-info h4 {
+  font-size: 17px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 6px 0;
+}
+
+.download-doc-info p {
+  font-size: 13.5px;
+  color: #475569;
+  line-height: 1.55;
+  margin: 0;
+}
+
+.download-doc-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.doc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.doc-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12);
+}
+
+.doc-btn--view {
+  background: #ffffff;
+  color: #1e3a8a;
+  border: 1px solid #93c5fd;
+}
+
+.doc-btn--download {
+  background: #1e3a8a;
+  color: #ffffff;
+  border: 1px solid #1e3a8a;
+}
+
+/* Poster Card */
 .courses-poster-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -86,6 +197,7 @@
   backdrop-filter: blur(4px);
 }
 
+/* Courses Grid */
 .courses-grid-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -153,6 +265,7 @@
   margin: 6px 0 0 0;
 }
 
+/* Contact Footer */
 .courses-contact-box {
   background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
   color: #ffffff;
@@ -226,6 +339,7 @@
     font-size: 24px;
   }
 
+  .courses-downloads-card,
   .courses-grid-card {
     padding: 20px;
   }
