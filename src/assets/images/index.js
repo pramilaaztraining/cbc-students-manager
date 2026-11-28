@@ -3,6 +3,8 @@ import cbcLogo from './CBC Logo.jpeg';
 import rubenPhoto from './Leadership/Rev_G_RubenRavi Kumar.png';
 import stephenPhoto from './Leadership/Prof_StephenSureshBabu.png';
 import rajuPhoto from './Leadership/Prof_EmmanuelRaju.png';
+import cbcCoursesPoster from './CBC_Courses.png';
+
 
 function formatBatchOrdinal(num) {
   const mod100 = num % 100;
@@ -96,4 +98,8 @@ export const leaderImages = {
   rajuPhoto,
 };
 
-export { cbcLogo };
+
+// ... existing batch & leader image code ...
+
+export { cbcLogo, cbcCoursesPoster };
+
