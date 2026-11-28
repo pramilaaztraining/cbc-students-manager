@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import './StudentFormScreen.css';
+import { exportToPDF, exportToExcel } from '../../utils/exportUtils';
 
 export default function StudentFormScreen({
   formData,
@@ -14,8 +15,10 @@ export default function StudentFormScreen({
   setIsEditing
 }) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState('id-asc');
   const fileInputRef = useRef(null);
 
+  const titleOptions = ['Bro.', 'Sis.'];
   const courseOptions = ['BTC', 'M.TH', 'D.TH'];
   const batchOptions = Array.from({ length: 100 }, (_, i) => `Batch ${i + 1}`);
   const availableInterests = ['Singing', 'Preaching', 'Testimony Sharing'];
@@ -48,22 +51,61 @@ export default function StudentFormScreen({
 
   const handleFormSubmit = async (e) => {
     e.preventDefault();
-    await handleSubmit(e);
     
-    // Clear photo field reference after successful save
+    const payload = {
+      ...formData,
+      title_prefix: formData.title_prefix || null
+    };
+    
+    await handleSubmit(e, payload);
+
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
-  const searchedRows = (rows || []).filter(row => {
+  const onEditClick = (row) => {
+    if (handleEdit) {
+      handleEdit({
+        ...row,
+        title_prefix: row.title_prefix || ''
+      });
+    } else {
+      setIsEditing(true);
+      setFormData({
+        id: row.id,
+        title_prefix: row.title_prefix || '',
+        first_name: row.first_name || '',
+        last_name: row.last_name || '',
+        email: row.email || '',
+        course: row.course || '',
+        batch: row.batch || '',
+        district: row.district || '',
+        phone: row.phone || '',
+        interest: row.interest || [],
+        photo_url: row.photo_url || ''
+      });
+    }
+  };
+
+  const filteredRows = (rows || []).filter(row => {
     const query = searchTerm.toLowerCase();
-    const fullName = `${row.first_name || ''} ${row.last_name || ''}`.toLowerCase();
+    const fullName = `${row.title_prefix || ''} ${row.first_name || ''} ${row.last_name || ''}`.toLowerCase();
     const district = (row.district || '').toLowerCase();
     const course = (row.course || '').toLowerCase();
     const batch = (row.batch || '').toLowerCase();
     const idStr = String(row.id || '');
     return fullName.includes(query) || district.includes(query) || course.includes(query) || batch.includes(query) || idStr.includes(query);
+  });
+
+  const sortedRows = [...filteredRows].sort((a, b) => {
+    if (sortBy === 'id-asc') return (a.id || 0) - (b.id || 0);
+    if (sortBy === 'id-desc') return (b.id || 0) - (a.id || 0);
+    if (sortBy === 'name-asc') return (a.first_name || '').localeCompare(b.first_name || '');
+    if (sortBy === 'district-asc') return (a.district || '').localeCompare(b.district || '');
+    if (sortBy === 'course-asc') return (a.course || '').localeCompare(b.course || '');
+    if (sortBy === 'batch-asc') return (a.batch || '').localeCompare(b.batch || '');
+    return 0;
   });
 
   return (
@@ -80,11 +122,25 @@ export default function StudentFormScreen({
         
         <div className="form-grid-4col">
           <div className="form-group">
+            <label className="form-label">Title *</label>
+            <select 
+              name="title_prefix" 
+              value={formData.title_prefix || ''} 
+              onChange={handleChange} 
+              className="form-input"
+              required
+            >
+              <option value="" disabled>Select title...</option>
+              {titleOptions.map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </div>
+
+          <div className="form-group">
             <label className="form-label">First Name *</label>
             <input 
               type="text" 
               name="first_name" 
-              value={formData.first_name} 
+              value={formData.first_name || ''} 
               onChange={handleChange} 
               placeholder="Enter first name..."
               className="form-input"
@@ -97,7 +153,7 @@ export default function StudentFormScreen({
             <input 
               type="text" 
               name="last_name" 
-              value={formData.last_name} 
+              value={formData.last_name || ''} 
               onChange={handleChange} 
               placeholder="Enter last name..." 
               className="form-input"
@@ -109,7 +165,7 @@ export default function StudentFormScreen({
             <input 
               type="email" 
               name="email" 
-              value={formData.email} 
+              value={formData.email || ''} 
               onChange={handleChange} 
               placeholder="Enter email..." 
               className="form-input"
@@ -120,12 +176,12 @@ export default function StudentFormScreen({
             <label className="form-label">Course *</label>
             <select 
               name="course" 
-              value={formData.course} 
+              value={formData.course || ''} 
               onChange={handleChange} 
               className="form-input" 
               required
             >
-              <option value="">Select course...</option>
+              <option value="" disabled>Select course...</option>
               {courseOptions.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
@@ -134,12 +190,12 @@ export default function StudentFormScreen({
             <label className="form-label">Batch *</label>
             <select 
               name="batch" 
-              value={formData.batch} 
+              value={formData.batch || ''} 
               onChange={handleChange} 
               className="form-input" 
               required
             >
-              <option value="">Select batch...</option>
+              <option value="" disabled>Select batch...</option>
               {batchOptions.map(b => <option key={b} value={b}>{b}</option>)}
             </select>
           </div>
@@ -149,7 +205,7 @@ export default function StudentFormScreen({
             <input 
               type="text" 
               name="district" 
-              value={formData.district} 
+              value={formData.district || ''} 
               onChange={handleChange} 
               placeholder="Enter district..."
               className="form-input"
@@ -162,7 +218,7 @@ export default function StudentFormScreen({
             <input 
               type="text" 
               name="phone" 
-              value={formData.phone} 
+              value={formData.phone || ''} 
               onChange={handleChange} 
               placeholder="Enter phone..." 
               className="form-input"
@@ -187,7 +243,7 @@ export default function StudentFormScreen({
           </div>
 
           <div className="form-group" style={{ gridColumn: 'span 2' }}>
-            <label className="form-label">Upload Photo *</label>
+            <label className="form-label">Upload Photo</label>
             <div>
               <input 
                 type="file" 
@@ -219,7 +275,7 @@ export default function StudentFormScreen({
               onClick={() => {
                 setIsEditing(false);
                 setFormData({
-                  id: null, first_name: '', last_name: '', email: '', course: '', batch: '', district: '', phone: '', interest: [], photoLink: '', photoUrl: '', photo_url: ''
+                  id: null, title_prefix: '', first_name: '', last_name: '', email: '', course: '', batch: '', district: '', phone: '', interest: [], photo_url: ''
                 });
                 if (fileInputRef.current) fileInputRef.current.value = '';
               }}
@@ -237,12 +293,31 @@ export default function StudentFormScreen({
           <div className="directory-controls">
             <input 
               type="text"
-              placeholder="Search students..."
+              placeholder="Search by name, district, ID..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="directory-search-input"
             />
-            <span className="records-badge">Records: {searchedRows.length}</span>
+            <select 
+              value={sortBy} 
+              onChange={(e) => setSortBy(e.target.value)}
+              className="directory-sort-select"
+            >
+              <option value="id-asc">Sort by ID (#)</option>
+              <option value="id-desc">Sort by ID (Desc)</option>
+              <option value="name-asc">Sort by First Name</option>
+              <option value="district-asc">Sort by District</option>
+              <option value="course-asc">Sort by Course</option>
+              <option value="batch-asc">Sort by Batch</option>
+            </select>
+            <span className="records-badge">Records: {sortedRows.length}</span>
+            
+            <button onClick={() => exportToPDF(sortedRows)} className="download-pdf-btn">
+              📥 Download PDF
+            </button>
+            <button onClick={() => exportToExcel(sortedRows)} className="download-excel-btn">
+              📊 Download CSV / Excel
+            </button>
           </div>
         </div>
 
@@ -252,6 +327,7 @@ export default function StudentFormScreen({
               <thead>
                 <tr>
                   <th>ID</th>
+                  <th>Title</th>
                   <th>First Name</th>
                   <th>Last Name</th>
                   <th>District</th>
@@ -262,9 +338,10 @@ export default function StudentFormScreen({
                 </tr>
               </thead>
               <tbody>
-                {searchedRows.map((row) => (
+                {sortedRows.map((row) => (
                   <tr key={row.id}>
                     <td>#{row.id}</td>
+                    <td>{row.title_prefix || '—'}</td>
                     <td>{row.first_name}</td>
                     <td>{row.last_name || 'N/A'}</td>
                     <td>{row.district}</td>
@@ -276,7 +353,7 @@ export default function StudentFormScreen({
                       ) : 'No Photo'}
                     </td>
                     <td className="text-center">
-                      <button onClick={() => handleEdit(row, 'creation')} className="edit-action-btn">Edit</button>
+                      <button onClick={() => onEditClick(row)} className="edit-action-btn">Edit</button>
                       <button onClick={() => handleDelete(row.id)} className="delete-action-btn">Delete</button>
                     </td>
                   </tr>
@@ -287,5 +364,5 @@ export default function StudentFormScreen({
         </div>
       </div>
     </div>
-  ); 
+  );
 }

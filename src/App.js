@@ -26,6 +26,7 @@ function App() {
   const [rows, setRows] = useState([]);
   const [formData, setFormData] = useState({
     id: null,
+    title_prefix: '',
     first_name: '',
     last_name: '',
     email: '',
@@ -97,31 +98,36 @@ function App() {
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (e, customPayload = null) => {
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
     
-    if (!formData.first_name || !formData.batch || !formData.course || !formData.district || (!formData.photoUrl && !formData.photo_url)) {
-      alert('Please fill in all mandatory fields: First Name, Course, Batch, District, and Upload Photo.');
+    const targetData = customPayload || formData;
+
+    if (!targetData.title_prefix || !targetData.first_name || !targetData.batch || !targetData.course || !targetData.district || (!targetData.photoUrl && !targetData.photo_url)) {
+      alert('Please fill in all mandatory fields: Title, First Name, Course, Batch, District, and Upload Photo.');
       return;
     }
 
-    const activePhoto = formData.photoUrl || formData.photo_url || formData.photoLink;
+    const activePhoto = targetData.photoUrl || targetData.photo_url || targetData.photoLink;
 
     const cleanStudentPayload = {
-      first_name: formData.first_name || '',
-      last_name: formData.last_name || '',
-      district: formData.district || '',
-      phone: formData.phone || '',
-      email: formData.email || '',
-      course: formData.course || '',
-      batch: formData.batch || '',
-      interest: formData.interest || [],
+      title_prefix: targetData.title_prefix || null,
+      first_name: targetData.first_name || '',
+      last_name: targetData.last_name || '',
+      district: targetData.district || '',
+      phone: targetData.phone || '',
+      email: targetData.email || '',
+      course: targetData.course || '',
+      batch: targetData.batch || '',
+      interest: targetData.interest || [],
       photo_url: activePhoto
     };
 
-    if (formData.id && Number(formData.id) > 0) {
+    if (targetData.id && Number(targetData.id) > 0) {
       try {
-        const response = await apiFetch(`/api/students/${formData.id}`, {
+        const response = await apiFetch(`/api/students/${targetData.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(cleanStudentPayload)
@@ -152,9 +158,9 @@ function App() {
       }
     }
 
-    // Reset form data and photo states after saving
     setFormData({
       id: null,
+      title_prefix: '',
       first_name: '',
       last_name: '',
       email: '',
@@ -185,6 +191,7 @@ function App() {
 
     setFormData({ 
       ...row,
+      title_prefix: row.title_prefix || '',
       interest: parsedInterest,
     });
     
@@ -202,7 +209,7 @@ function App() {
         if (formData.id === id) {
           setIsEditing(false);
           setFormData({
-            id: null, first_name: '', last_name: '', email: '', course: '', batch: '', district: '', phone: '', interest: [], photoLink: '', photoUrl: '', photo_url: '', evaluations: []
+            id: null, title_prefix: '', first_name: '', last_name: '', email: '', course: '', batch: '', district: '', phone: '', interest: [], photoLink: '', photoUrl: '', photo_url: '', evaluations: []
           });
         }
       } catch (err) {

@@ -41,7 +41,7 @@
 
 .form-grid-4col {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 20px;
 }
 
@@ -57,12 +57,6 @@
   color: #1e293b;
 }
 
-.label-telugu {
-  color: #64748b;
-  font-weight: normal;
-  font-size: 0.8rem;
-}
-
 .form-input {
   width: 100%;
   padding: 10px 12px;
@@ -72,10 +66,19 @@
   box-sizing: border-box;
   outline: none;
   background: #fff;
+  color: #1e293b;
 }
 
 .form-input:focus {
   border-color: #2563eb;
+}
+
+.form-input option[value=""] {
+  color: #94a3b8;
+}
+
+.form-input:invalid {
+  color: #94a3b8;
 }
 
 .photo-preview-container {
@@ -117,55 +120,6 @@
   font-size: 0.95rem;
 }
 
-/* Bulk Upload Box Styles */
-.bulk-upload-section {
-  background: #f8fafc;
-  border: 2px dashed #cbd5e1;
-  border-radius: 12px;
-  padding: 24px;
-  margin-bottom: 30px;
-}
-
-.bulk-upload-header h3 {
-  margin: 0 0 4px 0;
-  font-size: 1.1rem;
-  color: #1e293b;
-}
-
-.bulk-upload-header p {
-  margin: 0 0 16px 0;
-  font-size: 0.85rem;
-  color: #64748b;
-}
-
-.bulk-upload-controls {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  flex-wrap: wrap;
-}
-
-.file-input {
-  font-size: 0.9rem;
-  color: #334155;
-}
-
-.upload-submit-btn {
-  padding: 8px 16px;
-  background: #10b981;
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  font-weight: 600;
-  cursor: pointer;
-  font-size: 0.85rem;
-}
-
-.upload-submit-btn:disabled {
-  background: #94a3b8;
-  cursor: not-allowed;
-}
-
 /* Directory Section */
 .directory-section {
   margin-top: 40px;
@@ -176,53 +130,83 @@
   justify-content: space-between;
   align-items: center;
   margin-bottom: 15px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 15px;
+  width: 100%;
 }
 
 .directory-title {
   margin: 0;
   color: #1e293b;
   font-size: 1.25rem;
+  white-space: nowrap;
 }
 
 .directory-controls {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+
+.directory-search-input,
+.directory-sort-select,
+.records-badge,
+.download-pdf-btn,
+.download-excel-btn {
+  height: 38px;
+  box-sizing: border-box;
+  margin: 0;
+  white-space: nowrap;
+  font-size: 0.85rem;
 }
 
 .directory-search-input {
+  width: 210px;
   padding: 7px 12px;
   border-radius: 6px;
   border: 1px solid #cbd5e1;
-  font-size: 0.85rem;
-  width: 240px;
+  background: #fff;
+  outline: none;
+}
+
+.directory-sort-select {
+  width: 150px;
+  padding: 7px 12px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
   outline: none;
 }
 
 .records-badge {
-  font-size: 0.85rem;
   color: #64748b;
   background: #f1f5f9;
-  padding: 6px 12px;
+  padding: 0 12px;
   border-radius: 20px;
   font-weight: 500;
+  display: inline-flex;
+  align-items: center;
 }
 
-.pdf-export-btn {
-  display: flex;
+.download-pdf-btn,
+.download-excel-btn {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px;
-  background: #10b981;
-  color: #fff;
+  padding: 0 14px;
+  background-color: #10b981;
+  color: #ffffff;
   border: none;
   border-radius: 6px;
   font-weight: 600;
-  font-size: 0.85rem;
   cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.download-pdf-btn:hover,
+.download-excel-btn:hover {
+  background-color: #059669;
 }
 
 .table-card {
@@ -243,11 +227,12 @@
   font-size: 0.85rem;
 }
 
+/* Sober Table Headers */
 .data-table th {
   padding: 14px;
-  background: #f8fafc;
-  border-bottom: 2px solid #cbd5e1;
-  color: #475569;
+  background: #334155;
+  color: #f8fafc;
+  border-bottom: 2px solid #1e293b;
   font-weight: 600;
 }
 
@@ -255,31 +240,6 @@
   padding: 14px;
   vertical-align: middle;
   border-bottom: 1px solid #f1f5f9;
-}
-
-.row-even {
-  background: #ffffff;
-}
-
-.row-odd {
-  background: #fafafc;
-}
-
-.row-id-badge {
-  font-weight: bold;
-  color: #2563eb;
-}
-
-.font-semibold {
-  font-weight: 600;
-}
-
-.text-dark {
-  color: #1e293b;
-}
-
-.capitalize {
-  text-transform: capitalize;
 }
 
 .table-student-photo {
@@ -290,19 +250,8 @@
   border: 1px solid #cbd5e1;
 }
 
-.no-photo-text {
-  color: #94a3b8;
-  font-size: 0.75rem;
-}
-
 .text-center {
   text-align: center;
-}
-
-.action-buttons-group {
-  display: flex;
-  gap: 6px;
-  justify-content: center;
 }
 
 .edit-action-btn {
@@ -314,6 +263,7 @@
   cursor: pointer;
   font-weight: 600;
   font-size: 0.75rem;
+  margin-right: 5px;
 }
 
 .delete-action-btn {
@@ -325,100 +275,4 @@
   cursor: pointer;
   font-weight: 600;
   font-size: 0.75rem;
-}
-
-.empty-table-row {
-  text-align: center;
-  padding: 24px;
-  color: #94a3b8;
-}
-
-/* Custom Searchable Dropdown CSS */
-.searchable-dropdown-container {
-  position: relative;
-  width: 100%;
-}
-
-.dropdown-select-trigger {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  background: #fff;
-  font-size: 0.9rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  cursor: pointer;
-  color: #94a3b8;
-  box-sizing: border-box;
-}
-
-.dropdown-select-trigger.selected {
-  color: #1e293b;
-  font-weight: 500;
-}
-
-.dropdown-arrow {
-  font-size: 0.75rem;
-  color: #64748b;
-}
-
-.dropdown-menu {
-  position: absolute;
-  top: 105%;
-  left: 0;
-  right: 0;
-  background: #fff;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
-  z-index: 50;
-  max-height: 220px;
-  display: flex;
-  flex-direction: column;
-}
-
-.dropdown-search-box {
-  padding: 8px;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.dropdown-search-input {
-  width: 100%;
-  padding: 6px 10px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  font-size: 0.85rem;
-  outline: none;
-  box-sizing: border-box;
-}
-
-.dropdown-options-list {
-  overflow-y: auto;
-  max-height: 150px;
-}
-
-.dropdown-option-item {
-  padding: 8px 12px;
-  font-size: 0.85rem;
-  color: #334155;
-  cursor: pointer;
-}
-
-.dropdown-option-item:hover {
-  background: #f1f5f9;
-}
-
-.dropdown-option-item.active {
-  background: #eff6ff;
-  color: #2563eb;
-  font-weight: 600;
-}
-
-.dropdown-no-options {
-  padding: 10px;
-  text-align: center;
-  font-size: 0.85rem;
-  color: #94a3b8;
 }

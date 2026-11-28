@@ -391,3 +391,9 @@ INSERT INTO app_users (name, email, phone, role_id, is_active)
 VALUES ('John Doe', 'user@example.com', '+919676657444', 3, TRUE)
 ON CONFLICT (phone) 
 DO UPDATE SET email = 'user@example.com', is_active = TRUE;
+
+ALTER TABLE students ADD COLUMN title_prefix VARCHAR(50);
+
+UPDATE students 
+SET title_prefix = 'Sis.' 
+WHERE title_prefix IS NULL OR title_prefix = '';

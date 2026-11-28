@@ -10,7 +10,6 @@ const pool = new Pool({
   port: 5432,
 });
 
-// Secure password hashing helpers
 const hashPassword = (password) => {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
@@ -57,7 +56,6 @@ const server = http.createServer(async (req, res) => {
   };
 
   try {
-    // Database tables & schema setup
     await pool.query(`
       CREATE TABLE IF NOT EXISTS roles (
           id SERIAL PRIMARY KEY,
@@ -83,6 +81,9 @@ const server = http.createServer(async (req, res) => {
     `);
     await pool.query(`
       ALTER TABLE students ADD COLUMN IF NOT EXISTS interest JSONB DEFAULT '[]'::jsonb;
+    `);
+    await pool.query(`
+      ALTER TABLE students ADD COLUMN IF NOT EXISTS title_prefix VARCHAR(50);
     `);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS student_stays (
@@ -113,10 +114,6 @@ const server = http.createServer(async (req, res) => {
       }
       return JSON.stringify([]);
     };
-
-    // ====================================================
-    // AUTHENTICATION ROUTES (Register & Login)
-    // ====================================================
 
     if (url.pathname === '/api/auth/register' && req.method === 'POST') {
       const { email, password } = await parseBody(req);
@@ -198,13 +195,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // ====================================================
-    // APPLICATION ROUTES (Students Management)
-    // ====================================================
-
     if (url.pathname === '/api/students' && req.method === 'GET') {
       const query = `
-        SELECT id, first_name, last_name, district, phone, email, course, batch, interest, photo_url, created_at
+        SELECT id, title_prefix, first_name, last_name, district, phone, email, course, batch, interest, photo_url, created_at
         FROM students ORDER BY id ASC;
       `;
       const result = await pool.query(query);
@@ -215,16 +208,17 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/students' && req.method === 'POST') {
       const data = await parseBody(req);
-      const { first_name, last_name, district, phone, email, course, batch, interest, photo_url, photoUrl } = data;
+      const { title_prefix, first_name, last_name, district, phone, email, course, batch, interest, photo_url, photoUrl } = data;
+      const finalTitlePrefix = (title_prefix && title_prefix.trim() !== '') ? title_prefix : null;
       const finalPhoto = photo_url || photoUrl || null;
       const interestJson = formatInterestForDb(interest);
 
       const query = `
-        INSERT INTO students (first_name, last_name, district, phone, email, course, batch, interest, photo_url)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
-        RETURNING id, first_name, last_name, district, phone, email, course, batch, interest, photo_url, created_at;
+        INSERT INTO students (title_prefix, first_name, last_name, district, phone, email, course, batch, interest, photo_url)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+        RETURNING id, title_prefix, first_name, last_name, district, phone, email, course, batch, interest, photo_url, created_at;
       `;
-      const result = await pool.query(query, [first_name, last_name, district, phone, email, course, batch, interestJson, finalPhoto]);
+      const result = await pool.query(query, [finalTitlePrefix, first_name, last_name, district, phone, email, course, batch, interestJson, finalPhoto]);
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(result.rows[0]));
@@ -234,17 +228,18 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/students/') && req.method === 'PUT') {
       const studentId = url.pathname.split('/')[3];
       const data = await parseBody(req);
-      const { first_name, last_name, district, phone, email, course, batch, interest, photo_url, photoUrl } = data;
+      const { title_prefix, first_name, last_name, district, phone, email, course, batch, interest, photo_url, photoUrl } = data;
+      const finalTitlePrefix = (title_prefix && title_prefix.trim() !== '') ? title_prefix : null;
       const finalPhoto = photo_url || photoUrl || null;
       const interestJson = formatInterestForDb(interest);
 
       const query = `
         UPDATE students 
-        SET first_name = $1, last_name = $2, district = $3, phone = $4, email = $5, course = $6, batch = $7, interest = $8::jsonb, photo_url = $9
-        WHERE id = $10
-        RETURNING id, first_name, last_name, district, phone, email, course, batch, interest, photo_url, created_at;
+        SET title_prefix = $1, first_name = $2, last_name = $3, district = $4, phone = $5, email = $6, course = $7, batch = $8, interest = $9::jsonb, photo_url = $10
+        WHERE id = $11
+        RETURNING id, title_prefix, first_name, last_name, district, phone, email, course, batch, interest, photo_url, created_at;
       `;
-      const result = await pool.query(query, [first_name, last_name, district, phone, email, course, batch, interestJson, finalPhoto, Number(studentId)]);
+      const result = await pool.query(query, [finalTitlePrefix, first_name, last_name, district, phone, email, course, batch, interestJson, finalPhoto, Number(studentId)]);
 
       if (result.rows.length === 0) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -263,78 +258,6 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true }));
       return;
-    }
-
-    // ====================================================
-    // STUDENT STAYS ROUTES
-    // ====================================================
-
-    if (url.pathname.startsWith('/api/student-stays/')) {
-      const parts = url.pathname.split('/');
-      const studentId = Number(parts[3]);
-
-      if (isNaN(studentId)) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Invalid student ID' }));
-        return;
-      }
-
-      if (req.method === 'GET') {
-        const result = await pool.query('SELECT * FROM student_stays WHERE student_id = $1', [studentId]);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(result.rows[0] || null));
-        return;
-      }
-
-      if (req.method === 'PUT') {
-        const data = await parseBody(req);
-        const {
-          stay_start_date_time,
-          stay_end_date_time,
-          family_parents,
-          sons_count,
-          daughters_count,
-          brothers_count,
-          sisters_count,
-          stay_notes
-        } = data;
-
-        const startDate = stay_start_date_time && stay_start_date_time.trim() !== '' ? stay_start_date_time : null;
-        const endDate = stay_end_date_time && stay_end_date_time.trim() !== '' ? stay_end_date_time : null;
-
-        const upsertQuery = `
-          INSERT INTO student_stays (
-            student_id, stay_start_date_time, stay_end_date_time, family_parents, sons_count, daughters_count, brothers_count, sisters_count, stay_notes
-          )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-          ON CONFLICT (student_id) 
-          DO UPDATE SET           
-            stay_start_date_time = $2, 
-            stay_end_date_time = $3, 
-            family_parents = $4,
-            sons_count = $5,
-            daughters_count = $6,
-            brothers_count = $7,
-            sisters_count = $8,
-            stay_notes = $9;
-        `;
-        
-        await pool.query(upsertQuery, [
-          studentId,      
-          startDate, 
-          endDate,
-          family_parents || null,
-          Number(sons_count) || 0,
-          Number(daughters_count) || 0,
-          Number(brothers_count) || 0,
-          Number(sisters_count) || 0,
-          stay_notes || null
-        ]);
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, message: 'Stay details saved successfully' }));
-        return;
-      }
     }
 
     res.writeHead(404, { 'Content-Type': 'application/json' });
