@@ -27,7 +27,7 @@
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   padding: 24px;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
   margin-bottom: 30px;
 }
 
@@ -81,6 +81,71 @@
   color: #94a3b8;
 }
 
+/* Upload Boxes & Document Buttons */
+.upload-field-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+.doc-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #93c5fd;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.doc-upload-btn:hover {
+  background: #dbeafe;
+  border-color: #2563eb;
+}
+
+.upload-file-name {
+  font-size: 0.85rem;
+  color: #475569;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-view-link {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #2563eb;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.doc-view-link:hover {
+  color: #1d4ed8;
+}
+
+.table-docs-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.doc-missing-text {
+  color: #94a3b8;
+  font-size: 0.8rem;
+}
+
 .photo-preview-container {
   margin-top: 10px;
 }
@@ -130,8 +195,8 @@
   justify-content: space-between;
   align-items: center;
   margin-bottom: 15px;
-  flex-wrap: nowrap;
-  gap: 15px;
+  flex-wrap: wrap;
+  gap: 12px;
   width: 100%;
 }
 
@@ -145,46 +210,66 @@
 .directory-controls {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: nowrap;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .directory-search-input,
+.directory-filter-select,
 .directory-sort-select,
 .records-badge,
 .download-pdf-btn,
 .download-excel-btn {
-  height: 38px;
+  height: 36px;
   box-sizing: border-box;
   margin: 0;
   white-space: nowrap;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
 
 .directory-search-input {
-  width: 210px;
-  padding: 7px 12px;
+  width: 175px;
+  padding: 6px 10px;
   border-radius: 6px;
   border: 1px solid #cbd5e1;
   background: #fff;
+  color: #1e293b;
   outline: none;
 }
 
-.directory-sort-select {
-  width: 150px;
-  padding: 7px 12px;
+.directory-filter-select {
+  padding: 6px 10px;
   border-radius: 6px;
   border: 1px solid #cbd5e1;
   background: #fff;
+  color: #1e293b;
+  font-weight: 500;
   outline: none;
+  cursor: pointer;
+}
+
+.directory-sort-select {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #1e293b;
+  outline: none;
+  cursor: pointer;
+}
+
+.directory-search-input:focus,
+.directory-filter-select:focus,
+.directory-sort-select:focus {
+  border-color: #2563eb;
 }
 
 .records-badge {
   color: #64748b;
   background: #f1f5f9;
-  padding: 0 12px;
+  padding: 0 11px;
   border-radius: 20px;
-  font-weight: 500;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
 }
@@ -193,8 +278,8 @@
 .download-excel-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 14px;
+  gap: 5px;
+  padding: 0 12px;
   background-color: #10b981;
   color: #ffffff;
   border: none;
@@ -227,7 +312,6 @@
   font-size: 0.85rem;
 }
 
-/* Sober Table Headers */
 .data-table th {
   padding: 14px;
   background: #334155;

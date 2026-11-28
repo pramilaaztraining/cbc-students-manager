@@ -20,7 +20,7 @@ export default function Header({ activeScreen, setActiveScreen }) {
           onClick={() => setActiveScreen('creation')}
           className={`cbc-tab-btn ${activeScreen === 'creation' ? 'active' : ''}`}
         >
-          1. Student Details Creation------
+          1. Student Details Creation
         </button>
 
         <button 

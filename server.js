@@ -1,6 +1,9 @@
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const { Pool } = require('pg');
 const crypto = require('crypto');
+const multer = require('multer');
 
 const pool = new Pool({
   user: 'postgres',
@@ -9,6 +12,89 @@ const pool = new Pool({
   password: 'postgres',
   port: 5432,
 });
+
+const UPLOAD_ROOT = path.join(__dirname, 'uploads');
+const STUDENTS_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'students');
+fs.mkdirSync(STUDENTS_UPLOAD_DIR, { recursive: true });
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, STUDENTS_UPLOAD_DIR),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const base = path
+      .basename(file.originalname, ext)
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 40);
+    cb(null, `${Date.now()}-${base}${ext}`);
+  },
+});
+
+const allowedMimeTypes = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+
+const multerUpload = multer({
+  storage,
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (allowedMimeTypes.has(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Unsupported file type. Upload an image, PDF, or Word document.'));
+    }
+  },
+}).fields([
+  { name: 'photo', maxCount: 1 },
+  { name: 'aadhar_card', maxCount: 1 },
+  { name: 'education_document', maxCount: 1 },
+]);
+
+const runMulter = (req, res) =>
+  new Promise((resolve, reject) => {
+    multerUpload(req, res, (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
+
+const MIME_BY_EXT = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+
+const serveUploadedFile = (urlPathname, res) => {
+  const relativePath = decodeURIComponent(urlPathname.replace(/^\/uploads\/?/, ''));
+  const resolvedPath = path.resolve(UPLOAD_ROOT, relativePath);
+
+  if (!resolvedPath.startsWith(UPLOAD_ROOT + path.sep) && resolvedPath !== UPLOAD_ROOT) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Forbidden' }));
+    return true;
+  }
+
+  if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+    return false;
+  }
+
+  const ext = path.extname(resolvedPath).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME_BY_EXT[ext] || 'application/octet-stream',
+  });
+  fs.createReadStream(resolvedPath).pipe(res);
+  return true;
+};
 
 const hashPassword = (password) => {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -22,7 +108,6 @@ const verifyPassword = (password, storedHash) => {
   return hash === originalHash;
 };
 
-// Helper to get today's server local date in YYYY-MM-DD format
 const getTodayServerDate = () => {
   const now = new Date();
   const year = now.getFullYear();
@@ -31,7 +116,6 @@ const getTodayServerDate = () => {
   return `${year}-${month}-${day}`;
 };
 
-// Initialize database tables and seed initial quiz questions once on startup
 const initDatabase = async () => {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS roles (
@@ -63,6 +147,12 @@ const initDatabase = async () => {
     ALTER TABLE students ADD COLUMN IF NOT EXISTS title_prefix VARCHAR(50);
   `);
   await pool.query(`
+    ALTER TABLE students ADD COLUMN IF NOT EXISTS aadhar_card_url TEXT;
+  `);
+  await pool.query(`
+    ALTER TABLE students ADD COLUMN IF NOT EXISTS education_doc_url TEXT;
+  `);
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS student_stays (
         student_id INTEGER PRIMARY KEY,
         stay_start_date_time TIMESTAMP,
@@ -77,7 +167,6 @@ const initDatabase = async () => {
     );
   `);
 
-  // Exam Questions Table (supports 2, 3, or 4 options)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS exam_questions (
         id SERIAL PRIMARY KEY,
@@ -97,7 +186,6 @@ const initDatabase = async () => {
     CREATE INDEX IF NOT EXISTS idx_exam_questions_subject ON exam_questions (subject);
   `);
 
-  // Student Exam Submissions & Scores Table
   await pool.query(`
     CREATE TABLE IF NOT EXISTS exam_submissions (
         id SERIAL PRIMARY KEY,
@@ -118,7 +206,6 @@ const initDatabase = async () => {
     CREATE INDEX IF NOT EXISTS idx_exam_submissions_subject ON exam_submissions (subject);
   `);
 
-  // Remove any earlier duplicate attempts (keep earliest) and enforce 1 attempt per student per subject
   await pool.query(`
     DELETE FROM exam_submissions a
     USING exam_submissions b
@@ -131,7 +218,6 @@ const initDatabase = async () => {
     ON exam_submissions (TRIM(student_id), LOWER(TRIM(subject)));
   `);
 
-  // Batch-Scoped Exam Schedules Table
   await pool.query(`
     CREATE TABLE IF NOT EXISTS exam_schedules (
         id SERIAL PRIMARY KEY,
@@ -155,7 +241,6 @@ const initDatabase = async () => {
       ON exam_schedules (LOWER(TRIM(batch)), LOWER(TRIM(subject)), exam_date);
   `);
 
-  // Seed default questions only if exam_questions is currently empty
   const countRes = await pool.query(`SELECT COUNT(*)::int AS count FROM exam_questions`);
   if (countRes.rows[0].count === 0) {
     await pool.query(`
@@ -174,7 +259,6 @@ const initDatabase = async () => {
   }
 };
 
-// Resolve a student's batch from the students table by ID or email
 const getStudentBatch = async ({ studentId, email }) => {
   if (studentId && /^\d+$/.test(String(studentId).trim())) {
     const res = await pool.query(
@@ -197,7 +281,6 @@ const getStudentBatch = async ({ studentId, email }) => {
   return 'ALL';
 };
 
-// Check whether a subject is enabled for the student's batch on a specific date
 const isSubjectEnabledForBatchAndDate = async (batch, subject, dateStr) => {
   const normalizedBatch = (batch || 'ALL').trim();
   const res = await pool.query(
@@ -229,6 +312,12 @@ const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url, `http://${req.headers.host}`);
 
+  if (url.pathname.startsWith('/uploads/') && req.method === 'GET') {
+    if (serveUploadedFile(url.pathname, res)) {
+      return;
+    }
+  }
+
   if (url.pathname === '/' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
@@ -251,6 +340,22 @@ const server = http.createServer(async (req, res) => {
         }
       });
     });
+  };
+
+  const parseStudentPayload = async (req, res) => {
+    const contentType = (req.headers['content-type'] || '').toLowerCase();
+    if (contentType.includes('multipart/form-data')) {
+      await runMulter(req, res);
+      return {
+        data: req.body || {},
+        files: req.files || {},
+      };
+    }
+    const jsonData = await parseBody(req);
+    return {
+      data: jsonData,
+      files: {},
+    };
   };
 
   try {
@@ -371,7 +476,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const result = await pool.query(
-        `SELECT id, title_prefix, first_name, last_name, email, course, batch
+        `SELECT id, title_prefix, first_name, last_name, email, course, batch, aadhar_card_url, education_doc_url
          FROM students
          WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))
          ORDER BY id DESC
@@ -394,6 +499,8 @@ const server = http.createServer(async (req, res) => {
             email: s.email,
             course: s.course,
             batch: s.batch || 'ALL',
+            aadhar_card_url: s.aadhar_card_url || null,
+            education_doc_url: s.education_doc_url || null,
           })
         );
         return;
@@ -426,7 +533,8 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/students' && req.method === 'GET') {
       const query = `
-        SELECT id, title_prefix, first_name, last_name, district, phone, email, course, batch, interest, photo_url, created_at
+        SELECT id, title_prefix, first_name, last_name, district, phone, email, course, batch,
+               interest, photo_url, aadhar_card_url, education_doc_url, created_at
         FROM students ORDER BY id ASC;
       `;
       const result = await pool.query(query);
@@ -436,7 +544,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/students' && req.method === 'POST') {
-      const data = await parseBody(req);
+      const { data, files } = await parseStudentPayload(req, res);
       const {
         title_prefix,
         first_name,
@@ -449,15 +557,31 @@ const server = http.createServer(async (req, res) => {
         interest,
         photo_url,
         photoUrl,
+        aadhar_card_url,
+        education_doc_url,
       } = data;
+
       const finalTitlePrefix = title_prefix && title_prefix.trim() !== '' ? title_prefix : null;
-      const finalPhoto = photo_url || photoUrl || null;
+      const finalPhoto = files.photo?.[0]
+        ? `/uploads/students/${files.photo[0].filename}`
+        : photo_url || photoUrl || null;
+      const finalAadharUrl = files.aadhar_card?.[0]
+        ? `/uploads/students/${files.aadhar_card[0].filename}`
+        : aadhar_card_url || null;
+      const finalEducationDocUrl = files.education_document?.[0]
+        ? `/uploads/students/${files.education_document[0].filename}`
+        : education_doc_url || null;
+
       const interestJson = formatInterestForDb(interest);
 
       const query = `
-        INSERT INTO students (title_prefix, first_name, last_name, district, phone, email, course, batch, interest, photo_url)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
-        RETURNING id, title_prefix, first_name, last_name, district, phone, email, course, batch, interest, photo_url, created_at;
+        INSERT INTO students (
+          title_prefix, first_name, last_name, district, phone, email, course, batch,
+          interest, photo_url, aadhar_card_url, education_doc_url
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12)
+        RETURNING id, title_prefix, first_name, last_name, district, phone, email, course, batch,
+                  interest, photo_url, aadhar_card_url, education_doc_url, created_at;
       `;
       const result = await pool.query(query, [
         finalTitlePrefix,
@@ -470,6 +594,8 @@ const server = http.createServer(async (req, res) => {
         batch,
         interestJson,
         finalPhoto,
+        finalAadharUrl,
+        finalEducationDocUrl,
       ]);
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -479,7 +605,18 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname.startsWith('/api/students/') && req.method === 'PUT') {
       const studentId = url.pathname.split('/')[3];
-      const data = await parseBody(req);
+      const existingRes = await pool.query(
+        `SELECT photo_url, aadhar_card_url, education_doc_url FROM students WHERE id = $1`,
+        [Number(studentId)]
+      );
+      if (existingRes.rows.length === 0) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Student not found' }));
+        return;
+      }
+      const existing = existingRes.rows[0];
+
+      const { data, files } = await parseStudentPayload(req, res);
       const {
         title_prefix,
         first_name,
@@ -492,16 +629,39 @@ const server = http.createServer(async (req, res) => {
         interest,
         photo_url,
         photoUrl,
+        aadhar_card_url,
+        education_doc_url,
       } = data;
+
       const finalTitlePrefix = title_prefix && title_prefix.trim() !== '' ? title_prefix : null;
-      const finalPhoto = photo_url || photoUrl || null;
+      const finalPhoto = files.photo?.[0]
+        ? `/uploads/students/${files.photo[0].filename}`
+        : photo_url !== undefined
+          ? photo_url
+          : photoUrl !== undefined
+            ? photoUrl
+            : existing.photo_url;
+      const finalAadharUrl = files.aadhar_card?.[0]
+        ? `/uploads/students/${files.aadhar_card[0].filename}`
+        : aadhar_card_url !== undefined
+          ? aadhar_card_url
+          : existing.aadhar_card_url;
+      const finalEducationDocUrl = files.education_document?.[0]
+        ? `/uploads/students/${files.education_document[0].filename}`
+        : education_doc_url !== undefined
+          ? education_doc_url
+          : existing.education_doc_url;
+
       const interestJson = formatInterestForDb(interest);
 
       const query = `
         UPDATE students 
-        SET title_prefix = $1, first_name = $2, last_name = $3, district = $4, phone = $5, email = $6, course = $7, batch = $8, interest = $9::jsonb, photo_url = $10
-        WHERE id = $11
-        RETURNING id, title_prefix, first_name, last_name, district, phone, email, course, batch, interest, photo_url, created_at;
+        SET title_prefix = $1, first_name = $2, last_name = $3, district = $4, phone = $5,
+            email = $6, course = $7, batch = $8, interest = $9::jsonb, photo_url = $10,
+            aadhar_card_url = $11, education_doc_url = $12
+        WHERE id = $13
+        RETURNING id, title_prefix, first_name, last_name, district, phone, email, course, batch,
+                  interest, photo_url, aadhar_card_url, education_doc_url, created_at;
       `;
       const result = await pool.query(query, [
         finalTitlePrefix,
@@ -514,14 +674,10 @@ const server = http.createServer(async (req, res) => {
         batch,
         interestJson,
         finalPhoto,
+        finalAadharUrl,
+        finalEducationDocUrl,
         Number(studentId),
       ]);
-
-      if (result.rows.length === 0) {
-        res.writeHead(404, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Student not found' }));
-        return;
-      }
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(result.rows[0]));
@@ -818,7 +974,6 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // List exam submissions (optional filter by ?subject= or ?studentId=; returns all when unfiltered)
     if (url.pathname === '/api/exams/submissions' && req.method === 'GET') {
       const subject = url.searchParams.get('subject');
       const studentId = url.searchParams.get('studentId');

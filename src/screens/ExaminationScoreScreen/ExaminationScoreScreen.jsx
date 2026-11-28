@@ -70,6 +70,17 @@ function getStudentBatchLabel(student) {
   return b || 'Unassigned Batch';
 }
 
+function getStudentCourseLabel(record) {
+  const raw =
+    record?.course ||
+    record?.course_name ||
+    record?.program ||
+    record?.course_title ||
+    '';
+  const trimmed = String(raw).trim();
+  return trimmed || 'Not Assigned';
+}
+
 // Fisher-Yates shuffle so questions randomize on every page load / subject switch
 function shuffleArray(list) {
   const arr = [...list];
@@ -127,6 +138,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
   const [studentName, setStudentName] = useState('');
   const [studentId, setStudentId] = useState('');
   const [studentBatch, setStudentBatch] = useState('ALL');
+  const [studentCourse, setStudentCourse] = useState('');
   const [studentProfileWarning, setStudentProfileWarning] = useState('');
   const [examSubject, setExamSubject] = useState(EXAM_SUBJECT_OPTIONS[0]);
   const [examDate] = useState(todayLocalISO);
@@ -285,9 +297,11 @@ const ExaminationScoreScreen = ({ currentUser }) => {
           const fullName = getStudentFullName(matched);
           resolvedId = String(matched.id);
           resolvedBatch = (matched.batch && String(matched.batch).trim()) || 'ALL';
+          const resolvedCourse = getStudentCourseLabel(matched);
           setStudentName(fullName);
           setStudentId(resolvedId);
           setStudentBatch(resolvedBatch);
+          setStudentCourse(resolvedCourse);
           setStudentProfileWarning('');
         } else {
           try {
@@ -296,17 +310,26 @@ const ExaminationScoreScreen = ({ currentUser }) => {
             });
             resolvedId = String(byEmailRes.data.id);
             resolvedBatch = (byEmailRes.data.batch && String(byEmailRes.data.batch).trim()) || 'ALL';
+            const resolvedCourse = getStudentCourseLabel(byEmailRes.data);
             setStudentName(byEmailRes.data.full_name);
             setStudentId(resolvedId);
             setStudentBatch(resolvedBatch);
+            setStudentCourse(resolvedCourse);
             setStudentProfileWarning('');
           } catch (lookupErr) {
             const fallbackDisplayName =
               effectiveUser?.name || loggedEmail.split('@')[0].toUpperCase();
             const fallbackBatch =
               (effectiveUser?.batch && String(effectiveUser.batch).trim()) || 'ALL';
+            const fallbackCourse =
+              getStudentCourseLabel(effectiveUser) !== 'Not Assigned'
+                ? getStudentCourseLabel(effectiveUser)
+                : isExaminer
+                ? 'All Courses'
+                : 'Not Assigned';
             setStudentName(fallbackDisplayName);
             setStudentBatch(fallbackBatch);
+            setStudentCourse(fallbackCourse);
             if (!isExaminer) {
               setStudentProfileWarning(
                 `No student record in database matched your login email (${loggedEmail}). Please ensure your student profile is created in Section 1.`
@@ -320,6 +343,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
         setStudentName(effectiveUser.name || '');
         setStudentId(resolvedId);
         setStudentBatch(resolvedBatch);
+        setStudentCourse(getStudentCourseLabel(effectiveUser));
       }
 
       if (resolvedId) {
@@ -573,11 +597,13 @@ const ExaminationScoreScreen = ({ currentUser }) => {
       const fullName = `${student.first_name || ''} ${student.last_name || ''}`.toLowerCase();
       const place = (student.district || student.place || '').toLowerCase();
       const batchLower = batchLabel.toLowerCase();
+      const courseLower = getStudentCourseLabel(student).toLowerCase();
       const query = searchTerm.toLowerCase();
       return (
         fullName.includes(query) ||
         place.includes(query) ||
         batchLower.includes(query) ||
+        courseLower.includes(query) ||
         String(student.id).includes(query)
       );
     });
@@ -598,10 +624,20 @@ const ExaminationScoreScreen = ({ currentUser }) => {
       .sort(([batchA], [batchB]) =>
         batchA.localeCompare(batchB, undefined, { numeric: true, sensitivity: 'base' })
       )
-      .map(([batchName, batchStudents]) => ({
-        batchName,
-        students: batchStudents
-      }));
+      .map(([batchName, batchStudents]) => {
+        const distinctCourses = Array.from(
+          new Set(
+            batchStudents
+              .map((s) => getStudentCourseLabel(s))
+              .filter((c) => c && c !== 'Not Assigned')
+          )
+        );
+        return {
+          batchName,
+          courseSummary: distinctCourses.join(', '),
+          students: batchStudents
+        };
+      });
   }, [filteredStudents]);
 
   const answeredCount = Object.keys(answers).length;
@@ -630,6 +666,10 @@ const ExaminationScoreScreen = ({ currentUser }) => {
               <span className="logged-user-batch-divider">|</span>
               <span>
                 🏷️ Batch No: <strong>{studentBatch || 'ALL'}</strong>
+              </span>
+              <span className="logged-user-batch-divider">|</span>
+              <span>
+                🎓 Course: <strong>{studentCourse || 'Not Assigned'}</strong>
               </span>
             </div>
           )}
@@ -788,6 +828,19 @@ const ExaminationScoreScreen = ({ currentUser }) => {
               </div>
 
               <div className="exam-field">
+                <label htmlFor="exam-student-course">Course * (Auto-filled)</label>
+                <input
+                  id="exam-student-course"
+                  type="text"
+                  value={studentCourse || 'Not Assigned'}
+                  placeholder="Auto Course"
+                  readOnly
+                  disabled
+                  className="exam-input-locked"
+                />
+              </div>
+
+              <div className="exam-field">
                 <label htmlFor="exam-subject">Exam Subject *</label>
                 <select
                   id="exam-subject"
@@ -842,7 +895,8 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                 <p className="exam-result-detail">
                   <strong>Student Name:</strong> {examResult.studentName} &nbsp;|&nbsp;{' '}
                   <strong>Student ID:</strong> {examResult.studentId} &nbsp;|&nbsp;{' '}
-                  <strong>Batch No:</strong> {studentBatch}
+                  <strong>Batch No:</strong> {studentBatch} &nbsp;|&nbsp;{' '}
+                  <strong>Course:</strong> {studentCourse || 'Not Assigned'}
                 </p>
                 <p className="exam-result-detail">
                   <strong>Subject:</strong> {examResult.subject} &nbsp;|&nbsp;{' '}
@@ -879,7 +933,8 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                 <p className="exam-result-detail">
                   <strong>Student Name:</strong> {studentName} &nbsp;|&nbsp;{' '}
                   <strong>Student ID:</strong> {studentId} &nbsp;|&nbsp;{' '}
-                  <strong>Batch No:</strong> {studentBatch}
+                  <strong>Batch No:</strong> {studentBatch} &nbsp;|&nbsp;{' '}
+                  <strong>Course:</strong> {studentCourse || 'Not Assigned'}
                 </p>
                 <p className="exam-result-detail">
                   <strong>Attempted Date:</strong>{' '}
@@ -1034,7 +1089,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
 
               <input
                 type="text"
-                placeholder="Search by name, district, batch, ID..."
+                placeholder="Search by name, district, batch, course, ID..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="grid-search-input"
@@ -1058,7 +1113,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                         Sno
                       </th>
                       <th className="yellow-header" style={{ width: '190px' }}>
-                        Name / District
+                        Name / District / Course
                       </th>
                       {subjectsList.map((sub) => (
                         <th key={sub.id} className="yellow-header subject-th">
@@ -1074,7 +1129,10 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                           <tr className="batch-group-header-row">
                             <td colSpan={subjectsList.length + 2}>
                               <div className="batch-group-header-inner">
-                                <span>📚 {group.batchName}</span>
+                                <span>
+                                  📚 {group.batchName}
+                                  {group.courseSummary ? ` · 🎓 ${group.courseSummary}` : ''}
+                                </span>
                                 <span className="batch-group-count">
                                   {group.students.length}{' '}
                                   {group.students.length === 1 ? 'Student' : 'Students'}
@@ -1094,6 +1152,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                               student.last_name || ''
                             }`.toUpperCase();
                             const placeName = student.district || student.place || 'NELLORE';
+                            const courseName = getStudentCourseLabel(student);
 
                             return (
                               <tr key={student.id}>
@@ -1101,7 +1160,21 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                                   {index + 1}
                                 </td>
                                 <td style={{ fontWeight: '600' }}>
-                                  {displayName} ({placeName})
+                                  <div>
+                                    {displayName} ({placeName})
+                                  </div>
+                                  {courseName !== 'Not Assigned' && (
+                                    <div
+                                      style={{
+                                        fontSize: '0.72rem',
+                                        color: '#1e40af',
+                                        fontWeight: '600',
+                                        marginTop: '2px'
+                                      }}
+                                    >
+                                      🎓 {courseName}
+                                    </div>
+                                  )}
                                 </td>
                                 {subjectsList.map((sub) => {
                                   const normSubj = normalizeSubjectKey(sub.label);

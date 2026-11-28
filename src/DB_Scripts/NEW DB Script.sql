@@ -9,18 +9,28 @@
 -- 1. DROP EXISTING TABLES (If resetting in correct dependency order)
 -- -------------------------------------------------------------------------
 DROP TABLE IF EXISTS topical_division_items CASCADE;
-DROP TABLE IF EXISTS topical_divisions CASCADE;
-DROP TABLE IF EXISTS nt_books CASCADE;
-DROP TABLE IF EXISTS nt_divisions CASCADE;
-DROP TABLE IF EXISTS ot_books CASCADE;
-DROP TABLE IF EXISTS ot_divisions CASCADE;
-DROP TABLE IF EXISTS student_stays CASCADE;
-DROP TABLE IF EXISTS student_evaluations CASCADE;
-DROP TABLE IF EXISTS professor_subjects CASCADE;
-DROP TABLE IF EXISTS subjects CASCADE;
-DROP TABLE IF EXISTS professors CASCADE;
-DROP TABLE IF EXISTS students CASCADE;
 
+DROP TABLE IF EXISTS topical_divisions CASCADE;
+
+DROP TABLE IF EXISTS nt_books CASCADE;
+
+DROP TABLE IF EXISTS nt_divisions CASCADE;
+
+DROP TABLE IF EXISTS ot_books CASCADE;
+
+DROP TABLE IF EXISTS ot_divisions CASCADE;
+
+DROP TABLE IF EXISTS student_stays CASCADE;
+
+DROP TABLE IF EXISTS student_evaluations CASCADE;
+
+DROP TABLE IF EXISTS professor_subjects CASCADE;
+
+DROP TABLE IF EXISTS subjects CASCADE;
+
+DROP TABLE IF EXISTS professors CASCADE;
+
+DROP TABLE IF EXISTS students CASCADE;
 
 -- -------------------------------------------------------------------------
 -- 2. CREATE TABLES WITH CASCADING DELETES
@@ -44,30 +54,30 @@ CREATE TABLE students (
 CREATE TABLE professors (
     professor_id SERIAL PRIMARY KEY,
     lecturer_key VARCHAR(50) UNIQUE NOT NULL, -- e.g., 'stephen', 'rajshekar', 'sampath'
-    lecturer_name VARCHAR(100) NOT NULL       -- e.g., 'Prof Stephen Suresh Babu'
+    lecturer_name VARCHAR(100) NOT NULL -- e.g., 'Prof Stephen Suresh Babu'
 );
 
 -- Standalone Subjects Table
 CREATE TABLE subjects (
     subject_id SERIAL PRIMARY KEY,
-    subject_key VARCHAR(50) UNIQUE NOT NULL,  -- e.g., 'synoptic', 'law', 'loc'
-    subject_label VARCHAR(150) NOT NULL       -- e.g., 'Synoptic Gospels'
+    subject_key VARCHAR(50) UNIQUE NOT NULL, -- e.g., 'synoptic', 'law', 'loc'
+    subject_label VARCHAR(150) NOT NULL -- e.g., 'Synoptic Gospels'
 );
 
 -- Junction Table: Professors to Subjects (Cascades if professor or subject is deleted)
 CREATE TABLE professor_subjects (
     id SERIAL PRIMARY KEY,
-    professor_id INT REFERENCES professors(professor_id) ON DELETE CASCADE,
-    subject_id INT REFERENCES subjects(subject_id) ON DELETE CASCADE,
+    professor_id INT REFERENCES professors (professor_id) ON DELETE CASCADE,
+    subject_id INT REFERENCES subjects (subject_id) ON DELETE CASCADE,
     CONSTRAINT unique_prof_subject UNIQUE (professor_id, subject_id)
 );
 
 -- Student Academic Evaluations Table (Cascades if student, professor, or subject is deleted)
 CREATE TABLE student_evaluations (
     id SERIAL PRIMARY KEY,
-    student_id INT REFERENCES students(id) ON DELETE CASCADE,
-    professor_id INT REFERENCES professors(professor_id) ON DELETE CASCADE,
-    subject_id INT REFERENCES subjects(subject_id) ON DELETE CASCADE,
+    student_id INT REFERENCES students (id) ON DELETE CASCADE,
+    professor_id INT REFERENCES professors (professor_id) ON DELETE CASCADE,
+    subject_id INT REFERENCES subjects (subject_id) ON DELETE CASCADE,
     exam BOOLEAN DEFAULT FALSE,
     notes BOOLEAN DEFAULT FALSE,
     classes BOOLEAN DEFAULT FALSE,
@@ -79,7 +89,7 @@ CREATE TABLE student_evaluations (
 -- store the new Practical (Student Academic Evaluations)- Morning Devotion data (preaching, hosting, singing, and attendance_score).
 CREATE TABLE IF NOT EXISTS student_devotions (
     id SERIAL PRIMARY KEY,
-    student_id INTEGER UNIQUE REFERENCES students(id) ON DELETE CASCADE,
+    student_id INTEGER UNIQUE REFERENCES students (id) ON DELETE CASCADE,
     preaching BOOLEAN DEFAULT FALSE,
     hosting BOOLEAN DEFAULT FALSE,
     singing BOOLEAN DEFAULT FALSE,
@@ -90,9 +100,9 @@ CREATE TABLE IF NOT EXISTS student_devotions (
 -- Student Stays & Accommodation Table (Cascades if student is deleted)
 CREATE TABLE student_stays (
     id SERIAL PRIMARY KEY,
-    student_id INT UNIQUE NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-  --  accommodation VARCHAR(255),
-  --  post_grad_stay VARCHAR(255),
+    student_id INT UNIQUE NOT NULL REFERENCES students (id) ON DELETE CASCADE,
+    --  accommodation VARCHAR(255),
+    --  post_grad_stay VARCHAR(255),
     stay_start_date_time TIMESTAMP,
     stay_end_date_time TIMESTAMP,
     family_parents VARCHAR(100),
@@ -105,162 +115,523 @@ CREATE TABLE student_stays (
 -- Old Testament Canon Tables
 CREATE TABLE ot_divisions (
     division_id SERIAL PRIMARY KEY,
-    testament VARCHAR(50) NOT NULL, 
-    division_name VARCHAR(100) NOT NULL, 
+    testament VARCHAR(50) NOT NULL,
+    division_name VARCHAR(100) NOT NULL,
     division_code VARCHAR(50),
-    sort_order INT NOT NULL 
+    sort_order INT NOT NULL
 );
 
 CREATE TABLE ot_books (
     book_id SERIAL PRIMARY KEY,
-    division_id INT REFERENCES ot_divisions(division_id) ON DELETE CASCADE,
+    division_id INT REFERENCES ot_divisions (division_id) ON DELETE CASCADE,
     book_name VARCHAR(100) NOT NULL,
     chapter_count INT,
-    traditional_order INT NOT NULL 
+    traditional_order INT NOT NULL
 );
 
 -- New Testament Canon Tables
 CREATE TABLE nt_divisions (
     division_id SERIAL PRIMARY KEY,
-    testament VARCHAR(50) NOT NULL, 
-    division_name VARCHAR(100) NOT NULL, 
-    division_code VARCHAR(50) NOT NULL, 
-    sort_order INT NOT NULL 
+    testament VARCHAR(50) NOT NULL,
+    division_name VARCHAR(100) NOT NULL,
+    division_code VARCHAR(50) NOT NULL,
+    sort_order INT NOT NULL
 );
 
 CREATE TABLE nt_books (
     book_id SERIAL PRIMARY KEY,
-    division_id INT REFERENCES nt_divisions(division_id) ON DELETE CASCADE,
+    division_id INT REFERENCES nt_divisions (division_id) ON DELETE CASCADE,
     book_name VARCHAR(100) NOT NULL,
     chapter_count INT,
-    traditional_order INT NOT NULL 
+    traditional_order INT NOT NULL
 );
 
 -- Topical / Thematic Divisions (Life of Christ & Evangelism)
 CREATE TABLE topical_divisions (
     division_id SERIAL PRIMARY KEY,
-    subject_name VARCHAR(100) NOT NULL, 
-    division_code VARCHAR(50) NOT NULL UNIQUE, 
+    subject_name VARCHAR(100) NOT NULL,
+    division_code VARCHAR(50) NOT NULL UNIQUE,
     sort_order INT NOT NULL
 );
 
 CREATE TABLE topical_division_items (
     item_id SERIAL PRIMARY KEY,
-    division_id INT REFERENCES topical_divisions(division_id) ON DELETE CASCADE,
-    title VARCHAR(150) NOT NULL, 
-    reference_details VARCHAR(100), 
+    division_id INT REFERENCES topical_divisions (division_id) ON DELETE CASCADE,
+    title VARCHAR(150) NOT NULL,
+    reference_details VARCHAR(100),
     display_order INT NOT NULL
 );
-
 
 -- -------------------------------------------------------------------------
 -- 3. SEED INITIAL DATA
 -- -------------------------------------------------------------------------
 
 -- Seed Professors
-INSERT INTO professors (lecturer_key, lecturer_name) VALUES
-('stephen', 'Prof Stephen Suresh Babu'),
-('rajshekar', 'Prof Rajshekar Sir'),
-('sampath', 'Prof Sampath Kumar')
-ON CONFLICT (lecturer_key) DO NOTHING;
+INSERT INTO
+    professors (lecturer_key, lecturer_name)
+VALUES (
+        'stephen',
+        'Prof Stephen Suresh Babu'
+    ),
+    (
+        'rajshekar',
+        'Prof Rajshekar Sir'
+    ),
+    (
+        'sampath',
+        'Prof Sampath Kumar'
+    ) ON CONFLICT (lecturer_key) DO NOTHING;
 
 -- Seed Global Subjects
-INSERT INTO subjects (subject_key, subject_label) VALUES
-('synoptic', 'Synoptic Gospels'),
-('actsEpistles', 'Acts & Epistles'),
-('homiletics', 'Homiletics'),
-('law', 'Law'),
-('history', 'History'),
-('poetic', 'Poetic & Wisdom'),
-('prophetic', 'Prophetic'),
-('loc', 'Life of Christ'),
-('locChronological', 'Life of Christ - Chronological Study'),
-('evangelism', 'Evangelism & Missions')
-ON CONFLICT (subject_key) DO NOTHING;
+INSERT INTO
+    subjects (subject_key, subject_label)
+VALUES (
+        'synoptic',
+        'Synoptic Gospels'
+    ),
+    (
+        'actsEpistles',
+        'Acts & Epistles'
+    ),
+    ('homiletics', 'Homiletics'),
+    ('law', 'Law'),
+    ('history', 'History'),
+    ('poetic', 'Poetic & Wisdom'),
+    ('prophetic', 'Prophetic'),
+    ('loc', 'Life of Christ'),
+    (
+        'locChronological',
+        'Life of Christ - Chronological Study'
+    ),
+    (
+        'evangelism',
+        'Evangelism & Missions'
+    ) ON CONFLICT (subject_key) DO NOTHING;
 
 -- Map Professors to Subjects
-INSERT INTO professor_subjects (professor_id, subject_id) VALUES
-((SELECT professor_id FROM professors WHERE lecturer_key = 'stephen'), (SELECT subject_id FROM subjects WHERE subject_key = 'synoptic')),
-((SELECT professor_id FROM professors WHERE lecturer_key = 'stephen'), (SELECT subject_id FROM subjects WHERE subject_key = 'actsEpistles')),
-((SELECT professor_id FROM professors WHERE lecturer_key = 'stephen'), (SELECT subject_id FROM subjects WHERE subject_key = 'homiletics')),
-((SELECT professor_id FROM professors WHERE lecturer_key = 'rajshekar'), (SELECT subject_id FROM subjects WHERE subject_key = 'law')),
-((SELECT professor_id FROM professors WHERE lecturer_key = 'rajshekar'), (SELECT subject_id FROM subjects WHERE subject_key = 'history')),
-((SELECT professor_id FROM professors WHERE lecturer_key = 'rajshekar'), (SELECT subject_id FROM subjects WHERE subject_key = 'poetic')),
-((SELECT professor_id FROM professors WHERE lecturer_key = 'rajshekar'), (SELECT subject_id FROM subjects WHERE subject_key = 'prophetic')),
-((SELECT professor_id FROM professors WHERE lecturer_key = 'sampath'), (SELECT subject_id FROM subjects WHERE subject_key = 'loc')),
-((SELECT professor_id FROM professors WHERE lecturer_key = 'sampath'), (SELECT subject_id FROM subjects WHERE subject_key = 'locChronological')),
-((SELECT professor_id FROM professors WHERE lecturer_key = 'sampath'), (SELECT subject_id FROM subjects WHERE subject_key = 'evangelism'))
-ON CONFLICT DO NOTHING;
+INSERT INTO
+    professor_subjects (professor_id, subject_id)
+VALUES (
+        (
+            SELECT professor_id
+            FROM professors
+            WHERE
+                lecturer_key = 'stephen'
+        ),
+        (
+            SELECT subject_id
+            FROM subjects
+            WHERE
+                subject_key = 'synoptic'
+        )
+    ),
+    (
+        (
+            SELECT professor_id
+            FROM professors
+            WHERE
+                lecturer_key = 'stephen'
+        ),
+        (
+            SELECT subject_id
+            FROM subjects
+            WHERE
+                subject_key = 'actsEpistles'
+        )
+    ),
+    (
+        (
+            SELECT professor_id
+            FROM professors
+            WHERE
+                lecturer_key = 'stephen'
+        ),
+        (
+            SELECT subject_id
+            FROM subjects
+            WHERE
+                subject_key = 'homiletics'
+        )
+    ),
+    (
+        (
+            SELECT professor_id
+            FROM professors
+            WHERE
+                lecturer_key = 'rajshekar'
+        ),
+        (
+            SELECT subject_id
+            FROM subjects
+            WHERE
+                subject_key = 'law'
+        )
+    ),
+    (
+        (
+            SELECT professor_id
+            FROM professors
+            WHERE
+                lecturer_key = 'rajshekar'
+        ),
+        (
+            SELECT subject_id
+            FROM subjects
+            WHERE
+                subject_key = 'history'
+        )
+    ),
+    (
+        (
+            SELECT professor_id
+            FROM professors
+            WHERE
+                lecturer_key = 'rajshekar'
+        ),
+        (
+            SELECT subject_id
+            FROM subjects
+            WHERE
+                subject_key = 'poetic'
+        )
+    ),
+    (
+        (
+            SELECT professor_id
+            FROM professors
+            WHERE
+                lecturer_key = 'rajshekar'
+        ),
+        (
+            SELECT subject_id
+            FROM subjects
+            WHERE
+                subject_key = 'prophetic'
+        )
+    ),
+    (
+        (
+            SELECT professor_id
+            FROM professors
+            WHERE
+                lecturer_key = 'sampath'
+        ),
+        (
+            SELECT subject_id
+            FROM subjects
+            WHERE
+                subject_key = 'loc'
+        )
+    ),
+    (
+        (
+            SELECT professor_id
+            FROM professors
+            WHERE
+                lecturer_key = 'sampath'
+        ),
+        (
+            SELECT subject_id
+            FROM subjects
+            WHERE
+                subject_key = 'locChronological'
+        )
+    ),
+    (
+        (
+            SELECT professor_id
+            FROM professors
+            WHERE
+                lecturer_key = 'sampath'
+        ),
+        (
+            SELECT subject_id
+            FROM subjects
+            WHERE
+                subject_key = 'evangelism'
+        )
+    ) ON CONFLICT DO NOTHING;
 
 -- Seed Old Testament Divisions
-INSERT INTO ot_divisions (division_id, testament, division_name, division_code, sort_order) VALUES
-(1, 'Old Testament', 'The Pentateuch (The Law)', 'pentateuch', 1),
-(2, 'Old Testament', 'Historical Books', 'history', 2),
-(3, 'Old Testament', 'Poetry and Wisdom Literature', 'wisdom', 3),
-(4, 'Old Testament', 'Major Prophets', 'major_prophets', 4),
-(5, 'Old Testament', 'Minor Prophets', 'minor_prophets', 5)
-ON CONFLICT DO NOTHING;
+INSERT INTO
+    ot_divisions (
+        division_id,
+        testament,
+        division_name,
+        division_code,
+        sort_order
+    )
+VALUES (
+        1,
+        'Old Testament',
+        'The Pentateuch (The Law)',
+        'pentateuch',
+        1
+    ),
+    (
+        2,
+        'Old Testament',
+        'Historical Books',
+        'history',
+        2
+    ),
+    (
+        3,
+        'Old Testament',
+        'Poetry and Wisdom Literature',
+        'wisdom',
+        3
+    ),
+    (
+        4,
+        'Old Testament',
+        'Major Prophets',
+        'major_prophets',
+        4
+    ),
+    (
+        5,
+        'Old Testament',
+        'Minor Prophets',
+        'minor_prophets',
+        5
+    ) ON CONFLICT DO NOTHING;
 
 -- Seed Old Testament Books
-INSERT INTO ot_books (division_id, book_name, chapter_count, traditional_order) VALUES
-(1, 'Genesis', 50, 1), (1, 'Exodus', 40, 2), (1, 'Leviticus', 27, 3), (1, 'Numbers', 36, 4), (1, 'Deuteronomy', 34, 5),
-(2, 'Joshua', 24, 6), (2, 'Judges', 21, 7), (2, 'Ruth', 4, 8), (2, '1 Samuel', 31, 9), (2, '2 Samuel', 24, 10),
-(2, '1 Kings', 22, 11), (2, '2 Kings', 25, 12), (2, '1 Chronicles', 29, 13), (2, '2 Chronicles', 36, 14), (2, 'Ezra', 10, 15),
-(2, 'Nehemiah', 13, 16), (2, 'Esther', 10, 17),
-(3, 'Job', 42, 18), (3, 'Psalms', 150, 19), (3, 'Proverbs', 31, 20), (3, 'Ecclesiastes', 12, 21), (3, 'Song of Solomon', 8, 22),
-(4, 'Isaiah', 66, 23), (4, 'Jeremiah', 52, 24), (4, 'Lamentations', 5, 25), (4, 'Ezekiel', 48, 26), (4, 'Daniel', 12, 27),
-(5, 'Hosea', 14, 28), (5, 'Joel', 3, 29), (5, 'Amos', 9, 30), (5, 'Obadiah', 1, 31), (5, 'Jonah', 4, 32),
-(5, 'Micah', 7, 33), (5, 'Nahum', 3, 34), (5, 'Habakkuk', 3, 35), (5, 'Zephaniah', 3, 36), (5, 'Haggai', 2, 37),
-(5, 'Zechariah', 14, 38), (5, 'Malachi', 4, 39)
-ON CONFLICT DO NOTHING;
+INSERT INTO
+    ot_books (
+        division_id,
+        book_name,
+        chapter_count,
+        traditional_order
+    )
+VALUES (1, 'Genesis', 50, 1),
+    (1, 'Exodus', 40, 2),
+    (1, 'Leviticus', 27, 3),
+    (1, 'Numbers', 36, 4),
+    (1, 'Deuteronomy', 34, 5),
+    (2, 'Joshua', 24, 6),
+    (2, 'Judges', 21, 7),
+    (2, 'Ruth', 4, 8),
+    (2, '1 Samuel', 31, 9),
+    (2, '2 Samuel', 24, 10),
+    (2, '1 Kings', 22, 11),
+    (2, '2 Kings', 25, 12),
+    (2, '1 Chronicles', 29, 13),
+    (2, '2 Chronicles', 36, 14),
+    (2, 'Ezra', 10, 15),
+    (2, 'Nehemiah', 13, 16),
+    (2, 'Esther', 10, 17),
+    (3, 'Job', 42, 18),
+    (3, 'Psalms', 150, 19),
+    (3, 'Proverbs', 31, 20),
+    (3, 'Ecclesiastes', 12, 21),
+    (3, 'Song of Solomon', 8, 22),
+    (4, 'Isaiah', 66, 23),
+    (4, 'Jeremiah', 52, 24),
+    (4, 'Lamentations', 5, 25),
+    (4, 'Ezekiel', 48, 26),
+    (4, 'Daniel', 12, 27),
+    (5, 'Hosea', 14, 28),
+    (5, 'Joel', 3, 29),
+    (5, 'Amos', 9, 30),
+    (5, 'Obadiah', 1, 31),
+    (5, 'Jonah', 4, 32),
+    (5, 'Micah', 7, 33),
+    (5, 'Nahum', 3, 34),
+    (5, 'Habakkuk', 3, 35),
+    (5, 'Zephaniah', 3, 36),
+    (5, 'Haggai', 2, 37),
+    (5, 'Zechariah', 14, 38),
+    (5, 'Malachi', 4, 39) ON CONFLICT DO NOTHING;
 
 -- Seed New Testament Divisions
-INSERT INTO nt_divisions (division_id, testament, division_name, division_code, sort_order) VALUES
-(1, 'New Testament', 'Gospels', 'gospels', 1),
-(2, 'New Testament', 'Church History', 'acts', 2),
-(3, 'New Testament', 'Pauline Epistles', 'pauline', 3),
-(4, 'New Testament', 'General Epistles', 'general', 4),
-(5, 'New Testament', 'Prophetic', 'prophetic', 5)
-ON CONFLICT DO NOTHING;
+INSERT INTO
+    nt_divisions (
+        division_id,
+        testament,
+        division_name,
+        division_code,
+        sort_order
+    )
+VALUES (
+        1,
+        'New Testament',
+        'Gospels',
+        'gospels',
+        1
+    ),
+    (
+        2,
+        'New Testament',
+        'Church History',
+        'acts',
+        2
+    ),
+    (
+        3,
+        'New Testament',
+        'Pauline Epistles',
+        'pauline',
+        3
+    ),
+    (
+        4,
+        'New Testament',
+        'General Epistles',
+        'general',
+        4
+    ),
+    (
+        5,
+        'New Testament',
+        'Prophetic',
+        'prophetic',
+        5
+    ) ON CONFLICT DO NOTHING;
 
 -- Seed New Testament Books
-INSERT INTO nt_books (division_id, book_name, chapter_count, traditional_order) VALUES
-(1, 'Matthew', 28, 1), (1, 'Mark', 16, 2), (1, 'Luke', 24, 3), (1, 'John', 21, 4),
-(2, 'Acts', 28, 5),
-(3, 'Romans', 16, 6), (3, '1 Corinthians', 16, 7), (3, '2 Corinthians', 13, 8), (3, 'Galatians', 6, 9), (3, 'Ephesians', 6, 10),
-(3, 'Philippians', 4, 11), (3, 'Colossians', 4, 12), (3, '1 Thessalonians', 5, 13), (3, '2 Thessalonians', 3, 14), (3, '1 Timothy', 6, 15),
-(3, '2 Timothy', 4, 16), (3, 'Titus', 3, 17), (3, 'Philemon', 1, 18),
-(4, 'Hebrews', 13, 19), (4, 'James', 5, 20), (4, '1 Peter', 5, 21), (4, '2 Peter', 3, 22), (4, '1 John', 5, 23),
-(4, '2 John', 1, 24), (4, '3 John', 1, 25), (4, 'Jude', 1, 26),
-(5, 'Revelation', 22, 27)
-ON CONFLICT DO NOTHING;
+INSERT INTO
+    nt_books (
+        division_id,
+        book_name,
+        chapter_count,
+        traditional_order
+    )
+VALUES (1, 'Matthew', 28, 1),
+    (1, 'Mark', 16, 2),
+    (1, 'Luke', 24, 3),
+    (1, 'John', 21, 4),
+    (2, 'Acts', 28, 5),
+    (3, 'Romans', 16, 6),
+    (3, '1 Corinthians', 16, 7),
+    (3, '2 Corinthians', 13, 8),
+    (3, 'Galatians', 6, 9),
+    (3, 'Ephesians', 6, 10),
+    (3, 'Philippians', 4, 11),
+    (3, 'Colossians', 4, 12),
+    (3, '1 Thessalonians', 5, 13),
+    (3, '2 Thessalonians', 3, 14),
+    (3, '1 Timothy', 6, 15),
+    (3, '2 Timothy', 4, 16),
+    (3, 'Titus', 3, 17),
+    (3, 'Philemon', 1, 18),
+    (4, 'Hebrews', 13, 19),
+    (4, 'James', 5, 20),
+    (4, '1 Peter', 5, 21),
+    (4, '2 Peter', 3, 22),
+    (4, '1 John', 5, 23),
+    (4, '2 John', 1, 24),
+    (4, '3 John', 1, 25),
+    (4, 'Jude', 1, 26),
+    (5, 'Revelation', 22, 27) ON CONFLICT DO NOTHING;
 
 -- Seed Topical Divisions
-INSERT INTO topical_divisions (division_id, subject_name, division_code, sort_order) VALUES
-(1, 'Life of Christ', 'loc', 1),
-(2, 'Life of Christ - Chronological', 'locChronological', 2),
-(3, 'Evangelism & Missions', 'evangelism', 3)
-ON CONFLICT (division_code) DO NOTHING;
+INSERT INTO
+    topical_divisions (
+        division_id,
+        subject_name,
+        division_code,
+        sort_order
+    )
+VALUES (1, 'Life of Christ', 'loc', 1),
+    (
+        2,
+        'Life of Christ - Chronological',
+        'locChronological',
+        2
+    ),
+    (
+        3,
+        'Evangelism & Missions',
+        'evangelism',
+        3
+    ) ON CONFLICT (division_code) DO NOTHING;
 
 -- Seed Topical Division Items
-INSERT INTO topical_division_items (division_id, title, reference_details, display_order) VALUES
-(1, 'The Eternal Word & Incarnation', 'John 1; Matthew 1; Luke 1', 1),
-(1, 'Ministry in Galilee', 'Matthew 4-18; Mark 1-9', 2),
-(1, 'Passion Week, Crucifixion & Resurrection', 'Matthew 21-28; John 12-21', 3),
-(2, 'Phase 1: Pre-existence, Birth & Childhood', 'Luke 1-2; Matthew 1-2', 1),
-(2, 'Phase 2: Baptism, Temptation & Early Judean Ministry', 'John 1-4; Matthew 3-4', 2),
-(2, 'Phase 3: The Great Galilean Ministry', 'Matthew 5-13; Mark 2-6', 3),
-(2, 'Phase 4: Later Judean & Perean Ministry', 'Luke 10-19; John 7-11', 4),
-(2, 'Phase 5: Passion Week, Resurrection & Ascension', 'Matthew 21-28; Acts 1', 5),
-(3, 'The Great Commission Mandate', 'Matthew 28:18-20; Acts 1:8', 1),
-(3, 'Early Jerusalem Church & Witness', 'Acts 1-7', 2),
-(3, 'Pauline Missionary Journeys', 'Acts 13-28', 3),
-(3, 'Theological Foundations for Witness', 'Romans 10; 2 Corinthians 5', 4)
-ON CONFLICT DO NOTHING;
+INSERT INTO
+    topical_division_items (
+        division_id,
+        title,
+        reference_details,
+        display_order
+    )
+VALUES (
+        1,
+        'The Eternal Word & Incarnation',
+        'John 1; Matthew 1; Luke 1',
+        1
+    ),
+    (
+        1,
+        'Ministry in Galilee',
+        'Matthew 4-18; Mark 1-9',
+        2
+    ),
+    (
+        1,
+        'Passion Week, Crucifixion & Resurrection',
+        'Matthew 21-28; John 12-21',
+        3
+    ),
+    (
+        2,
+        'Phase 1: Pre-existence, Birth & Childhood',
+        'Luke 1-2; Matthew 1-2',
+        1
+    ),
+    (
+        2,
+        'Phase 2: Baptism, Temptation & Early Judean Ministry',
+        'John 1-4; Matthew 3-4',
+        2
+    ),
+    (
+        2,
+        'Phase 3: The Great Galilean Ministry',
+        'Matthew 5-13; Mark 2-6',
+        3
+    ),
+    (
+        2,
+        'Phase 4: Later Judean & Perean Ministry',
+        'Luke 10-19; John 7-11',
+        4
+    ),
+    (
+        2,
+        'Phase 5: Passion Week, Resurrection & Ascension',
+        'Matthew 21-28; Acts 1',
+        5
+    ),
+    (
+        3,
+        'The Great Commission Mandate',
+        'Matthew 28:18-20; Acts 1:8',
+        1
+    ),
+    (
+        3,
+        'Early Jerusalem Church & Witness',
+        'Acts 1-7',
+        2
+    ),
+    (
+        3,
+        'Pauline Missionary Journeys',
+        'Acts 13-28',
+        3
+    ),
+    (
+        3,
+        'Theological Foundations for Witness',
+        'Romans 10; 2 Corinthians 5',
+        4
+    ) ON CONFLICT DO NOTHING;
 
 CREATE TABLE exam_scores (
     id SERIAL PRIMARY KEY,
-    student_id INT REFERENCES students(id) ON DELETE CASCADE,
+    student_id INT REFERENCES students (id) ON DELETE CASCADE,
     professor_name VARCHAR(100) NOT NULL,
     subject_name VARCHAR(100) NOT NULL,
     exam_completed BOOLEAN DEFAULT FALSE,
@@ -271,8 +642,7 @@ CREATE TABLE exam_scores (
 );
 
 -- Index for fast exam-wise filtering
-CREATE INDEX idx_subject_exam ON exam_scores(subject_name);
-
+CREATE INDEX idx_subject_exam ON exam_scores (subject_name);
 
 CREATE TABLE Students_ExamScore (
     id SERIAL PRIMARY KEY,
@@ -284,12 +654,12 @@ CREATE TABLE Students_ExamScore (
     classes_perm INT DEFAULT 0 CHECK (classes_perm BETWEEN 0 AND 20),
     video_submission BOOLEAN DEFAULT FALSE,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    
-    -- Ensures a student only has one score record per subject
-    CONSTRAINT unique_student_subjects UNIQUE (student_id, subject)
-);
 
-ALTER TABLE Students_ExamScore DROP CONSTRAINT IF EXISTS unique_student_subjects;
+-- Ensures a student only has one score record per subject
+CONSTRAINT unique_student_subjects UNIQUE (student_id, subject) );
+
+ALTER TABLE Students_ExamScore
+DROP CONSTRAINT IF EXISTS unique_student_subjects;
 
 CREATE TABLE IF NOT EXISTS student_exam_submissions (
     id SERIAL PRIMARY KEY,
@@ -300,17 +670,15 @@ CREATE TABLE IF NOT EXISTS student_exam_submissions (
 );
 
 -- 1. Add the new columns
-ALTER TABLE student_stays 
+ALTER TABLE student_stays
 ADD COLUMN sons_count INTEGER DEFAULT 0,
 ADD COLUMN daughters_count INTEGER DEFAULT 0;
 
 -- 2. Migrate existing children_count data into sons_count (or handle as needed)
-UPDATE student_stays 
-SET sons_count = COALESCE(children_count, 0);
+UPDATE student_stays SET sons_count = COALESCE(children_count, 0);
 
 -- 3. Drop the old children_count column
-ALTER TABLE student_stays 
-DROP COLUMN children_count;
+ALTER TABLE student_stays DROP COLUMN children_count;
 
 -----------------------------
 
@@ -318,27 +686,30 @@ DROP COLUMN children_count;
 CREATE TABLE student_exam_scores (
     id SERIAL PRIMARY KEY,
     student_id VARCHAR(50) NOT NULL, -- Matches your student records ID
-    subject_id INT NOT NULL REFERENCES public.subjects(subject_id) ON DELETE CASCADE,
+    subject_id INT NOT NULL REFERENCES public.subjects (subject_id) ON DELETE CASCADE,
     score NUMERIC(5, 2) NOT NULL DEFAULT 0.00,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT unique_student_subject_score UNIQUE (student_id, subject_id)
+    updated_at TIMESTAMP
+    WITH
+        TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT unique_student_subject_score UNIQUE (student_id, subject_id)
 );
 
 ------------------------------------------
 
-	-- Ensure the table structure supports student_id and subject (as integer subject_id)
+-- Ensure the table structure supports student_id and subject (as integer subject_id)
 CREATE TABLE IF NOT EXISTS examscores (
     id SERIAL PRIMARY KEY,
-    student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-    subject INT NOT NULL REFERENCES subjects(subject_id) ON DELETE CASCADE,
+    student_id INT NOT NULL REFERENCES students (id) ON DELETE CASCADE,
+    subject INT NOT NULL REFERENCES subjects (subject_id) ON DELETE CASCADE,
     exam_status VARCHAR(100) DEFAULT 'Pending',
     notes_status VARCHAR(100),
     classes_perm INT DEFAULT 0,
     video_submission BOOLEAN DEFAULT false,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT unique_student_subjectscore UNIQUE (student_id, subject)
+    updated_at TIMESTAMP
+    WITH
+        TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT unique_student_subjectscore UNIQUE (student_id, subject)
 );
-
 
 -- 1. Create Roles table
 CREATE TABLE IF NOT EXISTS roles (
@@ -347,14 +718,17 @@ CREATE TABLE IF NOT EXISTS roles (
 );
 
 -- Insert default roles
-INSERT INTO roles (name) VALUES ('admin'), ('faculty'), ('student') 
-ON CONFLICT (name) DO NOTHING;
+INSERT INTO
+    roles (name)
+VALUES ('admin'),
+    ('faculty'),
+    ('student') ON CONFLICT (name) DO NOTHING;
 
 -- 2. Add role_id to users or link students/professors to login credentials
 CREATE TABLE IF NOT EXISTS app_users (
     id SERIAL PRIMARY KEY,
     email VARCHAR(255) UNIQUE NOT NULL,
-    role_id INTEGER REFERENCES roles(id) DEFAULT 3,
+    role_id INTEGER REFERENCES roles (id) DEFAULT 3,
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -371,50 +745,74 @@ CREATE TABLE IF NOT EXISTS auth_otps (
 ALTER TABLE students ADD COLUMN IF NOT EXISTS interest VARCHAR(100);
 
 ALTER TABLE app_users ADD COLUMN IF NOT EXISTS phone VARCHAR(30);
+
 ALTER TABLE app_users ALTER COLUMN email DROP NOT NULL;
-
-
 
 ALTER TABLE app_users ADD COLUMN IF NOT EXISTS name VARCHAR(150);
 
-	-- Add an authorized student/faculty phone number
-INSERT INTO app_users (name, phone, role_id) 
-VALUES ('Pramila Devacharana', '+919676657444', 3); 
+-- Add an authorized student/faculty phone number
+INSERT INTO
+    app_users (name, phone, role_id)
+VALUES (
+        'Pramila Devacharana',
+        '+919676657444',
+        3
+    );
 -- (role_id 3 = student, 2 = faculty, 1 = admin)
-
 
 -- Ensure the email column exists
 ALTER TABLE app_users ADD COLUMN IF NOT EXISTS email VARCHAR(150);
 
 -- Example: Add or update a whitelisted user with their email address
-INSERT INTO app_users (name, email, phone, role_id, is_active) 
-VALUES ('John Doe', 'user@example.com', '+919676657444', 3, TRUE)
-ON CONFLICT (phone) 
-DO UPDATE SET email = 'user@example.com', is_active = TRUE;
+INSERT INTO
+    app_users (
+        name,
+        email,
+        phone,
+        role_id,
+        is_active
+    )
+VALUES (
+        'John Doe',
+        'user@example.com',
+        '+919676657444',
+        3,
+        TRUE
+    ) ON CONFLICT (phone) DO
+UPDATE
+SET
+    email = 'user@example.com',
+    is_active = TRUE;
 
 ALTER TABLE students ADD COLUMN title_prefix VARCHAR(50);
 
-UPDATE students 
-SET title_prefix = 'Sis.' 
-WHERE title_prefix IS NULL OR title_prefix = '';
+UPDATE students
+SET
+    title_prefix = 'Sis.'
+WHERE
+    title_prefix IS NULL
+    OR title_prefix = '';
 
 -- Drop existing tables if you want a completely fresh start (optional)
 DROP TABLE IF EXISTS exam_submissions;
+
 DROP TABLE IF EXISTS exam_questions;
 
 -- 1. Questions Table (supports 2, 3, or 4 options)
 CREATE TABLE exam_questions (
-  id SERIAL PRIMARY KEY,
-  subject VARCHAR(100) NOT NULL,
-  question_text TEXT NOT NULL,
-  option_a TEXT NOT NULL,
-  option_b TEXT NOT NULL,
-  option_c TEXT NULL,
-  option_d TEXT NULL,
-  correct_option CHAR(1) NOT NULL CHECK (correct_option IN ('A', 'B', 'C', 'D')),
-  marks INT NOT NULL DEFAULT 1,
-  is_active BOOLEAN NOT NULL DEFAULT TRUE,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    id SERIAL PRIMARY KEY,
+    subject VARCHAR(100) NOT NULL,
+    question_text TEXT NOT NULL,
+    option_a TEXT NOT NULL,
+    option_b TEXT NOT NULL,
+    option_c TEXT NULL,
+    option_d TEXT NULL,
+    correct_option CHAR(1) NOT NULL CHECK (
+        correct_option IN ('A', 'B', 'C', 'D')
+    ),
+    marks INT NOT NULL DEFAULT 1,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Index for fast subject filtering
@@ -422,122 +820,137 @@ CREATE INDEX idx_exam_questions_subject ON exam_questions (subject);
 
 -- 2. Student Exam Submissions & Scores Table
 CREATE TABLE exam_submissions (
-  id SERIAL PRIMARY KEY,
-  student_name VARCHAR(150) NOT NULL,
-  student_id VARCHAR(80) NOT NULL,
-  subject VARCHAR(100) NOT NULL,
-  exam_date DATE NOT NULL,
-  score INT NOT NULL,
-  total_marks INT NOT NULL,
-  answers_json TEXT,
-  submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    id SERIAL PRIMARY KEY,
+    student_name VARCHAR(150) NOT NULL,
+    student_id VARCHAR(80) NOT NULL,
+    subject VARCHAR(100) NOT NULL,
+    exam_date DATE NOT NULL,
+    score INT NOT NULL,
+    total_marks INT NOT NULL,
+    answers_json TEXT,
+    submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Indexes for searching by student ID, subject, or date
 CREATE INDEX idx_exam_submissions_student_id ON exam_submissions (student_id);
+
 CREATE INDEX idx_exam_submissions_subject ON exam_submissions (subject);
 
 -- 3. Seed Data: Exact 8 Questions from your Quiz Form
-INSERT INTO exam_questions
-  (subject, question_text, option_a, option_b, option_c, option_d, correct_option, marks)
-VALUES
-  (
-    'SCIENCE QUIZ',
-    'Rabbits are born blind.',
-    'True',
-    'False',
-    NULL,
-    NULL,
-    'A',
-    1
-  ),
-  (
-    'SCIENCE QUIZ',
-    'What makes up nearly all (99%) of a Giant Panda''s Diet?',
-    'Bamboo',
-    'Strawberries',
-    'Bananas',
-    NULL,
-    'A',
-    1
-  ),
-  (
-    'SCIENCE QUIZ',
-    'Mice live up to 10 years',
-    'True',
-    'False',
-    NULL,
-    NULL,
-    'B',
-    1
-  ),
-  (
-    'SCIENCE QUIZ',
-    'What is the name of the phobia that involves an abnormal fear of spiders?',
-    'Agoraphobia',
-    'Arachnophobia',
-    NULL,
-    NULL,
-    'B',
-    1
-  ),
-  (
-    'SCIENCE QUIZ',
-    'What is the largest type of ''big cat'' in the world?',
-    'Tiger',
-    'Puma',
-    NULL,
-    NULL,
-    'A',
-    1
-  ),
-  (
-    'SCIENCE QUIZ',
-    'Crocodiles have no sweat glands so they use their mouths to release heat.',
-    'True',
-    'False',
-    NULL,
-    NULL,
-    'A',
-    1
-  ),
-  (
-    'SCIENCE QUIZ',
-    'Are butterflies insects?',
-    'Yes',
-    'No',
-    NULL,
-    NULL,
-    'A',
-    1
-  ),
-  (
-    'SCIENCE QUIZ',
-    'What are female elephants called?',
-    'Nelly',
-    'Cows',
-    'Horses',
-    NULL,
-    'B',
-    1
-  );
+INSERT INTO
+    exam_questions (
+        subject,
+        question_text,
+        option_a,
+        option_b,
+        option_c,
+        option_d,
+        correct_option,
+        marks
+    )
+VALUES (
+        'SCIENCE QUIZ',
+        'Rabbits are born blind.',
+        'True',
+        'False',
+        NULL,
+        NULL,
+        'A',
+        1
+    ),
+    (
+        'SCIENCE QUIZ',
+        'What makes up nearly all (99%) of a Giant Panda''s Diet?',
+        'Bamboo',
+        'Strawberries',
+        'Bananas',
+        NULL,
+        'A',
+        1
+    ),
+    (
+        'SCIENCE QUIZ',
+        'Mice live up to 10 years',
+        'True',
+        'False',
+        NULL,
+        NULL,
+        'B',
+        1
+    ),
+    (
+        'SCIENCE QUIZ',
+        'What is the name of the phobia that involves an abnormal fear of spiders?',
+        'Agoraphobia',
+        'Arachnophobia',
+        NULL,
+        NULL,
+        'B',
+        1
+    ),
+    (
+        'SCIENCE QUIZ',
+        'What is the largest type of ''big cat'' in the world?',
+        'Tiger',
+        'Puma',
+        NULL,
+        NULL,
+        'A',
+        1
+    ),
+    (
+        'SCIENCE QUIZ',
+        'Crocodiles have no sweat glands so they use their mouths to release heat.',
+        'True',
+        'False',
+        NULL,
+        NULL,
+        'A',
+        1
+    ),
+    (
+        'SCIENCE QUIZ',
+        'Are butterflies insects?',
+        'Yes',
+        'No',
+        NULL,
+        NULL,
+        'A',
+        1
+    ),
+    (
+        'SCIENCE QUIZ',
+        'What are female elephants called?',
+        'Nelly',
+        'Cows',
+        'Horses',
+        NULL,
+        'B',
+        1
+    );
 
-
-  CREATE TABLE IF NOT EXISTS exam_schedules (
-  id SERIAL PRIMARY KEY,
-  batch VARCHAR(100) NOT NULL DEFAULT 'ALL',
-  subject VARCHAR(100) NOT NULL,
-  exam_date DATE NOT NULL,
-  is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-  enabled_by VARCHAR(150),
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE IF NOT EXISTS exam_schedules (
+    id SERIAL PRIMARY KEY,
+    batch VARCHAR(100) NOT NULL DEFAULT 'ALL',
+    subject VARCHAR(100) NOT NULL,
+    exam_date DATE NOT NULL,
+    is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    enabled_by VARCHAR(150),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- If upgrading an existing exam_schedules table without batch:
 ALTER TABLE exam_schedules
-  ADD COLUMN IF NOT EXISTS batch VARCHAR(100) NOT NULL DEFAULT 'ALL';
+ADD COLUMN IF NOT EXISTS batch VARCHAR(100) NOT NULL DEFAULT 'ALL';
 
 DROP INDEX IF EXISTS uq_exam_schedule_subject_date;
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_exam_schedule_batch_subject_date
-  ON exam_schedules (LOWER(TRIM(batch)), LOWER(TRIM(subject)), exam_date);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_exam_schedule_batch_subject_date ON exam_schedules (
+    LOWER(TRIM(batch)),
+    LOWER(TRIM(subject)),
+    exam_date
+);
+
+ALTER TABLE students
+ADD COLUMN IF NOT EXISTS aadhar_card_url TEXT,
+ADD COLUMN IF NOT EXISTS education_doc_url TEXT;
