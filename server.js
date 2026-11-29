@@ -17,6 +17,15 @@ const UPLOAD_ROOT = path.join(__dirname, 'uploads');
 const STUDENTS_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'students');
 fs.mkdirSync(STUDENTS_UPLOAD_DIR, { recursive: true });
 
+const ANNOUNCEMENTS_DIR = path.join(
+  __dirname,
+  'src',
+  'assets',
+  'images',
+  'Announcements'
+);
+fs.mkdirSync(ANNOUNCEMENTS_DIR, { recursive: true });
+
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, STUDENTS_UPLOAD_DIR),
   filename: (_req, file, cb) => {
@@ -74,11 +83,11 @@ const MIME_BY_EXT = {
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 };
 
-const serveUploadedFile = (urlPathname, res) => {
-  const relativePath = decodeURIComponent(urlPathname.replace(/^\/uploads\/?/, ''));
-  const resolvedPath = path.resolve(UPLOAD_ROOT, relativePath);
+const serveStaticFromRoot = (rootDir, prefixRegex, urlPathname, res, extraHeaders = {}) => {
+  const relativePath = decodeURIComponent(urlPathname.replace(prefixRegex, ''));
+  const resolvedPath = path.resolve(rootDir, relativePath);
 
-  if (!resolvedPath.startsWith(UPLOAD_ROOT + path.sep) && resolvedPath !== UPLOAD_ROOT) {
+  if (!resolvedPath.startsWith(rootDir + path.sep) && resolvedPath !== rootDir) {
     res.writeHead(403, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Forbidden' }));
     return true;
@@ -91,10 +100,23 @@ const serveUploadedFile = (urlPathname, res) => {
   const ext = path.extname(resolvedPath).toLowerCase();
   res.writeHead(200, {
     'Content-Type': MIME_BY_EXT[ext] || 'application/octet-stream',
+    ...extraHeaders,
   });
   fs.createReadStream(resolvedPath).pipe(res);
   return true;
 };
+
+const serveUploadedFile = (urlPathname, res) =>
+  serveStaticFromRoot(UPLOAD_ROOT, /^\/uploads\/?/, urlPathname, res);
+
+const serveAnnouncementFile = (urlPathname, res) =>
+  serveStaticFromRoot(
+    ANNOUNCEMENTS_DIR,
+    /^\/announcements-assets\/?/,
+    urlPathname,
+    res,
+    { 'Cache-Control': 'no-store' }
+  );
 
 const hashPassword = (password) => {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -316,6 +338,45 @@ const server = http.createServer(async (req, res) => {
     if (serveUploadedFile(url.pathname, res)) {
       return;
     }
+  }
+
+  if (url.pathname.startsWith('/announcements-assets/') && req.method === 'GET') {
+    if (serveAnnouncementFile(url.pathname, res)) {
+      return;
+    }
+  }
+
+  if (url.pathname === '/api/announcements' && req.method === 'GET') {
+    fs.mkdirSync(ANNOUNCEMENTS_DIR, { recursive: true });
+    fs.readdir(ANNOUNCEMENTS_DIR, (err, files) => {
+      if (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Unable to read Announcements folder' }));
+        return;
+      }
+
+      const imageFiles = files
+        .filter((file) => /\.(png|jpe?g|webp|gif)$/i.test(file))
+        .map((file) => {
+          const fullPath = path.join(ANNOUNCEMENTS_DIR, file);
+          const stat = fs.statSync(fullPath);
+          if (!stat.isFile()) return null;
+          return {
+            name: file,
+            url: `/announcements-assets/${encodeURIComponent(file)}?t=${Math.floor(stat.mtimeMs)}`,
+            mtimeMs: stat.mtimeMs,
+          };
+        })
+        .filter(Boolean)
+        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(imageFiles));
+    });
+    return;
   }
 
   if (url.pathname === '/' && req.method === 'GET') {

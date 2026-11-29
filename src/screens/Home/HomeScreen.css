@@ -67,9 +67,14 @@
   display: flex;
   gap: 14px;
   flex-wrap: wrap;
+  align-items: center;
 }
 
 .btn-free-registration {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
   background-color: #881337;
   color: #ffffff;
   border: none;
@@ -88,6 +93,9 @@
 }
 
 .btn-browse-sermons {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background-color: #ffffff;
   color: #0f172a;
   border: none;
@@ -105,13 +113,16 @@
   transform: translateY(-1px);
 }
 
-/* Branches Section */
+/* Branches & Announcements Section */
 .branches-section {
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 14px;
   padding: 28px 32px;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
 }
 
 .branches-section-header {
@@ -120,8 +131,7 @@
   align-items: flex-end;
   gap: 16px;
   flex-wrap: wrap;
-  padding-bottom: 20px;
-  margin-bottom: 24px;
+  padding-bottom: 18px;
   border-bottom: 1px solid #f1f5f9;
 }
 
@@ -145,13 +155,22 @@
   margin: 0;
   font-size: 13.5px;
   color: #64748b;
-  max-width: 440px;
+  max-width: 460px;
 }
 
-.branches-grid {
+/* Top Row: Branch 1 + 2 Announcement Posters */
+.featured-branch-row {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr;
+  gap: 22px;
+  align-items: stretch;
+}
+
+/* Bottom Row: Branch 2 & Branch 3 */
+.secondary-branches-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
+  gap: 22px;
 }
 
 .branch-card {
@@ -159,7 +178,7 @@
   border: 1px solid #e2e8f0;
   border-top: 4px solid #881337;
   border-radius: 12px;
-  padding: 22px 24px;
+  padding: 22px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -177,7 +196,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
 }
 
 .branch-badge {
@@ -189,12 +207,6 @@
   text-transform: uppercase;
   padding: 4px 10px;
   border-radius: 999px;
-}
-
-.branch-region {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #475569;
 }
 
 .branch-name {
@@ -247,9 +259,145 @@
   line-height: 1.45;
 }
 
-@media (max-width: 900px) {
-  .branches-grid {
+.branch-email-row {
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+.branch-email-link {
+  color: #881337;
+  text-decoration: none;
+}
+
+.branch-email-link:hover {
+  text-decoration: underline;
+}
+
+/* Announcement Poster Cards */
+.announcement-poster-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-top: 4px solid #1e3a8a;
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.2s ease;
+}
+
+.announcement-poster-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.1);
+}
+
+.announcement-poster-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.announcement-pill {
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.announcement-zoom-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.announcement-poster-frame {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+  max-height: 360px;
+}
+
+.announcement-poster-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Lightbox Modal */
+.announcement-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.86);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 2000;
+}
+
+.announcement-lightbox-content {
+  position: relative;
+  max-width: 720px;
+  max-height: 92vh;
+  background: #0f172a;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid #334155;
+}
+
+.announcement-lightbox-img {
+  max-width: 100%;
+  max-height: 86vh;
+  display: block;
+  border-radius: 8px;
+}
+
+.announcement-lightbox-close {
+  position: absolute;
+  top: -14px;
+  right: -14px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+@media (max-width: 1100px) {
+  .featured-branch-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .featured-branch-row > .branch-card {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 768px) {
+  .featured-branch-row,
+  .secondary-branches-grid {
     grid-template-columns: 1fr;
+  }
+
+  .featured-branch-row > .branch-card {
+    grid-column: span 1;
   }
 
   .branches-section {
