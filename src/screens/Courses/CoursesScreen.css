@@ -366,3 +366,54 @@
     width: 100%;
   }
 }
+
+.course-item-actions--stacked {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.course-doc-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.course-doc-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  min-width: 125px;
+  text-align: right;
+}
+
+.course-doc-buttons {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.doc-btn--secondary {
+  background: #0f172a;
+  color: #ffffff;
+  border: 1px solid #0f172a;
+}
+
+@media (max-width: 768px) {
+  .course-item-actions--stacked {
+    align-items: flex-start;
+    width: 100%;
+  }
+
+  .course-doc-group {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .course-doc-label {
+    min-width: auto;
+    text-align: left;
+  }
+}

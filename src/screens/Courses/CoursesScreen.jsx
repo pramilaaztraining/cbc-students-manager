@@ -2,24 +2,9 @@ import React, { useState } from 'react';
 import './CoursesScreen.css';
 import { cbcCoursesPoster } from '../../assets/images';
 
-const DOWNLOADABLE_DOCS = [
-  {
-    id: 'prospectus',
-    title: 'CBC Official Prospectus',
-    subtitle: 'Complete guide: Vision, Courses, Eligibility, Fee Structure, Syllabus & Policies (5 Pages)',
-    fileUrl: `${process.env.PUBLIC_URL}/documents/CBC-Prospectus.pdf`,
-    downloadName: 'CBC-Prospectus.pdf',
-    badge: 'PDF · 5 Pages',
-  },
-  {
-    id: 'application',
-    title: 'CBC Student Application Form',
-    subtitle: 'Printable admission form for C.Th, D.Th, B.Th, M.Min, M.Div & M.Th programs (2 Pages)',
-    fileUrl: `${process.env.PUBLIC_URL}/documents/CBC-Application-Form.pdf`,
-    downloadName: 'CBC-Application-Form.pdf',
-    badge: 'PDF · 2 Pages',
-  },
-];
+const DOCS_BASE_URL = `${process.env.PUBLIC_URL}/documents`;
+
+const buildDocUrl = (fileName) => `${DOCS_BASE_URL}/${encodeURIComponent(fileName)}`;
 
 const COURSES = [
   {
@@ -29,8 +14,14 @@ const COURSES = [
       '⏱️ 1 Year · Requirement: 2 Years of Ministry Experience — Available in Campus / Online / Offline / Correspondence',
     badge: '✅ ఉచిత Admission, Tuition Fee & Bible Study Books',
     highlighted: true,
-    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/C-Th-Syllabus.pdf`,
-    downloadName: 'CBC-C-Th-Syllabus.pdf',
+    documents: [
+      {
+        label: 'BTC Syllabus / Guide',
+        fileName: 'Bible Training Course (BTC).pdf',
+        downloadName: 'Bible Training Course (BTC).pdf',
+        variant: 'primary',
+      },
+    ],
   },
   {
     number: 2,
@@ -38,8 +29,20 @@ const COURSES = [
     duration:
       '⏱️ 2 Years (1 Year Practical Ministry) · Requirement: 10th Class — Available in Campus / Online / Offline / Correspondence',
     highlighted: true,
-    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/D-Th-Syllabus.pdf`,
-    downloadName: 'CBC-D-Th-Syllabus.pdf',
+    documents: [
+      {
+        label: 'D.Th Prospectus',
+        fileName: 'CBC-Prospectus.pdf',
+        downloadName: 'D.Th-Prospectus.pdf',
+        variant: 'secondary',
+      },
+      {
+        label: 'D.Th Application Form',
+        fileName: 'CBC-Application-Form.pdf',
+        downloadName: 'D.Th-Application-Form.pdf',
+        variant: 'primary',
+      },
+    ],
   },
   {
     number: 3,
@@ -47,8 +50,20 @@ const COURSES = [
     duration:
       '⏱️ 3 Years (1 Year Practical Ministry) · Requirement: 12th Class / Diploma — Available in Campus / Online / Offline / Correspondence',
     highlighted: true,
-    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/B-Th-Syllabus.pdf`,
-    downloadName: 'CBC-B-Th-Syllabus.pdf',
+    documents: [
+      {
+        label: 'B.Th Prospectus',
+        fileName: 'CBC-Prospectus.pdf',
+        downloadName: 'B.Th-Prospectus.pdf',
+        variant: 'secondary',
+      },
+      {
+        label: 'B.Th Application Form',
+        fileName: 'CBC-Application-Form.pdf',
+        downloadName: 'B.Th-Application-Form.pdf',
+        variant: 'primary',
+      },
+    ],
   },
   {
     number: 4,
@@ -56,8 +71,6 @@ const COURSES = [
     duration:
       '⏱️ 2 Years (1 Year Practical Ministry) — Available in Campus / Online / Offline / Correspondence',
     highlighted: false,
-    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/M-Min-Syllabus.pdf`,
-    downloadName: 'CBC-M-Min-Syllabus.pdf',
   },
   {
     number: 5,
@@ -65,8 +78,6 @@ const COURSES = [
     duration:
       '⏱️ 2 Years (1 Year Practical Ministry) · Requirement: Any Degree / B.Th — Available in Campus / Online / Offline / Correspondence',
     highlighted: false,
-    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/M-Div-Syllabus.pdf`,
-    downloadName: 'CBC-M-Div-Syllabus.pdf',
   },
   {
     number: 6,
@@ -74,8 +85,6 @@ const COURSES = [
     duration:
       '⏱️ 2 Years (1 Year Practical Ministry & Thesis) · Requirement: M.A. / M.Sc. / M.Com. / M.Div — Available in Campus / Online / Offline / Correspondence',
     highlighted: false,
-    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/M-Th-Syllabus.pdf`,
-    downloadName: 'CBC-M-Th-Syllabus.pdf',
   },
 ];
 
@@ -95,50 +104,6 @@ export default function CoursesScreen() {
         </p>
       </div>
 
-      {/* Prospectus & Application Form Downloads 
-      <div className="courses-downloads-card">
-        <div className="courses-downloads-header">
-          <div>
-            <span className="courses-eyebrow">STUDENT RESOURCES</span>
-            <h3>Prospectus &amp; Admission Forms</h3>
-          </div>
-          <p className="courses-downloads-note">
-            Download or view the official CBC Prospectus and Application Form below.
-          </p>
-        </div>
-
-        <div className="courses-downloads-grid">
-          {DOWNLOADABLE_DOCS.map((doc) => (
-            <div key={doc.id} className="download-doc-item">
-              <div className="download-doc-info">
-                <span className="download-doc-badge">{doc.badge}</span>
-                <h4>{doc.title}</h4>
-                <p>{doc.subtitle}</p>
-              </div>
-
-              <div className="download-doc-actions">
-                <a
-                  href={doc.fileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="doc-btn doc-btn--view"
-                >
-                  👁️ View
-                </a>
-                <a
-                  href={doc.fileUrl}
-                  download={doc.downloadName}
-                  className="doc-btn doc-btn--download"
-                >
-                  ⬇️ Download PDF
-                </a>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-      */}
-
       {/* Courses List */}
       <div className="courses-grid-card">
         {COURSES.map((course) => (
@@ -153,23 +118,39 @@ export default function CoursesScreen() {
               {course.badge && <p className="course-badge">{course.badge}</p>}
             </div>
 
-            <div className="course-item-actions">
-              <a
-                href={course.fileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="doc-btn doc-btn--view"
-              >
-                👁️ View
-              </a>
-              <a
-                href={course.fileUrl}
-                download={course.downloadName}
-                className="doc-btn doc-btn--download"
-              >
-                ⬇️ Download PDF
-              </a>
-            </div>
+            {Array.isArray(course.documents) && course.documents.length > 0 && (
+              <div className="course-item-actions course-item-actions--stacked">
+                {course.documents.map((doc) => {
+                  const fileUrl = buildDocUrl(doc.fileName);
+                  return (
+                    <div key={doc.label} className="course-doc-group">
+                      <span className="course-doc-label">{doc.label}</span>
+                      <div className="course-doc-buttons">
+                        <a
+                          href={fileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="doc-btn doc-btn--view"
+                        >
+                          👁️ View
+                        </a>
+                        <a
+                          href={fileUrl}
+                          download={doc.downloadName || doc.fileName}
+                          className={`doc-btn ${
+                            doc.variant === 'secondary'
+                              ? 'doc-btn--secondary'
+                              : 'doc-btn--download'
+                          }`}
+                        >
+                          ⬇️ Download PDF
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -216,6 +197,7 @@ export default function CoursesScreen() {
             onClick={(e) => e.stopPropagation()}
           >
             <button
+              type="button"
               className="courses-lightbox-close"
               onClick={() => setIsPosterOpen(false)}
               aria-label="Close poster preview"
