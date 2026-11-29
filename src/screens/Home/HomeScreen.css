@@ -21,13 +21,11 @@
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
 }
 
-.hero-banner-container::before {
+.hero-banner-container:before {
   content: '';
   position: absolute;
   inset: 0;
-  background-image:
-    linear-gradient(rgba(15, 23, 42, 0.45), rgba(15, 23, 42, 0.85)),
-    var(--hero-bg-image);
+  background-image: var(--hero-bg-image);
   background-size: cover;
   background-position: center top;
   filter: blur(5px);
@@ -36,9 +34,17 @@
   z-index: 0;
 }
 
+.hero-banner-container:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgba(15, 23, 42, 0.45), rgba(15, 23, 42, 0.85));
+  z-index: 1;
+}
+
 .hero-overlay-content {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   max-width: 720px;
   color: #ffffff;
   display: flex;
@@ -144,10 +150,9 @@
 
 .branches-section-header {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 16px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   padding-bottom: 18px;
   border-bottom: 1px solid #f1f5f9;
 }
@@ -170,9 +175,9 @@
 
 .branches-subtext {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 14px;
   color: #64748b;
-  max-width: 460px;
+  max-width: 640px;
 }
 
 /* Top Row: Branch 1 + 2 Announcement Posters */
@@ -402,19 +407,18 @@
     grid-template-columns: 1fr 1fr;
   }
 
-  .featured-branch-row>.branch-card {
+  .featured-branch-row > .branch-card {
     grid-column: span 2;
   }
 }
 
 @media (max-width: 768px) {
-
   .featured-branch-row,
   .secondary-branches-grid {
     grid-template-columns: 1fr;
   }
 
-  .featured-branch-row>.branch-card {
+  .featured-branch-row > .branch-card {
     grid-column: span 1;
   }
 
@@ -430,20 +434,4 @@
     padding: 24px;
     height: 420px;
   }
-}
-
-.branches-section-header {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid #f1f5f9;
-}
-
-.branches-subtext {
-  margin: 0;
-  font-size: 14px;
-  color: #64748b;
-  max-width: 640px;
 }
