@@ -1,13 +1,47 @@
-import React from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import './LeadershipScreen.css';
 import { leaderImages } from '../../assets/images';
+import { scrollToSectionWithRetry } from '../../components/Footer';
 
 export default function LeadershipScreen() {
+  const [highlightedSection, setHighlightedSection] = useState(null);
+
+  const focusSection = useCallback((target) => {
+    if (target !== 'leadership' && target !== 'church') return;
+    setHighlightedSection(target);
+    scrollToSectionWithRetry(target === 'leadership' ? 'our-leadership' : 'about-church');
+    setTimeout(() => setHighlightedSection(null), 1800);
+  }, []);
+
+  useEffect(() => {
+    if (window.__cbcPendingAboutSubPage) {
+      const pending = window.__cbcPendingAboutSubPage;
+      window.__cbcPendingAboutSubPage = null;
+      focusSection(pending);
+    }
+
+    const handleSubPage = (e) => {
+      window.__cbcPendingAboutSubPage = null;
+      focusSection(e.detail);
+    };
+
+    window.addEventListener('cbc-about-subpage', handleSubPage);
+    return () => window.removeEventListener('cbc-about-subpage', handleSubPage);
+  }, [focusSection]);
+
+  const blockMediaAction = (e) => {
+    e.preventDefault();
+    return false;
+  };
+
   return (
     <div className="leadership-page-wrapper">
-
-      {/* Introduction / Header Card */}
-      <div className="leadership-intro-card">
+      {/* Introduction / About CBC Card */}
+      <div
+        id="about-church"
+        className={`leadership-intro-card ${highlightedSection === 'church' ? 'section-highlight' : ''
+          }`}
+      >
         <span className="intro-tag">SHEPHERDING &amp; CARE</span>
         <h1 className="intro-title">Our Leadership</h1>
         <p className="intro-desc">
@@ -48,419 +82,445 @@ export default function LeadershipScreen() {
         </div>
       </div>
 
-      {/* Leader 1: Rev. G. Ruben Ravi Kumar */}
-      <div className="leader-profile-card">
-        <div className="leader-card-split">
-          <div className="leader-card-main">
-            <div className="leader-card-header">
-              <div className="leader-avatar">GRR</div>
-              <div className="leader-title-area">
-                <span className="leader-badge leader-badge--featured">
-                  Founder &amp; President · YCPM Trust
-                </span>
+      <div
+        id="our-leadership"
+        className={`leadership-section-anchor ${highlightedSection === 'leadership' ? 'section-highlight' : ''
+          }`}
+      >
+        <div className="leadership-roster-banner">
+          <span className="intro-tag">FACULTY &amp; MINISTRY LEADERS</span>
+          <h2 className="roster-banner-title">Leadership &amp; Faculty Directory</h2>
+        </div>
 
-                <h2 className="leader-name">Rev. G. Ruben Ravi Kumar</h2>             
-                <p className="leader-short-bio">Contact Phone: +91 9886311614</p>
+        {/* Leader 1: Rev. G. Ruben Ravi Kumar */}
+        <div className="leader-profile-card">
+          <div className="leader-card-split">
+            <div className="leader-card-main">
+              <div className="leader-card-header">
+                <div className="leader-avatar">GRR</div>
+                <div className="leader-title-area">
+                  <span className="leader-badge leader-badge--featured">
+                    Founder &amp; President · YCPM Trust
+                  </span>
+
+                  <h3 className="leader-name">Rev. G. Ruben Ravi Kumar</h3>
+                  <p className="leader-short-bio">Contact Phone: +91 9886311614</p>
+                </div>
+              </div>
+
+              <div className="leader-quote-box">
+                <p>
+                  <em>
+                    "Rev. G. Ruben Ravi Kumar is a dedicated servant of God who has been actively involved in Christian ministry since the year 2000, serving under the guidance and leading of the Holy Spirit.
+
+                    With a strong burden for evangelism and church planting, he has faithfully proclaimed the Gospel by reaching out to numerous villages, often travelling on foot to share the message of Jesus Christ. His ministry reflects a deep commitment to pastoral care, evangelism, and establishing local churches.
+
+                    With a God-given vision for church growth and the expansion of God's Kingdom, he continues to serve as a visionary leader, equipping and encouraging people to fulfil God's purpose through the ministry."
+                  </em>
+                </p>
               </div>
             </div>
 
-            <div className="leader-quote-box">
-              <p>
-                <em>
-                  "Rev. G. Ruben Ravi Kumar is a dedicated servant of God who has been actively involved in Christian ministry since the year 2000, serving under the guidance and leading of the Holy Spirit.
-
-                  With a strong burden for evangelism and church planting, he has faithfully proclaimed the Gospel by reaching out to numerous villages, often travelling on foot to share the message of Jesus Christ. His ministry reflects a deep commitment to pastoral care, evangelism, and establishing local churches.
-
-                  With a God-given vision for church growth and the expansion of God's Kingdom, he continues to serve as a visionary leader, equipping and encouraging people to fulfil God's purpose through the ministry."
-                </em>
-              </p>
-            </div>           
+            <aside
+              className="leader-photo-panel protected-leader-media"
+              onContextMenu={blockMediaAction}
+              onDragStart={blockMediaAction}
+            >
+              <img
+                src={leaderImages.rubenPhoto}
+                alt="Rev. G. Ruben Ravi Kumar"
+                className="leader-portrait-img"
+                decoding="async"
+              />
+              <div className="leader-photo-shield" aria-hidden="true" />
+            </aside>
           </div>
-
-          <aside className="leader-photo-panel">
-            <img
-              src={leaderImages.rubenPhoto}
-              alt="Rev. G. Ruben Ravi Kumar"
-              className="leader-portrait-img"
-            />
-          </aside>
         </div>
-      </div>
 
-      {/* Leader 2: Prof. Stephen Suresh Babu */}
-      <div className="leader-profile-card">
-        <div className="leader-card-split">
-          <div className="leader-card-main">
-            <div className="leader-card-header">
-              <div className="leader-avatar">SSB</div>
-              <div className="leader-title-area">
-                <span className="leader-badge">FACULTY &amp; DIRECTOR</span>
-                <h2 className="leader-name">Prof. Stephen Suresh Babu, Director of CBC</h2>
-                <p className="leader-short-bio">M.Tech; M.Th | Director &amp; Registrar – Christ Bible College (CBC), Bangalore</p>
-                <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+        {/* Leader 2: Prof. Stephen Suresh Babu */}
+        <div className="leader-profile-card">
+          <div className="leader-card-split">
+            <div className="leader-card-main">
+              <div className="leader-card-header">
+                <div className="leader-avatar">SSB</div>
+                <div className="leader-title-area">
+                  <span className="leader-badge">FACULTY &amp; DIRECTOR</span>
+                  <h3 className="leader-name">Prof. Stephen Suresh Babu, Director of CBC</h3>
+                  <p className="leader-short-bio">M.Tech; M.Th | Director &amp; Registrar – Christ Bible College (CBC), Bangalore</p>
+                  <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+                </div>
+              </div>
+
+              <div className="leader-quote-box">
+                <p>
+                  <em>
+                    "Prof. Stephen Suresh Babu was called into Christian ministry on 8th October 2011. He began his ministry journey serving as an evangelist for six years, faithfully proclaiming the Gospel and reaching people with the Word of God.
+
+                    Subsequently, he served for five years as a responsible church pastor in a Korean mission, gaining valuable experience in pastoral ministry, leadership, and spiritual formation.
+
+                    With a growing burden for missions, theological education, and equipping God's servants, he established Christ Bible College (CBC) on 15th August 2022.
+
+                    Through CBC, he has been actively involved in missionary training, Bible teaching, and leadership development. His vision is to equip faithful men and women with sound biblical knowledge and practical ministry skills so that they can effectively serve God and advance His Kingdom.
+
+                    Through various Bible training programmes, including the free Online Bible Training Course (BTC), CBC has been equipping hundreds of students from different regions with the knowledge of God's Word and a passion for Christian ministry."
+                  </em>
+                </p>
+              </div>
+
+              <div className="leader-bio-content">
+                <p>
+                  Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+                </p>
               </div>
             </div>
 
-            <div className="leader-quote-box">
-              <p>
-                <em>
-                  "Prof. Stephen Suresh Babu was called into Christian ministry on 8th October 2011. He began his ministry journey serving as an evangelist for six years, faithfully proclaiming the Gospel and reaching people with the Word of God.
-
-                  Subsequently, he served for five years as a responsible church pastor in a Korean mission, gaining valuable experience in pastoral ministry, leadership, and spiritual formation.
-
-                  With a growing burden for missions, theological education, and equipping God's servants, he established Christ Bible College (CBC) on 15th August 2022.
-
-                  Through CBC, he has been actively involved in missionary training, Bible teaching, and leadership development. His vision is to equip faithful men and women with sound biblical knowledge and practical ministry skills so that they can effectively serve God and advance His Kingdom.
-
-                  Through various Bible training programmes, including the free Online Bible Training Course (BTC), CBC has been equipping hundreds of students from different regions with the knowledge of God's Word and a passion for Christian ministry."
-                </em>
-              </p>
-            </div>
-
-            <div className="leader-bio-content">
-              <p>
-                Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-              </p>
-            </div>
+            <aside
+              className="leader-photo-panel protected-leader-media"
+              onContextMenu={blockMediaAction}
+              onDragStart={blockMediaAction}
+            >
+              <img
+                src={leaderImages.stephenPhoto}
+                alt="Prof. Stephen Suresh Babu"
+                className="leader-portrait-img"
+                decoding="async"
+              />
+              <div className="leader-photo-shield" aria-hidden="true" />
+            </aside>
           </div>
-
-          <aside className="leader-photo-panel">
-            <img
-              src={leaderImages.stephenPhoto}
-              alt="Prof. Stephen Suresh Babu"
-              className="leader-portrait-img"
-            />
-          </aside>
         </div>
-      </div>
 
-       {/* Leader 14: Prof. Raju */}
-      <div className="leader-profile-card">
-        <div className="leader-card-split">
-          <div className="leader-card-main">
-            <div className="leader-card-header">
-              <div className="leader-avatar">R</div>
-              <div className="leader-title-area">
-                <span className="leader-badge">FACULTY</span>
-                <h2 className="leader-name">Prof. Raju</h2>
-                <p className="leader-short-bio">B. Sc; DMB (Technical Advisor for Online course), Bangalore City.</p>
-                <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+        {/* Leader 14: Prof. Raju */}
+        <div className="leader-profile-card">
+          <div className="leader-card-split">
+            <div className="leader-card-main">
+              <div className="leader-card-header">
+                <div className="leader-avatar">R</div>
+                <div className="leader-title-area">
+                  <span className="leader-badge">FACULTY</span>
+                  <h3 className="leader-name">Prof. Raju</h3>
+                  <p className="leader-short-bio">B. Sc; DMB (Technical Advisor for Online course), Bangalore City.</p>
+                  <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+                </div>
+              </div>
+
+              <div className="leader-quote-box">
+                <p>
+                  <em>"Prof. Raju serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+                </p>
+              </div>
+
+              <div className="leader-bio-content">
+                <p>
+                  Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+                </p>
               </div>
             </div>
 
-            <div className="leader-quote-box">
-              <p>
-                <em>"Prof. Raju serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-              </p>
+            <aside
+              className="leader-photo-panel protected-leader-media"
+              onContextMenu={blockMediaAction}
+              onDragStart={blockMediaAction}
+            >
+              <img
+                src={leaderImages.rajuPhoto}
+                alt="Prof. Emmanuel Raju"
+                className="leader-portrait-img"
+                decoding="async"
+              />
+              <div className="leader-photo-shield" aria-hidden="true" />
+            </aside>
+          </div>
+        </div>
+
+        {/* Leader 3: Prof. Rajshekar Sir */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">RS</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Prof. Raja Shekar</h3>
+              <p className="leader-short-bio">M.Th; M.Div</p>
             </div>
+          </div>
 
-            <div className="leader-bio-content">
-              <p>
-                Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-              </p>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Prof. Raja Shekar brings extensive experience in biblical studies and instruction, guiding students through rigorous curriculum studies and spiritual formation."</em>
+            </p>
+          </div>
+
+          <div className="leader-bio-content">
+            <p>
+              Passionate about theological education and student development, helping shape the next generation of Christian leaders and workers through dedicated classroom instruction.
+            </p>
+          </div>
+        </div>
+
+        {/* Leader 5: Prof. Ratna Raju */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">RR</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Prof. Ratna Raju</h3>
+              <p className="leader-short-bio">M.Div; M.Min; B.Th; B.Min (Academic Dean), Andhra Pradesh.</p>
             </div>
           </div>
 
-          <aside className="leader-photo-panel">
-            <img
-              src={leaderImages.rajuPhoto}
-              alt="Prof. Emmanuel Raju"
-              className="leader-portrait-img"
-            />
-          </aside>
-        </div>
-      </div>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Prof. Ratna Raju serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+            </p>
+          </div>
 
-      {/* Leader 3: Prof. Rajshekar Sir */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">RS</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Raja Shekar</h2>
-            <p className="leader-short-bio">M.Th; M.Div</p>            
+          <div className="leader-bio-content">
+            <p>
+              Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+            </p>
           </div>
         </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. Raja Shekar brings extensive experience in biblical studies and instruction, guiding students through rigorous curriculum studies and spiritual formation."</em>
-          </p>
-        </div>
+        {/* Leader 6: Prof. Barnabas */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">B</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Prof. Barnabas</h3>
+              <p className="leader-short-bio">M Th; M.Div (Advisor), Tamilnadu.</p>
+            </div>
+          </div>
 
-        <div className="leader-bio-content">
-          <p>
-            Passionate about theological education and student development, helping shape the next generation of Christian leaders and workers through dedicated classroom instruction.
-          </p>
-        </div>
-      </div>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Prof. Barnabas serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+            </p>
+          </div>
 
-      {/* Leader 5: Prof. Ratna Raju */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">RR</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Ratna Raju</h2>
-            <p className="leader-short-bio">M.Div; M.Min; B.Th; B.Min (Academic Dean), Andhra Pradesh.</p>            
+          <div className="leader-bio-content">
+            <p>
+              Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+            </p>
           </div>
         </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. Ratna Raju serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
+        {/* Leader 7: Dr. K. Vijay */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">KV</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Dr. K. Vijay</h3>
+              <p className="leader-short-bio">MBBS; B.D; M.Th; D.div, Missionary, Adoni</p>
+            </div>
+          </div>
 
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Dr. K. Vijay serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+            </p>
+          </div>
 
-      {/* Leader 6: Prof. Barnabas */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">B</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Barnabas</h2>
-            <p className="leader-short-bio">M Th; M.Div (Advisor), Tamilnadu.</p>            
+          <div className="leader-bio-content">
+            <p>
+              Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+            </p>
           </div>
         </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. Barnabas serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
+        {/* Leader 8: Prof. Fazil Sheikh */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">FS</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Dr. Fazil Sheikh</h3>
+              <p className="leader-short-bio">M.A; Ph.D, Banglore city</p>
+            </div>
+          </div>
 
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Dr. Fazil Sheikh serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+            </p>
+          </div>
 
-      {/* Leader 7: Dr. K. Vijay */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">KV</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Dr. K. Vijay</h2>
-            <p className="leader-short-bio">MBBS; B.D; M.Th; D.div, Missionary, Adoni</p>
+          <div className="leader-bio-content">
+            <p>
+              Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+            </p>
           </div>
         </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"Dr. K. Vijay serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
+        {/* Leader 9: Prof. C. Paul Parker */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">CPP</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Dr. C. Paul Parker</h3>
+              <p className="leader-short-bio">MA; MTh; Ph.D.; Th.D, Hyderabad</p>
+            </div>
+          </div>
 
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Dr. C. Paul Parker serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+            </p>
+          </div>
 
-      {/* Leader 8: Prof. Fazil Sheikh */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">FS</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Dr. Fazil Sheikh</h2>
-            <p className="leader-short-bio">M.A; Ph.D, Banglore city</p>
+          <div className="leader-bio-content">
+            <p>
+              Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+            </p>
           </div>
         </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"Dr. Fazil Sheikh serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
+        {/* Leader 10: Prof. Kiran Kumar */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">KK</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Prof. Kiran Kumar</h3>
+              <p className="leader-short-bio">M.Div; B.Th, Rajasthan</p>
+            </div>
+          </div>
 
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Prof. Kiran Kumar serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+            </p>
+          </div>
 
-      {/* Leader 9: Prof. C. Paul Parker */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">CPP</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Dr. C. Paul Parker</h2>
-            <p className="leader-short-bio">MA; MTh; Ph.D.; Th.D, Hyderabad</p>
+          <div className="leader-bio-content">
+            <p>
+              Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+            </p>
           </div>
         </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"Dr. C. Paul Parker serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
+        {/* Leader 11: Prof. Joseph */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">J</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Prof. Joseph</h3>
+              <p className="leader-short-bio">M.ED; M.A; M.Sc; M.Div, Kurnool City</p>
+            </div>
+          </div>
 
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Prof. Joseph serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+            </p>
+          </div>
 
-      {/* Leader 10: Prof. Kiran Kumar */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">KK</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Kiran Kumar</h2>
-            <p className="leader-short-bio">M.Div; B.Th, Rajasthan</p>
+          <div className="leader-bio-content">
+            <p>
+              Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+            </p>
           </div>
         </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. Kiran Kumar serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
+        {/* Leader 12: Prof. Naveen Maskarenas */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">NM</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Prof. Naveen Maskarenas</h3>
+              <p className="leader-short-bio">M.Th, Karnataka</p>
+            </div>
+          </div>
 
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Prof. Naveen Maskarenas serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+            </p>
+          </div>
 
-      {/* Leader 11: Prof. Joseph */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">J</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Joseph</h2>
-            <p className="leader-short-bio">M.ED; M.A; M.Sc; M.Div, Kurnool City</p>
+          <div className="leader-bio-content">
+            <p>
+              Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+            </p>
           </div>
         </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. Joseph serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
+        {/* Leader 13: Prof. Ram */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">R</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Prof. Ram</h3>
+              <p className="leader-short-bio">M.Div M.Com, Kurnool City</p>
+            </div>
+          </div>
 
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Prof. Ram serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+            </p>
+          </div>
 
-      {/* Leader 12: Prof. Naveen Maskarenas */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">NM</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Naveen Maskarenas</h2>
-            <p className="leader-short-bio">M.Th, Karnataka</p>
+          <div className="leader-bio-content">
+            <p>
+              Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+            </p>
           </div>
         </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. Naveen Maskarenas serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
+        {/* Leader 15: Prof. Baskar */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">B</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Prof. Baskar</h3>
+              <p className="leader-short-bio">Ph.D; M.Th; M.Div</p>
+            </div>
+          </div>
 
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Prof. Baskar serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+            </p>
+          </div>
 
-      {/* Leader 13: Prof. Ram */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">R</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Ram</h2>
-            <p className="leader-short-bio">M.Div M.Com, Kurnool City</p>
+          <div className="leader-bio-content">
+            <p>
+              Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+            </p>
           </div>
         </div>
 
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. Ram serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
+        {/* Leader 16: Prof. Rahul John */}
+        <div className="leader-profile-card">
+          <div className="leader-card-header">
+            <div className="leader-avatar">RJ</div>
+            <div className="leader-title-area">
+              <span className="leader-badge">FACULTY</span>
+              <h3 className="leader-name">Prof. Rahul John</h3>
+              <p className="leader-short-bio">M.Div; B.Th</p>
+            </div>
+          </div>
 
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
+          <div className="leader-quote-box">
+            <p>
+              <em>"Prof. Rahul John serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
+            </p>
+          </div>
 
-     
-
-      {/* Leader 15: Prof. Baskar */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">B</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Baskar</h2>
-            <p className="leader-short-bio">Ph.D; M.Th; M.Div</p>
+          <div className="leader-bio-content">
+            <p>
+              Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
+            </p>
           </div>
         </div>
-
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. Baskar serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
-
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
       </div>
-
-      {/* Leader 16: Prof. Rahul John */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">RJ</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Prof. Rahul John</h2>
-            <p className="leader-short-bio">M.Div; B.Th</p>
-          </div>
-        </div>
-
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. Rahul John serves in leadership and academic administration, dedicated to equipping students through sound theological instruction and discipleship."</em>
-          </p>
-        </div>
-
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
-
     </div>
   );
 }

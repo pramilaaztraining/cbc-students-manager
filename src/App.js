@@ -11,7 +11,7 @@ import LeadershipScreen from './screens/Leadership/LeadershipScreen';
 import StayCalendarScreen from './screens/PostGraduationStayDetails/StayCalendarScreen';
 
 import Header from './components/Header';
-import Footer from './components/Footer';
+import Footer, { scrollToSectionWithRetry } from './components/Footer';
 import FloatingSocialBar from './components/FloatingSocialBar';
 import FlashAnnouncement from './components/FlashAnnouncement';
 import LoginView from './screens/Login/LoginView';
@@ -74,6 +74,17 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleFooterNavigate = (item) => {
+    if (!item || !item.screen) return;
+    handleScreenChange(item.screen);
+
+    if (item.hash) {
+      scrollToSectionWithRetry(item.hash);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const handleLogout = () => {
     localStorage.removeItem('cbc_user');
     setCurrentUser(null);
@@ -105,7 +116,7 @@ function App() {
     if (e && typeof e.preventDefault === 'function') {
       e.preventDefault();
     }
-    
+
     const targetData = customPayload || formData;
 
     if (!targetData.title_prefix || !targetData.first_name || !targetData.batch || !targetData.course || !targetData.district || (!targetData.photoUrl && !targetData.photo_url)) {
@@ -136,7 +147,7 @@ function App() {
           body: JSON.stringify(cleanStudentPayload)
         });
         if (!response.ok) throw new Error('Failed to update student');
-        
+
         await fetchStudents();
         setIsEditing(false);
         alert('Student record updated successfully!');
@@ -192,12 +203,12 @@ function App() {
       }
     }
 
-    setFormData({ 
+    setFormData({
       ...row,
       title_prefix: row.title_prefix || '',
       interest: parsedInterest,
     });
-    
+
     setActiveScreen(targetScreen);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -227,11 +238,11 @@ function App() {
   return (
     <div className="app-layout">
       <FloatingSocialBar />
-      
+
       <div className="sticky-top-all-container">
         <Navbar activeScreen={activeScreen} setCurrentScreen={handleScreenChange} />
         <FlashAnnouncement />
-        
+
         {currentUser && (
           <div style={{ background: '#1e3a8a', color: '#fff', padding: '6px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
             <span>👤 Logged in as: <b>{currentUser.email}</b> ({currentUser.role.toUpperCase()})</span>
@@ -264,17 +275,17 @@ function App() {
           currentUser ? (
             <>
               {activeScreen === 'creation' && (
-                <StudentFormScreen 
-                  formData={formData} 
-                  setFormData={setFormData} 
-                  isEditing={isEditing} 
-                  handleSubmit={handleSubmit} 
-                  handleFileChange={handleFileChange} 
-                  handleChange={handleChange} 
-                  rows={rows} 
-                  handleEdit={(row) => handleEdit(row, 'creation')} 
-                  handleDelete={handleDelete} 
-                  setIsEditing={setIsEditing} 
+                <StudentFormScreen
+                  formData={formData}
+                  setFormData={setFormData}
+                  isEditing={isEditing}
+                  handleSubmit={handleSubmit}
+                  handleFileChange={handleFileChange}
+                  handleChange={handleChange}
+                  rows={rows}
+                  handleEdit={(row) => handleEdit(row, 'creation')}
+                  handleDelete={handleDelete}
+                  setIsEditing={setIsEditing}
                 />
               )}
               {activeScreen === 'academics' && (
@@ -285,7 +296,7 @@ function App() {
               )}
               {activeScreen === 'stayCalendar' && (
                 <StayCalendarScreen rows={rows} refreshStudents={fetchStudents} handleEdit={handleEdit} calendarFilterDate={calendarFilterDate} setCalendarFilterDate={setCalendarFilterDate} />
-              )}          
+              )}
             </>
           ) : (
             <LoginView onLoginSuccess={(user) => {
@@ -296,7 +307,7 @@ function App() {
         )}
       </main>
 
-      <Footer />
+      <Footer setActiveScreen={handleScreenChange} onNavigate={handleFooterNavigate} />
     </div>
   );
 }

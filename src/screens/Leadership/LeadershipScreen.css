@@ -7,12 +7,41 @@
   gap: 30px;
 }
 
+.leadership-section-anchor {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  scroll-margin-top: 24px;
+}
+
 .leadership-intro-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 14px;
   padding: 42px 46px;
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  scroll-margin-top: 24px;
+}
+
+.leadership-roster-banner {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #1e3a8a;
+  border-radius: 12px;
+  padding: 20px 28px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+}
+
+.roster-banner-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.section-highlight {
+  box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.25), 0 8px 24px rgba(15, 23, 42, 0.08);
+  transition: box-shadow 0.3s ease;
 }
 
 .intro-tag {
@@ -134,11 +163,23 @@
 }
 
 .leader-photo-panel {
+  position: relative;
   flex: 0 0 260px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   padding: 10px;
+  overflow: hidden;
+}
+
+.protected-leader-media,
+.protected-leader-media * {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
 }
 
 .leader-portrait-img {
@@ -148,6 +189,13 @@
   object-position: top center;
   border-radius: 8px;
   display: block;
+}
+
+.leader-photo-shield {
+  position: absolute;
+  inset: 10px;
+  border-radius: 8px;
+  background: transparent;
 }
 
 .leader-card-header {
