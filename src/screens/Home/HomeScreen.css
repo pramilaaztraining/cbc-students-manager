@@ -1,29 +1,28 @@
 .home-screen-wrapper {
   max-width: 1350px;
   width: 94%;
-  margin: 25px auto;
+  margin: 25px auto 40px auto;
   display: flex;
   flex-direction: column;
-  gap: 25px;
+  gap: 28px;
 }
 
 /* Hero Banner Container */
 .hero-banner-container {
   position: relative;
   width: 100%;
-  height: 520px;
-  background: linear-gradient(rgba(15, 23, 42, 0.4), rgba(15, 23, 42, 0.85)), url('https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=1600&q=80') center/cover no-repeat;
-  border-radius: 12px;
+  height: 500px;
+  border-radius: 14px;
   overflow: hidden;
   display: flex;
   align-items: flex-end;
-  padding: 50px;
+  padding: 48px;
   box-sizing: border-box;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
 }
 
 .hero-overlay-content {
-  max-width: 700px;
+  max-width: 720px;
   color: #ffffff;
   display: flex;
   flex-direction: column;
@@ -31,10 +30,11 @@
 }
 
 .welcome-tagline-small {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 2px;
-  color: #f59e0b;
+  color: #fbbf24;
+  margin: 0;
 }
 
 .hero-main-title {
@@ -50,7 +50,8 @@
   font-size: 14px;
   font-style: italic;
   color: #e2e8f0;
-  margin: 5px 0 15px 0;
+  margin: 4px 0 14px 0;
+  line-height: 1.5;
 }
 
 .hero-bible-verse span {
@@ -59,103 +60,208 @@
   font-size: 12px;
   margin-left: 8px;
   letter-spacing: 1px;
+  color: #fde68a;
 }
 
 .hero-buttons-row {
   display: flex;
-  gap: 15px;
-  margin-top: 5px;
+  gap: 14px;
+  flex-wrap: wrap;
 }
 
-.btn-plan-visit {
-  background-color: #881337; /* Rich burgundy tone matching screenshot */
+.btn-free-registration {
+  background-color: #881337;
   color: #ffffff;
   border: none;
-  padding: 12px 24px;
-  border-radius: 4px;
+  padding: 12px 22px;
+  border-radius: 6px;
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background-color 0.2s ease, transform 0.15s ease;
 }
 
-.btn-plan-visit:hover {
+.btn-free-registration:hover {
   background-color: #690f29;
+  transform: translateY(-1px);
 }
 
 .btn-browse-sermons {
   background-color: #ffffff;
   color: #0f172a;
   border: none;
-  padding: 12px 24px;
-  border-radius: 4px;
+  padding: 12px 22px;
+  border-radius: 6px;
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background-color 0.2s ease, transform 0.15s ease;
 }
 
 .btn-browse-sermons:hover {
   background-color: #f1f5f9;
+  transform: translateY(-1px);
 }
 
-/* Info Cards Bar at Bottom */
-.info-cards-bar {
+/* Branches Section */
+.branches-section {
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 25px 30px;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 30px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02);
+  border-radius: 14px;
+  padding: 28px 32px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
 }
 
-@media (max-width: 900px) {
-  .info-cards-bar {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-  .hero-main-title {
-    font-size: 30px;
-  }
-  .hero-banner-container {
-    padding: 25px;
-    height: 420px;
-  }
-}
-
-.info-card-item {
+.branches-section-header {
   display: flex;
-  align-items: flex-start;
+  justify-content: space-between;
+  align-items: flex-end;
   gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 20px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid #f1f5f9;
 }
 
-.info-icon {
-  font-size: 22px;
+.branches-kicker {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  color: #881337;
+  margin-bottom: 4px;
+}
+
+.branches-heading {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.branches-subtext {
+  margin: 0;
+  font-size: 13.5px;
+  color: #64748b;
+  max-width: 440px;
+}
+
+.branches-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.branch-card {
   background: #f8fafc;
   border: 1px solid #e2e8f0;
-  width: 45px;
-  height: 45px;
+  border-top: 4px solid #881337;
+  border-radius: 12px;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.branch-card:hover {
+  border-color: #cbd5e1;
+  border-top-color: #881337;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+}
+
+.branch-card-top {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.branch-badge {
+  background: #ffe4e6;
+  color: #881337;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.branch-region {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.branch-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.branch-detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 2px;
+}
+
+.branch-detail-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.branch-detail-icon {
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
   flex-shrink: 0;
 }
 
-.info-text-group h4 {
-  font-size: 14px;
+.branch-detail-label {
+  font-size: 11px;
   font-weight: 700;
-  color: #0f172a;
-  margin: 0 0 4px 0;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: #64748b;
+  margin-bottom: 2px;
 }
 
-.info-text-group p {
-  font-size: 13px;
-  color: #64748b;
+.branch-detail-value {
   margin: 0;
-  line-height: 1.4;
+  font-size: 13.5px;
+  color: #1e293b;
+  line-height: 1.45;
+}
+
+@media (max-width: 900px) {
+  .branches-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .branches-section {
+    padding: 20px;
+  }
+
+  .hero-main-title {
+    font-size: 30px;
+  }
+
+  .hero-banner-container {
+    padding: 24px;
+    height: 420px;
+  }
 }

@@ -59,8 +59,7 @@ export default function LeadershipScreen() {
                   Founder &amp; President · YCPM Trust
                 </span>
 
-                <h2 className="leader-name">Rev. G. Ruben Ravi Kumar</h2>
-                <p className="leader-short-bio">M.Th; M.Tech; M.Div</p>
+                <h2 className="leader-name">Rev. G. Ruben Ravi Kumar</h2>             
                 <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
               </div>
             </div>

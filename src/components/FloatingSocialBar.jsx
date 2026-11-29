@@ -29,7 +29,7 @@ export default function FloatingSocialBar() {
         
         {/* Instagram Icon */}
         <a 
-          href="https://www.instagram.com/battlefortruth3?igsh=NThsbDd0eHNzcXI1" 
+          href="https://www.instagram.com/battlefortruth03?igsh=NThsbDd0eHNzcXI1" 
           target="_blank" 
           rel="noreferrer" 
           className="float-icon-wrap"
@@ -53,7 +53,7 @@ export default function FloatingSocialBar() {
 
         {/* YouTube Icon */}
         <a 
-          href="https://www.youtube.com/@Battle_For_Truth" 
+          href="https://www.youtube.com/@fortruth" 
           target="_blank" 
           rel="noreferrer" 
           className="float-icon-wrap"

@@ -36,7 +36,7 @@ export default function Footer() {
             <li><a href="#form-section">Our Leadership</a></li>
             <li><a href="#form-section">Sermon Archives</a></li>
             <li><a href="#form-section">Ministries & Events</a></li>
-            <li><a href="#form-section">Plan a Visit</a></li>
+            <li><a href="#form-section">Free Registration For Bible Training Course</a></li>
           </ul>
         </div>
 
