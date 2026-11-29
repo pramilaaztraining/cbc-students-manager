@@ -1,4 +1,4 @@
-.leadership-page-wrapper {
+```[cite: 16] --- ### 3. `LeadershipScreen.css` ```css .leadership-page-wrapper {
   max-width: 1350px;
   width: 92%;
   margin: 40px auto;
@@ -304,6 +304,7 @@
 }
 
 @media (max-width: 768px) {
+
   .leadership-intro-card,
   .leader-profile-card {
     padding: 26px 20px;

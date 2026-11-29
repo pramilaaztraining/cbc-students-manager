@@ -3,8 +3,21 @@ import './LeadershipScreen.css';
 import { leaderImages } from '../../assets/images';
 import { scrollToSectionWithRetry } from '../../components/Footer';
 
+const resolveLeaderPhoto = (photo) => {
+  if (!photo) return '';
+  if (typeof photo === 'string') return photo;
+  if (typeof photo === 'object' && typeof photo.default === 'string') {
+    return photo.default;
+  }
+  return '';
+};
+
 export default function LeadershipScreen() {
   const [highlightedSection, setHighlightedSection] = useState(null);
+
+  const rubenSrc = resolveLeaderPhoto(leaderImages?.rubenPhoto);
+  const stephenSrc = resolveLeaderPhoto(leaderImages?.stephenPhoto);
+  const rajuSrc = resolveLeaderPhoto(leaderImages?.rajuPhoto);
 
   const focusSection = useCallback((target) => {
     if (target !== 'leadership' && target !== 'church') return;
@@ -121,19 +134,21 @@ export default function LeadershipScreen() {
               </div>
             </div>
 
-            <aside
-              className="leader-photo-panel protected-leader-media"
-              onContextMenu={blockMediaAction}
-              onDragStart={blockMediaAction}
-            >
-              <img
-                src={leaderImages.rubenPhoto}
-                alt="Rev. G. Ruben Ravi Kumar"
-                className="leader-portrait-img"
-                decoding="async"
-              />
-              <div className="leader-photo-shield" aria-hidden="true" />
-            </aside>
+            {rubenSrc && (
+              <aside
+                className="leader-photo-panel protected-leader-media"
+                onContextMenu={blockMediaAction}
+                onDragStart={blockMediaAction}
+              >
+                <img
+                  src={rubenSrc}
+                  alt="Rev. G. Ruben Ravi Kumar"
+                  className="leader-portrait-img"
+                  decoding="async"
+                />
+                <div className="leader-photo-shield" aria-hidden="true" />
+              </aside>
+            )}
           </div>
         </div>
 
@@ -174,19 +189,21 @@ export default function LeadershipScreen() {
               </div>
             </div>
 
-            <aside
-              className="leader-photo-panel protected-leader-media"
-              onContextMenu={blockMediaAction}
-              onDragStart={blockMediaAction}
-            >
-              <img
-                src={leaderImages.stephenPhoto}
-                alt="Prof. Stephen Suresh Babu"
-                className="leader-portrait-img"
-                decoding="async"
-              />
-              <div className="leader-photo-shield" aria-hidden="true" />
-            </aside>
+            {stephenSrc && (
+              <aside
+                className="leader-photo-panel protected-leader-media"
+                onContextMenu={blockMediaAction}
+                onDragStart={blockMediaAction}
+              >
+                <img
+                  src={stephenSrc}
+                  alt="Prof. Stephen Suresh Babu"
+                  className="leader-portrait-img"
+                  decoding="async"
+                />
+                <div className="leader-photo-shield" aria-hidden="true" />
+              </aside>
+            )}
           </div>
         </div>
 
@@ -217,19 +234,21 @@ export default function LeadershipScreen() {
               </div>
             </div>
 
-            <aside
-              className="leader-photo-panel protected-leader-media"
-              onContextMenu={blockMediaAction}
-              onDragStart={blockMediaAction}
-            >
-              <img
-                src={leaderImages.rajuPhoto}
-                alt="Prof. Emmanuel Raju"
-                className="leader-portrait-img"
-                decoding="async"
-              />
-              <div className="leader-photo-shield" aria-hidden="true" />
-            </aside>
+            {rajuSrc && (
+              <aside
+                className="leader-photo-panel protected-leader-media"
+                onContextMenu={blockMediaAction}
+                onDragStart={blockMediaAction}
+              >
+                <img
+                  src={rajuSrc}
+                  alt="Prof. Emmanuel Raju"
+                  className="leader-portrait-img"
+                  decoding="async"
+                />
+                <div className="leader-photo-shield" aria-hidden="true" />
+              </aside>
+            )}
           </div>
         </div>
 

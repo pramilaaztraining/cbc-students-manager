@@ -1,10 +1,24 @@
 // src/assets/images/index.js
-import cbcLogo from './CBC Logo.jpeg';
-import rubenPhoto from './Leadership/Rev_G_RubenRavi Kumar.png';
-import stephenPhoto from './Leadership/Prof_StephenSureshBabu.png';
-import rajuPhoto from './Leadership/Prof_EmmanuelRaju.png';
-import cbcCoursesPoster from './CBC_Courses.png';
+import cbcLogoRaw from './CBC Logo.jpeg';
+import rubenPhotoRaw from './Leadership/Rev_G_RubenRavi Kumar.png';
+import stephenPhotoRaw from './Leadership/Prof_StephenSureshBabu.png';
+import rajuPhotoRaw from './Leadership/Prof_EmmanuelRaju.png';
+import cbcCoursesPosterRaw from './CBC_Courses.png';
 
+function resolveAssetUrl(asset) {
+  if (!asset) return '';
+  if (typeof asset === 'string') return asset;
+  if (typeof asset === 'object' && typeof asset.default === 'string') {
+    return asset.default;
+  }
+  return '';
+}
+
+const cbcLogo = resolveAssetUrl(cbcLogoRaw);
+const rubenPhoto = resolveAssetUrl(rubenPhotoRaw);
+const stephenPhoto = resolveAssetUrl(stephenPhotoRaw);
+const rajuPhoto = resolveAssetUrl(rajuPhotoRaw);
+const cbcCoursesPoster = resolveAssetUrl(cbcCoursesPosterRaw);
 
 function formatBatchOrdinal(num) {
   const mod100 = num % 100;
@@ -46,8 +60,8 @@ function loadBatchesFromContext(context) {
 
     groupedBatches[folderName].items.push({
       fileName,
-      src: context(key),
-      isPoster: /poster/i.test(fileName),
+      src: resolveAssetUrl(context(key)),
+      isPoster: /(poster|banner|flyer|brochure|cover)/i.test(fileName),
     });
   });
 
@@ -60,7 +74,8 @@ function loadBatchesFromContext(context) {
           if (!a.isPoster && b.isPoster) return 1;
           return a.fileName.localeCompare(b.fileName, undefined, { numeric: true });
         })
-        .map((item) => item.src);
+        .map((item) => item.src)
+        .filter(Boolean);
 
       return {
         id: batch.id,
@@ -98,8 +113,4 @@ export const leaderImages = {
   rajuPhoto,
 };
 
-
-// ... existing batch & leader image code ...
-
 export { cbcLogo, cbcCoursesPoster };
-
