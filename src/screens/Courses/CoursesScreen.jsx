@@ -78,26 +78,7 @@ export default function CoursesScreen() {
             </div>
           ))}
         </div>
-      </div>
-
-      {/* Featured Course Poster Banner */}
-      <div className="courses-poster-card">
-        <div
-          className="courses-poster-frame"
-          onClick={() => setIsPosterOpen(true)}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => e.key === 'Enter' && setIsPosterOpen(true)}
-          title="Click to view full-size poster"
-        >
-          <img
-            src={cbcCoursesPoster}
-            alt="Christ Bible College Courses Offered - C.Th, D.Th, B.Th"
-            className="courses-poster-img"
-          />
-          <span className="courses-poster-zoom-hint">🔍 Click poster to enlarge</span>
-        </div>
-      </div>
+      </div>      
 
       {/* Courses List */}
       <div className="courses-grid-card">
@@ -122,10 +103,7 @@ export default function CoursesScreen() {
             <h3>D.Th (Diploma in Theology)</h3>
             <p className="course-duration">
               ⏱️ 2 Years (1 Year Practical Ministry) · Requirement: 10th Class — Available in Campus / Online / Offline / Correspondence
-            </p>
-            <p className="course-badge">
-              ✅ ఉచిత Admission, Tuition Fee &amp; Bible Study Books
-            </p>
+            </p>           
           </div>
         </div>
 
@@ -136,10 +114,7 @@ export default function CoursesScreen() {
             <h3>B.Th (Bachelor of Theology)</h3>
             <p className="course-duration">
               ⏱️ 3 Years (1 Year Practical Ministry) · Requirement: 12th Class / Diploma — Available in Campus / Online / Offline / Correspondence
-            </p>
-            <p className="course-badge">
-              ✅ ఉచిత Admission, Tuition Fee &amp; Bible Study Books
-            </p>
+            </p>           
           </div>
         </div>
 
@@ -184,13 +159,20 @@ export default function CoursesScreen() {
           💬 Phone / WhatsApp: <strong>8885831588, 8074852725, 9886311614, 9632521428, 9398200126</strong>
         </p>
         <p className="location-info">
-          📍 Location: Yesu Kristhana Prathana Mandhira Trust, Alakapura Gate, Gauribidanur, Bengaluru, Karnataka 561213
+          📍 Location: Yesu Kristhana Prathana Mandhira Trust, Alakapura Gate, Gauribidanur, Bangalore, Karnataka 561213
         </p>
-        <p className="instagram-info">📸 Instagram: @BIBLE_SCHOOL_EBS</p>
+        <p className="instagram-info">📸 Instagram: </p>
+         <a 
+          href="https://www.instagram.com/battlefortruth3?igsh=NThsbDd0eHNzcXI1" 
+          target="_blank" 
+          rel="noreferrer" 
+          className="float-icon-wrap" style={{ backgroundColor: "red", color: "white", textcolor: "Green", padding: "5px 10px", borderRadius: "5px", textDecoration: "none" }}
+          title="Instagram"
+        ></a>
         <p className="email-info">✉️ E-Mail: Christbiblecollege41@Gmail.com</p>
       </div>
 
-      {/* Full-Screen Lightbox Modal for Poster */}
+      {/* Full-Screen Lightbox Modal for Poster */}   
       {isPosterOpen && (
         <div
           className="courses-lightbox-backdrop"

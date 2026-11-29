@@ -2,13 +2,25 @@ import React from 'react';
 import './HomeScreen.css';
 
 const BRANCHES = [
+  
+  {
+    id: 'cbc-Gauribidnur',
+    badge: 'Branch 1',
+    name: 'Christ Bible College (CBC Bangalore)',
+    region: 'Alakapura Gate, Gauribidanur, Karnataka, 561213',  
+    location: 'Alakapura Gate, Gauribidanur, Karnataka, 561213',  
+    worshipTime: 'Sunday Worship Gathering • 9:00 AM',
+    contacts: [
+      'Prof. Stephen Suresh Babu: +91 8074852725',
+      'Prof. Rajshekar Sir: +91 8885831588',
+    ],
+  },
   {
     id: 'eebs-hindupur',
-    badge: 'Branch 1',
+    badge: 'Branch 2',
     name: 'Eternity Evangelical Bible School (EEBS)',
-    region: 'Hindupur, Andhra Pradesh',
-    address: '#521, Alkapura Gate, Gauribidanur, Karnataka, India',
-    worshipTime: 'Sunday Worship Gathering • 10:00 AM',
+    region: 'Hindupur, Andhra Pradesh',    
+    worshipTime: 'Sunday Worship Gathering • 9:00 AM',
     contacts: [
       'Prof. Stephen Suresh Babu: +91 8074852725',
       'Prof. Rajshekar Sir: +91 8885831588',
@@ -16,11 +28,10 @@ const BRANCHES = [
   },
   {
     id: 'gbc-bangalore',
-    badge: 'Branch 2',
+    badge: 'Branch 3',
     name: 'Grace Bible College (GBC)',
-    region: 'Bangalore, Karnataka',
-    address: '#521, Alkapura Gate, Gauribidanur, Karnataka, India',
-    worshipTime: 'Sunday Worship Gathering • 10:00 AM',
+    region: 'Bangalore, Karnataka',    
+    worshipTime: 'Sunday Worship Gathering • 9:00 AM',
     contacts: [
       'Prof. Stephen Suresh Babu: +91 8074852725',
       'Prof. Rajshekar Sir: +91 8885831588',
@@ -41,7 +52,7 @@ export default function HomeScreen({ setActiveScreen }) {
         }}
       >
         <div className="hero-overlay-content">
-          <p className="welcome-tagline-small">— WELCOME TO CBC BENGALURU</p>
+          <p className="welcome-tagline-small">— WELCOME TO CBC BANGALORE</p>
           <h1 className="hero-main-title">Bible Training Course</h1>
 
           <p className="hero-bible-verse">

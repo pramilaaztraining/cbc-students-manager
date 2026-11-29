@@ -20,7 +20,7 @@ export default function LeadershipScreen() {
           <div className="cbc-about-header">
             <h2 className="cbc-about-title">About Christ Bible College (CBC)</h2>
             <div className="cbc-meta-badges">
-              <span className="cbc-meta-badge">📍 Gauribidanur, Bengaluru, Karnataka, India</span>
+              <span className="cbc-meta-badge">📍 Gauribidanur, Bangalore, Karnataka, India</span>
               <span className="cbc-meta-badge">📅 Established: August 15, 2022</span>
             </div>
           </div>
@@ -96,7 +96,7 @@ export default function LeadershipScreen() {
               <div className="leader-title-area">
                 <span className="leader-badge">FACULTY &amp; DIRECTOR</span>
                 <h2 className="leader-name">Prof. Stephen Suresh Babu, Director of CBC</h2>
-                <p className="leader-short-bio">M.Tech; M.Th | Director &amp; Registrar – Christ Bible College (CBC), Bengaluru</p>
+                <p className="leader-short-bio">M.Tech; M.Th | Director &amp; Registrar – Christ Bible College (CBC), Bangalore</p>
                 <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
               </div>
             </div>
