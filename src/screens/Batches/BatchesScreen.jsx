@@ -2,6 +2,35 @@ import React, { useState, useEffect, useCallback, useRef, memo } from 'react';
 import './BatchesScreen.css';
 import { dynamicBatches } from '../../assets/images';
 
+const POSTER_COVER_PATTERN = /(poster|banner|flyer|brochure|cover)/i;
+const GRADUATION_COVER_PATTERN = /(graduation|grad|convocation|ceremony)/i;
+
+function getBatchFolderThumb(batch) {
+  if (!batch) return null;
+
+  if (batch.posterImage) return batch.posterImage;
+  if (batch.coverImage) return batch.coverImage;
+  if (batch.graduationImage) return batch.graduationImage;
+
+  const images = Array.isArray(batch.images) ? batch.images : [];
+  if (images.length === 0) return null;
+
+  // 1. Prioritize poster / cover images first (e.g., batch6-poster.jpg)
+  const posterMatch = images.find((src) => {
+    if (typeof src !== 'string') return false;
+    return POSTER_COVER_PATTERN.test(decodeURIComponent(src));
+  });
+  if (posterMatch) return posterMatch;
+
+  // 2. Fallback to graduation / ceremony photo
+  const graduationMatch = images.find((src) => {
+    if (typeof src !== 'string') return false;
+    return GRADUATION_COVER_PATTERN.test(decodeURIComponent(src));
+  });
+
+  return graduationMatch || images[0];
+}
+
 const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
   const images = Array.isArray(batch.images) ? batch.images : [];
   const [slideIndex, setSlideIndex] = useState(0);
@@ -281,7 +310,7 @@ export default function BatchesScreen() {
           <div className="batch-folders-grid" role="list" aria-label="Batch folders">
             {batches.map((batch) => {
               const count = Array.isArray(batch.images) ? batch.images.length : 0;
-              const thumbSrc = count > 0 ? batch.images[0] : null;
+              const thumbSrc = getBatchFolderThumb(batch);
 
               return (
                 <button

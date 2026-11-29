@@ -92,14 +92,13 @@
   padding-bottom: 10px;
 }
 
-/* Polished Quick Links */
 .footer-links {
   list-style: none;
   padding: 0;
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .footer-links li {
@@ -108,72 +107,30 @@
 
 .footer-links a,
 .footer-link-item {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  margin-left: -8px;
-  border-radius: 6px;
   color: #cbd5e1;
   text-decoration: none;
   font-size: 13.5px;
   font-weight: 500;
-  line-height: 1.4;
-  transition: color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+  line-height: 1.45;
+  transition: color 0.18s ease, transform 0.18s ease;
 }
 
-.footer-links a::before {
-  content: '›';
-  color: #f59e0b;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1;
-  transition: transform 0.18s ease, color 0.18s ease;
-}
-
-.footer-links a:hover {
-  color: #ffffff;
-  background-color: rgba(255, 255, 255, 0.05);
-  transform: translateX(4px);
-}
-
-.footer-links a:hover::before {
+.footer-links a:hover,
+.footer-link-item:hover {
   color: #fbbf24;
-  transform: translateX(2px);
+  transform: translateX(3px);
 }
 
-.footer-links a:focus-visible {
+.footer-links a:focus-visible,
+.footer-link-item:focus-visible {
   outline: 2px solid #f59e0b;
   outline-offset: 2px;
+  border-radius: 4px;
   color: #ffffff;
 }
 
-/* Emphasize the last link (Free Registration) */
-.footer-links li:last-child a {
-  margin-top: 6px;
-  padding: 9px 12px;
-  margin-left: 0;
-  background-color: rgba(136, 19, 55, 0.28);
-  border: 1px solid rgba(251, 191, 36, 0.35);
-  border-radius: 8px;
-  color: #fde68a;
-  font-weight: 700;
-}
-
-.footer-links li:last-child a::before {
-  content: '✦';
-  font-size: 12px;
-  color: #fbbf24;
-}
-
-.footer-links li:last-child a:hover {
-  background-color: #881337;
-  border-color: #fbbf24;
-  color: #ffffff;
-  transform: translateY(-1px);
-}
-
-/* Gathering Info */
 .footer-gathering-info {
   font-size: 13.5px;
   line-height: 1.55;
@@ -200,21 +157,4 @@
   color: #94a3b8;
   margin: 4px 0 0 0;
   line-height: 1.55;
-}
-```[cite: 9, 13, 16]
-
-### Optional: Two-Column Links on Desktop
-If you ever add more links and want **QUICK LINKS** to take less vertical height on wide screens, change `.footer-links` to a 2-column grid on desktop:
-
-```css
-@media (min-width: 1024px) {
-  .footer-links {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 14px;
-  }
-
-  .footer-links li:last-child {
-    grid-column: span 2;
-  }
 }
