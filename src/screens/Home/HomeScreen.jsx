@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import './HomeScreen.css';
+import heroBgImage from '../../assets/images/batches/batch-6/Graduationg_6th_7th_Batch_Oath.jpeg';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 
@@ -162,13 +163,11 @@ export default function HomeScreen({ setActiveScreen }) {
 
   return (
     <div className="home-screen-wrapper">
-      {/* Hero Section with the Bible Training Group Image */}
+      {/* Hero Section with Blurred Batch 6 Oath Ceremony Background Image */}
       <div
         className="hero-banner-container"
         style={{
-          backgroundImage: `linear-gradient(rgba(15, 23, 42, 0.45), rgba(15, 23, 42, 0.85)), url('https://images.unsplash.com/photo-1529070538774-1843cb3265df?auto=format&fit=crop&q=80&w=1600')`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
+          '--hero-bg-image': `url(${heroBgImage})`,
         }}
       >
         <div className="hero-overlay-content">

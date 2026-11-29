@@ -21,7 +21,24 @@
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
 }
 
+.hero-banner-container::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(15, 23, 42, 0.45), rgba(15, 23, 42, 0.85)),
+    var(--hero-bg-image);
+  background-size: cover;
+  background-position: center top;
+  filter: blur(5px);
+  transform: scale(1.06);
+  transform-origin: center;
+  z-index: 0;
+}
+
 .hero-overlay-content {
+  position: relative;
+  z-index: 1;
   max-width: 720px;
   color: #ffffff;
   display: flex;
@@ -385,18 +402,19 @@
     grid-template-columns: 1fr 1fr;
   }
 
-  .featured-branch-row > .branch-card {
+  .featured-branch-row>.branch-card {
     grid-column: span 2;
   }
 }
 
 @media (max-width: 768px) {
+
   .featured-branch-row,
   .secondary-branches-grid {
     grid-template-columns: 1fr;
   }
 
-  .featured-branch-row > .branch-card {
+  .featured-branch-row>.branch-card {
     grid-column: span 1;
   }
 
