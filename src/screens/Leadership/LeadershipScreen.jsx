@@ -60,7 +60,7 @@ export default function LeadershipScreen() {
                 </span>
 
                 <h2 className="leader-name">Rev. G. Ruben Ravi Kumar</h2>             
-                <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+                <p className="leader-short-bio">Contact Phone: +91 9886311614</p>
               </div>
             </div>
 
@@ -74,13 +74,7 @@ export default function LeadershipScreen() {
                   With a God-given vision for church growth and the expansion of God's Kingdom, he continues to serve as a visionary leader, equipping and encouraging people to fulfil God's purpose through the ministry."
                 </em>
               </p>
-            </div>
-
-            <div className="leader-bio-content">
-              <p>
-                Dedicated to faithful teaching and mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-              </p>
-            </div>
+            </div>           
           </div>
 
           <aside className="leader-photo-panel">
@@ -184,8 +178,7 @@ export default function LeadershipScreen() {
           <div className="leader-title-area">
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Raja Shekar</h2>
-            <p className="leader-short-bio">M.Th; M.Div</p>
-            <p className="leader-short-bio">Contact Phone: +91 8885831588</p>
+            <p className="leader-short-bio">M.Th; M.Div</p>            
           </div>
         </div>
 
@@ -202,31 +195,6 @@ export default function LeadershipScreen() {
         </div>
       </div>
 
-      {/* Leader 4: Prof. N. SAMPATH KUMAR */}
-      <div className="leader-profile-card">
-        <div className="leader-card-header">
-          <div className="leader-avatar">NSK</div>
-          <div className="leader-title-area">
-            <span className="leader-badge">FACULTY</span>
-            <h2 className="leader-name">Lecture by: Prof. N. Sampath Kumar</h2>
-            <p className="leader-short-bio">M.Th; M.Tech; M.Div</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
-          </div>
-        </div>
-
-        <div className="leader-quote-box">
-          <p>
-            <em>"Prof. N. Sampath Kumar brings extensive experience in biblical studies and instruction, guiding students through rigorous curriculum studies and spiritual formation."</em>
-          </p>
-        </div>
-
-        <div className="leader-bio-content">
-          <p>
-            Dedicated to faithful mentoring, providing students with a deep foundation in scripture, sound theology, and practical ministry training.
-          </p>
-        </div>
-      </div>
-
       {/* Leader 5: Prof. Ratna Raju */}
       <div className="leader-profile-card">
         <div className="leader-card-header">
@@ -234,8 +202,7 @@ export default function LeadershipScreen() {
           <div className="leader-title-area">
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Ratna Raju</h2>
-            <p className="leader-short-bio">M.Div; M.Min; B.Th; B.Min (Academic Dean), Andhra Pradesh.</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+            <p className="leader-short-bio">M.Div; M.Min; B.Th; B.Min (Academic Dean), Andhra Pradesh.</p>            
           </div>
         </div>
 
@@ -259,8 +226,7 @@ export default function LeadershipScreen() {
           <div className="leader-title-area">
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Barnabas</h2>
-            <p className="leader-short-bio">M Th; M.Div (Advisor), Tamilnadu.</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+            <p className="leader-short-bio">M Th; M.Div (Advisor), Tamilnadu.</p>            
           </div>
         </div>
 
@@ -285,7 +251,6 @@ export default function LeadershipScreen() {
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Dr. K. Vijay</h2>
             <p className="leader-short-bio">MBBS; B.D; M.Th; D.div, Missionary, Adoni</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
 
@@ -310,7 +275,6 @@ export default function LeadershipScreen() {
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Dr. Fazil Sheikh</h2>
             <p className="leader-short-bio">M.A; Ph.D, Banglore city</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
 
@@ -335,7 +299,6 @@ export default function LeadershipScreen() {
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Dr. C. Paul Parker</h2>
             <p className="leader-short-bio">MA; MTh; Ph.D.; Th.D, Hyderabad</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
 
@@ -360,7 +323,6 @@ export default function LeadershipScreen() {
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Kiran Kumar</h2>
             <p className="leader-short-bio">M.Div; B.Th, Rajasthan</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
 
@@ -385,7 +347,6 @@ export default function LeadershipScreen() {
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Joseph</h2>
             <p className="leader-short-bio">M.ED; M.A; M.Sc; M.Div, Kurnool City</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
 
@@ -410,7 +371,6 @@ export default function LeadershipScreen() {
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Naveen Maskarenas</h2>
             <p className="leader-short-bio">M.Th, Karnataka</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
 
@@ -435,7 +395,6 @@ export default function LeadershipScreen() {
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Ram</h2>
             <p className="leader-short-bio">M.Div M.Com, Kurnool City</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
 
@@ -462,7 +421,6 @@ export default function LeadershipScreen() {
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Baskar</h2>
             <p className="leader-short-bio">Ph.D; M.Th; M.Div</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
 
@@ -487,7 +445,6 @@ export default function LeadershipScreen() {
             <span className="leader-badge">FACULTY</span>
             <h2 className="leader-name">Prof. Rahul John</h2>
             <p className="leader-short-bio">M.Div; B.Th</p>
-            <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
           </div>
         </div>
 
