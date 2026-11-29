@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useCallback, memo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, memo } from 'react';
 import './BatchesScreen.css';
 import { dynamicBatches } from '../../assets/images';
 
-const BatchSlideDeck = memo(function BatchSlideDeck({ batch, onBackToFolders }) {
+const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
   const images = Array.isArray(batch.images) ? batch.images : [];
   const [slideIndex, setSlideIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -30,16 +30,34 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch, onBackToFolders }) 
   }, [isPlaying, images.length, nextSlide]);
 
   useEffect(() => {
+    const triggerShield = () => {
+      setShieldActive(true);
+      setTimeout(() => setShieldActive(false), 2000);
+    };
+
     const onKeyDown = (e) => {
+      const key = e.key.toLowerCase();
+      const isSaveOrInspect =
+        (e.ctrlKey || e.metaKey) &&
+        (key === 's' || key === 'u' || (e.shiftKey && (key === 'i' || key === 'j' || key === 'c')));
+
       if (e.key === 'ArrowRight') {
         e.preventDefault();
+        setIsPlaying(false);
         nextSlide();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
+        setIsPlaying(false);
         prevSlide();
-      } else if (e.key === 'PrintScreen') {
-        setShieldActive(true);
-        setTimeout(() => setShieldActive(false), 1800);
+      } else if (e.key === 'PrintScreen' || isSaveOrInspect) {
+        e.preventDefault();
+        triggerShield();
+      }
+    };
+
+    const onKeyUp = (e) => {
+      if (e.key === 'PrintScreen') {
+        triggerShield();
       }
     };
 
@@ -47,15 +65,29 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch, onBackToFolders }) 
       if (document.hidden) {
         setShieldActive(true);
       } else {
-        setTimeout(() => setShieldActive(false), 400);
+        setTimeout(() => setShieldActive(false), 500);
       }
     };
 
+    const onWindowBlur = () => {
+      setShieldActive(true);
+    };
+
+    const onWindowFocus = () => {
+      setTimeout(() => setShieldActive(false), 500);
+    };
+
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('focus', onWindowFocus);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('focus', onWindowFocus);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [nextSlide, prevSlide]);
@@ -67,14 +99,9 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch, onBackToFolders }) 
 
   if (images.length === 0) {
     return (
-      <div className="batch-empty-box">
-        <p className="batch-empty-note">
-          No pictures found in {batch.label || batch.heading || 'this batch'}.
-        </p>
-        <button type="button" className="ppt-btn" onClick={onBackToFolders}>
-          ← Back to Folders
-        </button>
-      </div>
+      <p className="batch-empty-note">
+        No pictures found in {batch.label || batch.heading || 'this batch'}.
+      </p>
     );
   }
 
@@ -85,6 +112,7 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch, onBackToFolders }) 
       className="ppt-deck-container protected-media-zone"
       onContextMenu={blockAction}
       onDragStart={blockAction}
+      onCopy={blockAction}
     >
       <div className="ppt-stage">
         {shieldActive && (
@@ -102,12 +130,11 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch, onBackToFolders }) 
         </div>
 
         <div className="ppt-canvas">
-          <img
-            src={activeSrc}
-            alt={`${batch.label} ${slideIndex + 1}`}
-            className="ppt-slide-img"
-            decoding="async"
-            loading="eager"
+          <div
+            className="ppt-slide-photo"
+            role="img"
+            aria-label={`${batch.label} ${slideIndex + 1}`}
+            style={{ backgroundImage: `url("${activeSrc}")` }}
           />
           <div className="ppt-watermark-grid" aria-hidden="true">
             {Array.from({ length: 8 }).map((_, i) => (
@@ -174,13 +201,9 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch, onBackToFolders }) 
             }}
             title={`Slide ${idx + 1}`}
           >
-            <img
-              src={src}
-              alt=""
-              aria-hidden="true"
-              className="ppt-sorter-img-tag"
-              loading="lazy"
-              decoding="async"
+            <div
+              className="ppt-sorter-img"
+              style={{ backgroundImage: `url("${src}")` }}
             />
             <span className="ppt-sorter-num">#{idx + 1}</span>
           </button>
@@ -192,8 +215,8 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch, onBackToFolders }) 
 
 export default function BatchesScreen() {
   const [batches, setBatches] = useState(dynamicBatches);
-  // Start with no folder selected so only batch folders render initially
   const [selectedBatchId, setSelectedBatchId] = useState(null);
+  const picturesViewRef = useRef(null);
 
   useEffect(() => {
     setBatches(dynamicBatches);
@@ -210,106 +233,125 @@ export default function BatchesScreen() {
     return () => window.removeEventListener('cbc-batches-updated', handleBatchesUpdated);
   }, []);
 
+  const openFolderPictures = useCallback((batchId) => {
+    setSelectedBatchId(batchId || null);
+    if (batchId) {
+      requestAnimationFrame(() => {
+        picturesViewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+  }, []);
+
   const activeBatch =
     batches.find((batch) => String(batch.id) === String(selectedBatchId)) || null;
 
   return (
     <div className="batches-page-wrapper">
-      <div className="batches-intro-card">
-        <div className="batches-intro-top">
-          <div>
-            <span className="batches-intro-tag">BATCH GALLERY</span>
-            <h1 className="batches-intro-title">Batch-Wise Pictures</h1>
-            <p className="batches-intro-desc">
-              Select a batch folder or choose from the dropdown to open its presentation slides.
-            </p>
-          </div>
-
-          <div className="batch-select-row">
-            <label htmlFor="batch-picture-select" className="batch-select-label">
-              Select Batch:
-            </label>
-            <select
-              id="batch-picture-select"
-              className="batch-select-dropdown"
-              value={selectedBatchId ?? ''}
-              onChange={(e) => setSelectedBatchId(e.target.value || null)}
-            >
-              <option value="">-- Choose a Batch Folder ({batches.length}) --</option>
-              {batches.map((batch) => (
-                <option key={batch.id} value={batch.id}>
-                  {batch.label} ({Array.isArray(batch.images) ? batch.images.length : 0})
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Display ONLY Batch Folders First */}
-        <div className="batch-folders-grid" role="list" aria-label="Batch folders">
-          {batches.map((batch) => {
-            const count = Array.isArray(batch.images) ? batch.images.length : 0;
-            const thumbSrc = count > 0 ? batch.images[0] : null;
-            const isSelected = String(batch.id) === String(selectedBatchId);
-
-            return (
-              <button
-                key={batch.id}
-                type="button"
-                className={`batch-folder-card ${isSelected ? 'is-selected' : ''}`}
-                onClick={() => setSelectedBatchId(batch.id)}
-              >
-                <div className="batch-folder-thumb-wrap">
-                  {thumbSrc ? (
-                    <img
-                      src={thumbSrc}
-                      alt=""
-                      aria-hidden="true"
-                      className="batch-folder-thumb-img"
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  ) : (
-                    <div className="batch-folder-thumb-empty">📁</div>
-                  )}
-                  <span className="batch-folder-badge">FOLDER</span>
-                </div>
-                <div className="batch-folder-meta">
-                  <strong className="batch-folder-name">{batch.label}</strong>
-                  <span className="batch-folder-count">
-                    {count} {count === 1 ? 'picture' : 'pictures'}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Render ONLY the Selected Batch's Slides */}
-      {activeBatch && (
-        <section key={activeBatch.id} className="batch-detail-card">
-          <div className="batch-detail-header">
+      {!activeBatch ? (
+        <div className="batches-intro-card">
+          <div className="batches-intro-top">
             <div>
-              <h2 className="batch-card-title">{activeBatch.heading}</h2>
-              <span className="batch-photo-pill">
-                {Array.isArray(activeBatch.images) ? activeBatch.images.length : 0} Slides
-              </span>
+              <span className="batches-intro-tag">BATCH GALLERY</span>
+              <h1 className="batches-intro-title">Batch-Wise Pictures</h1>
+              <p className="batches-intro-desc">
+                Click a batch folder or pick one from the dropdown to open its pictures.
+              </p>
             </div>
 
-            <button
-              type="button"
-              className="batch-close-folder-btn"
-              onClick={() => setSelectedBatchId(null)}
-            >
-              ✕ Close Folder
-            </button>
+            <div className="batch-select-row">
+              <label htmlFor="batch-picture-select" className="batch-select-label">
+                Select Batch:
+              </label>
+              <select
+                id="batch-picture-select"
+                className="batch-select-dropdown"
+                value=""
+                onChange={(e) => openFolderPictures(e.target.value)}
+              >
+                <option value="">-- Open a Batch Folder ({batches.length}) --</option>
+                {batches.map((batch) => (
+                  <option key={batch.id} value={batch.id}>
+                    {batch.label} ({Array.isArray(batch.images) ? batch.images.length : 0})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <BatchSlideDeck
-            batch={activeBatch}
-            onBackToFolders={() => setSelectedBatchId(null)}
-          />
+          <div className="batch-folders-grid" role="list" aria-label="Batch folders">
+            {batches.map((batch) => {
+              const count = Array.isArray(batch.images) ? batch.images.length : 0;
+              const thumbSrc = count > 0 ? batch.images[0] : null;
+
+              return (
+                <button
+                  key={batch.id}
+                  type="button"
+                  className="batch-folder-card"
+                  onClick={() => openFolderPictures(batch.id)}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onDragStart={(e) => e.preventDefault()}
+                >
+                  <div className="batch-folder-thumb-wrap">
+                    {thumbSrc ? (
+                      <div
+                        className="batch-folder-thumb"
+                        style={{ backgroundImage: `url("${thumbSrc}")` }}
+                      />
+                    ) : (
+                      <div className="batch-folder-thumb-empty">📁</div>
+                    )}
+                    <span className="batch-folder-badge">OPEN FOLDER</span>
+                  </div>
+                  <div className="batch-folder-meta">
+                    <strong className="batch-folder-name">{batch.label}</strong>
+                    <span className="batch-folder-count">
+                      {count} {count === 1 ? 'picture' : 'pictures'}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <section
+          ref={picturesViewRef}
+          key={activeBatch.id}
+          className="batch-detail-card"
+        >
+          <div className="batch-detail-header">
+            <div className="batch-detail-title-group">
+              <button
+                type="button"
+                className="batch-back-btn"
+                onClick={() => setSelectedBatchId(null)}
+              >
+                ← All Folders
+              </button>
+              <h2 className="batch-card-title">{activeBatch.heading || activeBatch.label}</h2>
+            </div>
+
+            <div className="batch-detail-actions">
+              <select
+                aria-label="Switch batch folder"
+                className="batch-select-dropdown"
+                value={String(activeBatch.id)}
+                onChange={(e) => openFolderPictures(e.target.value)}
+              >
+                {batches.map((batch) => (
+                  <option key={batch.id} value={batch.id}>
+                    {batch.label} ({Array.isArray(batch.images) ? batch.images.length : 0})
+                  </option>
+                ))}
+              </select>
+              <span className="batch-photo-pill">
+                {Array.isArray(activeBatch.images) ? activeBatch.images.length : 0} Pictures
+              </span>
+            </div>
+          </div>
+
+          <BatchSlideDeck batch={activeBatch} />
         </section>
       )}
     </div>

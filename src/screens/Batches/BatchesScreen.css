@@ -90,7 +90,7 @@
   box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.15);
 }
 
-/* Batch Folder Cards with Screen Thumbnails */
+/* Batch Folder Cards */
 .batch-folders-grid {
   margin-top: 26px;
   display: grid;
@@ -113,14 +113,8 @@
 
 .batch-folder-card:hover {
   transform: translateY(-2px);
-  border-color: #94a3b8;
-  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
-}
-
-.batch-folder-card.is-selected {
-  background: #eff6ff;
   border-color: #1e3a8a;
-  box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.14);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
 }
 
 .batch-folder-thumb-wrap {
@@ -137,21 +131,7 @@
   height: 100%;
   background-size: cover;
   background-position: center top;
-}
-
-.batch-folder-collage {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
-  gap: 2px;
-}
-
-.batch-collage-cell {
-  background-color: #1e293b;
-  background-size: cover;
-  background-position: center;
+  background-repeat: no-repeat;
 }
 
 .batch-folder-thumb-empty {
@@ -167,7 +147,7 @@
   position: absolute;
   top: 8px;
   left: 8px;
-  background: rgba(15, 23, 42, 0.82);
+  background: rgba(15, 23, 42, 0.85);
   color: #ffffff;
   font-size: 10px;
   font-weight: 800;
@@ -195,14 +175,46 @@
   color: #64748b;
 }
 
-/* Batch Detail & PPT Slide Deck */
+/* Pictures View Header */
 .batch-detail-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.batch-detail-title-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.batch-back-btn {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.batch-back-btn:hover {
+  background: #e2e8f0;
+}
+
+.batch-detail-actions {
+  display: flex;
+  align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 20px;
 }
 
 .batch-card-title {
@@ -217,7 +229,7 @@
   color: #334155;
   font-size: 12px;
   font-weight: 700;
-  padding: 5px 12px;
+  padding: 6px 12px;
   border-radius: 999px;
 }
 
@@ -227,6 +239,7 @@
   margin: 0;
 }
 
+/* PPT Slide Deck */
 .ppt-deck-container {
   display: flex;
   flex-direction: column;
@@ -291,7 +304,7 @@
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   grid-template-rows: repeat(4, 1fr);
   place-items: center;
   pointer-events: none;
@@ -299,7 +312,7 @@
 }
 
 .ppt-watermark-text {
-  color: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.16);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 1.5px;
@@ -445,7 +458,6 @@
 }
 
 @media (max-width: 768px) {
-
   .batches-intro-card,
   .batch-detail-card {
     padding: 22px 18px;
@@ -458,47 +470,4 @@
   .ppt-canvas {
     aspect-ratio: 4 / 3;
   }
-}
-
-.ppt-slide-img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
-}
-
-.ppt-sorter-img-tag,
-.batch-folder-thumb-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.batch-close-folder-btn {
-  padding: 8px 14px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #0f172a;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.batch-close-folder-btn:hover {
-  background: #e2e8f0;
-}
-
-.batch-empty-box {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 20px;
-  border-radius: 10px;
-  background: #f8fafc;
-  border: 1px dashed #cbd5e1;
 }
