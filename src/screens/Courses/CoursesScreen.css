@@ -120,10 +120,17 @@
   margin: 0;
 }
 
-.download-doc-actions {
+.download-doc-actions,
+.course-item-actions {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
+  align-items: center;
+}
+
+.course-item-actions {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .doc-btn {
@@ -136,6 +143,7 @@
   font-size: 13.5px;
   font-weight: 700;
   text-decoration: none;
+  white-space: nowrap;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -211,7 +219,8 @@
 
 .course-item-box {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: 20px;
   background: #f8fafc;
   border: 1px solid #cbd5e1;
@@ -236,6 +245,10 @@
   justify-content: center;
   border-radius: 50%;
   flex-shrink: 0;
+}
+
+.course-details {
+  flex: 1;
 }
 
 .course-details h3 {
@@ -342,5 +355,14 @@
   .courses-downloads-card,
   .courses-grid-card {
     padding: 20px;
+  }
+
+  .course-item-box {
+    flex-wrap: wrap;
+  }
+
+  .course-item-actions {
+    margin-left: 0;
+    width: 100%;
   }
 }

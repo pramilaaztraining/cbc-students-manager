@@ -21,6 +21,64 @@ const DOWNLOADABLE_DOCS = [
   },
 ];
 
+const COURSES = [
+  {
+    number: 1,
+    title: 'C.Th (Certificate in Theology)',
+    duration:
+      '⏱️ 1 Year · Requirement: 2 Years of Ministry Experience — Available in Campus / Online / Offline / Correspondence',
+    badge: '✅ ఉచిత Admission, Tuition Fee & Bible Study Books',
+    highlighted: true,
+    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/C-Th-Syllabus.pdf`,
+    downloadName: 'CBC-C-Th-Syllabus.pdf',
+  },
+  {
+    number: 2,
+    title: 'D.Th (Diploma in Theology)',
+    duration:
+      '⏱️ 2 Years (1 Year Practical Ministry) · Requirement: 10th Class — Available in Campus / Online / Offline / Correspondence',
+    highlighted: true,
+    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/D-Th-Syllabus.pdf`,
+    downloadName: 'CBC-D-Th-Syllabus.pdf',
+  },
+  {
+    number: 3,
+    title: 'B.Th (Bachelor of Theology)',
+    duration:
+      '⏱️ 3 Years (1 Year Practical Ministry) · Requirement: 12th Class / Diploma — Available in Campus / Online / Offline / Correspondence',
+    highlighted: true,
+    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/B-Th-Syllabus.pdf`,
+    downloadName: 'CBC-B-Th-Syllabus.pdf',
+  },
+  {
+    number: 4,
+    title: 'M.Min (Master of Ministry)',
+    duration:
+      '⏱️ 2 Years (1 Year Practical Ministry) — Available in Campus / Online / Offline / Correspondence',
+    highlighted: false,
+    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/M-Min-Syllabus.pdf`,
+    downloadName: 'CBC-M-Min-Syllabus.pdf',
+  },
+  {
+    number: 5,
+    title: 'M.Div (Master of Divinity)',
+    duration:
+      '⏱️ 2 Years (1 Year Practical Ministry) · Requirement: Any Degree / B.Th — Available in Campus / Online / Offline / Correspondence',
+    highlighted: false,
+    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/M-Div-Syllabus.pdf`,
+    downloadName: 'CBC-M-Div-Syllabus.pdf',
+  },
+  {
+    number: 6,
+    title: 'M.Th (Master of Theology)',
+    duration:
+      '⏱️ 2 Years (1 Year Practical Ministry & Thesis) · Requirement: M.A. / M.Sc. / M.Com. / M.Div — Available in Campus / Online / Offline / Correspondence',
+    highlighted: false,
+    fileUrl: `${process.env.PUBLIC_URL}/documents/courses/M-Th-Syllabus.pdf`,
+    downloadName: 'CBC-M-Th-Syllabus.pdf',
+  },
+];
+
 export default function CoursesScreen() {
   const [isPosterOpen, setIsPosterOpen] = useState(false);
 
@@ -37,7 +95,7 @@ export default function CoursesScreen() {
         </p>
       </div>
 
-      {/* Prospectus & Application Form Downloads */}
+      {/* Prospectus & Application Form Downloads 
       <div className="courses-downloads-card">
         <div className="courses-downloads-header">
           <div>
@@ -78,78 +136,42 @@ export default function CoursesScreen() {
             </div>
           ))}
         </div>
-      </div>      
+      </div>
+      */}
 
       {/* Courses List */}
       <div className="courses-grid-card">
-        {/* Course 1 */}
-        <div className="course-item-box highlight-box">
-          <span className="course-number">1</span>
-          <div className="course-details">
-            <h3>C.Th (Certificate in Theology)</h3>
-            <p className="course-duration">
-              ⏱️ 1 Year · Requirement: 2 Years of Ministry Experience — Available in Campus / Online / Offline / Correspondence
-            </p>
-            <p className="course-badge">
-              ✅ ఉచిత Admission, Tuition Fee &amp; Bible Study Books
-            </p>
-          </div>
-        </div>
+        {COURSES.map((course) => (
+          <div
+            key={course.number}
+            className={`course-item-box ${course.highlighted ? 'highlight-box' : ''}`}
+          >
+            <span className="course-number">{course.number}</span>
+            <div className="course-details">
+              <h3>{course.title}</h3>
+              <p className="course-duration">{course.duration}</p>
+              {course.badge && <p className="course-badge">{course.badge}</p>}
+            </div>
 
-        {/* Course 2 */}
-        <div className="course-item-box highlight-box">
-          <span className="course-number">2</span>
-          <div className="course-details">
-            <h3>D.Th (Diploma in Theology)</h3>
-            <p className="course-duration">
-              ⏱️ 2 Years (1 Year Practical Ministry) · Requirement: 10th Class — Available in Campus / Online / Offline / Correspondence
-            </p>           
+            <div className="course-item-actions">
+              <a
+                href={course.fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="doc-btn doc-btn--view"
+              >
+                👁️ View
+              </a>
+              <a
+                href={course.fileUrl}
+                download={course.downloadName}
+                className="doc-btn doc-btn--download"
+              >
+                ⬇️ Download PDF
+              </a>
+            </div>
           </div>
-        </div>
-
-        {/* Course 3 */}
-        <div className="course-item-box highlight-box">
-          <span className="course-number">3</span>
-          <div className="course-details">
-            <h3>B.Th (Bachelor of Theology)</h3>
-            <p className="course-duration">
-              ⏱️ 3 Years (1 Year Practical Ministry) · Requirement: 12th Class / Diploma — Available in Campus / Online / Offline / Correspondence
-            </p>           
-          </div>
-        </div>
-
-        {/* Course 4 */}
-        <div className="course-item-box">
-          <span className="course-number">4</span>
-          <div className="course-details">
-            <h3>M.Min (Master of Ministry)</h3>
-            <p className="course-duration">
-              ⏱️ 2 Years (1 Year Practical Ministry) — Available in Campus / Online / Offline / Correspondence
-            </p>
-          </div>
-        </div>
-
-        {/* Course 5 */}
-        <div className="course-item-box">
-          <span className="course-number">5</span>
-          <div className="course-details">
-            <h3>M.Div (Master of Divinity)</h3>
-            <p className="course-duration">
-              ⏱️ 2 Years (1 Year Practical Ministry) · Requirement: Any Degree / B.Th — Available in Campus / Online / Offline / Correspondence
-            </p>
-          </div>
-        </div>
-
-        {/* Course 6 */}
-        <div className="course-item-box">
-          <span className="course-number">6</span>
-          <div className="course-details">
-            <h3>M.Th (Master of Theology)</h3>
-            <p className="course-duration">
-              ⏱️ 2 Years (1 Year Practical Ministry &amp; Thesis) · Requirement: M.A. / M.Sc. / M.Com. / M.Div — Available in Campus / Online / Offline / Correspondence
-            </p>
-          </div>
-        </div>
+        ))}
       </div>
 
       {/* Contact & Registration Footer Box */}
@@ -161,18 +183,29 @@ export default function CoursesScreen() {
         <p className="location-info">
           📍 Location: Yesu Kristhana Prathana Mandhira Trust, Alakapura Gate, Gauribidanur, Bangalore, Karnataka 561213
         </p>
-        <p className="instagram-info">📸 Instagram: </p>
-         <a 
-          href="https://www.instagram.com/battlefortruth3?igsh=NThsbDd0eHNzcXI1" 
-          target="_blank" 
-          rel="noreferrer" 
-          className="float-icon-wrap" style={{ backgroundColor: "red", color: "white", textcolor: "Green", padding: "5px 10px", borderRadius: "5px", textDecoration: "none" }}
-          title="Instagram"
-        ></a>
+        <p className="instagram-info">
+          📸 Instagram:{' '}
+          <a
+            href="https://www.instagram.com/battlefortruth3?igsh=NThsbDd0eHNzcXI1"
+            target="_blank"
+            rel="noreferrer"
+            className="float-icon-wrap"
+            style={{
+              backgroundColor: 'red',
+              color: 'white',
+              padding: '5px 10px',
+              borderRadius: '5px',
+              textDecoration: 'none',
+            }}
+            title="Instagram"
+          >
+            @battlefortruth3
+          </a>
+        </p>
         <p className="email-info">✉️ E-Mail: Christbiblecollege41@Gmail.com</p>
       </div>
 
-      {/* Full-Screen Lightbox Modal for Poster */}   
+      {/* Full-Screen Lightbox Modal for Poster */}
       {isPosterOpen && (
         <div
           className="courses-lightbox-backdrop"
