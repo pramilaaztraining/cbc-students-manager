@@ -88,6 +88,14 @@ const COURSES = [
   },
 ];
 
+const CONTACT_PHONES = [
+  '8885831588',
+  '8074852725',
+  '9886311614',
+  '9632521428',
+  '9398200126',
+];
+
 export default function CoursesScreen() {
   const [isPosterOpen, setIsPosterOpen] = useState(false);
 
@@ -156,35 +164,77 @@ export default function CoursesScreen() {
       </div>
 
       {/* Contact & Registration Footer Box */}
-      <div className="courses-contact-box">
-        <h3>📞 Admissions &amp; Registration Contact</h3>
-        <p className="whatsapp-info">
-          💬 Phone / WhatsApp: <strong>8885831588, 8074852725, 9886311614, 9632521428, 9398200126</strong>
-        </p>
-        <p className="location-info">
-          📍 Location: Yesu Kristhana Prathana Mandhira Trust, Alakapura Gate, Gauribidanur, Bangalore, Karnataka 561213
-        </p>
-        <p className="instagram-info">
-          📸 Instagram:{' '}
-          <a
-            href="https://www.instagram.com/battlefortruth3?igsh=NThsbDd0eHNzcXI1"
-            target="_blank"
-            rel="noreferrer"
-            className="float-icon-wrap"
-            style={{
-              backgroundColor: 'red',
-              color: 'white',
-              padding: '5px 10px',
-              borderRadius: '5px',
-              textDecoration: 'none',
-            }}
-            title="Instagram"
-          >
-            @battlefortruth3
-          </a>
-        </p>
-        <p className="email-info">✉️ E-Mail: Christbiblecollege41@Gmail.com</p>
-      </div>
+      <section
+        className="courses-contact-box"
+        aria-label="Admissions and Registration Contact"
+      >
+        <div className="courses-contact-header">
+          <span className="courses-contact-kicker">NEED HELP WITH ADMISSIONS?</span>
+          <h3>Admissions &amp; Registration Contact</h3>
+          <p className="courses-contact-subtext">
+            Reach out to our admissions desk for course guidance, online/offline batch timings, or registration assistance.
+          </p>
+        </div>
+
+        <div className="courses-contact-grid">
+          {/* Phone / WhatsApp Card */}
+          <div className="contact-detail-card">
+            <div className="contact-card-title">
+              <span className="contact-card-icon" aria-hidden="true">💬</span>
+              <h4>Phone &amp; WhatsApp</h4>
+            </div>
+            <div className="contact-phone-pills">
+              {CONTACT_PHONES.map((num) => (
+                <a
+                  key={num}
+                  href={`tel:+91${num}`}
+                  className="contact-phone-pill"
+                >
+                  +91 {num}
+                </a>
+              ))}
+            </div>
+          </div>
+
+          {/* Location Card */}
+          <div className="contact-detail-card">
+            <div className="contact-card-title">
+              <span className="contact-card-icon" aria-hidden="true">📍</span>
+              <h4>Campus Location</h4>
+            </div>
+            <p className="contact-card-text">
+              Yesu Kristhana Prathana Mandhira Trust, Alakapura Gate, Gauribidanur, Bangalore, Karnataka 561213
+            </p>
+          </div>
+
+          {/* Email & Instagram Card */}
+          <div className="contact-detail-card">
+            <div className="contact-card-title">
+              <span className="contact-card-icon" aria-hidden="true">✉️</span>
+              <h4>Email &amp; Social</h4>
+            </div>
+            <p className="contact-card-text">
+              <a
+                href="mailto:Christbiblecollege41@Gmail.com"
+                className="contact-email-link"
+              >
+                Christbiblecollege41@Gmail.com
+              </a>
+            </p>
+            <div className="contact-social-row">
+              <a
+                href="https://www.instagram.com/battlefortruth3?igsh=NThsbDd0eHNzcXI1"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="contact-instagram-btn"
+                title="Follow on Instagram"
+              >
+                📸 @battlefortruth3
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Full-Screen Lightbox Modal for Poster */}
       {isPosterOpen && (
