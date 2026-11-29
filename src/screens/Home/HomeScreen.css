@@ -431,3 +431,19 @@
     height: 420px;
   }
 }
+
+.branches-section-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.branches-subtext {
+  margin: 0;
+  font-size: 14px;
+  color: #64748b;
+  max-width: 640px;
+}
