@@ -5,42 +5,159 @@ import { dynamicBatches } from '../../assets/images';
 const POSTER_COVER_PATTERN = /(poster|banner|flyer|brochure|cover)/i;
 const GRADUATION_COVER_PATTERN = /(graduation|grad|convocation|ceremony)/i;
 
+function resolveImageSrc(src) {
+  if (!src) return '';
+  if (typeof src === 'string') return src;
+  return src.url || src.src || src.default || '';
+}
+
 function getBatchFolderThumb(batch) {
   if (!batch) return null;
 
-  if (batch.posterImage) return batch.posterImage;
-  if (batch.coverImage) return batch.coverImage;
-  if (batch.graduationImage) return batch.graduationImage;
+  if (batch.posterImage) return resolveImageSrc(batch.posterImage);
+  if (batch.coverImage) return resolveImageSrc(batch.coverImage);
+  if (batch.graduationImage) return resolveImageSrc(batch.graduationImage);
 
   const images = Array.isArray(batch.images) ? batch.images : [];
   if (images.length === 0) return null;
 
   // 1. Prioritize poster / cover images first (e.g., batch6-poster.jpg)
-  const posterMatch = images.find((src) => {
-    if (typeof src !== 'string') return false;
-    return POSTER_COVER_PATTERN.test(decodeURIComponent(src));
+  const posterMatch = images.find((item) => {
+    const src = resolveImageSrc(item);
+    return src && POSTER_COVER_PATTERN.test(decodeURIComponent(src));
   });
-  if (posterMatch) return posterMatch;
+  if (posterMatch) return resolveImageSrc(posterMatch);
 
   // 2. Fallback to graduation / ceremony photo
-  const graduationMatch = images.find((src) => {
-    if (typeof src !== 'string') return false;
-    return GRADUATION_COVER_PATTERN.test(decodeURIComponent(src));
+  const graduationMatch = images.find((item) => {
+    const src = resolveImageSrc(item);
+    return src && GRADUATION_COVER_PATTERN.test(decodeURIComponent(src));
   });
 
-  return graduationMatch || images[0];
+  return resolveImageSrc(graduationMatch || images[0]);
 }
 
+// Preload & decode an image off-screen so switching slides feels instant
+const decodedCache = new Set();
+
+function preloadAndDecodeImage(src) {
+  if (!src || decodedCache.has(src)) return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = src;
+
+  if (typeof img.decode === 'function') {
+    img
+      .decode()
+      .then(() => {
+        decodedCache.add(src);
+      })
+      .catch(() => {
+        // Fallback if decode is aborted or unsupported for a given format
+        decodedCache.add(src);
+      });
+  } else {
+    img.onload = () => decodedCache.add(src);
+  }
+}
+
+const SorterThumbnail = memo(function SorterThumbnail({
+  src,
+  index,
+  batchId,
+  isActive,
+  onSelect,
+}) {
+  const thumbRef = useRef(null);
+  const [shouldLoad, setShouldLoad] = useState(isActive || index < 12);
+
+  useEffect(() => {
+    if (isActive) {
+      setShouldLoad(true);
+      preloadAndDecodeImage(src);
+    }
+  }, [isActive, src]);
+
+  useEffect(() => {
+    if (shouldLoad || !thumbRef.current || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldLoad(true);
+          preloadAndDecodeImage(src);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '160px' }
+    );
+
+    observer.observe(thumbRef.current);
+    return () => observer.disconnect();
+  }, [shouldLoad, src]);
+
+  return (
+    <button
+      ref={thumbRef}
+      key={`${batchId}-slide-${index}`}
+      type="button"
+      className={`ppt-sorter-thumb ${isActive ? 'active' : ''}`}
+      onClick={() => onSelect(index)}
+      title={`Slide ${index + 1}`}
+    >
+      {shouldLoad && src ? (
+        <img
+          src={src}
+          alt=""
+          aria-hidden="true"
+          loading={index < 8 ? 'eager' : 'lazy'}
+          decoding="async"
+          className="ppt-sorter-img"
+        />
+      ) : (
+        <div className="ppt-sorter-placeholder" aria-hidden="true" />
+      )}
+      <span className="ppt-sorter-num">#{index + 1}</span>
+    </button>
+  );
+});
+
 const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
-  const images = Array.isArray(batch.images) ? batch.images : [];
+  const rawImages = Array.isArray(batch.images) ? batch.images : [];
+  const images = rawImages.map(resolveImageSrc).filter(Boolean);
+
   const [slideIndex, setSlideIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [shieldActive, setShieldActive] = useState(false);
+  const [isCurrentLoaded, setIsCurrentLoaded] = useState(false);
 
   useEffect(() => {
     setSlideIndex(0);
     setIsPlaying(false);
   }, [batch.id, images.length]);
+
+  const activeSrc = images[slideIndex] || '';
+
+  useEffect(() => {
+    if (!activeSrc) {
+      setIsCurrentLoaded(false);
+      return;
+    }
+    setIsCurrentLoaded(decodedCache.has(activeSrc));
+  }, [activeSrc]);
+
+  // Preload & decode adjacent slides ahead of time
+  useEffect(() => {
+    if (images.length <= 1) return;
+
+    const offsets = [1, -1, 2];
+    offsets.forEach((offset) => {
+      const idx = (slideIndex + offset + images.length) % images.length;
+      preloadAndDecodeImage(images[idx]);
+    });
+  }, [slideIndex, images]);
 
   const nextSlide = useCallback(() => {
     if (images.length === 0) return;
@@ -121,6 +238,11 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
     };
   }, [nextSlide, prevSlide]);
 
+  const handleSelectThumbnail = useCallback((idx) => {
+    setIsPlaying(false);
+    setSlideIndex(idx);
+  }, []);
+
   const blockAction = (e) => {
     e.preventDefault();
     return false;
@@ -133,8 +255,6 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
       </p>
     );
   }
-
-  const activeSrc = images[slideIndex];
 
   return (
     <div
@@ -159,12 +279,29 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
         </div>
 
         <div className="ppt-canvas">
-          <div
-            className="ppt-slide-photo"
-            role="img"
-            aria-label={`${batch.label} ${slideIndex + 1}`}
-            style={{ backgroundImage: `url("${activeSrc}")` }}
+          {!isCurrentLoaded && (
+            <div className="ppt-slide-loading" aria-live="polite">
+              <span className="ppt-spinner" />
+              <span>Loading picture...</span>
+            </div>
+          )}
+
+          <img
+            key={`${batch.id}-${slideIndex}-${activeSrc}`}
+            src={activeSrc}
+            alt={`${batch.label || batch.heading} — Picture ${slideIndex + 1}`}
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
+            draggable={false}
+            onLoad={() => {
+              decodedCache.add(activeSrc);
+              setIsCurrentLoaded(true);
+            }}
+            onError={() => setIsCurrentLoaded(true)}
+            className={`ppt-slide-photo ${isCurrentLoaded ? 'is-loaded' : 'is-loading'}`}
           />
+
           <div className="ppt-watermark-grid" aria-hidden="true">
             {Array.from({ length: 8 }).map((_, i) => (
               <span key={i} className="ppt-watermark-text">
@@ -220,22 +357,14 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
       {/* Slide Sorter only for the currently selected batch */}
       <div className="ppt-slide-sorter" aria-label={`${batch.heading} slides`}>
         {images.map((src, idx) => (
-          <button
+          <SorterThumbnail
             key={`${batch.id}-slide-${idx}`}
-            type="button"
-            className={`ppt-sorter-thumb ${idx === slideIndex ? 'active' : ''}`}
-            onClick={() => {
-              setIsPlaying(false);
-              setSlideIndex(idx);
-            }}
-            title={`Slide ${idx + 1}`}
-          >
-            <div
-              className="ppt-sorter-img"
-              style={{ backgroundImage: `url("${src}")` }}
-            />
-            <span className="ppt-sorter-num">#{idx + 1}</span>
-          </button>
+            src={src}
+            index={idx}
+            batchId={batch.id}
+            isActive={idx === slideIndex}
+            onSelect={handleSelectThumbnail}
+          />
         ))}
       </div>
     </div>
@@ -323,9 +452,14 @@ export default function BatchesScreen() {
                 >
                   <div className="batch-folder-thumb-wrap">
                     {thumbSrc ? (
-                      <div
+                      <img
+                        src={thumbSrc}
+                        alt=""
+                        aria-hidden="true"
+                        loading="eager"
+                        decoding="async"
+                        draggable={false}
                         className="batch-folder-thumb"
-                        style={{ backgroundImage: `url("${thumbSrc}")` }}
                       />
                     ) : (
                       <div className="batch-folder-thumb-empty">📁</div>

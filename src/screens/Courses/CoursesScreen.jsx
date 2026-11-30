@@ -11,7 +11,8 @@ const COURSES = [
     number: 1,
     title: 'C.Th (Certificate in Theology)',
     duration:
-      '⏱️ 1 Year · Requirement: 2 Years of Ministry Experience — Available in Campus / Online / Offline / Correspondence',
+      '⏱️ 1 Year · Requirement: 2 Years of Ministry Experience  ',
+    availablility: 'Available in Campus / Online / Offline / Correspondence',
     badge: '✅ ఉచిత Admission, Tuition Fee & Bible Study Books',
     highlighted: true,
     documents: [
@@ -27,7 +28,8 @@ const COURSES = [
     number: 2,
     title: 'D.Th (Diploma in Theology)',
     duration:
-      '⏱️ 2 Years (1 Year Practical Ministry) · Requirement: 10th Class — Available in Campus / Online / Offline / Correspondence',
+      '⏱️ 2 Years (1 Year Practical Ministry) · Requirement: 10th Class',
+    availablility: 'Available in Campus / Online / Offline / Correspondence',
     highlighted: true,
     documents: [
       {
@@ -48,7 +50,8 @@ const COURSES = [
     number: 3,
     title: 'B.Th (Bachelor of Theology)',
     duration:
-      '⏱️ 3 Years (1 Year Practical Ministry) · Requirement: 12th Class / Diploma — Available in Campus / Online / Offline / Correspondence',
+      '⏱️ 3 Years (1 Year Practical Ministry) · Requirement: 12th Class / Diploma',
+    availablility: 'Available in Campus / Online / Offline / Correspondence',
     highlighted: true,
     documents: [
       {
@@ -69,21 +72,24 @@ const COURSES = [
     number: 4,
     title: 'M.Min (Master of Ministry)',
     duration:
-      '⏱️ 2 Years (1 Year Practical Ministry) — Available in Campus / Online / Offline / Correspondence',
+      '⏱️ 2 Years (1 Year Practical Ministry) ',
+    availablility: 'Available in Campus / Online / Offline / Correspondence',
     highlighted: false,
   },
   {
     number: 5,
     title: 'M.Div (Master of Divinity)',
     duration:
-      '⏱️ 2 Years (1 Year Practical Ministry) · Requirement: Any Degree / B.Th — Available in Campus / Online / Offline / Correspondence',
+      '⏱️ 2 Years (1 Year Practical Ministry) · Requirement: Any Degree / B.Th ',
+    availablility: 'Available in Campus / Online / Offline / Correspondence',
     highlighted: false,
   },
   {
     number: 6,
     title: 'M.Th (Master of Theology)',
     duration:
-      '⏱️ 2 Years (1 Year Practical Ministry & Thesis) · Requirement: M.A. / M.Sc. / M.Com. / M.Div — Available in Campus / Online / Offline / Correspondence',
+      '⏱️ 2 Years (1 Year Practical Ministry & Thesis) · Requirement: M.A. / M.Sc. / M.Com. / M.Div ',
+    availablility: 'Available in Campus / Online / Offline / Correspondence',
     highlighted: false,
   },
 ];
@@ -123,6 +129,7 @@ export default function CoursesScreen() {
             <div className="course-details">
               <h3>{course.title}</h3>
               <p className="course-duration">{course.duration}</p>
+              <p className="course-availability">{course.availablility}</p>
               {course.badge && <p className="course-badge">{course.badge}</p>}
             </div>
 
@@ -145,11 +152,10 @@ export default function CoursesScreen() {
                         <a
                           href={fileUrl}
                           download={doc.downloadName || doc.fileName}
-                          className={`doc-btn ${
-                            doc.variant === 'secondary'
-                              ? 'doc-btn--secondary'
-                              : 'doc-btn--download'
-                          }`}
+                          className={`doc-btn ${doc.variant === 'secondary'
+                            ? 'doc-btn--secondary'
+                            : 'doc-btn--download'
+                            }`}
                         >
                           ⬇️ Download PDF
                         </a>

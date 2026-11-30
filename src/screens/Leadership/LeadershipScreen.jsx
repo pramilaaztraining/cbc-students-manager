@@ -114,7 +114,7 @@ export default function LeadershipScreen() {
                 <div className="leader-avatar">GRR</div>
                 <div className="leader-title-area">
                   <span className="leader-badge leader-badge--featured">
-                    Founder &amp; President · YCPM Trust
+                    Founder &amp; President · YKPM Trust
                   </span>
 
                   <h3 className="leader-name">Rev. G. Ruben Ravi Kumar</h3>
@@ -218,7 +218,7 @@ export default function LeadershipScreen() {
                   <span className="leader-badge">FACULTY</span>
                   <h3 className="leader-name">Prof. Raju</h3>
                   <p className="leader-short-bio">B. Sc; DMB (Technical Advisor for Online course), Bangalore City.</p>
-                  <p className="leader-short-bio">Contact Phone: +91 8074852725</p>
+                  <p className="leader-short-bio">Contact Phone: +91 9632521428</p>
                 </div>
               </div>
 
@@ -262,7 +262,9 @@ export default function LeadershipScreen() {
                 <div className="leader-title-area">
                   <span className="leader-badge">FACULTY</span>
                   <h3 className="leader-name">Prof. Raja Shekar</h3>
-                  <p className="leader-short-bio">M.Th; M.Div</p>
+                  <p className="leader-short-bio">M.Com; M.Div; B.ED, Andhra Pradesh</p>
+                  <p className="leader-short-bio">Contact Phone: +91 8885831588</p>
+
                 </div>
               </div>
 

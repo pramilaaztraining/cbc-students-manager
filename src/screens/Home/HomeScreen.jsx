@@ -171,7 +171,7 @@ export default function HomeScreen({ setActiveScreen }) {
         }}
       >
         <div className="hero-overlay-content">
-          <p className="welcome-tagline-small">— WELCOME TO CBC BANGALORE</p>
+          <p className="welcome-tagline-small">WELCOME TO CHRIST BIBLE COLLEGE (CBC), BANGALORE</p>
           <h1 className="hero-main-title">Bible Training Course</h1>
 
           <p className="hero-bible-verse">
