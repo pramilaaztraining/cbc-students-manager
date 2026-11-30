@@ -163,6 +163,24 @@ const initDatabase = async () => {
     ALTER TABLE app_users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255);
   `);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS students (
+        id SERIAL PRIMARY KEY,
+        title_prefix VARCHAR(50),
+        first_name VARCHAR(150) NOT NULL,
+        last_name VARCHAR(150),
+        district VARCHAR(150),
+        phone VARCHAR(50),
+        email VARCHAR(255),
+        course VARCHAR(100),
+        batch VARCHAR(100),
+        interest JSONB DEFAULT '[]'::jsonb,
+        photo_url TEXT,
+        aadhar_card_url TEXT,
+        education_doc_url TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  await pool.query(`
     ALTER TABLE students ADD COLUMN IF NOT EXISTS interest JSONB DEFAULT '[]'::jsonb;
   `);
   await pool.query(`
@@ -174,6 +192,27 @@ const initDatabase = async () => {
   await pool.query(`
     ALTER TABLE students ADD COLUMN IF NOT EXISTS education_doc_url TEXT;
   `);
+
+  // Migrate legacy Base64 data URLs in students.photo_url into disk files
+  const legacyPhotos = await pool.query(
+    `SELECT id, photo_url FROM students WHERE photo_url LIKE 'data:image/%'`
+  );
+  for (const row of legacyPhotos.rows) {
+    const match = /^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/.exec(row.photo_url);
+    if (match) {
+      const ext = match[1] === 'jpeg' ? 'jpg' : match[1].replace(/[^a-z0-9]/gi, '');
+      const filename = `migrated-${row.id}-${Date.now()}.${ext}`;
+      fs.writeFileSync(
+        path.join(STUDENTS_UPLOAD_DIR, filename),
+        Buffer.from(match[2], 'base64')
+      );
+      await pool.query(`UPDATE students SET photo_url = $1 WHERE id = $2`, [
+        `/uploads/students/${filename}`,
+        row.id,
+      ]);
+    }
+  }
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS student_stays (
         student_id INTEGER PRIMARY KEY,
@@ -626,7 +665,8 @@ const server = http.createServer(async (req, res) => {
         education_doc_url,
       } = data;
 
-      const finalTitlePrefix = title_prefix && title_prefix.trim() !== '' ? title_prefix : null;
+      const finalTitlePrefix =
+        title_prefix && String(title_prefix).trim() !== '' ? String(title_prefix).trim() : null;
       const finalPhoto = files.photo?.[0]
         ? `/uploads/students/${files.photo[0].filename}`
         : photo_url || photoUrl || null;
@@ -650,29 +690,35 @@ const server = http.createServer(async (req, res) => {
       `;
       const result = await pool.query(query, [
         finalTitlePrefix,
-        first_name,
-        last_name,
-        district,
-        phone,
-        email,
-        course,
-        batch,
+        first_name || '',
+        last_name || '',
+        district || '',
+        phone || '',
+        email || '',
+        course || '',
+        batch || '',
         interestJson,
         finalPhoto,
         finalAadharUrl,
         finalEducationDocUrl,
       ]);
 
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.writeHead(201, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(result.rows[0]));
       return;
     }
 
     if (url.pathname.startsWith('/api/students/') && req.method === 'PUT') {
-      const studentId = url.pathname.split('/')[3];
+      const studentId = Number(url.pathname.split('/')[3]);
+      if (!Number.isInteger(studentId)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid student ID' }));
+        return;
+      }
+
       const existingRes = await pool.query(
         `SELECT photo_url, aadhar_card_url, education_doc_url FROM students WHERE id = $1`,
-        [Number(studentId)]
+        [studentId]
       );
       if (existingRes.rows.length === 0) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -698,7 +744,8 @@ const server = http.createServer(async (req, res) => {
         education_doc_url,
       } = data;
 
-      const finalTitlePrefix = title_prefix && title_prefix.trim() !== '' ? title_prefix : null;
+      const finalTitlePrefix =
+        title_prefix && String(title_prefix).trim() !== '' ? String(title_prefix).trim() : null;
       const finalPhoto = files.photo?.[0]
         ? `/uploads/students/${files.photo[0].filename}`
         : photo_url !== undefined
@@ -730,18 +777,18 @@ const server = http.createServer(async (req, res) => {
       `;
       const result = await pool.query(query, [
         finalTitlePrefix,
-        first_name,
-        last_name,
-        district,
-        phone,
-        email,
-        course,
-        batch,
+        first_name || '',
+        last_name || '',
+        district || '',
+        phone || '',
+        email || '',
+        course || '',
+        batch || '',
         interestJson,
         finalPhoto,
         finalAadharUrl,
         finalEducationDocUrl,
-        Number(studentId),
+        studentId,
       ]);
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -750,8 +797,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname.startsWith('/api/students/') && req.method === 'DELETE') {
-      const studentId = url.pathname.split('/')[3];
-      await pool.query('DELETE FROM students WHERE id = $1', [Number(studentId)]);
+      const studentId = Number(url.pathname.split('/')[3]);
+      if (!Number.isInteger(studentId)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid student ID' }));
+        return;
+      }
+      await pool.query('DELETE FROM students WHERE id = $1', [studentId]);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true }));
       return;

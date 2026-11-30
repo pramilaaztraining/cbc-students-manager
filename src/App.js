@@ -31,6 +31,29 @@ const PUBLIC_SCREENS = [
   'login',
 ];
 
+const EMPTY_FORM_STATE = {
+  id: null,
+  title_prefix: '',
+  first_name: '',
+  last_name: '',
+  email: '',
+  course: '',
+  batch: '',
+  district: '',
+  phone: '',
+  interest: [],
+  photo: null,
+  photoLink: '',
+  photoUrl: '',
+  photo_url: '',
+  supporting_doc_type: 'aadhar',
+  aadhar_card: null,
+  aadhar_card_url: '',
+  education_document: null,
+  education_doc_url: '',
+  evaluations: [],
+};
+
 function App() {
   const [currentUser, setCurrentUser] = useState(() => {
     const saved = localStorage.getItem('cbc_user');
@@ -38,23 +61,7 @@ function App() {
   });
 
   const [rows, setRows] = useState([]);
-  const [formData, setFormData] = useState({
-    id: null,
-    title_prefix: '',
-    first_name: '',
-    last_name: '',
-    email: '',
-    course: '',
-    batch: '',
-    district: '',
-    phone: '',
-    interest: [],
-    photoLink: '',
-    photoUrl: '',
-    photo_url: '',
-    evaluations: [],
-  });
-
+  const [formData, setFormData] = useState(EMPTY_FORM_STATE);
   const [isEditing, setIsEditing] = useState(false);
   const [activeScreen, setActiveScreen] = useState('home');
   const [calendarFilterDate, setCalendarFilterDate] = useState('');
@@ -64,7 +71,7 @@ function App() {
       const res = await apiFetch('/api/students');
       if (!res.ok) throw new Error('Failed to fetch students');
       const data = await res.json();
-      setRows([...data]);
+      setRows(Array.isArray(data) ? [...data] : []);
     } catch (err) {
       console.error('Error fetching students:', err);
     }
@@ -104,23 +111,42 @@ function App() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData({ ...formData, [name]: value });
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData((prev) => ({
-          ...prev,
-          photoLink: file.name,
-          photoUrl: reader.result,
-          photo_url: reader.result,
-        }));
-      };
-      reader.readAsDataURL(file);
+  const handleFileChange = (e, docType = null) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (docType === 'aadhar') {
+      setFormData((prev) => ({
+        ...prev,
+        aadhar_card: file,
+        education_document: null,
+      }));
+      return;
     }
+
+    if (docType === 'education') {
+      setFormData((prev) => ({
+        ...prev,
+        education_document: file,
+        aadhar_card: null,
+      }));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setFormData((prev) => ({
+        ...prev,
+        photo: file,
+        photoLink: file.name,
+        photoUrl: reader.result,
+        photo_url: reader.result,
+      }));
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e, customPayload = null) => {
@@ -130,85 +156,116 @@ function App() {
 
     const targetData = customPayload || formData;
 
+    const hasPhoto = Boolean(
+      targetData.photo instanceof File ||
+        targetData.photoUrl ||
+        targetData.photo_url ||
+        targetData.photoLink
+    );
+    const hasDocument = Boolean(
+      targetData.aadhar_card instanceof File ||
+        targetData.aadhar_card_url ||
+        targetData.education_document instanceof File ||
+        targetData.education_doc_url
+    );
+
     if (
       !targetData.title_prefix ||
       !targetData.first_name ||
       !targetData.batch ||
       !targetData.course ||
       !targetData.district ||
-      (!targetData.photoUrl && !targetData.photo_url)
+      !hasPhoto ||
+      !hasDocument
     ) {
       alert(
-        'Please fill in all mandatory fields: Title, First Name, Course, Batch, District, and Upload Photo.'
+        'Please fill in all mandatory fields: Title, First Name, Course, Batch, District, Passport Photo, and Supporting Document.'
       );
       return;
     }
 
-    const activePhoto =
-      targetData.photoUrl || targetData.photo_url || targetData.photoLink;
+    const hasFileUpload =
+      targetData.photo instanceof File ||
+      targetData.aadhar_card instanceof File ||
+      targetData.education_document instanceof File;
 
-    const cleanStudentPayload = {
-      title_prefix: targetData.title_prefix || null,
-      first_name: targetData.first_name || '',
-      last_name: targetData.last_name || '',
-      district: targetData.district || '',
-      phone: targetData.phone || '',
-      email: targetData.email || '',
-      course: targetData.course || '',
-      batch: targetData.batch || '',
-      interest: targetData.interest || [],
-      photo_url: activePhoto,
-    };
+    const isUpdate = Boolean(targetData.id && Number(targetData.id) > 0);
+    const endpoint = isUpdate ? `/api/students/${targetData.id}` : '/api/students';
+    const method = isUpdate ? 'PUT' : 'POST';
 
-    if (targetData.id && Number(targetData.id) > 0) {
-      try {
-        const response = await apiFetch(`/api/students/${targetData.id}`, {
-          method: 'PUT',
+    try {
+      let response;
+      if (hasFileUpload) {
+        const fd = new FormData();
+        fd.append('title_prefix', targetData.title_prefix || '');
+        fd.append('first_name', targetData.first_name || '');
+        fd.append('last_name', targetData.last_name || '');
+        fd.append('district', targetData.district || '');
+        fd.append('phone', targetData.phone || '');
+        fd.append('email', targetData.email || '');
+        fd.append('course', targetData.course || '');
+        fd.append('batch', targetData.batch || '');
+        fd.append('interest', JSON.stringify(targetData.interest || []));
+
+        if (targetData.photo instanceof File) {
+          fd.append('photo', targetData.photo);
+        } else if (targetData.photo_url || targetData.photoUrl) {
+          fd.append('photo_url', targetData.photo_url || targetData.photoUrl);
+        }
+
+        if (targetData.aadhar_card instanceof File) {
+          fd.append('aadhar_card', targetData.aadhar_card);
+        } else if (targetData.aadhar_card_url) {
+          fd.append('aadhar_card_url', targetData.aadhar_card_url);
+        }
+
+        if (targetData.education_document instanceof File) {
+          fd.append('education_document', targetData.education_document);
+        } else if (targetData.education_doc_url) {
+          fd.append('education_doc_url', targetData.education_doc_url);
+        }
+
+        response = await apiFetch(endpoint, {
+          method,
+          body: fd,
+        });
+      } else {
+        const cleanStudentPayload = {
+          title_prefix: targetData.title_prefix || null,
+          first_name: targetData.first_name || '',
+          last_name: targetData.last_name || '',
+          district: targetData.district || '',
+          phone: targetData.phone || '',
+          email: targetData.email || '',
+          course: targetData.course || '',
+          batch: targetData.batch || '',
+          interest: targetData.interest || [],
+          photo_url: targetData.photo_url || targetData.photoUrl || null,
+          aadhar_card_url: targetData.aadhar_card_url || null,
+          education_doc_url: targetData.education_doc_url || null,
+        };
+
+        response = await apiFetch(endpoint, {
+          method,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(cleanStudentPayload),
         });
-        if (!response.ok) throw new Error('Failed to update student');
-
-        await fetchStudents();
-        setIsEditing(false);
-        alert('Student record updated successfully!');
-      } catch (err) {
-        console.error('Error updating student:', err);
-        alert('Error updating student.');
       }
-    } else {
-      try {
-        const response = await apiFetch('/api/students', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(cleanStudentPayload),
-        });
-        if (!response.ok) throw new Error('Failed to create student');
 
-        await fetchStudents();
-        alert('Student created successfully!');
-      } catch (err) {
-        console.error('Error creating student:', err);
-        alert('Error saving student.');
-      }
+      if (!response.ok) throw new Error('Failed to save student');
+
+      await fetchStudents();
+      setIsEditing(false);
+      setFormData(EMPTY_FORM_STATE);
+      alert(
+        isUpdate
+          ? 'Student record updated successfully!'
+          : 'Student created successfully!'
+      );
+    } catch (err) {
+      console.error('Error saving student:', err);
+      alert('Error saving student.');
     }
-
-    setFormData({
-      id: null,
-      title_prefix: '',
-      first_name: '',
-      last_name: '',
-      email: '',
-      course: '',
-      batch: '',
-      district: '',
-      phone: '',
-      interest: [],
-      photoLink: '',
-      photoUrl: '',
-      photo_url: '',
-      evaluations: [],
-    });
   };
 
   const handleEdit = async (row, targetScreen = 'creation') => {
@@ -228,9 +285,13 @@ function App() {
     }
 
     setFormData({
+      ...EMPTY_FORM_STATE,
       ...row,
       title_prefix: row.title_prefix || '',
       interest: parsedInterest,
+      photo: null,
+      aadhar_card: null,
+      education_document: null,
     });
 
     setActiveScreen(targetScreen);
@@ -248,22 +309,7 @@ function App() {
         await fetchStudents();
         if (formData.id === id) {
           setIsEditing(false);
-          setFormData({
-            id: null,
-            title_prefix: '',
-            first_name: '',
-            last_name: '',
-            email: '',
-            course: '',
-            batch: '',
-            district: '',
-            phone: '',
-            interest: [],
-            photoLink: '',
-            photoUrl: '',
-            photo_url: '',
-            evaluations: [],
-          });
+          setFormData(EMPTY_FORM_STATE);
         }
       } catch (err) {
         console.error('Error deleting student:', err);

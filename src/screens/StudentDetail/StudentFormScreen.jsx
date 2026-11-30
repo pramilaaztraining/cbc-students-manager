@@ -20,8 +20,9 @@ const AVAILABLE_INTERESTS = ['Singing', 'Preaching', 'Testimony Sharing'];
 
 function resolveAssetUrl(url) {
   if (!url) return '';
-  if (/^https?:\/\//i.test(url)) return url;
-  return `${API_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+  const trimmed = String(url).trim();
+  if (/^(https?:\/\/|data:|blob:)/i.test(trimmed)) return trimmed;
+  return `${API_BASE_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
 }
 
 export default function StudentFormScreen({
@@ -55,12 +56,15 @@ export default function StudentFormScreen({
     (formData.education_doc_url && !formData.aadhar_card_url ? 'education' : selectedDocType);
 
   const hasPassportPhoto = Boolean(
-    formData.photoUrl || formData.photo_url || formData.photoLink
+    formData.photo instanceof File ||
+      formData.photoUrl ||
+      formData.photo_url ||
+      formData.photoLink
   );
   const hasSupportingDocument = Boolean(
-    formData.aadhar_card ||
+    formData.aadhar_card instanceof File ||
       formData.aadhar_card_url ||
-      formData.education_document ||
+      formData.education_document instanceof File ||
       formData.education_doc_url
   );
 
@@ -213,6 +217,9 @@ export default function StudentFormScreen({
       district: '',
       phone: '',
       interest: [],
+      photo: null,
+      photoLink: '',
+      photoUrl: '',
       photo_url: '',
       supporting_doc_type: 'aadhar',
       aadhar_card: null,
@@ -299,6 +306,9 @@ export default function StudentFormScreen({
         district: row.district || '',
         phone: row.phone || '',
         interest: row.interest || [],
+        photo: null,
+        photoLink: '',
+        photoUrl: row.photo_url || '',
         photo_url: row.photo_url || '',
         supporting_doc_type: detectedType,
         aadhar_card: null,
