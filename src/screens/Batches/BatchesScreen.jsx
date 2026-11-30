@@ -289,7 +289,7 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
           <img
             key={`${batch.id}-${slideIndex}-${activeSrc}`}
             src={activeSrc}
-            alt={`${batch.label || batch.heading} — Picture ${slideIndex + 1}`}
+            alt={`${batch.label || batch.heading} — Slide ${slideIndex + 1}`}
             loading="eager"
             decoding="async"
             fetchPriority="high"

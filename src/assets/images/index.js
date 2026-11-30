@@ -145,27 +145,35 @@ function loadBatchesFromContext(context) {
     groupedBatches[folderName].items.push({
       fileName,
       src: resolveAssetUrl(context(key)),
-      isPoster: /(poster|banner|flyer|brochure|cover)/i.test(fileName),
+      isCover: /(^|[^a-z])(00_)?cover([^a-z]|$)/i.test(fileName),
+      isPoster: /(poster|banner|flyer|brochure)/i.test(fileName),
     });
   });
 
   return Object.values(groupedBatches)
     .sort((a, b) => b.batchNumber - a.batchNumber)
     .map((batch) => {
-      const sortedImages = batch.items
+      const sortedItems = batch.items
+        .filter((item) => Boolean(item.src))
         .sort((a, b) => {
+          // 1. Cover photo always first
+          if (a.isCover && !b.isCover) return -1;
+          if (!a.isCover && b.isCover) return 1;
+          // 2. Posters/flyers second
           if (a.isPoster && !b.isPoster) return -1;
           if (!a.isPoster && b.isPoster) return 1;
+          // 3. Remaining images sorted naturally (01, 02, ...)
           return a.fileName.localeCompare(b.fileName, undefined, { numeric: true });
-        })
-        .map((item) => item.src)
-        .filter(Boolean);
+        });
+
+      const sortedImages = sortedItems.map((item) => item.src);
 
       return {
         id: batch.id,
         batchNumber: batch.batchNumber,
         label: batch.label,
         heading: batch.heading,
+        cover: sortedImages[0] || '',
         images: sortedImages,
       };
     });
