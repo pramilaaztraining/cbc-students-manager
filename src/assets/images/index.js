@@ -68,6 +68,14 @@ function findImage(map, ...candidateNames) {
 }
 
 const cbcLogo = findImage(rootMap, 'CBC Logo', 'cbc_logo');
+const cbcCoursesPoster = findImage(rootMap, 'CBC_Courses', 'cbc_courses');
+const heroBannerImage = findImage(
+  rootMap,
+  'Graduationg_6th_7th_Batch_Oath',
+  'Graduating_6th_7th_Batch_Oath',
+  'Batch_Oath'
+);
+
 const rubenPhoto = findImage(
   leadershipMap,
   'Rev_G_RubenRaviKumar',
@@ -95,7 +103,6 @@ const rajaShekarPhoto = findImage(
   'RajaShekar',
   'Rajshekar'
 );
-const cbcCoursesPoster = findImage(rootMap, 'CBC_Courses', 'cbc_courses');
 
 function formatBatchOrdinal(num) {
   const mod100 = num % 100;
@@ -191,4 +198,4 @@ export const leaderImages = {
   rajaShekarPhoto,
 };
 
-export { cbcLogo, cbcCoursesPoster };
+export { cbcLogo, cbcCoursesPoster, heroBannerImage };

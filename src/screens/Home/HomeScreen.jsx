@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import './HomeScreen.css';
-import heroBgImage from '../../assets/images/batches/batch-6/Graduationg_6th_7th_Batch_Oath.jpeg';
+import { heroBannerImage as heroBgImage } from '../../assets/images';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 
