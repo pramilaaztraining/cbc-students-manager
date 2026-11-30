@@ -7,6 +7,15 @@ const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 const TITLE_OPTIONS = ['Bro.', 'Sis.'];
 const COURSE_OPTIONS = ['C.Th', 'D.Th', 'B.Th', 'M.Min', 'M.Div', 'M.Th'];
 const BATCH_OPTIONS = Array.from({ length: 100 }, (_, i) => `Batch ${i + 1}`);
+const DISABLED_BATCHES = new Set([
+  'Batch 1',
+  'Batch 2',
+  'Batch 3',
+  'Batch 4',
+  'Batch 5',
+  'Batch 6',
+  'Batch 7'
+]);
 const AVAILABLE_INTERESTS = ['Singing', 'Preaching', 'Testimony Sharing'];
 
 function resolveAssetUrl(url) {
@@ -32,12 +41,28 @@ export default function StudentFormScreen({
   const [filterCourse, setFilterCourse] = useState('ALL');
   const [sortBy, setSortBy] = useState('id-asc');
 
+  const formCardRef = useRef(null);
   const fileInputRef = useRef(null);
-  const aadharInputRef = useRef(null);
-  const educationDocInputRef = useRef(null);
+  const supportingDocInputRef = useRef(null);
 
-  const [aadharFileName, setAadharFileName] = useState('');
-  const [educationDocFileName, setEducationDocFileName] = useState('');
+  const [selectedDocType, setSelectedDocType] = useState('aadhar');
+  const [passportFileName, setPassportFileName] = useState('');
+  const [supportingDocFileName, setSupportingDocFileName] = useState('');
+  const [validationErrors, setValidationErrors] = useState({});
+
+  const activeDocType =
+    formData.supporting_doc_type ||
+    (formData.education_doc_url && !formData.aadhar_card_url ? 'education' : selectedDocType);
+
+  const hasPassportPhoto = Boolean(
+    formData.photoUrl || formData.photo_url || formData.photoLink
+  );
+  const hasSupportingDocument = Boolean(
+    formData.aadhar_card ||
+      formData.aadhar_card_url ||
+      formData.education_document ||
+      formData.education_doc_url
+  );
 
   const batchFilterOptions = useMemo(() => {
     const set = new Set(BATCH_OPTIONS);
@@ -79,6 +104,25 @@ export default function StudentFormScreen({
 
   const currentInterests = getInterestsArray(formData.interest);
 
+  const clearSingleError = (fieldKey) => {
+    setValidationErrors((prev) => {
+      if (!prev[fieldKey]) return prev;
+      const updated = { ...prev };
+      delete updated[fieldKey];
+      return updated;
+    });
+  };
+
+  const handleFieldChange = (e) => {
+    const { name, value } = e.target;
+    if (value && value.trim() !== '') {
+      clearSingleError(name);
+    }
+    if (handleChange) {
+      handleChange(e);
+    }
+  };
+
   const handleCheckboxChange = (e) => {
     const { value, checked } = e.target;
     let updatedInterests = [...currentInterests];
@@ -90,30 +134,74 @@ export default function StudentFormScreen({
     setFormData((prev) => ({ ...prev, interest: updatedInterests }));
   };
 
-  const handleDocumentChange = (e, docType) => {
+  const handlePhotoInputChange = (e) => {
     const file = e.target.files?.[0] || null;
-    if (docType === 'aadhar') {
-      setAadharFileName(file ? file.name : '');
-      setFormData((prev) => ({ ...prev, aadhar_card: file }));
-    } else if (docType === 'education') {
-      setEducationDocFileName(file ? file.name : '');
-      setFormData((prev) => ({ ...prev, education_document: file }));
+    setPassportFileName(file ? file.name : '');
+    if (file) {
+      clearSingleError('photo');
     }
     if (handleFileChange) {
-      handleFileChange(e, docType);
+      handleFileChange(e);
+    }
+  };
+
+  const handleDocTypeSwitch = (nextType) => {
+    setSelectedDocType(nextType);
+    setSupportingDocFileName('');
+    clearSingleError('document');
+    if (supportingDocInputRef.current) {
+      supportingDocInputRef.current.value = '';
+    }
+    setFormData((prev) => ({
+      ...prev,
+      supporting_doc_type: nextType,
+      aadhar_card: null,
+      education_document: null
+    }));
+  };
+
+  const handleDocumentChange = (e) => {
+    const file = e.target.files?.[0] || null;
+    setSupportingDocFileName(file ? file.name : '');
+
+    if (file) {
+      clearSingleError('document');
+    }
+
+    if (activeDocType === 'aadhar') {
+      setFormData((prev) => ({
+        ...prev,
+        supporting_doc_type: 'aadhar',
+        aadhar_card: file,
+        education_document: null,
+        education_doc_url: ''
+      }));
+    } else {
+      setFormData((prev) => ({
+        ...prev,
+        supporting_doc_type: 'education',
+        education_document: file,
+        aadhar_card: null,
+        aadhar_card_url: ''
+      }));
+    }
+
+    if (handleFileChange) {
+      handleFileChange(e, activeDocType);
     }
   };
 
   const clearFileRefs = () => {
     if (fileInputRef.current) fileInputRef.current.value = '';
-    if (aadharInputRef.current) aadharInputRef.current.value = '';
-    if (educationDocInputRef.current) educationDocInputRef.current.value = '';
-    setAadharFileName('');
-    setEducationDocFileName('');
+    if (supportingDocInputRef.current) supportingDocInputRef.current.value = '';
+    setPassportFileName('');
+    setSupportingDocFileName('');
+    setValidationErrors({});
   };
 
   const resetFormState = () => {
     setIsEditing(false);
+    setSelectedDocType('aadhar');
     setFormData({
       id: null,
       title_prefix: '',
@@ -126,6 +214,7 @@ export default function StudentFormScreen({
       phone: '',
       interest: [],
       photo_url: '',
+      supporting_doc_type: 'aadhar',
       aadhar_card: null,
       aadhar_card_url: '',
       education_document: null,
@@ -134,8 +223,47 @@ export default function StudentFormScreen({
     clearFileRefs();
   };
 
+  const validateForm = () => {
+    const errors = {};
+
+    if (!formData.title_prefix) {
+      errors.title_prefix = 'Title is mandatory (select Bro. or Sis.).';
+    }
+    if (!formData.first_name || !String(formData.first_name).trim()) {
+      errors.first_name = 'First Name is mandatory.';
+    }
+    if (!formData.course) {
+      errors.course = 'Course is mandatory.';
+    }
+    if (!formData.batch) {
+      errors.batch = 'Batch is mandatory.';
+    } else if (DISABLED_BATCHES.has(formData.batch)) {
+      errors.batch = 'Batches 1 to 7 are closed. Please select Batch 8 or higher.';
+    }
+    if (!formData.district || !String(formData.district).trim()) {
+      errors.district = 'District is mandatory.';
+    }
+    if (!hasPassportPhoto) {
+      errors.photo = 'Upload Passport Photo is mandatory. Please select an image.';
+    }
+    if (!hasSupportingDocument) {
+      errors.document =
+        'Supporting Document is mandatory. Upload either an Aadhaar Card or an Education Document.';
+    }
+
+    setValidationErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
   const handleFormSubmit = async (e) => {
     e.preventDefault();
+
+    if (!validateForm()) {
+      if (formCardRef.current) {
+        formCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return;
+    }
 
     const payload = {
       ...formData,
@@ -148,10 +276,15 @@ export default function StudentFormScreen({
 
   const onEditClick = (row) => {
     clearFileRefs();
+    const detectedType =
+      row.education_doc_url && !row.aadhar_card_url ? 'education' : 'aadhar';
+    setSelectedDocType(detectedType);
+
     if (handleEdit) {
       handleEdit({
         ...row,
-        title_prefix: row.title_prefix || ''
+        title_prefix: row.title_prefix || '',
+        supporting_doc_type: detectedType
       });
     } else {
       setIsEditing(true);
@@ -167,6 +300,7 @@ export default function StudentFormScreen({
         phone: row.phone || '',
         interest: row.interest || [],
         photo_url: row.photo_url || '',
+        supporting_doc_type: detectedType,
         aadhar_card: null,
         aadhar_card_url: row.aadhar_card_url || '',
         education_document: null,
@@ -208,48 +342,90 @@ export default function StudentFormScreen({
     return 0;
   });
 
+  const existingDocUrl =
+    activeDocType === 'aadhar' ? formData.aadhar_card_url : formData.education_doc_url;
+  const errorMessagesList = Object.values(validationErrors).filter(Boolean);
+
   return (
     <div className="screen-section">
       <div className="section-intro">
         <h2>Section 1: Initial Student Detail Creation</h2>
         <p className="subtitle">
-          Add or edit student demographics, courses, batch details, interests, profile photos, and verification documents.
+          Add or edit student demographics, courses, batch details, interests, passport photos, and verification documents.
         </p>
       </div>
 
-      <form onSubmit={handleFormSubmit} className="form-card">
-        <h3 className="form-card-title">
-          {isEditing ? `Edit Student Profile [ID: ${formData.id}]` : 'Create New Student Profile'}
-        </h3>
+      <form ref={formCardRef} onSubmit={handleFormSubmit} className="form-card" noValidate>
+        <div className="form-card-header-row">
+          <h3 className="form-card-title">
+            {isEditing ? `Edit Student Profile [ID: ${formData.id}]` : 'Create New Student Profile'}
+          </h3>
+          <span className="mandatory-legend">
+            Fields marked with <span className="required-star">*</span> are mandatory
+          </span>
+        </div>
+
+        {/* Summary Block of All Validation Errors */}
+        {errorMessagesList.length > 0 && (
+          <div className="validation-summary-block" role="alert" aria-live="assertive">
+            <div className="validation-summary-header">
+              <span>
+                ⚠️ Please fix the following {errorMessagesList.length}{' '}
+                {errorMessagesList.length === 1 ? 'error' : 'errors'} before saving:
+              </span>
+              <button
+                type="button"
+                className="validation-summary-close"
+                onClick={() => setValidationErrors({})}
+                aria-label="Dismiss error summary"
+              >
+                ✕
+              </button>
+            </div>
+            <ul className="validation-summary-list">
+              {errorMessagesList.map((msg, idx) => (
+                <li key={idx}>{msg}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="form-grid-4col">
           <div className="form-group">
-            <label className="form-label">Title *</label>
+            <label className="form-label">
+              Title <span className="required-star">*</span>
+            </label>
             <select
               name="title_prefix"
               value={formData.title_prefix || ''}
-              onChange={handleChange}
-              className="form-input"
-              required
+              onChange={handleFieldChange}
+              className={`form-input ${validationErrors.title_prefix ? 'form-input--error' : ''}`}
             >
               <option value="" disabled>Select title...</option>
               {TITLE_OPTIONS.map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
             </select>
+            {validationErrors.title_prefix && (
+              <p className="field-error-text">{validationErrors.title_prefix}</p>
+            )}
           </div>
 
           <div className="form-group">
-            <label className="form-label">First Name *</label>
+            <label className="form-label">
+              First Name <span className="required-star">*</span>
+            </label>
             <input
               type="text"
               name="first_name"
               value={formData.first_name || ''}
-              onChange={handleChange}
+              onChange={handleFieldChange}
               placeholder="Enter first name..."
-              className="form-input"
-              required
+              className={`form-input ${validationErrors.first_name ? 'form-input--error' : ''}`}
             />
+            {validationErrors.first_name && (
+              <p className="field-error-text">{validationErrors.first_name}</p>
+            )}
           </div>
 
           <div className="form-group">
@@ -258,7 +434,7 @@ export default function StudentFormScreen({
               type="text"
               name="last_name"
               value={formData.last_name || ''}
-              onChange={handleChange}
+              onChange={handleFieldChange}
               placeholder="Enter last name..."
               className="form-input"
             />
@@ -270,55 +446,72 @@ export default function StudentFormScreen({
               type="email"
               name="email"
               value={formData.email || ''}
-              onChange={handleChange}
+              onChange={handleFieldChange}
               placeholder="Enter email..."
               className="form-input"
             />
           </div>
 
           <div className="form-group">
-            <label className="form-label">Course *</label>
+            <label className="form-label">
+              Course <span className="required-star">*</span>
+            </label>
             <select
               name="course"
               value={formData.course || ''}
-              onChange={handleChange}
-              className="form-input"
-              required
+              onChange={handleFieldChange}
+              className={`form-input ${validationErrors.course ? 'form-input--error' : ''}`}
             >
               <option value="" disabled>Select course...</option>
               {COURSE_OPTIONS.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
+            {validationErrors.course && (
+              <p className="field-error-text">{validationErrors.course}</p>
+            )}
           </div>
 
           <div className="form-group">
-            <label className="form-label">Batch *</label>
+            <label className="form-label">
+              Batch <span className="required-star">*</span>
+            </label>
             <select
               name="batch"
               value={formData.batch || ''}
-              onChange={handleChange}
-              className="form-input"
-              required
+              onChange={handleFieldChange}
+              className={`form-input ${validationErrors.batch ? 'form-input--error' : ''}`}
             >
               <option value="" disabled>Select batch...</option>
-              {BATCH_OPTIONS.map((b) => (
-                <option key={b} value={b}>{b}</option>
-              ))}
+              {BATCH_OPTIONS.map((b) => {
+                const disabled = DISABLED_BATCHES.has(b);
+                return (
+                  <option key={b} value={b} disabled={disabled}>
+                    {disabled ? `${b} (Closed)` : b}
+                  </option>
+                );
+              })}
             </select>
+            {validationErrors.batch && (
+              <p className="field-error-text">{validationErrors.batch}</p>
+            )}
           </div>
 
           <div className="form-group">
-            <label className="form-label">District *</label>
+            <label className="form-label">
+              District <span className="required-star">*</span>
+            </label>
             <input
               type="text"
               name="district"
               value={formData.district || ''}
-              onChange={handleChange}
+              onChange={handleFieldChange}
               placeholder="Enter district..."
-              className="form-input"
-              required
+              className={`form-input ${validationErrors.district ? 'form-input--error' : ''}`}
             />
+            {validationErrors.district && (
+              <p className="field-error-text">{validationErrors.district}</p>
+            )}
           </div>
 
           <div className="form-group">
@@ -327,27 +520,18 @@ export default function StudentFormScreen({
               type="text"
               name="phone"
               value={formData.phone || ''}
-              onChange={handleChange}
+              onChange={handleFieldChange}
               placeholder="Enter phone..."
               className="form-input"
             />
           </div>
 
-          <div className="form-group" style={{ gridColumn: 'span 2' }}>
+          {/* Full-width Areas of Interest Row */}
+          <div className="form-group form-span-full">
             <label className="form-label">Areas of Interest</label>
-            <div style={{ display: 'flex', gap: '15px', marginTop: '10px', flexWrap: 'wrap' }}>
+            <div className="interests-checkbox-row">
               {AVAILABLE_INTERESTS.map((interestOption) => (
-                <label
-                  key={interestOption}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    cursor: 'pointer',
-                    fontSize: '14px',
-                    fontWeight: '500'
-                  }}
-                >
+                <label key={interestOption} className="interest-checkbox-label">
                   <input
                     type="checkbox"
                     value={interestOption}
@@ -360,90 +544,121 @@ export default function StudentFormScreen({
             </div>
           </div>
 
-          <div className="form-group" style={{ gridColumn: 'span 2' }}>
-            <label className="form-label">Upload Photo</label>
-            <div className="upload-field-box">
+          {/* Left Half: Upload Passport Photo */}
+          <div className="form-group form-span-2">
+            <div className="upload-header-row">
+              <label className="form-label">
+                Upload Passport Photo <span className="required-star">* (Mandatory)</span>
+              </label>
+            </div>
+
+            <div
+              className={`upload-field-box ${
+                validationErrors.photo ? 'upload-field-box--error' : ''
+              }`}
+            >
               <input
                 type="file"
                 name="photo"
                 accept="image/*"
-                onChange={handleFileChange}
+                onChange={handlePhotoInputChange}
                 ref={fileInputRef}
+                hidden
               />
-            </div>
-            {formData.photo_url && (
-              <div className="photo-preview-container">
+              <button
+                type="button"
+                className="doc-upload-btn"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                🖼️ Choose Passport Photo
+              </button>
+              <span className="upload-file-name">
+                {passportFileName ||
+                  (formData.photo_url ? 'Passport photo uploaded' : 'No file chosen')}
+              </span>
+              {formData.photo_url && (
                 <img
                   src={resolveAssetUrl(formData.photo_url)}
-                  alt="Preview"
-                  className="photo-preview-img"
+                  alt="Passport Preview"
+                  className="photo-inline-thumb"
                   onError={(e) => {
                     e.currentTarget.style.display = 'none';
                   }}
                 />
-              </div>
+              )}
+            </div>
+
+            {validationErrors.photo && (
+              <p className="field-error-text">⚠️ {validationErrors.photo}</p>
             )}
           </div>
 
-          <div className="form-group" style={{ gridColumn: 'span 2' }}>
-            <label className="form-label">Aadhaar Card</label>
-            <div className="upload-field-box">
-              <input
-                type="file"
-                name="aadhar_card"
-                accept=".pdf,image/*"
-                ref={aadharInputRef}
-                onChange={(e) => handleDocumentChange(e, 'aadhar')}
-                hidden
-              />
-              <button
-                type="button"
-                className="doc-upload-btn"
-                onClick={() => aadharInputRef.current?.click()}
-              >
-                🪪 Add Aadhaar Card
-              </button>
-              <span className="upload-file-name">
-                {aadharFileName || (formData.aadhar_card_url ? 'Aadhaar uploaded' : 'No file chosen')}
-              </span>
-              {formData.aadhar_card_url && !aadharFileName && (
-                <a
-                  href={resolveAssetUrl(formData.aadhar_card_url)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="doc-view-link"
-                >
-                  View
-                </a>
-              )}
-            </div>
-          </div>
+          {/* Right Half: Supporting Document (Aadhaar OR Education) */}
+          <div className="form-group form-span-2">
+            <div className="upload-header-row">
+              <label className="form-label">
+                Supporting Document (Either Aadhaar or Education){' '}
+                <span className="required-star">* (Mandatory)</span>
+              </label>
 
-          <div className="form-group" style={{ gridColumn: 'span 2' }}>
-            <label className="form-label">Education Document</label>
-            <div className="upload-field-box">
+              <div className="doc-type-radio-group">
+                <label className="doc-type-radio-label">
+                  <input
+                    type="radio"
+                    name="supporting_doc_type"
+                    value="aadhar"
+                    checked={activeDocType === 'aadhar'}
+                    onChange={() => handleDocTypeSwitch('aadhar')}
+                  />
+                  🪪 Aadhaar Card
+                </label>
+
+                <label className="doc-type-radio-label">
+                  <input
+                    type="radio"
+                    name="supporting_doc_type"
+                    value="education"
+                    checked={activeDocType === 'education'}
+                    onChange={() => handleDocTypeSwitch('education')}
+                  />
+                  📄 Education Document
+                </label>
+              </div>
+            </div>
+
+            <div
+              className={`upload-field-box ${
+                validationErrors.document ? 'upload-field-box--error' : ''
+              }`}
+            >
               <input
                 type="file"
-                name="education_document"
-                accept=".pdf,.doc,.docx,image/*"
-                ref={educationDocInputRef}
-                onChange={(e) => handleDocumentChange(e, 'education')}
+                name={activeDocType === 'aadhar' ? 'aadhar_card' : 'education_document'}
+                accept={activeDocType === 'aadhar' ? '.pdf,image/*' : '.pdf,.doc,.docx,image/*'}
+                ref={supportingDocInputRef}
+                onChange={handleDocumentChange}
                 hidden
               />
               <button
                 type="button"
                 className="doc-upload-btn"
-                onClick={() => educationDocInputRef.current?.click()}
+                onClick={() => supportingDocInputRef.current?.click()}
               >
-                📄 Add Education Document
+                {activeDocType === 'aadhar'
+                  ? '🪪 Add Aadhaar Card'
+                  : '📄 Add Education Document'}
               </button>
               <span className="upload-file-name">
-                {educationDocFileName ||
-                  (formData.education_doc_url ? 'Document uploaded' : 'No file chosen')}
+                {supportingDocFileName ||
+                  (existingDocUrl
+                    ? activeDocType === 'aadhar'
+                      ? 'Aadhaar uploaded'
+                      : 'Education document uploaded'
+                    : 'No file chosen')}
               </span>
-              {formData.education_doc_url && !educationDocFileName && (
+              {existingDocUrl && !supportingDocFileName && (
                 <a
-                  href={resolveAssetUrl(formData.education_doc_url)}
+                  href={resolveAssetUrl(existingDocUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="doc-view-link"
@@ -452,6 +667,10 @@ export default function StudentFormScreen({
                 </a>
               )}
             </div>
+
+            {validationErrors.document && (
+              <p className="field-error-text">⚠️ {validationErrors.document}</p>
+            )}
           </div>
         </div>
 
@@ -545,8 +764,8 @@ export default function StudentFormScreen({
                   <th>District</th>
                   <th>Course</th>
                   <th>Batch</th>
-                  <th>Photo</th>
-                  <th>Documents</th>
+                  <th>Passport Photo</th>
+                  <th>Document</th>
                   <th className="text-center">Actions</th>
                 </tr>
               </thead>
