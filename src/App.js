@@ -15,7 +15,7 @@ import Header from './components/Header';
 import Footer, { scrollToSectionWithRetry } from './components/Footer';
 import FloatingSocialBar from './components/FloatingSocialBar';
 import FlashAnnouncement from './components/FlashAnnouncement';
-import LoginView from './screens/Login/LoginView';
+import Login from './components/Login';
 import BatchesScreen from './screens/Batches/BatchesScreen';
 import AdmissionsPopup from './components/AdmissionsPopup';
 
@@ -56,8 +56,13 @@ const EMPTY_FORM_STATE = {
 
 function App() {
   const [currentUser, setCurrentUser] = useState(() => {
-    const saved = localStorage.getItem('cbc_user');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem('cbc_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch (err) {
+      localStorage.removeItem('cbc_user');
+      return null;
+    }
   });
 
   const [rows, setRows] = useState([]);
@@ -83,6 +88,12 @@ function App() {
     }
   }, [currentUser]);
 
+  const handleLoginSuccess = (user) => {
+    localStorage.setItem('cbc_user', JSON.stringify(user));
+    setCurrentUser(user);
+    setActiveScreen('creation');
+  };
+
   const handleScreenChange = (screenName) => {
     if (!PUBLIC_SCREENS.includes(screenName) && !currentUser) {
       setActiveScreen('login');
@@ -106,6 +117,7 @@ function App() {
   const handleLogout = () => {
     localStorage.removeItem('cbc_user');
     setCurrentUser(null);
+    setRows([]);
     setActiveScreen('home');
   };
 
@@ -344,8 +356,8 @@ function App() {
             }}
           >
             <span>
-              👤 Logged in as: <b>{currentUser.email}</b> (
-              {currentUser.role.toUpperCase()})
+              👤 Logged in as: <b>{currentUser.email || 'User'}</b> (
+              {(currentUser.role || 'student').toUpperCase()})
             </span>
             <button
               onClick={handleLogout}
@@ -386,12 +398,7 @@ function App() {
         ) : activeScreen === 'donate' ? (
           <DonateScreen />
         ) : activeScreen === 'login' ? (
-          <LoginView
-            onLoginSuccess={(user) => {
-              setCurrentUser(user);
-              setActiveScreen('creation');
-            }}
-          />
+          <Login onLoginSuccess={handleLoginSuccess} />
         ) : currentUser ? (
           <>
             {activeScreen === 'creation' && (
@@ -418,13 +425,7 @@ function App() {
               />
             )}
             {activeScreen === 'examinationScore' && (
-              <ExaminationScoreScreen
-                formData={formData}
-                setFormData={setFormData}
-                handleSubmit={handleSubmit}
-                rows={rows}
-                handleEdit={(row) => handleEdit(row, 'examinationScore')}
-              />
+              <ExaminationScoreScreen currentUser={currentUser} />
             )}
             {activeScreen === 'stayCalendar' && (
               <StayCalendarScreen
@@ -437,12 +438,7 @@ function App() {
             )}
           </>
         ) : (
-          <LoginView
-            onLoginSuccess={(user) => {
-              setCurrentUser(user);
-              setActiveScreen('creation');
-            }}
-          />
+          <Login onLoginSuccess={handleLoginSuccess} />
         )}
       </main>
 

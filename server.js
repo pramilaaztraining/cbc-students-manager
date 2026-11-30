@@ -137,6 +137,9 @@ const verifyPassword = (password, storedHash) => {
   return hash === originalHash;
 };
 
+// In-memory OTP store: email -> { otp, expiresAt, user }
+const otpStore = new Map();
+
 const getTodayServerDate = () => {
   const now = new Date();
   const year = now.getFullYear();
@@ -487,7 +490,140 @@ const server = http.createServer(async (req, res) => {
       return JSON.stringify([]);
     };
 
-    // ==================== AUTH ROUTES ====================
+    // ==================== AUTH ROUTES (OTP + PASSWORD) ====================
+    if (url.pathname === '/api/auth/send-otp' && req.method === 'POST') {
+      const { email } = await parseBody(req);
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+
+      if (!normalizedEmail) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Email address is required' }));
+        return;
+      }
+
+      // 1. Check if email exists in whitelisted app_users table
+      let matchedUser = null;
+      const appUserRes = await pool.query(
+        `SELECT u.id, u.email, u.is_active, r.name AS role
+         FROM app_users u
+         JOIN roles r ON u.role_id = r.id
+         WHERE LOWER(TRIM(u.email)) = $1
+         LIMIT 1`,
+        [normalizedEmail]
+      );
+
+      if (appUserRes.rows.length > 0) {
+        const u = appUserRes.rows[0];
+        if (u.is_active === false) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'This account is inactive. Contact administrator.' }));
+          return;
+        }
+        matchedUser = { id: u.id, email: u.email, role: u.role };
+      } else {
+        // 2. Fallback: check if email exists in registered students table
+        const studentRes = await pool.query(
+          `SELECT id, title_prefix, first_name, last_name, email, batch, course
+           FROM students
+           WHERE LOWER(TRIM(email)) = $1
+           ORDER BY id DESC
+           LIMIT 1`,
+          [normalizedEmail]
+        );
+
+        if (studentRes.rows.length > 0) {
+          const s = studentRes.rows[0];
+          const fullName = [s.title_prefix, s.first_name, s.last_name]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+          matchedUser = {
+            id: s.id,
+            email: s.email,
+            name: fullName,
+            batch: s.batch || 'ALL',
+            course: s.course || '',
+            role: 'student',
+          };
+        }
+      }
+
+      if (!matchedUser) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            error: 'This email is not authorized/whitelisted. Please contact CBC admin.',
+          })
+        );
+        return;
+      }
+
+      const otp = String(crypto.randomInt(100000, 1000000));
+      otpStore.set(normalizedEmail, {
+        otp,
+        expiresAt: Date.now() + 10 * 60 * 1000, // Valid for 10 minutes
+        user: matchedUser,
+      });
+
+      console.log(`\n========================================`);
+      console.log(`[CBC OTP] Email: ${normalizedEmail}`);
+      console.log(`[CBC OTP] Verification Code: ${otp}`);
+      console.log(`========================================\n`);
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          success: true,
+          message: 'Verification code sent! (Check server terminal console if email service is not configured)',
+        })
+      );
+      return;
+    }
+
+    if (url.pathname === '/api/auth/verify-otp' && req.method === 'POST') {
+      const { email, otp } = await parseBody(req);
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      const submittedOtp = String(otp || '').trim();
+
+      if (!normalizedEmail || !submittedOtp) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Email and 6-digit verification code are required' }));
+        return;
+      }
+
+      const record = otpStore.get(normalizedEmail);
+      if (!record) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'No verification code requested for this email. Request a new code.' }));
+        return;
+      }
+
+      if (Date.now() > record.expiresAt) {
+        otpStore.delete(normalizedEmail);
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Verification code has expired. Please request a new one.' }));
+        return;
+      }
+
+      if (record.otp !== submittedOtp) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid 6-digit verification code. Please try again.' }));
+        return;
+      }
+
+      otpStore.delete(normalizedEmail);
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          success: true,
+          message: 'Verification successful',
+          user: record.user,
+        })
+      );
+      return;
+    }
+
     if (url.pathname === '/api/auth/register' && req.method === 'POST') {
       const { email, password } = await parseBody(req);
       if (!email || !password) {
