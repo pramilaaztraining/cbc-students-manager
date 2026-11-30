@@ -5,7 +5,7 @@ import { exportToPDF, exportToExcel } from '../../utils/exportUtils';
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 
 const TITLE_OPTIONS = ['Bro.', 'Sis.'];
-const COURSE_OPTIONS = ['BTC', 'M.TH', 'D.TH'];
+const COURSE_OPTIONS = ['C.Th', 'D.Th', 'B.Th', 'M.Min', 'M.Div', 'M.Th'];
 const BATCH_OPTIONS = Array.from({ length: 100 }, (_, i) => `Batch ${i + 1}`);
 const AVAILABLE_INTERESTS = ['Singing', 'Preaching', 'Testimony Sharing'];
 

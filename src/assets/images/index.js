@@ -1,9 +1,4 @@
 // src/assets/images/index.js
-import cbcLogoRaw from './CBC Logo.jpeg';
-import rubenPhotoRaw from './Leadership/Rev_G_RubenRavi Kumar.png';
-import stephenPhotoRaw from './Leadership/Prof_StephenSureshBabu.png';
-import rajuPhotoRaw from './Leadership/Prof_EmmanuelRaju.png';
-import cbcCoursesPosterRaw from './CBC_Courses.png';
 
 function resolveAssetUrl(asset) {
   if (!asset) return '';
@@ -14,11 +9,93 @@ function resolveAssetUrl(asset) {
   return '';
 }
 
-const cbcLogo = resolveAssetUrl(cbcLogoRaw);
-const rubenPhoto = resolveAssetUrl(rubenPhotoRaw);
-const stephenPhoto = resolveAssetUrl(stephenPhotoRaw);
-const rajuPhoto = resolveAssetUrl(rajuPhotoRaw);
-const cbcCoursesPoster = resolveAssetUrl(cbcCoursesPosterRaw);
+const IMAGE_EXTENSIONS_REGEX = /\.(png|jpe?g|gif|webp)$/i;
+
+const rootImagesContext = require.context(
+  './',
+  false,
+  /\.(png|jpe?g|gif|webp)$/i
+);
+
+const leadershipContext = require.context(
+  './Leadership',
+  false,
+  /\.(png|jpe?g|gif|webp)$/i
+);
+
+function normalizeKey(str) {
+  return str
+    .replace(/^\.\//, '')
+    .replace(IMAGE_EXTENSIONS_REGEX, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function buildImageMap(ctx) {
+  const map = {};
+  ctx.keys().forEach((key) => {
+    try {
+      const resolved = resolveAssetUrl(ctx(key));
+      if (resolved) {
+        map[normalizeKey(key)] = resolved;
+      }
+    } catch {
+      // Ignore unreadable assets instead of throwing compile/runtime errors
+    }
+  });
+  return map;
+}
+
+const rootMap = buildImageMap(rootImagesContext);
+const leadershipMap = buildImageMap(leadershipContext);
+
+function findImage(map, ...candidateNames) {
+  for (const name of candidateNames) {
+    const exact = map[normalizeKey(name)];
+    if (exact) return exact;
+  }
+
+  const keys = Object.keys(map);
+  for (const name of candidateNames) {
+    const target = normalizeKey(name);
+    const partialKey = keys.find(
+      (k) => k.includes(target) || target.includes(k)
+    );
+    if (partialKey) return map[partialKey];
+  }
+
+  return '';
+}
+
+const cbcLogo = findImage(rootMap, 'CBC Logo', 'cbc_logo');
+const rubenPhoto = findImage(
+  leadershipMap,
+  'Rev_G_RubenRaviKumar',
+  'Rev_G_RubenRavi Kumar',
+  'RubenRaviKumar',
+  'Ruben'
+);
+const stephenPhoto = findImage(
+  leadershipMap,
+  'Prof_StephenSureshBabu',
+  'StephenSureshBabu',
+  'Stephen'
+);
+const rajuPhoto = findImage(
+  leadershipMap,
+  'PProf_ImmanuelRaju',
+  'Prof_ImmanuelRaju',
+  'Prof_EmmanuelRaju',
+  'Raju'
+);
+const rajaShekarPhoto = findImage(
+  leadershipMap,
+  'Prof_RajaShekar',
+  'Prof_Rajshekar',
+  'RajaShekar',
+  'Rajshekar'
+);
+const cbcCoursesPoster = findImage(rootMap, 'CBC_Courses', 'cbc_courses');
 
 function formatBatchOrdinal(num) {
   const mod100 = num % 100;
@@ -90,7 +167,7 @@ function loadBatchesFromContext(context) {
 const batchContext = require.context(
   './batches',
   true,
-  /\.(png|jpe?g|jpeg|webp|gif)$/i
+  /\.(png|jpe?g|webp|gif)$/i
 );
 
 export let dynamicBatches = loadBatchesFromContext(batchContext);
@@ -100,7 +177,7 @@ if (module.hot) {
     const updatedContext = require.context(
       './batches',
       true,
-      /\.(png|jpe?g|jpeg|webp|gif)$/i
+      /\.(png|jpe?g|webp|gif)$/i
     );
     dynamicBatches = loadBatchesFromContext(updatedContext);
     window.dispatchEvent(new CustomEvent('cbc-batches-updated', { detail: dynamicBatches }));
@@ -111,6 +188,7 @@ export const leaderImages = {
   rubenPhoto,
   stephenPhoto,
   rajuPhoto,
+  rajaShekarPhoto,
 };
 
 export { cbcLogo, cbcCoursesPoster };

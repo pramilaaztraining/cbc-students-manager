@@ -241,7 +241,7 @@ export default function AcademicEvaluationsScreen({ rows, handleEdit }) {
   const exportSectionToPDF = () => {
     const doc = new jsPDF('landscape');
     doc.setFontSize(14);
-    doc.text('CBC-BTC Manager - Academic Records & Devotion Summary', 14, 12);
+    doc.text('CBC Management - Academic Records & Devotion Summary', 14, 12);
 
     const tableColumns = ['ID', 'Student Name', 'District', 'Morning Devotion', ...professorsList.map(p => p.lecturer_name)];
     

@@ -1,35 +1,75 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import StudentSelectDropdown from '../CommonScreenComponents/StudentSelectDropdown';
 import { apiFetch } from '../../utils/api';
 import './StayCalendarScreen.css';
 
-export default function StayCalendarScreen({ rows, handleEdit }) {
-  const [selectedStudentId, setSelectedStudentId] = useState(null);
+const PARENT_OPTIONS = [
+  { value: 'Mother / తల్లి', label: 'Mother', telugu: 'తల్లి' },
+  { value: 'Father / తండ్రి', label: 'Father', telugu: 'తండ్రి' },
+  { value: 'Husband / భర్త', label: 'Husband', telugu: 'భర్త' },
+  { value: 'Wife / భార్య', label: 'Wife', telugu: 'భార్య' },
+  { value: 'Guardian / సంరక్షకులు', label: 'Guardian', telugu: 'సంరక్షకులు' },
+];
+
+const MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+const MIN_STAY_HOURS = 2;
+const MIN_STAY_MS = MIN_STAY_HOURS * 60 * 60 * 1000;
+
+const INITIAL_STAY_STATE = {
+  stay_start_date_time: '',
+  stay_end_date_time: '',
+  family_parents: [],
+  sons_count: 0,
+  daughters_count: 0,
+  brothers_count: 0,
+  sisters_count: 0,
+  stay_notes: '',
+};
+
+export default function StayCalendarScreen({ rows = [] }) {
+  const [selectedStudentId, setSelectedStudentId] = useState('');
   const [allStaysMap, setAllStaysMap] = useState({});
+  const [isLoadingStays, setIsLoadingStays] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [statusBanner, setStatusBanner] = useState(null);
+
   const [gridSearchTerm, setGridSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'scheduled' | 'pending'
   const [sortBy, setSortBy] = useState('id');
+  const [expandedNotesIds, setExpandedNotesIds] = useState({});
+  const [stayData, setStayData] = useState(INITIAL_STAY_STATE);
 
-  const [stayData, setStayData] = useState({
-    stay_start_date_time: '',
-    stay_end_date_time: '',
-    family_parents: [],
-    sons_count: 0,
-    daughters_count: 0,
-    brothers_count: 0,
-    sisters_count: 0,
-    stay_notes: ''
-  });
+  const toggleNoteExpand = (id) => {
+    setExpandedNotesIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
-  const [activeInput, setActiveInput] = useState(null);
+  const getMinDepartureDateTime = (startIso) => {
+    if (!startIso) return '';
+    const start = new Date(startIso);
+    if (isNaN(start.getTime())) return '';
+
+    const minEnd = new Date(start.getTime() + MIN_STAY_MS);
+    const year = minEnd.getFullYear();
+    const month = String(minEnd.getMonth() + 1).padStart(2, '0');
+    const day = String(minEnd.getDate()).padStart(2, '0');
+    const hours = String(minEnd.getHours()).padStart(2, '0');
+    const minutes = String(minEnd.getMinutes()).padStart(2, '0');
+
+    return `${year}-${month}-${day}T${hours}:${minutes}`;
+  };
 
   const formatToDisplay = (isoString) => {
-    if (!isoString) return '';
+    if (!isoString) return '—';
     const date = new Date(isoString);
-    if (isNaN(date.getTime())) return '';
+    if (isNaN(date.getTime())) return '—';
 
-    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const month = MONTHS[date.getMonth()];
     const day = String(date.getDate()).padStart(2, '0');
     const year = date.getFullYear();
 
@@ -49,25 +89,22 @@ export default function StayCalendarScreen({ rows, handleEdit }) {
   };
 
   const cleanTeluguText = (text) => {
-    if (!text || text === 'N/A') return 'N/A';
-    return text
+    if (!text || text === 'N/A') return '—';
+    const cleaned = text
       .split(',')
-      .map(part => {
-        const base = part.split('/')[0];
-        return base.replace(/[\u0C00-\u0C7F]/g, '').trim();
-      })
-      .filter(item => item.length > 0)
+      .map((part) => part.split('/')[0].replace(/[\u0C00-\u0C7F]/g, '').trim())
+      .filter(Boolean)
       .join(', ');
+    return cleaned || '—';
   };
 
   const calculateDuration = (startIso, endIso) => {
-    if (!startIso || !endIso) return 'N/A';
+    if (!startIso || !endIso) return null;
     const start = new Date(startIso);
     const end = new Date(endIso);
-    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return 'N/A';
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end <= start) return null;
 
-    const diffMs = end - start;
-    const totalHours = Math.floor(diffMs / (1000 * 60 * 60));
+    const totalHours = Math.floor((end - start) / (1000 * 60 * 60));
     const days = Math.floor(totalHours / 24);
     const hours = totalHours % 24;
 
@@ -77,74 +114,97 @@ export default function StayCalendarScreen({ rows, handleEdit }) {
     return `${days}d ${hours}h`;
   };
 
+  const calculateRowTotal = (stay = {}) => {
+    const parentCount = stay.family_parents
+      ? stay.family_parents.split(',').filter((s) => s.trim().length > 0).length
+      : 0;
+    const sons = Number(stay.sons_count ?? stay.children_count) || 0;
+    const daughters = Number(stay.daughters_count) || 0;
+    const brothers = Number(stay.brothers_count) || 0;
+    const sisters = Number(stay.sisters_count) || 0;
+    return parentCount + sons + daughters + brothers + sisters;
+  };
+
   useEffect(() => {
-    if (rows && rows.length > 0) {
-      rows.forEach(async (row) => {
-        try {
-          const res = await apiFetch(`/api/student-stays/${row.id}`);
-          if (res.ok) {
-            const data = await res.json();
-            if (data) {
-              setAllStaysMap(prev => ({ ...prev, [row.id]: data }));
+    let isMounted = true;
+    if (!rows || rows.length === 0) return;
+
+    const loadAllStays = async () => {
+      setIsLoadingStays(true);
+      try {
+        const results = await Promise.all(
+          rows.map(async (row) => {
+            try {
+              const res = await apiFetch(`/api/student-stays/${row.id}`);
+              if (res.ok) {
+                const data = await res.json();
+                return [row.id, data];
+              }
+            } catch {
+              return null;
             }
+            return null;
+          })
+        );
+
+        if (!isMounted) return;
+        const nextMap = {};
+        results.forEach((entry) => {
+          if (entry && entry[1]) {
+            nextMap[entry[0]] = entry[1];
           }
-        } catch (err) {
-          console.error(`Error fetching stays for student ID ${row.id}:`, err);
-        }
-      });
-    }
+        });
+        setAllStaysMap(nextMap);
+      } finally {
+        if (isMounted) setIsLoadingStays(false);
+      }
+    };
+
+    loadAllStays();
+    return () => {
+      isMounted = false;
+    };
   }, [rows]);
 
-  const handleStudentSelect = async (studentId) => {
-    if (!studentId) {
-      setSelectedStudentId(null);
-      setStayData({
-        stay_start_date_time: '',
-        stay_end_date_time: '',
-        family_parents: [],
-        sons_count: 0,
-        daughters_count: 0,
-        brothers_count: 0,
-        sisters_count: 0,
-        stay_notes: ''
-      });
+  const populateFormFromData = (data) => {
+    if (!data) {
+      setStayData(INITIAL_STAY_STATE);
       return;
     }
-    
+    const parentsArr = data.family_parents
+      ? data.family_parents.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+
+    setStayData({
+      stay_start_date_time: data.stay_start_date_time ? data.stay_start_date_time.slice(0, 16) : '',
+      stay_end_date_time: data.stay_end_date_time ? data.stay_end_date_time.slice(0, 16) : '',
+      family_parents: parentsArr,
+      sons_count: data.sons_count ?? data.children_count ?? 0,
+      daughters_count: data.daughters_count ?? 0,
+      brothers_count: data.brothers_count || 0,
+      sisters_count: data.sisters_count || 0,
+      stay_notes: data.stay_notes || '',
+    });
+  };
+
+  const handleStudentSelect = async (studentId) => {
+    setStatusBanner(null);
+    if (!studentId) {
+      setSelectedStudentId('');
+      setStayData(INITIAL_STAY_STATE);
+      return;
+    }
+
     setSelectedStudentId(studentId);
+    if (allStaysMap[studentId]) {
+      populateFormFromData(allStaysMap[studentId]);
+    }
 
     try {
       const res = await apiFetch(`/api/student-stays/${studentId}`);
       if (res.ok) {
         const data = await res.json();
-        if (data) {
-          let parentsArr = [];
-          if (data.family_parents) {
-            parentsArr = data.family_parents.split(',').map(s => s.trim());
-          }
-
-          setStayData({
-            stay_start_date_time: data.stay_start_date_time ? data.stay_start_date_time.slice(0, 16) : '',
-            stay_end_date_time: data.stay_end_date_time ? data.stay_end_date_time.slice(0, 16) : '',
-            family_parents: parentsArr,
-            sons_count: data.sons_count ?? data.children_count ?? 0,
-            daughters_count: data.daughters_count ?? 0,
-            brothers_count: data.brothers_count || 0,
-            sisters_count: data.sisters_count || 0,
-            stay_notes: data.stay_notes || ''
-          });
-        } else {
-          setStayData({
-            stay_start_date_time: '',
-            stay_end_date_time: '',
-            family_parents: [],
-            sons_count: 0,
-            daughters_count: 0,
-            brothers_count: 0,
-            sisters_count: 0,
-            stay_notes: ''
-          });
-        }
+        populateFormFromData(data);
       }
     } catch (err) {
       console.error('Error fetching student stay details:', err);
@@ -156,22 +216,66 @@ export default function StayCalendarScreen({ rows, handleEdit }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const minDepartureDateTime = getMinDepartureDateTime(stayData.stay_start_date_time);
+
   const handleInputChange = (field, value) => {
-    setStayData(prev => ({
-      ...prev,
-      [field]: value
-    }));
+    if (field === 'stay_end_date_time') {
+      const minAllowed = getMinDepartureDateTime(stayData.stay_start_date_time);
+      if (value && minAllowed && value < minAllowed) {
+        setStatusBanner({
+          type: 'error',
+          text: `Departure Date & Time must be at least ${MIN_STAY_HOURS} hours after Arrival Date & Time.`,
+        });
+        setStayData((prev) => ({
+          ...prev,
+          stay_end_date_time: minAllowed,
+        }));
+        return;
+      }
+      setStatusBanner(null);
+      setStayData((prev) => ({ ...prev, stay_end_date_time: value }));
+      return;
+    }
+
+    if (field === 'stay_start_date_time') {
+      const minAllowed = getMinDepartureDateTime(value);
+      setStatusBanner(null);
+      setStayData((prev) => {
+        const nextEnd =
+          value && prev.stay_end_date_time && prev.stay_end_date_time < minAllowed
+            ? minAllowed
+            : prev.stay_end_date_time;
+        return {
+          ...prev,
+          stay_start_date_time: value,
+          stay_end_date_time: nextEnd,
+        };
+      });
+      return;
+    }
+
+    setStatusBanner(null);
+    setStayData((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleParentCheckboxChange = (parentValue, checked) => {
-    setStayData(prev => {
-      let currentParents = [...prev.family_parents];
-      if (checked) {
-        if (!currentParents.includes(parentValue)) currentParents.push(parentValue);
-      } else {
-        currentParents = currentParents.filter(p => p !== parentValue);
-      }
-      return { ...prev, family_parents: currentParents };
+  const handleDepartureWheel = (e) => {
+    if (
+      minDepartureDateTime &&
+      stayData.stay_end_date_time &&
+      stayData.stay_end_date_time <= minDepartureDateTime &&
+      e.deltaY > 0
+    ) {
+      e.preventDefault();
+    }
+  };
+
+  const handleParentToggle = (parentValue) => {
+    setStayData((prev) => {
+      const exists = prev.family_parents.includes(parentValue);
+      const updated = exists
+        ? prev.family_parents.filter((p) => p !== parentValue)
+        : [...prev.family_parents, parentValue];
+      return { ...prev, family_parents: updated };
     });
   };
 
@@ -179,98 +283,247 @@ export default function StayCalendarScreen({ rows, handleEdit }) {
     e.preventDefault();
     if (!selectedStudentId) return;
 
+    if (stayData.stay_start_date_time && stayData.stay_end_date_time) {
+      const diffMs =
+        new Date(stayData.stay_end_date_time) - new Date(stayData.stay_start_date_time);
+      if (diffMs < MIN_STAY_MS) {
+        setStatusBanner({
+          type: 'error',
+          text: `Departure Date & Time must be at least ${MIN_STAY_HOURS} hours after Arrival Date & Time.`,
+        });
+        return;
+      }
+    }
+
+    setIsSaving(true);
+    setStatusBanner(null);
+
     const payload = {
       ...stayData,
-      family_parents: stayData.family_parents.join(', ')
+      family_parents: stayData.family_parents.join(', '),
     };
 
     try {
       const res = await apiFetch(`/api/student-stays/${selectedStudentId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
 
       if (res.ok) {
-        alert('Stay details saved successfully!');
-        
         const refreshedRes = await apiFetch(`/api/student-stays/${selectedStudentId}`);
         if (refreshedRes.ok) {
           const freshData = await refreshedRes.json();
-          setAllStaysMap(prev => ({ ...prev, [selectedStudentId]: freshData }));
+          setAllStaysMap((prev) => ({ ...prev, [selectedStudentId]: freshData }));
         }
 
-        setSelectedStudentId(null);
-        setStayData({
-          stay_start_date_time: '',
-          stay_end_date_time: '',
-          family_parents: [],
-          sons_count: 0,
-          daughters_count: 0,
-          brothers_count: 0,
-          sisters_count: 0,
-          stay_notes: ''
+        setStatusBanner({
+          type: 'success',
+          text: `Saved stay schedule for Student ID #${selectedStudentId}.`,
         });
+        setSelectedStudentId('');
+        setStayData(INITIAL_STAY_STATE);
       } else {
-        alert('Failed to save stay details.');
+        const errData = await res.json().catch(() => ({}));
+        setStatusBanner({
+          type: 'error',
+          text: errData.error || 'Failed to save stay details. Please try again.',
+        });
       }
     } catch (err) {
       console.error('Error saving student stays:', err);
+      setStatusBanner({ type: 'error', text: 'Network error while saving stay details.' });
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const selectedStudentObj = (rows || []).find(r => String(r.id) === String(selectedStudentId));
+  const selectedStudentObj = (rows || []).find(
+    (r) => String(r.id) === String(selectedStudentId)
+  );
 
-  const searchedGridRows = (rows || []).filter(row => {
-    const query = gridSearchTerm.toLowerCase();
-    const fullName = `${row.first_name || ''} ${row.last_name || ''}`.toLowerCase();
-    const district = (row.district || '').toLowerCase();
-    return fullName.includes(query) || district.includes(query) || String(row.id).includes(query);
-  }).sort((a, b) => {
-    if (sortBy === 'name') {
-      const nameA = `${a.first_name || ''} ${a.last_name || ''}`.toLowerCase();
-      const nameB = `${b.first_name || ''} ${b.last_name || ''}`.toLowerCase();
-      return nameA.localeCompare(nameB, undefined, { sensitivity: 'base', numeric: true });
-    } else if (sortBy === 'district') {
-      const distA = formatDistrict(a.district).toLowerCase();
-      const distB = formatDistrict(b.district).toLowerCase();
-      return distA.localeCompare(distB, undefined, { sensitivity: 'base', numeric: true });
-    } else {
-      return Number(a.id) - Number(b.id);
-    }
-  });
+  const formDurationPreview = calculateDuration(
+    stayData.stay_start_date_time,
+    stayData.stay_end_date_time
+  );
 
-  const calculateRowTotal = (stay) => {
-    let parentCount = 0;
-    if (stay.family_parents) {
-      parentCount = stay.family_parents.split(',').filter(s => s.trim().length > 0).length;
-    }
-    const sons = Number(stay.sons_count ?? stay.children_count) || 0;
-    const daughters = Number(stay.daughters_count) || 0;
-    const brothers = Number(stay.brothers_count) || 0;
-    const sisters = Number(stay.sisters_count) || 0;
-    return parentCount + sons + daughters + brothers + sisters;
-  };
+  const formFamilyCount =
+    stayData.family_parents.length +
+    Number(stayData.sons_count || 0) +
+    Number(stayData.daughters_count || 0) +
+    Number(stayData.brothers_count || 0) +
+    Number(stayData.sisters_count || 0);
 
-  const grandTotalMembers = searchedGridRows.reduce((sum, row) => {
-    const stay = allStaysMap[row.id] || {};
-    return sum + calculateRowTotal(stay);
-  }, 0);
+  const stats = useMemo(() => {
+    let scheduledCount = 0;
+    let totalFamily = 0;
+
+    (rows || []).forEach((row) => {
+      const stay = allStaysMap[row.id];
+      if (stay && (stay.stay_start_date_time || stay.stay_end_date_time)) {
+        scheduledCount += 1;
+      }
+      if (stay) {
+        totalFamily += calculateRowTotal(stay);
+      }
+    });
+
+    return {
+      totalStudents: (rows || []).length,
+      scheduledCount,
+      totalFamily,
+      grandHeadcount: scheduledCount + totalFamily,
+    };
+  }, [rows, allStaysMap]);
+
+  const searchedGridRows = useMemo(() => {
+    const query = gridSearchTerm.toLowerCase().trim();
+
+    return (rows || [])
+      .filter((row) => {
+        const stay = allStaysMap[row.id] || {};
+        const isScheduled = Boolean(stay.stay_start_date_time || stay.stay_end_date_time);
+
+        if (statusFilter === 'scheduled' && !isScheduled) return false;
+        if (statusFilter === 'pending' && isScheduled) return false;
+
+        if (!query) return true;
+        const fullName = `${row.first_name || ''} ${row.last_name || ''}`.toLowerCase();
+        const district = formatDistrict(row.district).toLowerCase();
+        return (
+          fullName.includes(query) ||
+          district.includes(query) ||
+          String(row.id).includes(query)
+        );
+      })
+      .sort((a, b) => {
+        if (sortBy === 'name') {
+          const nameA = `${a.first_name || ''} ${a.last_name || ''}`.trim();
+          const nameB = `${b.first_name || ''} ${b.last_name || ''}`.trim();
+          return nameA.localeCompare(nameB, undefined, { sensitivity: 'base', numeric: true });
+        }
+        if (sortBy === 'district') {
+          return formatDistrict(a.district).localeCompare(formatDistrict(b.district), undefined, {
+            sensitivity: 'base',
+          });
+        }
+        return Number(a.id) - Number(b.id);
+      });
+  }, [rows, allStaysMap, gridSearchTerm, statusFilter, sortBy]);
+
+  // Includes both students staying on campus (scheduled stay) + their accompanying family members
+  const filteredTotals = useMemo(() => {
+    let campusStudents = 0;
+    let familyMembers = 0;
+
+    searchedGridRows.forEach((row) => {
+      const stay = allStaysMap[row.id] || {};
+      const isStayingOnCampus = Boolean(stay.stay_start_date_time || stay.stay_end_date_time);
+      if (isStayingOnCampus) {
+        campusStudents += 1;
+      }
+      familyMembers += calculateRowTotal(stay);
+    });
+
+    return {
+      campusStudents,
+      familyMembers,
+      totalHeadcount: campusStudents + familyMembers,
+    };
+  }, [searchedGridRows, allStaysMap]);
 
   const exportSectionToPDF = () => {
     const doc = new jsPDF('landscape');
-    doc.setFontSize(14);
-    doc.text('CBC-BTC Manager - Student Stays Summary', 14, 12);
+    const pageWidth = doc.internal.pageSize.getWidth();
 
-    const tableColumns = ['ID', 'Student Name', 'District', 'Start Time', 'End Time', 'Parents / Guard. / Spouse', 'Sons', 'Daughters', 'Brothers', 'Sisters', 'Total', 'Duration', 'Notes'];
-    
-    const tableRows = searchedGridRows.map(row => {
+    // 1. Header Kicker & Title (Left Side)
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(37, 99, 235);
+    doc.text('SECTION 3 • CAMPUS ACCOMMODATION', 14, 12);
+
+    doc.setFontSize(15);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text('CBC: Campus - Family Accommodation Summary', 14, 19);
+
+    doc.setFontSize(8.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      `Generated on ${new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: '2-digit',
+        year: 'numeric',
+      })} • Filter: ${statusFilter.toUpperCase()} (${searchedGridRows.length} Records)`,
+      14,
+      24.5
+    );
+
+    // 2. KPI Summary Cards (Right Side)
+    const kpiCards = [
+      { label: 'TOTAL STUDENTS', value: String(stats.totalStudents), accent: [100, 116, 139] },
+      { label: 'SCHEDULED STAYS', value: String(stats.scheduledCount), accent: [37, 99, 235] },
+      { label: 'FAMILY MEMBERS', value: String(stats.totalFamily), accent: [217, 119, 6] },
+      { label: 'TOTAL HEADCOUNT', value: String(stats.grandHeadcount), accent: [5, 150, 105] },
+    ];
+
+    const cardWidth = 31;
+    const cardHeight = 16;
+    const cardGap = 3;
+    const totalCardsWidth = kpiCards.length * cardWidth + (kpiCards.length - 1) * cardGap;
+    let startX = pageWidth - 14 - totalCardsWidth;
+    const startY = 9.5;
+
+    kpiCards.forEach((card) => {
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(startX, startY, cardWidth, cardHeight, 2, 2, 'FD');
+
+      doc.setFillColor(...card.accent);
+      doc.rect(startX, startY, cardWidth, 1.4, 'F');
+
+      doc.setFontSize(6.2);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(100, 116, 139);
+      doc.text(card.label, startX + 3, startY + 6.2);
+
+      doc.setFontSize(12);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(card.value, startX + 3, startY + 13.2);
+
+      startX += cardWidth + cardGap;
+    });
+
+    // Divider line before table
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.4);
+    doc.line(14, 28.5, pageWidth - 14, 28.5);
+
+    // 3. Table Data
+    const tableColumns = [
+      'ID',
+      'Student Name',
+      'District',
+      'Arrival',
+      'Departure',
+      'Parents / Guard. / Spouse',
+      'Sons',
+      'Daughters',
+      'Brothers',
+      'Sisters',
+      'Total',
+      'Duration',
+      'Notes',
+    ];
+
+    const tableRows = searchedGridRows.map((row) => {
       const stay = allStaysMap[row.id] || {};
-      const rowTotal = calculateRowTotal(stay);
-
       return [
         row.id,
-        `${row.first_name || ''} ${row.last_name || ''}`,
+        `${row.first_name || ''} ${row.last_name || ''}`.trim(),
         formatDistrict(row.district),
         formatToDisplay(stay.stay_start_date_time),
         formatToDisplay(stay.stay_end_date_time),
@@ -279,328 +532,450 @@ export default function StayCalendarScreen({ rows, handleEdit }) {
         stay.daughters_count ?? 0,
         stay.brothers_count ?? 0,
         stay.sisters_count ?? 0,
-        rowTotal,
-        calculateDuration(stay.stay_start_date_time, stay.stay_end_date_time),
-        stay.stay_notes || 'N/A'
+        calculateRowTotal(stay),
+        calculateDuration(stay.stay_start_date_time, stay.stay_end_date_time) || '—',
+        stay.stay_notes || '—',
       ];
     });
 
-    autoTable(doc, { 
-      head: [tableColumns], 
-      body: tableRows, 
-      startY: 18, 
+    autoTable(doc, {
+      head: [tableColumns],
+      body: tableRows,
+      startY: 31.5,
       theme: 'grid',
-      styles: { fontSize: 7, cellPadding: 4 },
-      headStyles: { fillColor: [37, 99, 235] },
+      styles: { fontSize: 7, cellPadding: 3 },
+      headStyles: { fillColor: [30, 58, 138] },
       showFoot: 'lastPage',
       footStyles: { fillColor: [16, 185, 129], textColor: [255, 255, 255], fontStyle: 'bold' },
-      foot: [[
-        { content: 'Grand Total Accompanying Members:', colSpan: 10, styles: { halign: 'right', textColor: [255, 255, 255] } },
-        { content: `${grandTotalMembers} Members`, colSpan: 3, styles: { halign: 'center', textColor: [255, 255, 255] } }
-      ]]
+      foot: [
+        [
+          {
+            content: `Grand Total Campus Headcount (${filteredTotals.campusStudents} Students + ${filteredTotals.familyMembers} Family):`,
+            colSpan: 10,
+            styles: { halign: 'right' },
+          },
+          {
+            content: `${filteredTotals.totalHeadcount} Members`,
+            colSpan: 3,
+            styles: { halign: 'center' },
+          },
+        ],
+      ],
     });
-    
-    doc.save('Student_Stays_Summary.pdf');
+
+    doc.save('CBC_Campus_Accommodation_Summary.pdf');
   };
 
   return (
-    <div className="screen-section">
-      
-      <div className="section-intro">
-        <h2>Section 3: Post-Grad Stay & Calendar</h2>
-        <p className="subtitle">Manage campus stay windows, accompanying family members, and calendar tracking.</p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="form-card">
-        
-        <div className="dropdown-container">
-          <StudentSelectDropdown 
-            rows={rows} 
-            selectedStudentId={selectedStudentId || ''} 
-            onStudentChange={handleStudentSelect} 
-          />
+    <div className="stay-page">
+      {/* Header & KPI Strip */}
+      <div className="stay-top-bar">
+        <div>
+          <span className="stay-kicker">SECTION 3 • CAMPUS ACCOMMODATION</span>
+          <h2 className="stay-heading">Campus Accommodation &amp; Stay Schedule</h2>
+          <p className="stay-subheading">
+            Configure student stay windows, accompanying family headcount, and room notes.
+          </p>
         </div>
 
-        <div className="target-student-indicator">
-          {selectedStudentId && selectedStudentObj ? (
-            <span className="target-student-active">
-              💡 Target Student: <strong>ID #{selectedStudentObj.id} - {selectedStudentObj.first_name} {selectedStudentObj.last_name}</strong>
-            </span>
+        <div className="stay-kpi-grid">
+          <div className="stay-kpi-card">
+            <span className="stay-kpi-label">Total Students</span>
+            <strong className="stay-kpi-value">{stats.totalStudents}</strong>
+          </div>
+          <div className="stay-kpi-card stay-kpi-card--blue">
+            <span className="stay-kpi-label">Scheduled Stays</span>
+            <strong className="stay-kpi-value">{stats.scheduledCount}</strong>
+          </div>
+          <div className="stay-kpi-card stay-kpi-card--amber">
+            <span className="stay-kpi-label">Family Members</span>
+            <strong className="stay-kpi-value">{stats.totalFamily}</strong>
+          </div>
+          <div className="stay-kpi-card stay-kpi-card--emerald">
+            <span className="stay-kpi-label">Total Headcount</span>
+            <strong className="stay-kpi-value">{stats.grandHeadcount}</strong>
+          </div>
+        </div>
+      </div>
+
+      {statusBanner && (
+        <div className={`stay-toast stay-toast--${statusBanner.type}`}>
+          <span>{statusBanner.type === 'success' ? '✅' : '⚠️'} {statusBanner.text}</span>
+          <button
+            type="button"
+            className="stay-toast-close"
+            onClick={() => setStatusBanner(null)}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Configuration Form Card */}
+      <form onSubmit={handleSubmit} className="stay-card">
+        <div className="stay-selector-header">
+          <div className="stay-selector-box">
+            <StudentSelectDropdown
+              rows={rows}
+              selectedStudentId={selectedStudentId || ''}
+              onStudentChange={handleStudentSelect}
+            />
+          </div>
+
+          {selectedStudentObj ? (
+            <div className="stay-active-pill">
+              <span className="stay-active-dot" />
+              <span>
+                Editing: <strong>#{selectedStudentObj.id} {selectedStudentObj.first_name} {selectedStudentObj.last_name}</strong>
+                {selectedStudentObj.district ? ` (${formatDistrict(selectedStudentObj.district)})` : ''}
+              </span>
+              <button
+                type="button"
+                className="stay-clear-btn"
+                onClick={() => handleStudentSelect('')}
+              >
+                Clear
+              </button>
+            </div>
           ) : (
-            <span className="target-student-none">
-              💡 Target Student: <strong>None selected (Other sections locked)</strong>
-            </span>
+            <div className="stay-idle-pill">
+              Select a student from the dropdown or click <strong>Edit</strong> in the table below
+            </div>
           )}
         </div>
 
         {!selectedStudentId ? (
-          <div className="lock-screen-card">
-            <h4 className="lock-screen-title">🔓 Stay Configuration Locked</h4>
-            <p className="lock-screen-desc">Please select a student above to configure stay window, family details, and unlock editing.</p>
+          <div className="stay-empty-editor">
+            <div className="stay-empty-icon">🗓️</div>
+            <h4>No Student Selected</h4>
+            <p>Choose a student above to set arrival/departure times and accompanying family counts.</p>
           </div>
         ) : (
-          <div className="unlocked-form-content">
-            
-            <div className="form-sub-card">
-              <h3 className="form-sub-title">
-                Post-Graduation Campus Stay & Time Window <span className="telugu-subtext">(గ్రాడ్యుయేషన్ వసతి & సమయ నియంత్రణ)</span>
-              </h3>
-
-              <div className="grid-2-cols">
+          <div className="stay-editor-body">
+            {/* Step 1: Time Window */}
+            <div className="stay-panel">
+              <div className="stay-panel-head">
                 <div>
-                  <label className="field-label">From Date & Time (MM/DD/YYYY) <span className="required-star">*</span></label>
-                  <div className="date-input-wrapper">
-                    {activeInput === 'start' ? (
-                      <input 
-                        type="datetime-local"
-                        autoFocus
-                        value={stayData.stay_start_date_time}
-                        onChange={(e) => handleInputChange('stay_start_date_time', e.target.value)}
-                        onBlur={() => setActiveInput(null)}
-                        className="text-input"
-                        required
-                      />
-                    ) : (
-                      <input 
-                        type="text"
-                        readOnly
-                        value={formatToDisplay(stayData.stay_start_date_time)}
-                        placeholder="MM/DD/YYYY, --:-- --"
-                        onClick={() => setActiveInput('start')}
-                        className="text-input clickable-readonly-input"
-                        required
-                      />
-                    )}
+                  <h3 className="stay-panel-title">
+                    1. Campus Stay Window <span className="stay-telugu">(గ్రాడ్యుయేషన్ వసతి &amp; సమయం)</span>
+                  </h3>
+                </div>
+                {formDurationPreview && (
+                  <span className="stay-live-badge">⏱ Duration: {formDurationPreview}</span>
+                )}
+              </div>
+
+              <div className="stay-grid-2">
+                <div className="stay-field">
+                  <label className="stay-label">
+                    Arrival Date &amp; Time (Mmm/DD/YYYY) <span className="stay-req">*</span>
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={stayData.stay_start_date_time}
+                    onChange={(e) => handleInputChange('stay_start_date_time', e.target.value)}
+                    className="stay-input"
+                    required
+                  />
+                  {stayData.stay_start_date_time && (
+                    <span className="stay-formatted-hint">
+                      📅 {formatToDisplay(stayData.stay_start_date_time)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="stay-field">
+                  <label className="stay-label">
+                    Departure Date &amp; Time (Min {MIN_STAY_HOURS}h after Arrival) <span className="stay-req">*</span>
+                  </label>
+                  <input
+                    type="datetime-local"
+                    min={minDepartureDateTime || undefined}
+                    disabled={!stayData.stay_start_date_time}
+                    value={stayData.stay_end_date_time}
+                    onChange={(e) => handleInputChange('stay_end_date_time', e.target.value)}
+                    onWheel={handleDepartureWheel}
+                    className="stay-input"
+                    required
+                  />
+                  {stayData.stay_end_date_time && (
+                    <span className="stay-formatted-hint">
+                      📅 {formatToDisplay(stayData.stay_end_date_time)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Step 2: Family Members */}
+            <div className="stay-panel">
+              <div className="stay-panel-head">
+                <h3 className="stay-panel-title">
+                  2. Accompanying Family Members <span className="stay-telugu">(వసతిలో ఉండే కుటుంబ సభ్యులు)</span>
+                </h3>
+                <span className="stay-live-badge stay-live-badge--indigo">
+                  👥 Accompanying: {formFamilyCount}
+                </span>
+              </div>
+
+              <div className="stay-family-layout">
+                <div>
+                  <div className="stay-label-row">
+                    <label className="stay-label">Parents / Guardian / Spouse</label>
+                    <span className="stay-label-hint">Tick all members accompanying the student</span>
+                  </div>
+
+                  <div className="stay-chip-grid" role="group" aria-label="Parents, Guardian, or Spouse">
+                    {PARENT_OPTIONS.map((opt) => {
+                      const active = stayData.family_parents.includes(opt.value);
+                      return (
+                        <label
+                          key={opt.value}
+                          className={`stay-checkbox-card ${active ? 'is-selected' : ''}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={active}
+                            onChange={() => handleParentToggle(opt.value)}
+                            className="stay-native-checkbox"
+                          />
+                          <span className="stay-custom-checkbox" aria-hidden="true">
+                            {active && (
+                              <svg
+                                viewBox="0 0 16 16"
+                                fill="none"
+                                className="stay-checkbox-tick"
+                              >
+                                <path
+                                  d="M3.5 8.5L6.5 11.5L12.5 4.5"
+                                  stroke="currentColor"
+                                  strokeWidth="2.4"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                            )}
+                          </span>
+
+                          <span className="stay-checkbox-text">
+                            <strong>{opt.label}</strong>
+                            <small>{opt.telugu}</small>
+                          </span>
+
+                          <span className="stay-checkbox-status">
+                            {active ? 'Selected' : 'Tap to tick'}
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
 
                 <div>
-                  <label className="field-label">To Date & Time (MM/DD/YYYY) <span className="required-star">*</span></label>
-                  <div className="date-input-wrapper">
-                    {activeInput === 'end' ? (
-                      <input 
-                        type="datetime-local"
-                        autoFocus
-                        value={stayData.stay_end_date_time}
-                        onChange={(e) => handleInputChange('stay_end_date_time', e.target.value)}
-                        onBlur={() => setActiveInput(null)}
-                        className="text-input"
-                        required
-                      />
-                    ) : (
-                      <input 
-                        type="text"
-                        readOnly
-                        value={formatToDisplay(stayData.stay_end_date_time)}
-                        placeholder="MM/DD/YYYY, --:-- --"
-                        onClick={() => setActiveInput('end')}
-                        className="text-input clickable-readonly-input"
-                        required
-                      />
-                    )}
+                  <label className="stay-label">Siblings &amp; Children Count</label>
+                  <div className="stay-count-grid">
+                    {[
+                      { key: 'sons_count', label: 'Sons' },
+                      { key: 'daughters_count', label: 'Daughters' },
+                      { key: 'brothers_count', label: 'Brothers' },
+                      { key: 'sisters_count', label: 'Sisters' },
+                    ].map((item) => (
+                      <div key={item.key} className="stay-count-box">
+                        <span className="stay-count-title">{item.label}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={stayData[item.key]}
+                          onChange={(e) =>
+                            handleInputChange(item.key, Math.max(0, Number(e.target.value)))
+                          }
+                          className="stay-count-input"
+                        />
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="form-sub-card">
-              <h3 className="form-sub-title">
-                Accompanying Family Members Staying <span className="telugu-subtext">(వసతిలో ఉండే కుటుంబ సభ్యులు)</span>
-              </h3>
-
-              <div className="grid-5-cols">
-                <div>
-                  <label className="field-label">Parents / Guardian / Spouse:</label>
-                  <div className="checkbox-group">
-                    <label className="checkbox-label">
-                      <input 
-                        type="checkbox"
-                        checked={stayData.family_parents.includes('Mother / తల్లి')}
-                        onChange={(e) => handleParentCheckboxChange('Mother / తల్లి', e.target.checked)}
-                      /> Mother / తల్లి
-                    </label>
-
-                    <label className="checkbox-label">
-                      <input 
-                        type="checkbox"
-                        checked={stayData.family_parents.includes('Father / తండ్రి')}
-                        onChange={(e) => handleParentCheckboxChange('Father / తండ్రి', e.target.checked)}
-                      /> Father / తండ్రి
-                    </label>
-
-                    <label className="checkbox-label">
-                      <input 
-                        type="checkbox"
-                        checked={stayData.family_parents.includes('Husband / భర్త')}
-                        onChange={(e) => handleParentCheckboxChange('Husband / భర్త', e.target.checked)}
-                      /> Husband / భర్త
-                    </label>
-
-                    <label className="checkbox-label">
-                      <input 
-                        type="checkbox"
-                        checked={stayData.family_parents.includes('Guardian / సంరక్షకులు')}
-                        onChange={(e) => handleParentCheckboxChange('Guardian / సంరక్షకులు', e.target.checked)}
-                      /> Guardian / సంరక్షకులు
-                    </label>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="field-label">Sons:</label>
-                  <input 
-                    type="number"
-                    min="0"
-                    value={stayData.sons_count}
-                    onChange={(e) => handleInputChange('sons_count', Number(e.target.value))}
-                    className="text-input"
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label">Daughters:</label>
-                  <input 
-                    type="number"
-                    min="0"
-                    value={stayData.daughters_count}
-                    onChange={(e) => handleInputChange('daughters_count', Number(e.target.value))}
-                    className="text-input"
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label">Brothers:</label>
-                  <input 
-                    type="number"
-                    min="0"
-                    value={stayData.brothers_count}
-                    onChange={(e) => handleInputChange('brothers_count', Number(e.target.value))}
-                    className="text-input"
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label">Sisters:</label>
-                  <input 
-                    type="number"
-                    min="0"
-                    value={stayData.sisters_count}
-                    onChange={(e) => handleInputChange('sisters_count', Number(e.target.value))}
-                    className="text-input"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="form-sub-card">
-              <label className="field-label">Stay Notes & Special Requirements</label>
-              <textarea 
-                rows="3"
+            {/* Step 3: Notes & Submit */}
+            <div className="stay-panel">
+              <label className="stay-label">3. Stay Notes &amp; Special Room Requirements</label>
+              <textarea
+                rows="2"
                 value={stayData.stay_notes}
                 onChange={(e) => handleInputChange('stay_notes', e.target.value)}
-                placeholder="Enter any specific room preferences or notes..."
-                className="textarea-input"
+                placeholder="Enter room allocation, accessibility needs, or arrival remarks..."
+                className="stay-textarea"
               />
             </div>
 
-            <div>
-              <button type="submit" className="save-btn">
-                Save Stay Details [ID: {selectedStudentId}]
+            <div className="stay-form-footer">
+              <button
+                type="button"
+                className="stay-btn-secondary"
+                onClick={() => handleStudentSelect('')}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="stay-btn-primary" disabled={isSaving}>
+                {isSaving ? 'Saving...' : `Save Stay Details (ID #${selectedStudentId})`}
               </button>
             </div>
-
           </div>
         )}
-
       </form>
 
-      {/* Summary Table Grid */}
-      <div className="summary-container">
-        <div className="summary-header-row">
-          <h3 className="summary-title">Student Stays Summary</h3>
-          
-          <div className="summary-controls">
-            <input 
+      {/* Summary Table Section */}
+      <div className="stay-card">
+        <div className="stay-table-toolbar">
+          <div className="stay-table-title-group">
+            <h3 className="stay-table-heading">Campus Accommodation & Guest Roster</h3>
+            <span className="stay-count-pill">
+              {isLoadingStays ? 'Loading...' : `${searchedGridRows.length} Records`}
+            </span>
+          </div>
+
+          <div className="stay-filter-pills">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'scheduled', label: 'Scheduled' },
+              { id: 'pending', label: 'Not Set' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`stay-filter-pill ${statusFilter === tab.id ? 'active' : ''}`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="stay-toolbar-actions">
+            <input
               type="text"
-              placeholder="Search by name, district, ID..."
+              placeholder="Search name, district, ID..."
               value={gridSearchTerm}
               onChange={(e) => setGridSearchTerm(e.target.value)}
-              className="grid-search-input"
+              className="stay-search-input"
             />
 
-            <select 
-              value={sortBy} 
+            <select
+              value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
-              className="grid-search-input sort-select-dropdown"
+              className="stay-sort-select"
             >
-              <option value="id">Sort by ID (#)</option>
-              <option value="name">Sort by Name</option>
-              <option value="district">Sort by District</option>
+              <option value="id">Sort: ID (#)</option>
+              <option value="name">Sort: Name</option>
+              <option value="district">Sort: District</option>
             </select>
 
-            <span className="records-badge">Records: {searchedGridRows.length}</span>
-
-            <button type="button" onClick={exportSectionToPDF} className="pdf-btn">
-              📥 Download PDF
+            <button type="button" onClick={exportSectionToPDF} className="stay-pdf-btn">
+              📥 Export PDF
             </button>
           </div>
         </div>
 
-        <div className="table-container-card">
-          <table className="styled-table">
+        <div className="stay-table-scroll">
+          <table className="stay-table">
             <thead>
               <tr>
-                <th className="col-id">ID</th>
-                <th className="col-name">Student Name</th>
-                <th className="col-district">District</th>
-                <th className="col-time">Start Time</th>
-                <th className="col-time">End Time</th>
-                <th className="col-parents">Parents / Guard. / Spouse</th>
-                <th className="col-count">Sons</th>
-                <th className="col-count">Daughters</th>
-                <th className="col-count">Brothers</th>
-                <th className="col-count">Sisters</th>
-                <th className="col-total">Total</th>
-                <th className="col-duration">Duration</th>
-                <th className="col-notes">Notes</th>
-                <th className="col-action">Action</th>
+                <th>ID</th>
+                <th>Student Name</th>
+                <th>District</th>
+                <th>Arrival</th>
+                <th>Departure</th>
+                <th>Parents / Spouse</th>
+                <th className="text-center">Sons</th>
+                <th className="text-center">Daughters</th>
+                <th className="text-center">Brothers</th>
+                <th className="text-center">Sisters</th>
+                <th className="text-center">Total</th>
+                <th className="text-center">Duration</th>
+                <th className="stay-notes-th">Notes</th>
+                <th className="text-center">Action</th>
               </tr>
             </thead>
             <tbody>
               {searchedGridRows.length === 0 ? (
                 <tr>
-                  <td colSpan="14" className="no-data-cell">
-                    No student records found matching your search.
+                  <td colSpan="14" className="stay-empty-row">
+                    No student records match the current filter.
                   </td>
                 </tr>
               ) : (
-                searchedGridRows.map(row => {
+                searchedGridRows.map((row) => {
                   const stay = allStaysMap[row.id] || {};
                   const rowTotal = calculateRowTotal(stay);
+                  const duration = calculateDuration(
+                    stay.stay_start_date_time,
+                    stay.stay_end_date_time
+                  );
+                  const isEditingThis = String(row.id) === String(selectedStudentId);
+
                   return (
-                    <tr key={row.id}>
-                      <td>#{row.id}</td>
-                      <td className="student-name-cell">{row.first_name} {row.last_name}</td>
+                    <tr key={row.id} className={isEditingThis ? 'is-active-row' : ''}>
+                      <td className="stay-id-cell">#{row.id}</td>
+                      <td className="stay-name-cell">
+                        {row.first_name} {row.last_name}
+                      </td>
                       <td>{formatDistrict(row.district)}</td>
-                      <td>{formatToDisplay(stay.stay_start_date_time)}</td>
-                      <td>{formatToDisplay(stay.stay_end_date_time)}</td>
-                      <td>{cleanTeluguText(stay.family_parents)}</td>
+                      <td className="stay-time-cell">
+                        {formatToDisplay(stay.stay_start_date_time)}
+                      </td>
+                      <td className="stay-time-cell">
+                        {formatToDisplay(stay.stay_end_date_time)}
+                      </td>
+                      <td className="stay-parents-cell">
+                        {cleanTeluguText(stay.family_parents)}
+                      </td>
                       <td className="text-center">{stay.sons_count ?? stay.children_count ?? 0}</td>
                       <td className="text-center">{stay.daughters_count ?? 0}</td>
                       <td className="text-center">{stay.brothers_count ?? 0}</td>
                       <td className="text-center">{stay.sisters_count ?? 0}</td>
-                      <td className="text-center"><span className="total-badge">{rowTotal}</span></td>
                       <td className="text-center">
-                        <span className="duration-badge">
-                          {calculateDuration(stay.stay_start_date_time, stay.stay_end_date_time)}
+                        <span className={`stay-total-badge ${rowTotal > 0 ? 'has-members' : ''}`}>
+                          {rowTotal}
                         </span>
                       </td>
-                      <td className="notes-cell" title={stay.stay_notes}>
-                        {stay.stay_notes || 'N/A'}
+                      <td className="text-center">
+                        {duration ? (
+                          <span className="stay-duration-badge">{duration}</span>
+                        ) : (
+                          <span className="stay-muted-dash">—</span>
+                        )}
                       </td>
-                      <td className="action-cell text-center">
-                        <button type="button" onClick={() => handleEvaluateClick(row)} className="evaluate-btn">
-                          Evaluate
+                      <td className="stay-notes-cell">
+                        {stay.stay_notes ? (
+                          <>
+                            <div className="stay-notes-text">
+                              {stay.stay_notes.length > 140 && !expandedNotesIds[row.id]
+                                ? `${stay.stay_notes.slice(0, 140)}...`
+                                : stay.stay_notes}
+                            </div>
+                            {stay.stay_notes.length > 140 && (
+                              <button
+                                type="button"
+                                className="stay-notes-toggle"
+                                onClick={() => toggleNoteExpand(row.id)}
+                              >
+                                {expandedNotesIds[row.id] ? 'Show less' : 'Show more'}
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleEvaluateClick(row)}
+                          className="stay-edit-row-btn"
+                        >
+                          {isEditingThis ? 'Editing' : 'Edit'}
                         </button>
                       </td>
                     </tr>
@@ -610,12 +985,12 @@ export default function StayCalendarScreen({ rows, handleEdit }) {
             </tbody>
             {searchedGridRows.length > 0 && (
               <tfoot>
-                <tr className="table-footer-row">
-                  <td colSpan="10" className="footer-label-cell">👥 Grand Total Accompanying Members:</td>
-                  <td colSpan="4" className="table-footer-total">
-                    <span className="grand-total-pill">
-                      ✨ {grandTotalMembers} Members
-                    </span>
+                <tr>
+                  <td colSpan="11" className="stay-foot-label">
+                    Grand Total Campus Headcount ({filteredTotals.campusStudents} Students + {filteredTotals.familyMembers} Family):
+                  </td>
+                  <td colSpan="3" className="stay-foot-value">
+                    <span className="stay-grand-pill">{filteredTotals.totalHeadcount} Members</span>
                   </td>
                 </tr>
               </tfoot>

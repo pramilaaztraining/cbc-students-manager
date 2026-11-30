@@ -7,9 +7,9 @@ export default function Header({ activeScreen, setActiveScreen }) {
       
       {/* Main Title & Subtitle */}
       <div className="cbc-dashboard-title-area">
-        <h1 className="cbc-main-title">CBC-BTC Manager</h1>
+        <h1 className="cbc-main-title">CBC Management</h1>
         <p className="cbc-sub-title">
-          Student Academic Records & Campus Stay Management (విద్యార్థుల రికార్డుల నిర్వహణ)
+          Student Academic Records & Campus Accommodation Management (విద్యార్థుల రికార్డుల నిర్వహణ)
         </p>
       </div>
 

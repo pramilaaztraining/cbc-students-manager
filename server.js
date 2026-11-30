@@ -22,7 +22,7 @@ const ANNOUNCEMENTS_DIR = path.join(
   'src',
   'assets',
   'images',
-  'Announcements'
+  'announcements'
 );
 fs.mkdirSync(ANNOUNCEMENTS_DIR, { recursive: true });
 
@@ -187,6 +187,10 @@ const initDatabase = async () => {
         stay_notes TEXT,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
+  `);
+  await pool.query(`
+    ALTER TABLE student_stays
+      ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
   `);
 
   await pool.query(`
@@ -750,6 +754,100 @@ const server = http.createServer(async (req, res) => {
       await pool.query('DELETE FROM students WHERE id = $1', [Number(studentId)]);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true }));
+      return;
+    }
+
+    // ==================== STUDENT STAYS ROUTES ====================
+    if (url.pathname.startsWith('/api/student-stays/') && req.method === 'GET') {
+      const studentId = Number(url.pathname.split('/')[3]);
+      if (!Number.isInteger(studentId)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid student ID' }));
+        return;
+      }
+
+      const result = await pool.query(
+        `SELECT student_id, stay_start_date_time, stay_end_date_time,
+                family_parents, sons_count, daughters_count, brothers_count, sisters_count,
+                stay_notes, updated_at
+         FROM student_stays
+         WHERE student_id = $1`,
+        [studentId]
+      );
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result.rows[0] || null));
+      return;
+    }
+
+    if (url.pathname.startsWith('/api/student-stays/') && req.method === 'PUT') {
+      const studentId = Number(url.pathname.split('/')[3]);
+      if (!Number.isInteger(studentId)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid student ID' }));
+        return;
+      }
+
+      const {
+        stay_start_date_time,
+        stay_end_date_time,
+        family_parents,
+        sons_count,
+        daughters_count,
+        brothers_count,
+        sisters_count,
+        stay_notes,
+      } = await parseBody(req);
+
+      if (stay_start_date_time && stay_end_date_time) {
+        const diffMs = new Date(stay_end_date_time) - new Date(stay_start_date_time);
+        if (Number.isNaN(diffMs) || diffMs < 2 * 60 * 60 * 1000) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: 'Departure Date & Time must be at least 2 hours after Arrival Date & Time.',
+            })
+          );
+          return;
+        }
+      }
+
+      const upsertResult = await pool.query(
+        `INSERT INTO student_stays (
+           student_id, stay_start_date_time, stay_end_date_time,
+           family_parents, sons_count, daughters_count, brothers_count, sisters_count,
+           stay_notes, updated_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
+         ON CONFLICT (student_id)
+         DO UPDATE SET
+           stay_start_date_time = EXCLUDED.stay_start_date_time,
+           stay_end_date_time = EXCLUDED.stay_end_date_time,
+           family_parents = EXCLUDED.family_parents,
+           sons_count = EXCLUDED.sons_count,
+           daughters_count = EXCLUDED.daughters_count,
+           brothers_count = EXCLUDED.brothers_count,
+           sisters_count = EXCLUDED.sisters_count,
+           stay_notes = EXCLUDED.stay_notes,
+           updated_at = CURRENT_TIMESTAMP
+         RETURNING student_id, stay_start_date_time, stay_end_date_time,
+                   family_parents, sons_count, daughters_count, brothers_count, sisters_count,
+                   stay_notes, updated_at`,
+        [
+          studentId,
+          stay_start_date_time || null,
+          stay_end_date_time || null,
+          family_parents || '',
+          Number(sons_count) || 0,
+          Number(daughters_count) || 0,
+          Number(brothers_count) || 0,
+          Number(sisters_count) || 0,
+          stay_notes || '',
+        ]
+      );
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(upsertResult.rows[0]));
       return;
     }
 

@@ -1,4 +1,4 @@
-# CBC-BTC Manager
+# CBC Management
 
 A modern React application built for **Christ Bible College (CBC), Bangalore** to manage student academic records, course evaluations, campus stay schedules, and batch-wise photo galleries.
 

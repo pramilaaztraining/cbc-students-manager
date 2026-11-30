@@ -18,6 +18,7 @@ export default function LeadershipScreen() {
   const rubenSrc = resolveLeaderPhoto(leaderImages?.rubenPhoto);
   const stephenSrc = resolveLeaderPhoto(leaderImages?.stephenPhoto);
   const rajuSrc = resolveLeaderPhoto(leaderImages?.rajuPhoto);
+  const rajaShekarSrc = resolveLeaderPhoto(leaderImages?.rajaShekarPhoto);
 
   const focusSection = useCallback((target) => {
     if (target !== 'leadership' && target !== 'church') return;
@@ -254,25 +255,45 @@ export default function LeadershipScreen() {
 
         {/* Leader 3: Prof. Rajshekar Sir */}
         <div className="leader-profile-card">
-          <div className="leader-card-header">
-            <div className="leader-avatar">RS</div>
-            <div className="leader-title-area">
-              <span className="leader-badge">FACULTY</span>
-              <h3 className="leader-name">Prof. Raja Shekar</h3>
-              <p className="leader-short-bio">M.Th; M.Div</p>
+          <div className="leader-card-split">
+            <div className="leader-card-main">
+              <div className="leader-card-header">
+                <div className="leader-avatar">RS</div>
+                <div className="leader-title-area">
+                  <span className="leader-badge">FACULTY</span>
+                  <h3 className="leader-name">Prof. Raja Shekar</h3>
+                  <p className="leader-short-bio">M.Th; M.Div</p>
+                </div>
+              </div>
+
+              <div className="leader-quote-box">
+                <p>
+                  <em>"Prof. Raja Shekar brings extensive experience in biblical studies and instruction, guiding students through rigorous curriculum studies and spiritual formation."</em>
+                </p>
+              </div>
+
+              <div className="leader-bio-content">
+                <p>
+                  Passionate about theological education and student development, helping shape the next generation of Christian leaders and workers through dedicated classroom instruction.
+                </p>
+              </div>
             </div>
-          </div>
 
-          <div className="leader-quote-box">
-            <p>
-              <em>"Prof. Raja Shekar brings extensive experience in biblical studies and instruction, guiding students through rigorous curriculum studies and spiritual formation."</em>
-            </p>
-          </div>
-
-          <div className="leader-bio-content">
-            <p>
-              Passionate about theological education and student development, helping shape the next generation of Christian leaders and workers through dedicated classroom instruction.
-            </p>
+            {rajaShekarSrc && (
+              <aside
+                className="leader-photo-panel protected-leader-media"
+                onContextMenu={blockMediaAction}
+                onDragStart={blockMediaAction}
+              >
+                <img
+                  src={rajaShekarSrc}
+                  alt="Prof. Raja Shekar"
+                  className="leader-portrait-img"
+                  decoding="async"
+                />
+                <div className="leader-photo-shield" aria-hidden="true" />
+              </aside>
+            )}
           </div>
         </div>
 
