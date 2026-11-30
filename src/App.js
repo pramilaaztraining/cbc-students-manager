@@ -16,6 +16,7 @@ import FloatingSocialBar from './components/FloatingSocialBar';
 import FlashAnnouncement from './components/FlashAnnouncement';
 import LoginView from './screens/Login/LoginView';
 import BatchesScreen from './screens/Batches/BatchesScreen';
+import AdmissionsPopup from './components/AdmissionsPopup';
 
 import { apiFetch } from './utils/api';
 
@@ -306,6 +307,8 @@ function App() {
           )
         )}
       </main>
+
+      <AdmissionsPopup onExploreCourses={() => handleScreenChange('courses')} />
 
       <Footer setActiveScreen={handleScreenChange} onNavigate={handleFooterNavigate} />
     </div>
