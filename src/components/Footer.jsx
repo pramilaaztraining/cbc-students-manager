@@ -13,6 +13,7 @@ const QUICK_LINKS = [
   { label: 'Our Leadership', screen: 'leadership', subPage: 'leadership', hash: 'our-leadership' },
   { label: 'Courses', screen: 'courses', hash: '' },
   { label: 'Ministries & Events', screen: 'batches', hash: '' },
+  { label: 'Give / Donate to CBC', screen: 'donate', hash: '' },
   {
     label: 'Free Registration For Bible Training Course',
     externalUrl: REGISTRATION_FORM_URL,

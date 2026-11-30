@@ -8,6 +8,7 @@ import ExaminationScoreScreen from './screens/ExaminationScoreScreen/Examination
 import CoursesScreen from './screens/Courses/CoursesScreen';
 import ContactScreen from './screens/Contact/ContactScreen';
 import LeadershipScreen from './screens/Leadership/LeadershipScreen';
+import DonateScreen from './screens/Donate/DonateScreen';
 import StayCalendarScreen from './screens/PostGraduationStayDetails/StayCalendarScreen';
 
 import Header from './components/Header';
@@ -19,6 +20,16 @@ import BatchesScreen from './screens/Batches/BatchesScreen';
 import AdmissionsPopup from './components/AdmissionsPopup';
 
 import { apiFetch } from './utils/api';
+
+const PUBLIC_SCREENS = [
+  'home',
+  'courses',
+  'batches',
+  'contact',
+  'leadership',
+  'donate',
+  'login',
+];
 
 function App() {
   const [currentUser, setCurrentUser] = useState(() => {
@@ -41,7 +52,7 @@ function App() {
     photoLink: '',
     photoUrl: '',
     photo_url: '',
-    evaluations: []
+    evaluations: [],
   });
 
   const [isEditing, setIsEditing] = useState(false);
@@ -66,8 +77,7 @@ function App() {
   }, [currentUser]);
 
   const handleScreenChange = (screenName) => {
-    const publicScreens = ['home', 'courses', 'batches', 'contact', 'leadership', 'login'];
-    if (!publicScreens.includes(screenName) && !currentUser) {
+    if (!PUBLIC_SCREENS.includes(screenName) && !currentUser) {
       setActiveScreen('login');
       return;
     }
@@ -102,11 +112,11 @@ function App() {
     if (file) {
       const reader = new FileReader();
       reader.onloadend = () => {
-        setFormData(prev => ({
+        setFormData((prev) => ({
           ...prev,
           photoLink: file.name,
           photoUrl: reader.result,
-          photo_url: reader.result
+          photo_url: reader.result,
         }));
       };
       reader.readAsDataURL(file);
@@ -120,12 +130,22 @@ function App() {
 
     const targetData = customPayload || formData;
 
-    if (!targetData.title_prefix || !targetData.first_name || !targetData.batch || !targetData.course || !targetData.district || (!targetData.photoUrl && !targetData.photo_url)) {
-      alert('Please fill in all mandatory fields: Title, First Name, Course, Batch, District, and Upload Photo.');
+    if (
+      !targetData.title_prefix ||
+      !targetData.first_name ||
+      !targetData.batch ||
+      !targetData.course ||
+      !targetData.district ||
+      (!targetData.photoUrl && !targetData.photo_url)
+    ) {
+      alert(
+        'Please fill in all mandatory fields: Title, First Name, Course, Batch, District, and Upload Photo.'
+      );
       return;
     }
 
-    const activePhoto = targetData.photoUrl || targetData.photo_url || targetData.photoLink;
+    const activePhoto =
+      targetData.photoUrl || targetData.photo_url || targetData.photoLink;
 
     const cleanStudentPayload = {
       title_prefix: targetData.title_prefix || null,
@@ -137,7 +157,7 @@ function App() {
       course: targetData.course || '',
       batch: targetData.batch || '',
       interest: targetData.interest || [],
-      photo_url: activePhoto
+      photo_url: activePhoto,
     };
 
     if (targetData.id && Number(targetData.id) > 0) {
@@ -145,7 +165,7 @@ function App() {
         const response = await apiFetch(`/api/students/${targetData.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(cleanStudentPayload)
+          body: JSON.stringify(cleanStudentPayload),
         });
         if (!response.ok) throw new Error('Failed to update student');
 
@@ -161,7 +181,7 @@ function App() {
         const response = await apiFetch('/api/students', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(cleanStudentPayload)
+          body: JSON.stringify(cleanStudentPayload),
         });
         if (!response.ok) throw new Error('Failed to create student');
 
@@ -187,7 +207,7 @@ function App() {
       photoLink: '',
       photoUrl: '',
       photo_url: '',
-      evaluations: []
+      evaluations: [],
     });
   };
 
@@ -200,7 +220,10 @@ function App() {
       try {
         parsedInterest = JSON.parse(row.interest);
       } catch (e) {
-        parsedInterest = row.interest.split(',').map(i => i.trim()).filter(Boolean);
+        parsedInterest = row.interest
+          .split(',')
+          .map((i) => i.trim())
+          .filter(Boolean);
       }
     }
 
@@ -217,14 +240,29 @@ function App() {
   const handleDelete = async (id) => {
     if (window.confirm(`Are you sure you want to delete student ID: ${id}?`)) {
       try {
-        const response = await apiFetch(`/api/students/${id}`, { method: 'DELETE' });
+        const response = await apiFetch(`/api/students/${id}`, {
+          method: 'DELETE',
+        });
         if (!response.ok) throw new Error('Failed to delete student');
 
         await fetchStudents();
         if (formData.id === id) {
           setIsEditing(false);
           setFormData({
-            id: null, title_prefix: '', first_name: '', last_name: '', email: '', course: '', batch: '', district: '', phone: '', interest: [], photoLink: '', photoUrl: '', photo_url: '', evaluations: []
+            id: null,
+            title_prefix: '',
+            first_name: '',
+            last_name: '',
+            email: '',
+            course: '',
+            batch: '',
+            district: '',
+            phone: '',
+            interest: [],
+            photoLink: '',
+            photoUrl: '',
+            photo_url: '',
+            evaluations: [],
           });
         }
       } catch (err) {
@@ -234,25 +272,57 @@ function App() {
     }
   };
 
-  const isManagerScreen = !['home', 'courses', 'batches', 'contact', 'leadership', 'login'].includes(activeScreen);
+  const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
 
   return (
     <div className="app-layout">
       <FloatingSocialBar />
 
       <div className="sticky-top-all-container">
-        <Navbar activeScreen={activeScreen} setCurrentScreen={handleScreenChange} />
+        <Navbar
+          activeScreen={activeScreen}
+          setCurrentScreen={handleScreenChange}
+        />
         <FlashAnnouncement />
 
         {currentUser && (
-          <div style={{ background: '#1e3a8a', color: '#fff', padding: '6px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
-            <span>👤 Logged in as: <b>{currentUser.email}</b> ({currentUser.role.toUpperCase()})</span>
-            <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '3px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}>Logout</button>
+          <div
+            style={{
+              background: '#1e3a8a',
+              color: '#fff',
+              padding: '6px 20px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: '13px',
+            }}
+          >
+            <span>
+              👤 Logged in as: <b>{currentUser.email}</b> (
+              {currentUser.role.toUpperCase()})
+            </span>
+            <button
+              onClick={handleLogout}
+              style={{
+                background: '#dc2626',
+                color: '#fff',
+                border: 'none',
+                padding: '3px 10px',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                fontSize: '12px',
+              }}
+            >
+              Logout
+            </button>
           </div>
         )}
 
         {isManagerScreen && currentUser && (
-          <Header activeScreen={activeScreen} setActiveScreen={handleScreenChange} />
+          <Header
+            activeScreen={activeScreen}
+            setActiveScreen={handleScreenChange}
+          />
         )}
       </div>
 
@@ -267,50 +337,77 @@ function App() {
           <ContactScreen />
         ) : activeScreen === 'leadership' ? (
           <LeadershipScreen />
+        ) : activeScreen === 'donate' ? (
+          <DonateScreen />
         ) : activeScreen === 'login' ? (
-          <LoginView onLoginSuccess={(user) => {
-            setCurrentUser(user);
-            setActiveScreen('creation');
-          }} />
-        ) : (
-          currentUser ? (
-            <>
-              {activeScreen === 'creation' && (
-                <StudentFormScreen
-                  formData={formData}
-                  setFormData={setFormData}
-                  isEditing={isEditing}
-                  handleSubmit={handleSubmit}
-                  handleFileChange={handleFileChange}
-                  handleChange={handleChange}
-                  rows={rows}
-                  handleEdit={(row) => handleEdit(row, 'creation')}
-                  handleDelete={handleDelete}
-                  setIsEditing={setIsEditing}
-                />
-              )}
-              {activeScreen === 'academics' && (
-                <AcademicEvaluationsScreen formData={formData} setFormData={setFormData} handleSubmit={handleSubmit} rows={rows} handleEdit={(row) => handleEdit(row, 'academics')} />
-              )}
-              {activeScreen === 'examinationScore' && (
-                <ExaminationScoreScreen formData={formData} setFormData={setFormData} handleSubmit={handleSubmit} rows={rows} handleEdit={(row) => handleEdit(row, 'examinationScore')} />
-              )}
-              {activeScreen === 'stayCalendar' && (
-                <StayCalendarScreen rows={rows} refreshStudents={fetchStudents} handleEdit={handleEdit} calendarFilterDate={calendarFilterDate} setCalendarFilterDate={setCalendarFilterDate} />
-              )}
-            </>
-          ) : (
-            <LoginView onLoginSuccess={(user) => {
+          <LoginView
+            onLoginSuccess={(user) => {
               setCurrentUser(user);
               setActiveScreen('creation');
-            }} />
-          )
+            }}
+          />
+        ) : currentUser ? (
+          <>
+            {activeScreen === 'creation' && (
+              <StudentFormScreen
+                formData={formData}
+                setFormData={setFormData}
+                isEditing={isEditing}
+                handleSubmit={handleSubmit}
+                handleFileChange={handleFileChange}
+                handleChange={handleChange}
+                rows={rows}
+                handleEdit={(row) => handleEdit(row, 'creation')}
+                handleDelete={handleDelete}
+                setIsEditing={setIsEditing}
+              />
+            )}
+            {activeScreen === 'academics' && (
+              <AcademicEvaluationsScreen
+                formData={formData}
+                setFormData={setFormData}
+                handleSubmit={handleSubmit}
+                rows={rows}
+                handleEdit={(row) => handleEdit(row, 'academics')}
+              />
+            )}
+            {activeScreen === 'examinationScore' && (
+              <ExaminationScoreScreen
+                formData={formData}
+                setFormData={setFormData}
+                handleSubmit={handleSubmit}
+                rows={rows}
+                handleEdit={(row) => handleEdit(row, 'examinationScore')}
+              />
+            )}
+            {activeScreen === 'stayCalendar' && (
+              <StayCalendarScreen
+                rows={rows}
+                refreshStudents={fetchStudents}
+                handleEdit={handleEdit}
+                calendarFilterDate={calendarFilterDate}
+                setCalendarFilterDate={setCalendarFilterDate}
+              />
+            )}
+          </>
+        ) : (
+          <LoginView
+            onLoginSuccess={(user) => {
+              setCurrentUser(user);
+              setActiveScreen('creation');
+            }}
+          />
         )}
       </main>
 
-      <AdmissionsPopup onExploreCourses={() => handleScreenChange('courses')} />
+      <AdmissionsPopup
+        onExploreCourses={() => handleScreenChange('courses')}
+      />
 
-      <Footer setActiveScreen={handleScreenChange} onNavigate={handleFooterNavigate} />
+      <Footer
+        setActiveScreen={handleScreenChange}
+        onNavigate={handleFooterNavigate}
+      />
     </div>
   );
 }

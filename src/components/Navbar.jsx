@@ -29,6 +29,7 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
           
           {/* HOME */}
           <button
+            type="button"
             onClick={() => setCurrentScreen('home')}
             className={`nav-item ${activeScreen === 'home' ? 'active-nav-item' : ''}`}
             style={{ background: 'none', border: 'none', cursor: 'pointer' }}
@@ -39,6 +40,7 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
           {/* ABOUT DROPDOWN */}
           <div className="nav-dropdown-wrapper">
             <button
+              type="button"
               className={`nav-item ${activeScreen === 'leadership' ? 'active-nav-item' : ''}`}
               style={{ background: 'none', border: 'none', cursor: 'pointer' }}
             >
@@ -46,6 +48,7 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
             </button>
             <div className="nav-dropdown-menu">
               <button
+                type="button"
                 onClick={() => setCurrentScreen('leadership')}
                 className="dropdown-link"
                 style={{
@@ -63,9 +66,10 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
 
           {/* CBC MANAGER */}
           <button
+            type="button"
             onClick={() => setCurrentScreen('creation')}
             className={`nav-item ${
-              ['creation', 'academics', 'stayCalendar'].includes(activeScreen)
+              ['creation', 'academics', 'examinationScore', 'stayCalendar'].includes(activeScreen)
                 ? 'active-nav-item'
                 : ''
             }`}
@@ -76,6 +80,7 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
 
           {/* COURSES */}
           <button
+            type="button"
             onClick={() => setCurrentScreen('courses')}
             className={`nav-item ${activeScreen === 'courses' ? 'active-nav-item' : ''}`}
             style={{ background: 'none', border: 'none', cursor: 'pointer' }}
@@ -85,6 +90,7 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
 
           {/* BATCHES */}
           <button
+            type="button"
             onClick={() => setCurrentScreen('batches')}
             className={`nav-item ${activeScreen === 'batches' ? 'active-nav-item' : ''}`}
             style={{ background: 'none', border: 'none', cursor: 'pointer' }}
@@ -94,11 +100,21 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
 
           {/* CONTACT */}
           <button
+            type="button"
             onClick={() => setCurrentScreen('contact')}
             className={`nav-item ${activeScreen === 'contact' ? 'active-nav-item' : ''}`}
             style={{ background: 'none', border: 'none', cursor: 'pointer' }}
           >
             CONTACT
+          </button>
+
+          {/* DONATE CTA */}
+          <button
+            type="button"
+            onClick={() => setCurrentScreen('donate')}
+            className={`nav-donate-btn ${activeScreen === 'donate' ? 'active-donate-btn' : ''}`}
+          >
+            DONATE
           </button>
 
         </nav>

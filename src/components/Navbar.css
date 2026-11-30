@@ -29,6 +29,15 @@
   gap: 12px;
 }
 
+.nav-logo-img {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #1e3a8a;
+  flex-shrink: 0;
+}
+
 .nav-logo-crest {
   font-size: 20px;
   color: #1e3a8a;
@@ -64,21 +73,63 @@
 .nav-links-section {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 22px;
   flex-wrap: wrap;
 }
 
-.nav-item {
+.nav-links-section .nav-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
   text-decoration: none;
   font-size: 12px;
   font-weight: 700;
   color: #0f172a;
   letter-spacing: 0.8px;
+  padding-bottom: 2px;
   transition: color 0.2s;
 }
 
-.nav-item:hover {
+.nav-links-section .nav-item:hover {
   color: #2563eb;
+}
+
+.nav-links-section .nav-item.active-nav-item {
+  color: #2563eb !important;
+  font-weight: 800 !important;
+  border-bottom: 2px solid #2563eb !important;
+  padding-bottom: 2px !important;
+}
+
+/* Force CBC Manager to remain standard/black unless actively selected */
+.nav-links-section .nav-manager-btn:not(.active-nav-item) {
+  color: inherit !important;
+}
+
+/* Donate Pill Button */
+.nav-donate-btn {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #ffffff;
+  border: none;
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(217, 119, 6, 0.28);
+  transition: transform 0.15s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.nav-donate-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(217, 119, 6, 0.38);
+}
+
+.nav-donate-btn.active-donate-btn {
+  background: #162a56;
+  color: #fbbf24;
+  box-shadow: 0 0 0 2px #fbbf24;
 }
 
 .nav-dropdown-wrapper {
@@ -92,7 +143,7 @@
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
-  box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1);
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
   padding: 8px 0;
   display: none;
   min-width: 160px;
@@ -116,14 +167,6 @@
   color: #2563eb;
 }
 
-.nav-manager-btn {
-  color: #2563eb !important;
-}
-
-.nav-contact-btn {
-  color: #06b6d4 !important;
-}
-
 @media (max-width: 900px) {
   .floating-nav-container {
     border-radius: 20px;
@@ -135,55 +178,4 @@
     justify-content: center;
     gap: 15px;
   }
-}
-.nav-item.active-nav-item {
-  color: #2563eb !important;
-  font-weight: 800;
-  border-bottom: 2px solid #2563eb;
-  padding-bottom: 2px;
-}
-
-.nav-item.active-nav-item {
-  color: #2563eb !important;
-  font-weight: 800;
-  border-bottom: 2px solid #2563eb;
-  padding-bottom: 2px;
-}
-
-/* Ensure the active navigation button is clearly highlighted in blue with an underline */
-.nav-links-section .nav-item.active-nav-item {
-  color: #2563eb !important;
-  font-weight: 800 !important;
-  border-bottom: 2px solid #2563eb !important;
-  padding-bottom: 2px !important;
-}
-
-/* Also ensure regular nav-item buttons support custom borders */
-.nav-links-section .nav-item {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  transition: color 0.2s;
-}
-
-
-/* Force CBC Manager to remain standard/black unless actively selected */
-.nav-links-section .nav-manager-btn:not(.active-nav-item) {
-  color: inherit !important;
-}
-
-.nav-links-section .nav-item.active-nav-item {
-  color: #2563eb !important;
-  font-weight: 800 !important;
-  border-bottom: 2px solid #2563eb !important;
-  padding-bottom: 2px !important;
-}
-
-.nav-logo-img {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 2px solid #1e3a8a;
-  flex-shrink: 0;
 }
