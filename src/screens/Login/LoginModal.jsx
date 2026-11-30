@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { apiFetch } from '../utils/api';
 
-export default function LoginView({ onLoginSuccess }) {
+export default function LoginModal({ onLoginSuccess }) {
   const [step, setStep] = useState(1); // 1: Enter Email, 2: Enter OTP
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
@@ -14,7 +15,7 @@ export default function LoginView({ onLoginSuccess }) {
     setError('');
 
     try {
-      const res = await fetch('http://localhost:5000/api/auth/send-otp', {
+      const res = await apiFetch('/api/auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
@@ -38,7 +39,7 @@ export default function LoginView({ onLoginSuccess }) {
     setError('');
 
     try {
-      const res = await fetch('http://localhost:5000/api/auth/verify-otp', {
+      const res = await apiFetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, otp }),

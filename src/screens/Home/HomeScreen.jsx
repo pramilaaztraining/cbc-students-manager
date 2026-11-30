@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import './HomeScreen.css';
 import { heroBannerImage as heroBgImage } from '../../assets/images';
-
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+import { apiFetch, resolveApiUrl } from '../../utils/api';
 
 const GOOGLE_REGISTRATION_FORM_URL =
   process.env.REACT_APP_REGISTRATION_FORM_URL ||
@@ -70,7 +69,7 @@ function getBundledAnnouncements() {
 function resolveAnnouncementUrl(url) {
   if (!url) return '';
   if (/^(https?:\/\/|data:|blob:|\/static\/)/i.test(url)) return url;
-  return `${API_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+  return resolveApiUrl(url);
 }
 
 function BranchCard({ branch }) {
@@ -127,7 +126,7 @@ export default function HomeScreen({ setActiveScreen }) {
 
   const fetchAnnouncements = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/announcements`, {
+      const response = await apiFetch('/api/announcements', {
         cache: 'no-store',
       });
       if (!response.ok) return;

@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import './ExaminationScoreScreen.css';
-
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+import { API_BASE_URL } from '../../utils/api';
 
 // Helper to get today's local date in YYYY-MM-DD format (avoids UTC timezone shift)
 function getTodayLocalDate() {

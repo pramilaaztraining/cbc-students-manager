@@ -5,13 +5,20 @@ const { Pool } = require('pg');
 const crypto = require('crypto');
 const multer = require('multer');
 
-const pool = new Pool({
-  user: 'postgres',
-  host: 'localhost',
-  database: 'cbc_db',
-  password: 'postgres',
-  port: 5432,
-});
+const isProduction = Boolean(process.env.DATABASE_URL);
+
+const pool = isProduction
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: { rejectUnauthorized: false },
+    })
+  : new Pool({
+      user: process.env.PGUSER || 'postgres',
+      host: process.env.PGHOST || 'localhost',
+      database: process.env.PGDATABASE || 'cbc_db',
+      password: process.env.PGPASSWORD || 'postgres',
+      port: Number(process.env.PGPORT) || 5432,
+    });
 
 const UPLOAD_ROOT = path.join(__dirname, 'uploads');
 const STUDENTS_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'students');
@@ -193,7 +200,6 @@ const initDatabase = async () => {
     ALTER TABLE students ADD COLUMN IF NOT EXISTS education_doc_url TEXT;
   `);
 
-  // Migrate legacy Base64 data URLs in students.photo_url into disk files
   const legacyPhotos = await pool.query(
     `SELECT id, photo_url FROM students WHERE photo_url LIKE 'data:image/%'`
   );
@@ -1224,11 +1230,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-const PORT = 5000;
+const PORT = Number(process.env.PORT) || 5000;
 initDatabase()
   .then(() => {
     server.listen(PORT, () => {
-      console.log(`Server running on http://localhost:${PORT}`);
+      console.log(`Server running on port ${PORT}`);
     });
   })
   .catch((err) => {

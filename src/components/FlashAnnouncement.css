@@ -21,7 +21,7 @@
   letter-spacing: 0.5px;
   white-space: nowrap;
   margin-right: 15px;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
 }
 
 .flash-marquee-container {
@@ -40,6 +40,16 @@
 
 .flash-marquee-content span {
   margin-right: 60px;
+}
+
+.flash-announcement-link {
+  color: #fde68a;
+  text-decoration: underline;
+  font-weight: 700;
+}
+
+.flash-announcement-link:hover {
+  color: #ffffff;
 }
 
 @keyframes marquee {

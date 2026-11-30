@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import './LiveExamPortal.css';
-
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+import { apiFetch } from '../utils/api';
 
 const EXAM_SUBJECTS = [
   'SCIENCE QUIZ',
@@ -49,8 +48,8 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
     setResultSummary(null);
 
     try {
-      const res = await fetch(
-        `${API_BASE_URL}/api/exams/questions?subject=${encodeURIComponent(selectedSubject)}`
+      const res = await apiFetch(
+        `/api/exams/questions?subject=${encodeURIComponent(selectedSubject)}`
       );
       const data = await res.json();
 
@@ -104,7 +103,7 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
 
     setSubmitting(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/exams/submit`, {
+      const res = await apiFetch('/api/exams/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

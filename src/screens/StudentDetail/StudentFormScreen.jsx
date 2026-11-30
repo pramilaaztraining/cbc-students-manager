@@ -1,8 +1,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import './StudentFormScreen.css';
 import { exportToPDF, exportToExcel } from '../../utils/exportUtils';
-
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+import { resolveApiUrl } from '../../utils/api';
 
 const TITLE_OPTIONS = ['Bro.', 'Sis.'];
 const COURSE_OPTIONS = ['C.Th', 'D.Th', 'B.Th', 'M.Min', 'M.Div', 'M.Th'];
@@ -22,7 +21,7 @@ function resolveAssetUrl(url) {
   if (!url) return '';
   const trimmed = String(url).trim();
   if (/^(https?:\/\/|data:|blob:)/i.test(trimmed)) return trimmed;
-  return `${API_BASE_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+  return resolveApiUrl(trimmed);
 }
 
 export default function StudentFormScreen({
