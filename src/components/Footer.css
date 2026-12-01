@@ -131,6 +131,17 @@
   color: #ffffff;
 }
 
+/* Subtle emphasis for CBC Manager Portal link at the end of Quick Links */
+.footer-manager-link {
+  margin-top: 4px;
+  color: #38bdf8 !important;
+  font-weight: 700 !important;
+}
+
+.footer-manager-link:hover {
+  color: #fbbf24 !important;
+}
+
 .footer-gathering-info {
   font-size: 13.5px;
   line-height: 1.55;

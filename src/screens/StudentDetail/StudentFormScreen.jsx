@@ -1,28 +1,44 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import './StudentFormScreen.css';
-import { exportToPDF, exportToExcel } from '../../utils/exportUtils';
-import { resolveApiUrl } from '../../utils/api';
+import { API_BASE_URL } from '../../utils/api';
 
-const TITLE_OPTIONS = ['Bro.', 'Sis.'];
-const COURSE_OPTIONS = ['C.Th', 'D.Th', 'B.Th', 'M.Min', 'M.Div', 'M.Th'];
-const BATCH_OPTIONS = Array.from({ length: 100 }, (_, i) => `Batch ${i + 1}`);
-const DISABLED_BATCHES = new Set([
-  'Batch 1',
-  'Batch 2',
-  'Batch 3',
-  'Batch 4',
-  'Batch 5',
-  'Batch 6',
-  'Batch 7'
-]);
-const AVAILABLE_INTERESTS = ['Singing', 'Preaching', 'Testimony Sharing'];
+const TITLE_OPTIONS = ['Bro.', 'Sis.', 'Pr.', 'Rev.', 'Mr.', 'Mrs.', 'Ms.'];
+const COURSE_OPTIONS = ['C.Th', 'D.Th', 'B.Th', 'M.Div', 'Free Bible Training'];
+const BATCH_OPTIONS = Array.from({ length: 20 }, (_, i) => `Batch ${i + 1}`);
+const INTEREST_OPTIONS = ['Singing', 'Preaching', 'Testimony Sharing'];
 
-function resolveAssetUrl(url) {
+const EMPTY_RESET_STATE = {
+  id: null,
+  title_prefix: '',
+  first_name: '',
+  last_name: '',
+  email: '',
+  course: '',
+  batch: '',
+  district: '',
+  phone: '',
+  interest: [],
+  photo: null,
+  photoLink: '',
+  photoUrl: '',
+  photo_url: '',
+  supporting_doc_type: 'aadhar',
+  aadhar_card: null,
+  aadhar_card_url: '',
+  education_document: null,
+  education_doc_url: '',
+  is_batch_admitted: false,
+  admitted_at: null,
+  evaluations: [],
+};
+
+const resolveMediaUrl = (url) => {
   if (!url) return '';
-  const trimmed = String(url).trim();
-  if (/^(https?:\/\/|data:|blob:)/i.test(trimmed)) return trimmed;
-  return resolveApiUrl(trimmed);
-}
+  if (url.startsWith('data:') || url.startsWith('blob:') || /^https?:\/\//i.test(url)) {
+    return url;
+  }
+  return `${API_BASE_URL || ''}${url.startsWith('/') ? url : `/${url}`}`;
+};
 
 export default function StudentFormScreen({
   formData,
@@ -31,825 +47,719 @@ export default function StudentFormScreen({
   handleSubmit,
   handleFileChange,
   handleChange,
-  rows,
+  rows = [],
   handleEdit,
   handleDelete,
-  setIsEditing
+  handleAdmitStudentToBatch,
+  setIsEditing,
+  currentUser,
+  lookupOwnProfile,
 }) {
+  const userRole = (
+    currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
+  ).toLowerCase();
+
+  const canManageDirectory = ['admin', 'faculty'].includes(userRole);
+  const canSubmitEdit = canManageDirectory || Boolean(isEditing && formData.id);
+  const isAdmin = userRole === 'admin';
+
+  const [errors, setErrors] = useState({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  // Per-row batch & course draft values for Admin batch admission
+  const [admissionDrafts, setAdmissionDrafts] = useState({});
+
+  // Directory filters (Admin & Faculty only)
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterBatch, setFilterBatch] = useState('ALL');
-  const [filterCourse, setFilterCourse] = useState('ALL');
-  const [sortBy, setSortBy] = useState('id-asc');
+  const [batchFilter, setBatchFilter] = useState('ALL');
+  const [courseFilter, setCourseFilter] = useState('ALL');
 
-  const formCardRef = useRef(null);
-  const fileInputRef = useRef(null);
-  const supportingDocInputRef = useRef(null);
+  const validateFields = (data) => {
+    const nextErrors = {};
 
-  const [selectedDocType, setSelectedDocType] = useState('aadhar');
-  const [passportFileName, setPassportFileName] = useState('');
-  const [supportingDocFileName, setSupportingDocFileName] = useState('');
-  const [validationErrors, setValidationErrors] = useState({});
-
-  const activeDocType =
-    formData.supporting_doc_type ||
-    (formData.education_doc_url && !formData.aadhar_card_url ? 'education' : selectedDocType);
-
-  const hasPassportPhoto = Boolean(
-    formData.photo instanceof File ||
-      formData.photoUrl ||
-      formData.photo_url ||
-      formData.photoLink
-  );
-  const hasSupportingDocument = Boolean(
-    formData.aadhar_card instanceof File ||
-      formData.aadhar_card_url ||
-      formData.education_document instanceof File ||
-      formData.education_doc_url
-  );
-
-  const batchFilterOptions = useMemo(() => {
-    const set = new Set(BATCH_OPTIONS);
-    (rows || []).forEach((r) => {
-      if (r.batch && String(r.batch).trim()) {
-        set.add(String(r.batch).trim());
+    if (!String(data.title_prefix || '').trim()) {
+      nextErrors.title_prefix = 'Please select a Title.';
+    }
+    if (!String(data.first_name || '').trim()) {
+      nextErrors.first_name = 'First Name is required.';
+    }
+    if (data.email && String(data.email).trim() !== '') {
+      const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email).trim());
+      if (!emailOk) {
+        nextErrors.email = 'Please enter a valid email address.';
       }
-    });
-    return Array.from(set).sort((a, b) =>
-      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+    }
+    if (!String(data.course || '').trim()) {
+      nextErrors.course = 'Please select a Course.';
+    }
+    if (!String(data.batch || '').trim()) {
+      nextErrors.batch = 'Please select a Batch.';
+    }
+    if (!String(data.district || '').trim()) {
+      nextErrors.district = 'District is required.';
+    }
+
+    const phoneDigits = String(data.phone || '').replace(/\D/g, '');
+    if (!phoneDigits) {
+      nextErrors.phone = 'Phone Number is required.';
+    } else if (phoneDigits.length < 7) {
+      nextErrors.phone = 'Enter a valid Phone Number (at least 7 digits).';
+    }
+
+    const hasPhoto = Boolean(
+      data.photo instanceof File || data.photoUrl || data.photo_url || data.photoLink
     );
-  }, [rows]);
-
-  const courseFilterOptions = useMemo(() => {
-    const set = new Set(COURSE_OPTIONS);
-    (rows || []).forEach((r) => {
-      if (r.course && String(r.course).trim()) {
-        set.add(String(r.course).trim());
-      }
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [rows]);
-
-  const getInterestsArray = (val) => {
-    if (Array.isArray(val)) return val;
-    if (typeof val === 'string' && val.trim() !== '') {
-      try {
-        const parsed = JSON.parse(val);
-        if (Array.isArray(parsed)) return parsed;
-      } catch (e) {
-        return val
-          .split(',')
-          .map((item) => item.trim())
-          .filter(Boolean);
-      }
+    if (!hasPhoto) {
+      nextErrors.photo = 'Passport Photo is mandatory.';
     }
-    return [];
+
+    const hasDocument = Boolean(
+      data.aadhar_card instanceof File ||
+        data.aadhar_card_url ||
+        data.education_document instanceof File ||
+        data.education_doc_url
+    );
+    if (!hasDocument) {
+      nextErrors.document = 'Please upload either an Aadhaar Card or an Education Document.';
+    }
+
+    return nextErrors;
   };
 
-  const currentInterests = getInterestsArray(formData.interest);
+  useEffect(() => {
+    if (!submitAttempted) return;
+    setErrors(validateFields(formData));
+  }, [formData, submitAttempted]);
 
-  const clearSingleError = (fieldKey) => {
-    setValidationErrors((prev) => {
-      if (!prev[fieldKey]) return prev;
-      const updated = { ...prev };
-      delete updated[fieldKey];
-      return updated;
-    });
-  };
-
-  const handleFieldChange = (e) => {
-    const { name, value } = e.target;
-    if (value && value.trim() !== '') {
-      clearSingleError(name);
-    }
-    if (handleChange) {
-      handleChange(e);
-    }
-  };
-
-  const handleCheckboxChange = (e) => {
-    const { value, checked } = e.target;
-    let updatedInterests = [...currentInterests];
-    if (checked) {
-      if (!updatedInterests.includes(value)) updatedInterests.push(value);
-    } else {
-      updatedInterests = updatedInterests.filter((i) => i !== value);
-    }
-    setFormData((prev) => ({ ...prev, interest: updatedInterests }));
-  };
-
-  const handlePhotoInputChange = (e) => {
-    const file = e.target.files?.[0] || null;
-    setPassportFileName(file ? file.name : '');
-    if (file) {
-      clearSingleError('photo');
-    }
-    if (handleFileChange) {
-      handleFileChange(e);
-    }
-  };
-
-  const handleDocTypeSwitch = (nextType) => {
-    setSelectedDocType(nextType);
-    setSupportingDocFileName('');
-    clearSingleError('document');
-    if (supportingDocInputRef.current) {
-      supportingDocInputRef.current.value = '';
-    }
-    setFormData((prev) => ({
-      ...prev,
-      supporting_doc_type: nextType,
-      aadhar_card: null,
-      education_document: null
-    }));
-  };
-
-  const handleDocumentChange = (e) => {
-    const file = e.target.files?.[0] || null;
-    setSupportingDocFileName(file ? file.name : '');
-
-    if (file) {
-      clearSingleError('document');
-    }
-
-    if (activeDocType === 'aadhar') {
-      setFormData((prev) => ({
-        ...prev,
-        supporting_doc_type: 'aadhar',
-        aadhar_card: file,
-        education_document: null,
-        education_doc_url: ''
-      }));
-    } else {
-      setFormData((prev) => ({
-        ...prev,
-        supporting_doc_type: 'education',
-        education_document: file,
-        aadhar_card: null,
-        aadhar_card_url: ''
-      }));
-    }
-
-    if (handleFileChange) {
-      handleFileChange(e, activeDocType);
-    }
-  };
-
-  const clearFileRefs = () => {
-    if (fileInputRef.current) fileInputRef.current.value = '';
-    if (supportingDocInputRef.current) supportingDocInputRef.current.value = '';
-    setPassportFileName('');
-    setSupportingDocFileName('');
-    setValidationErrors({});
-  };
-
-  const resetFormState = () => {
-    setIsEditing(false);
-    setSelectedDocType('aadhar');
-    setFormData({
-      id: null,
-      title_prefix: '',
-      first_name: '',
-      last_name: '',
-      email: '',
-      course: '',
-      batch: '',
-      district: '',
-      phone: '',
-      interest: [],
-      photo: null,
-      photoLink: '',
-      photoUrl: '',
-      photo_url: '',
-      supporting_doc_type: 'aadhar',
-      aadhar_card: null,
-      aadhar_card_url: '',
-      education_document: null,
-      education_doc_url: ''
-    });
-    clearFileRefs();
-  };
-
-  const validateForm = () => {
-    const errors = {};
-
-    if (!formData.title_prefix) {
-      errors.title_prefix = 'Title is mandatory (select Bro. or Sis.).';
-    }
-    if (!formData.first_name || !String(formData.first_name).trim()) {
-      errors.first_name = 'First Name is mandatory.';
-    }
-    if (!formData.course) {
-      errors.course = 'Course is mandatory.';
-    }
-    if (!formData.batch) {
-      errors.batch = 'Batch is mandatory.';
-    } else if (DISABLED_BATCHES.has(formData.batch)) {
-      errors.batch = 'Batches 1 to 7 are closed. Please select Batch 8 or higher.';
-    }
-    if (!formData.district || !String(formData.district).trim()) {
-      errors.district = 'District is mandatory.';
-    }
-    if (!hasPassportPhoto) {
-      errors.photo = 'Upload Passport Photo is mandatory. Please select an image.';
-    }
-    if (!hasSupportingDocument) {
-      errors.document =
-        'Supporting Document is mandatory. Upload either an Aadhaar Card or an Education Document.';
-    }
-
-    setValidationErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  const handleFormSubmit = async (e) => {
+  const onFormSubmit = async (e) => {
     e.preventDefault();
+    setSubmitAttempted(true);
 
-    if (!validateForm()) {
-      if (formCardRef.current) {
-        formCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+    const validationErrors = validateFields(formData);
+    setErrors(validationErrors);
+
+    if (Object.keys(validationErrors).length > 0) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
-    const payload = {
-      ...formData,
-      title_prefix: formData.title_prefix || null
-    };
-
-    await handleSubmit(e, payload);
-    clearFileRefs();
+    await handleSubmit(e);
+    setSubmitAttempted(false);
+    setErrors({});
   };
 
-  const onEditClick = (row) => {
-    clearFileRefs();
-    const detectedType =
-      row.education_doc_url && !row.aadhar_card_url ? 'education' : 'aadhar';
-    setSelectedDocType(detectedType);
+  const handleInterestToggle = (interestLabel) => {
+    const currentInterests = Array.isArray(formData.interest) ? formData.interest : [];
+    const exists = currentInterests.includes(interestLabel);
+    const updatedInterests = exists
+      ? currentInterests.filter((item) => item !== interestLabel)
+      : [...currentInterests, interestLabel];
 
-    if (handleEdit) {
-      handleEdit({
-        ...row,
-        title_prefix: row.title_prefix || '',
-        supporting_doc_type: detectedType
-      });
-    } else {
-      setIsEditing(true);
-      setFormData({
-        id: row.id,
-        title_prefix: row.title_prefix || '',
-        first_name: row.first_name || '',
-        last_name: row.last_name || '',
-        email: row.email || '',
-        course: row.course || '',
-        batch: row.batch || '',
-        district: row.district || '',
-        phone: row.phone || '',
-        interest: row.interest || [],
-        photo: null,
-        photoLink: '',
-        photoUrl: row.photo_url || '',
-        photo_url: row.photo_url || '',
-        supporting_doc_type: detectedType,
-        aadhar_card: null,
-        aadhar_card_url: row.aadhar_card_url || '',
-        education_document: null,
-        education_doc_url: row.education_doc_url || ''
-      });
-    }
+    setFormData((prev) => ({
+      ...prev,
+      interest: updatedInterests,
+    }));
   };
 
-  const filteredRows = (rows || []).filter((row) => {
-    if (filterBatch !== 'ALL' && String(row.batch || '').trim() !== filterBatch) {
-      return false;
+  const handleDocTypeChange = (docType) => {
+    setFormData((prev) => ({
+      ...prev,
+      supporting_doc_type: docType,
+      ...(docType === 'aadhar'
+        ? { education_document: null, education_doc_url: '' }
+        : { aadhar_card: null, aadhar_card_url: '' }),
+    }));
+  };
+
+  const handleCancelEdit = () => {
+    setIsEditing(false);
+    setSubmitAttempted(false);
+    setErrors({});
+    setFormData({
+      ...EMPTY_RESET_STATE,
+      ...(userRole === 'student' && currentUser?.email ? { email: currentUser.email } : {}),
+    });
+  };
+
+  const handleAdmissionDraftChange = (row, field, value) => {
+    setAdmissionDrafts((prev) => ({
+      ...prev,
+      [row.id]: {
+        batch: prev[row.id]?.batch ?? row.batch ?? '',
+        course: prev[row.id]?.course ?? row.course ?? '',
+        [field]: value,
+      },
+    }));
+  };
+
+  const displayedRows = useMemo(() => {
+    if (!canManageDirectory) {
+      return Array.isArray(rows) ? rows : [];
     }
-    if (filterCourse !== 'ALL' && String(row.course || '').trim() !== filterCourse) {
-      return false;
-    }
 
-    const query = searchTerm.toLowerCase();
-    const fullName = `${row.title_prefix || ''} ${row.first_name || ''} ${row.last_name || ''}`.toLowerCase();
-    const district = (row.district || '').toLowerCase();
-    const course = (row.course || '').toLowerCase();
-    const batch = (row.batch || '').toLowerCase();
-    const idStr = String(row.id || '');
-    return (
-      fullName.includes(query) ||
-      district.includes(query) ||
-      course.includes(query) ||
-      batch.includes(query) ||
-      idStr.includes(query)
-    );
-  });
+    const term = searchTerm.trim().toLowerCase();
 
-  const sortedRows = [...filteredRows].sort((a, b) => {
-    if (sortBy === 'id-asc') return (a.id || 0) - (b.id || 0);
-    if (sortBy === 'id-desc') return (b.id || 0) - (a.id || 0);
-    if (sortBy === 'name-asc') return (a.first_name || '').localeCompare(b.first_name || '');
-    if (sortBy === 'district-asc') return (a.district || '').localeCompare(b.district || '');
-    if (sortBy === 'course-asc') return (a.course || '').localeCompare(b.course || '');
-    if (sortBy === 'batch-asc') return (a.batch || '').localeCompare(b.batch || '');
-    return 0;
-  });
+    return rows.filter((row) => {
+      if (batchFilter !== 'ALL' && (row.batch || '') !== batchFilter) return false;
+      if (courseFilter !== 'ALL' && (row.course || '') !== courseFilter) return false;
 
-  const existingDocUrl =
-    activeDocType === 'aadhar' ? formData.aadhar_card_url : formData.education_doc_url;
-  const errorMessagesList = Object.values(validationErrors).filter(Boolean);
+      if (!term) return true;
+      const fullName = [row.title_prefix, row.first_name, row.last_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      return (
+        fullName.includes(term) ||
+        String(row.phone || '').toLowerCase().includes(term) ||
+        String(row.email || '').toLowerCase().includes(term) ||
+        String(row.district || '').toLowerCase().includes(term) ||
+        String(row.id || '').includes(term)
+      );
+    });
+  }, [rows, canManageDirectory, searchTerm, batchFilter, courseFilter]);
+
+  const activeDocType =
+    formData.supporting_doc_type ||
+    (formData.education_document || formData.education_doc_url ? 'education' : 'aadhar');
+
+  const photoPreviewSrc = resolveMediaUrl(formData.photoUrl || formData.photo_url);
+
+  const selectedDocName =
+    activeDocType === 'aadhar'
+      ? formData.aadhar_card?.name ||
+        (formData.aadhar_card_url ? formData.aadhar_card_url.split('/').pop() : '')
+      : formData.education_document?.name ||
+        (formData.education_doc_url ? formData.education_doc_url.split('/').pop() : '');
+
+  const errorList = Object.values(errors);
 
   return (
-    <div className="screen-section">
-      <div className="section-intro">
-        <h2>Section 1: Initial Student Detail Creation</h2>
-        <p className="subtitle">
-          Add or edit student demographics, courses, batch details, interests, passport photos, and verification documents.
-        </p>
+    <div className="sfs-page-wrapper">
+      <div className="sfs-page-header">
+        <div>
+          <h1 className="sfs-page-title">Section 1: Initial Student Detail Creation</h1>
+          <p className="sfs-page-subtitle">
+            Add or edit student demographics, courses, batch details, and verification documents.
+          </p>
+        </div>
+        <span className={`sfs-role-badge role-${userRole || 'guest'}`}>
+          {userRole === 'anonymous'
+            ? 'Guest Mode — Self Profile'
+            : `Access: ${(userRole || 'USER').toUpperCase()}`}
+        </span>
       </div>
 
-      <form ref={formCardRef} onSubmit={handleFormSubmit} className="form-card" noValidate>
-        <div className="form-card-header-row">
-          <h3 className="form-card-title">
-            {isEditing ? `Edit Student Profile [ID: ${formData.id}]` : 'Create New Student Profile'}
-          </h3>
-          <span className="mandatory-legend">
-            Fields marked with <span className="required-star">*</span> are mandatory
+      {/* ==================== STUDENT PROFILE FORM CARD ==================== */}
+      <form noValidate onSubmit={onFormSubmit} className="sfs-form-card">
+        <div className="sfs-card-header">
+          <div className="sfs-card-title-group">
+            <h2 className="sfs-card-title">
+              {isEditing && canSubmitEdit
+                ? `Edit Student Profile (ID: ${formData.id})`
+                : 'Create New Student Profile'}
+            </h2>
+            {isEditing && canSubmitEdit && (
+              <span className="sfs-editing-pill">Editing Existing Record</span>
+            )}
+          </div>
+          <span className="sfs-mandatory-note">
+            Fields marked with <span className="sfs-req">*</span> are mandatory
           </span>
         </div>
 
-        {/* Summary Block of All Validation Errors */}
-        {errorMessagesList.length > 0 && (
-          <div className="validation-summary-block" role="alert" aria-live="assertive">
-            <div className="validation-summary-header">
-              <span>
-                ⚠️ Please fix the following {errorMessagesList.length}{' '}
-                {errorMessagesList.length === 1 ? 'error' : 'errors'} before saving:
-              </span>
-              <button
-                type="button"
-                className="validation-summary-close"
-                onClick={() => setValidationErrors({})}
-                aria-label="Dismiss error summary"
-              >
-                ✕
-              </button>
-            </div>
-            <ul className="validation-summary-list">
-              {errorMessagesList.map((msg, idx) => (
+        {submitAttempted && errorList.length > 0 && (
+          <div className="sfs-validation-banner" role="alert">
+            <strong>Please fix the following {errorList.length} field(s) before saving:</strong>
+            <ul>
+              {errorList.map((msg, idx) => (
                 <li key={idx}>{msg}</li>
               ))}
             </ul>
           </div>
         )}
 
-        <div className="form-grid-4col">
-          <div className="form-group">
-            <label className="form-label">
-              Title <span className="required-star">*</span>
+        <div className="sfs-grid-4">
+          <div className="sfs-field">
+            <label className="sfs-label">
+              Title <span className="sfs-req">*</span>
             </label>
             <select
               name="title_prefix"
               value={formData.title_prefix || ''}
-              onChange={handleFieldChange}
-              className={`form-input ${validationErrors.title_prefix ? 'form-input--error' : ''}`}
+              onChange={handleChange}
+              className={`sfs-input ${errors.title_prefix ? 'sfs-input-error' : ''}`}
             >
-              <option value="" disabled>Select title...</option>
+              <option value="">Select Title...</option>
               {TITLE_OPTIONS.map((t) => (
-                <option key={t} value={t}>{t}</option>
+                <option key={t} value={t}>
+                  {t}
+                </option>
               ))}
             </select>
-            {validationErrors.title_prefix && (
-              <p className="field-error-text">{validationErrors.title_prefix}</p>
-            )}
+            {errors.title_prefix && <span className="sfs-error-text">{errors.title_prefix}</span>}
           </div>
 
-          <div className="form-group">
-            <label className="form-label">
-              First Name <span className="required-star">*</span>
+          <div className="sfs-field">
+            <label className="sfs-label">
+              First Name <span className="sfs-req">*</span>
             </label>
             <input
               type="text"
               name="first_name"
               value={formData.first_name || ''}
-              onChange={handleFieldChange}
+              onChange={handleChange}
               placeholder="Enter first name..."
-              className={`form-input ${validationErrors.first_name ? 'form-input--error' : ''}`}
+              className={`sfs-input ${errors.first_name ? 'sfs-input-error' : ''}`}
             />
-            {validationErrors.first_name && (
-              <p className="field-error-text">{validationErrors.first_name}</p>
-            )}
+            {errors.first_name && <span className="sfs-error-text">{errors.first_name}</span>}
           </div>
 
-          <div className="form-group">
-            <label className="form-label">Last Name</label>
+          <div className="sfs-field">
+            <label className="sfs-label">Last Name</label>
             <input
               type="text"
               name="last_name"
               value={formData.last_name || ''}
-              onChange={handleFieldChange}
+              onChange={handleChange}
               placeholder="Enter last name..."
-              className="form-input"
+              className="sfs-input"
             />
           </div>
 
-          <div className="form-group">
-            <label className="form-label">Email</label>
+          <div className="sfs-field">
+            <label className="sfs-label">Email</label>
             <input
               type="email"
               name="email"
               value={formData.email || ''}
-              onChange={handleFieldChange}
+              onChange={handleChange}
               placeholder="Enter email..."
-              className="form-input"
+              readOnly={userRole === 'student' && Boolean(currentUser?.email)}
+              className={`sfs-input ${errors.email ? 'sfs-input-error' : ''} ${
+                userRole === 'student' && Boolean(currentUser?.email) ? 'sfs-input-readonly' : ''
+              }`}
             />
+            {errors.email && <span className="sfs-error-text">{errors.email}</span>}
           </div>
+        </div>
 
-          <div className="form-group">
-            <label className="form-label">
-              Course <span className="required-star">*</span>
+        <div className="sfs-grid-4">
+          <div className="sfs-field">
+            <label className="sfs-label">
+              Course <span className="sfs-req">*</span>
             </label>
             <select
               name="course"
               value={formData.course || ''}
-              onChange={handleFieldChange}
-              className={`form-input ${validationErrors.course ? 'form-input--error' : ''}`}
+              onChange={handleChange}
+              className={`sfs-input ${errors.course ? 'sfs-input-error' : ''}`}
             >
-              <option value="" disabled>Select course...</option>
+              <option value="">Select Course...</option>
               {COURSE_OPTIONS.map((c) => (
-                <option key={c} value={c}>{c}</option>
+                <option key={c} value={c}>
+                  {c}
+                </option>
               ))}
             </select>
-            {validationErrors.course && (
-              <p className="field-error-text">{validationErrors.course}</p>
-            )}
+            {errors.course && <span className="sfs-error-text">{errors.course}</span>}
           </div>
 
-          <div className="form-group">
-            <label className="form-label">
-              Batch <span className="required-star">*</span>
+          <div className="sfs-field">
+            <label className="sfs-label">
+              Batch <span className="sfs-req">*</span>
             </label>
             <select
               name="batch"
               value={formData.batch || ''}
-              onChange={handleFieldChange}
-              className={`form-input ${validationErrors.batch ? 'form-input--error' : ''}`}
+              onChange={handleChange}
+              className={`sfs-input ${errors.batch ? 'sfs-input-error' : ''}`}
             >
-              <option value="" disabled>Select batch...</option>
-              {BATCH_OPTIONS.map((b) => {
-                const disabled = DISABLED_BATCHES.has(b);
-                return (
-                  <option key={b} value={b} disabled={disabled}>
-                    {disabled ? `${b} (Closed)` : b}
-                  </option>
-                );
-              })}
+              <option value="">Select Batch...</option>
+              {BATCH_OPTIONS.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
             </select>
-            {validationErrors.batch && (
-              <p className="field-error-text">{validationErrors.batch}</p>
-            )}
+            {errors.batch && <span className="sfs-error-text">{errors.batch}</span>}
           </div>
 
-          <div className="form-group">
-            <label className="form-label">
-              District <span className="required-star">*</span>
+          <div className="sfs-field">
+            <label className="sfs-label">
+              District <span className="sfs-req">*</span>
             </label>
             <input
               type="text"
               name="district"
               value={formData.district || ''}
-              onChange={handleFieldChange}
+              onChange={handleChange}
               placeholder="Enter district..."
-              className={`form-input ${validationErrors.district ? 'form-input--error' : ''}`}
+              className={`sfs-input ${errors.district ? 'sfs-input-error' : ''}`}
             />
-            {validationErrors.district && (
-              <p className="field-error-text">{validationErrors.district}</p>
-            )}
+            {errors.district && <span className="sfs-error-text">{errors.district}</span>}
           </div>
 
-          <div className="form-group">
-            <label className="form-label">Phone Number</label>
+          <div className="sfs-field">
+            <label className="sfs-label">
+              Phone Number <span className="sfs-req">*</span>
+            </label>
             <input
-              type="text"
+              type="tel"
               name="phone"
               value={formData.phone || ''}
-              onChange={handleFieldChange}
-              placeholder="Enter phone..."
-              className="form-input"
+              onChange={handleChange}
+              placeholder="Enter 10-digit phone..."
+              className={`sfs-input ${errors.phone ? 'sfs-input-error' : ''}`}
             />
-          </div>
-
-          {/* Full-width Areas of Interest Row */}
-          <div className="form-group form-span-full">
-            <label className="form-label">Areas of Interest</label>
-            <div className="interests-checkbox-row">
-              {AVAILABLE_INTERESTS.map((interestOption) => (
-                <label key={interestOption} className="interest-checkbox-label">
-                  <input
-                    type="checkbox"
-                    value={interestOption}
-                    checked={currentInterests.includes(interestOption)}
-                    onChange={handleCheckboxChange}
-                  />
-                  {interestOption}
-                </label>
-              ))}
-            </div>
-          </div>
-
-          {/* Left Half: Upload Passport Photo */}
-          <div className="form-group form-span-2">
-            <div className="upload-header-row">
-              <label className="form-label">
-                Upload Passport Photo <span className="required-star">* (Mandatory)</span>
-              </label>
-            </div>
-
-            <div
-              className={`upload-field-box ${
-                validationErrors.photo ? 'upload-field-box--error' : ''
-              }`}
-            >
-              <input
-                type="file"
-                name="photo"
-                accept="image/*"
-                onChange={handlePhotoInputChange}
-                ref={fileInputRef}
-                hidden
-              />
-              <button
-                type="button"
-                className="doc-upload-btn"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                🖼️ Choose Passport Photo
-              </button>
-              <span className="upload-file-name">
-                {passportFileName ||
-                  (formData.photo_url ? 'Passport photo uploaded' : 'No file chosen')}
-              </span>
-              {formData.photo_url && (
-                <img
-                  src={resolveAssetUrl(formData.photo_url)}
-                  alt="Passport Preview"
-                  className="photo-inline-thumb"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
-                />
-              )}
-            </div>
-
-            {validationErrors.photo && (
-              <p className="field-error-text">⚠️ {validationErrors.photo}</p>
-            )}
-          </div>
-
-          {/* Right Half: Supporting Document (Aadhaar OR Education) */}
-          <div className="form-group form-span-2">
-            <div className="upload-header-row">
-              <label className="form-label">
-                Supporting Document (Either Aadhaar or Education){' '}
-                <span className="required-star">* (Mandatory)</span>
-              </label>
-
-              <div className="doc-type-radio-group">
-                <label className="doc-type-radio-label">
-                  <input
-                    type="radio"
-                    name="supporting_doc_type"
-                    value="aadhar"
-                    checked={activeDocType === 'aadhar'}
-                    onChange={() => handleDocTypeSwitch('aadhar')}
-                  />
-                  🪪 Aadhaar Card
-                </label>
-
-                <label className="doc-type-radio-label">
-                  <input
-                    type="radio"
-                    name="supporting_doc_type"
-                    value="education"
-                    checked={activeDocType === 'education'}
-                    onChange={() => handleDocTypeSwitch('education')}
-                  />
-                  📄 Education Document
-                </label>
-              </div>
-            </div>
-
-            <div
-              className={`upload-field-box ${
-                validationErrors.document ? 'upload-field-box--error' : ''
-              }`}
-            >
-              <input
-                type="file"
-                name={activeDocType === 'aadhar' ? 'aadhar_card' : 'education_document'}
-                accept={activeDocType === 'aadhar' ? '.pdf,image/*' : '.pdf,.doc,.docx,image/*'}
-                ref={supportingDocInputRef}
-                onChange={handleDocumentChange}
-                hidden
-              />
-              <button
-                type="button"
-                className="doc-upload-btn"
-                onClick={() => supportingDocInputRef.current?.click()}
-              >
-                {activeDocType === 'aadhar'
-                  ? '🪪 Add Aadhaar Card'
-                  : '📄 Add Education Document'}
-              </button>
-              <span className="upload-file-name">
-                {supportingDocFileName ||
-                  (existingDocUrl
-                    ? activeDocType === 'aadhar'
-                      ? 'Aadhaar uploaded'
-                      : 'Education document uploaded'
-                    : 'No file chosen')}
-              </span>
-              {existingDocUrl && !supportingDocFileName && (
-                <a
-                  href={resolveAssetUrl(existingDocUrl)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="doc-view-link"
-                >
-                  View
-                </a>
-              )}
-            </div>
-
-            {validationErrors.document && (
-              <p className="field-error-text">⚠️ {validationErrors.document}</p>
-            )}
+            {errors.phone && <span className="sfs-error-text">{errors.phone}</span>}
           </div>
         </div>
 
-        <div className="form-actions">
+        <div className="sfs-field sfs-section-gap">
+          <label className="sfs-label">Areas of Interest</label>
+          <div className="sfs-interest-box">
+            {INTEREST_OPTIONS.map((item) => {
+              const checked = Array.isArray(formData.interest)
+                ? formData.interest.includes(item)
+                : false;
+              return (
+                <label
+                  key={item}
+                  className={`sfs-checkbox-pill ${checked ? 'checked' : ''}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => handleInterestToggle(item)}
+                  />
+                  <span>{item}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="sfs-grid-2 sfs-section-gap">
+          <div className="sfs-field">
+            <label className="sfs-label">
+              Upload Passport Photo <span className="sfs-req">* (Mandatory)</span>
+            </label>
+            <div className={`sfs-upload-box ${errors.photo ? 'sfs-input-error' : ''}`}>
+              <div className="sfs-upload-controls">
+                <label className="sfs-upload-btn">
+                  Choose Passport Photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleFileChange(e)}
+                    hidden
+                  />
+                </label>
+                <span className="sfs-file-status">
+                  {photoPreviewSrc ? 'Passport photo ready' : 'No photo chosen'}
+                </span>
+              </div>
+
+              {photoPreviewSrc && (
+                <img
+                  src={photoPreviewSrc}
+                  alt="Passport Preview"
+                  className="sfs-photo-preview"
+                />
+              )}
+            </div>
+            {errors.photo && <span className="sfs-error-text">{errors.photo}</span>}
+          </div>
+
+          <div className="sfs-field">
+            <label className="sfs-label">
+              Supporting Document (Either Aadhaar or Education){' '}
+              <span className="sfs-req">* (Mandatory)</span>
+            </label>
+            <div className={`sfs-upload-box sfs-doc-box ${errors.document ? 'sfs-input-error' : ''}`}>
+              <div className="sfs-radio-row">
+                <label className="sfs-radio-label">
+                  <input
+                    type="radio"
+                    name="supporting_doc_type"
+                    checked={activeDocType === 'aadhar'}
+                    onChange={() => handleDocTypeChange('aadhar')}
+                  />
+                  <span>Aadhaar Card</span>
+                </label>
+
+                <label className="sfs-radio-label">
+                  <input
+                    type="radio"
+                    name="supporting_doc_type"
+                    checked={activeDocType === 'education'}
+                    onChange={() => handleDocTypeChange('education')}
+                  />
+                  <span>Education Document</span>
+                </label>
+              </div>
+
+              <div className="sfs-upload-controls">
+                <label className="sfs-upload-btn">
+                  {activeDocType === 'aadhar' ? 'Add Aadhaar Card' : 'Add Education Document'}
+                  <input
+                    type="file"
+                    accept="image/*,.pdf,.doc,.docx"
+                    onChange={(e) => handleFileChange(e, activeDocType)}
+                    hidden
+                  />
+                </label>
+                <span className="sfs-file-status">
+                  {selectedDocName || 'No file chosen'}
+                </span>
+              </div>
+            </div>
+            {errors.document && <span className="sfs-error-text">{errors.document}</span>}
+          </div>
+        </div>
+
+        <div className="sfs-actions-row">
           <button
             type="submit"
-            className="save-btn"
-            style={{ backgroundColor: isEditing ? '#d97706' : '#2563eb' }}
+            className={`sfs-submit-btn ${isEditing && canSubmitEdit ? 'update-mode' : ''}`}
           >
-            {isEditing ? `Update Student Details [ID: ${formData.id}]` : 'Save Student Details'}
+            {isEditing && canSubmitEdit ? 'Update Student Details' : 'Save Student Details'}
           </button>
 
-          {isEditing && (
-            <button type="button" onClick={resetFormState} className="cancel-btn">
+          {isEditing && canSubmitEdit && canManageDirectory && (
+            <button type="button" onClick={handleCancelEdit} className="sfs-cancel-btn">
               Cancel Edit
             </button>
           )}
         </div>
       </form>
 
-      <div className="directory-section">
-        <div className="directory-header">
-          <h3 className="directory-title">Registered Students Directory</h3>
-          <div className="directory-controls">
-            <input
-              type="text"
-              placeholder="Search by name, district, ID..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="directory-search-input"
-            />
-
-            <select
-              aria-label="Filter by Batch"
-              value={filterBatch}
-              onChange={(e) => setFilterBatch(e.target.value)}
-              className="directory-filter-select"
-            >
-              <option value="ALL">All Batches</option>
-              {batchFilterOptions.map((b) => (
-                <option key={b} value={b}>{b}</option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filter by Course"
-              value={filterCourse}
-              onChange={(e) => setFilterCourse(e.target.value)}
-              className="directory-filter-select"
-            >
-              <option value="ALL">All Courses</option>
-              {courseFilterOptions.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Sort Students"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="directory-sort-select"
-            >
-              <option value="id-asc">Sort by ID (#)</option>
-              <option value="id-desc">Sort by ID (Desc)</option>
-              <option value="name-asc">Sort by First Name</option>
-              <option value="district-asc">Sort by District</option>
-              <option value="course-asc">Sort by Course</option>
-              <option value="batch-asc">Sort by Batch</option>
-            </select>
-
-            <span className="records-badge">Records: {sortedRows.length}</span>
-
-            <button onClick={() => exportToPDF(sortedRows)} className="download-pdf-btn">
-              📥 Download PDF
-            </button>
-            <button onClick={() => exportToExcel(sortedRows)} className="download-excel-btn">
-              📊 Download CSV / Excel
-            </button>
+      {/* ==================== RECORD GRID UNDERNEATH FORM ==================== */}
+      <div className="sfs-directory-card">
+        <div className="sfs-directory-toolbar">
+          <div>
+            <h3 className="sfs-directory-title">
+              {canManageDirectory
+                ? `Registered Student Directory (${displayedRows.length})`
+                : `Your Student Record (${displayedRows.length})`}
+            </h3>
+            {!canManageDirectory && (
+              <p className="sfs-directory-subnote">
+                Your saved record appears below. Click <strong>Edit</strong> to load it into the form above and update your details.
+              </p>
+            )}
           </div>
+
+          {canManageDirectory ? (
+            <div className="sfs-filter-group">
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search name, phone, district..."
+                className="sfs-input sfs-filter-search"
+              />
+
+              <select
+                value={batchFilter}
+                onChange={(e) => setBatchFilter(e.target.value)}
+                className="sfs-input sfs-filter-select"
+              >
+                <option value="ALL">All Batches</option>
+                {BATCH_OPTIONS.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={courseFilter}
+                onChange={(e) => setCourseFilter(e.target.value)}
+                className="sfs-input sfs-filter-select"
+              >
+                <option value="ALL">All Courses</option>
+                {COURSE_OPTIONS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="sfs-filter-group">
+              <button
+                type="button"
+                className="sfs-btn-edit"
+                onClick={async () => {
+                  if (!lookupOwnProfile) return;
+                  const found = await lookupOwnProfile({
+                    phone: formData.phone || '',
+                    first_name: formData.first_name || '',
+                  });
+                  if (!found) {
+                    alert(
+                      'No existing student profile found yet. Enter your Phone Number above and click "Find My Existing Record", or fill out the form to create your profile.'
+                    );
+                  }
+                }}
+              >
+                Find My Existing Record
+              </button>
+            </div>
+          )}
         </div>
 
-        <div className="table-card">
-          <div className="table-responsive">
-            <table className="data-table">
-              <thead>
+        <div className="sfs-table-scroll">
+          <table className="sfs-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Photo</th>
+                <th>Full Name</th>
+                <th>Phone</th>
+                <th>Email</th>
+                <th>Course / Batch</th>
+                <th>Admission Status</th>
+                <th>District</th>
+                <th>Documents</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {displayedRows.length === 0 ? (
                 <tr>
-                  <th>ID</th>
-                  <th>Title</th>
-                  <th>First Name</th>
-                  <th>Last Name</th>
-                  <th>District</th>
-                  <th>Course</th>
-                  <th>Batch</th>
-                  <th>Passport Photo</th>
-                  <th>Document</th>
-                  <th className="text-center">Actions</th>
+                  <td colSpan={10} className="sfs-empty-row">
+                    {canManageDirectory
+                      ? 'No student records found.'
+                      : 'No student profile saved yet. Fill out the form above and click "Save Student Details" (or enter your registered Phone Number and click "Find My Existing Record").'}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {sortedRows.map((row) => (
-                  <tr key={row.id}>
-                    <td>#{row.id}</td>
-                    <td>{row.title_prefix || '—'}</td>
-                    <td>{row.first_name}</td>
-                    <td>{row.last_name || 'N/A'}</td>
-                    <td>{row.district}</td>
-                    <td>{row.course}</td>
-                    <td>{row.batch}</td>
-                    <td>
-                      {row.photo_url ? (
-                        <>
-                          <img
-                            src={resolveAssetUrl(row.photo_url)}
-                            alt="Student"
-                            className="table-student-photo"
-                            onError={(e) => {
-                              e.currentTarget.style.display = 'none';
-                              if (e.currentTarget.nextSibling) {
-                                e.currentTarget.nextSibling.style.display = 'inline';
-                              }
-                            }}
-                          />
-                          <span className="doc-missing-text" style={{ display: 'none' }}>
-                            No Photo
-                          </span>
-                        </>
-                      ) : (
-                        <span className="doc-missing-text">No Photo</span>
-                      )}
-                    </td>
-                    <td>
-                      <div className="table-docs-links">
-                        {row.aadhar_card_url ? (
+              ) : (
+                displayedRows.map((row) => {
+                  const fullName = [row.title_prefix, row.first_name, row.last_name]
+                    .filter(Boolean)
+                    .join(' ')
+                    .trim();
+                  const rowPhoto = resolveMediaUrl(row.photo_url);
+                  const aadharLink = resolveMediaUrl(row.aadhar_card_url);
+                  const eduLink = resolveMediaUrl(row.education_doc_url);
+
+                  const draftBatch = admissionDrafts[row.id]?.batch ?? row.batch ?? '';
+                  const draftCourse = admissionDrafts[row.id]?.course ?? row.course ?? '';
+                  const admitted = Boolean(row.is_batch_admitted);
+
+                  return (
+                    <tr
+                      key={row.id}
+                      className={Number(formData.id) === Number(row.id) ? 'sfs-active-row' : ''}
+                    >
+                      <td>{row.id}</td>
+                      <td>
+                        {rowPhoto ? (
+                          <img src={rowPhoto} alt={fullName} className="sfs-table-avatar" />
+                        ) : (
+                          <span className="sfs-muted">—</span>
+                        )}
+                      </td>
+                      <td className="sfs-bold">{fullName}</td>
+                      <td>{row.phone || '—'}</td>
+                      <td>{row.email || '—'}</td>
+                      <td>
+                        {row.course} ({row.batch})
+                      </td>
+                      <td>
+                        {admitted ? (
+                          <span className="sfs-editing-pill">Admitted ({row.batch})</span>
+                        ) : (
+                          <span className="sfs-muted">Pending Admission</span>
+                        )}
+                      </td>
+                      <td>{row.district || '—'}</td>
+                      <td>
+                        {aadharLink && (
                           <a
-                            href={resolveAssetUrl(row.aadhar_card_url)}
+                            href={aadharLink}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="doc-view-link"
+                            className="sfs-doc-link aadhar"
                           >
                             Aadhaar
                           </a>
-                        ) : null}
-                        {row.education_doc_url ? (
+                        )}
+                        {eduLink && (
                           <a
-                            href={resolveAssetUrl(row.education_doc_url)}
+                            href={eduLink}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="doc-view-link"
+                            className="sfs-doc-link edu"
                           >
                             Education
                           </a>
-                        ) : null}
-                        {!row.aadhar_card_url && !row.education_doc_url && (
-                          <span className="doc-missing-text">—</span>
                         )}
-                      </div>
-                    </td>
-                    <td className="text-center">
-                      <button onClick={() => onEditClick(row)} className="edit-action-btn">
-                        Edit
-                      </button>
-                      <button onClick={() => handleDelete(row.id)} className="delete-action-btn">
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        {!aadharLink && !eduLink && <span className="sfs-muted">—</span>}
+                      </td>
+                      <td>
+                        <div className="sfs-table-actions">
+                          <button
+                            type="button"
+                            onClick={() => handleEdit(row)}
+                            className="sfs-btn-edit"
+                          >
+                            Edit
+                          </button>
+
+                          {isAdmin && handleAdmitStudentToBatch && (
+                            <>
+                              <select
+                                value={draftBatch}
+                                onChange={(e) =>
+                                  handleAdmissionDraftChange(row, 'batch', e.target.value)
+                                }
+                                className="sfs-input sfs-filter-select"
+                                aria-label={`Select batch for ${fullName}`}
+                              >
+                                <option value="">Batch...</option>
+                                {BATCH_OPTIONS.map((b) => (
+                                  <option key={b} value={b}>
+                                    {b}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleAdmitStudentToBatch(row.id, {
+                                    batch: draftBatch,
+                                    course: draftCourse,
+                                  })
+                                }
+                                className="sfs-submit-btn"
+                                style={{ padding: '5px 10px', fontSize: '12px' }}
+                              >
+                                {admitted ? 'Update Batch' : 'Admit'}
+                              </button>
+                            </>
+                          )}
+
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(row.id)}
+                              className="sfs-btn-delete"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

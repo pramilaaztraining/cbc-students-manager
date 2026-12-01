@@ -1,3 +1,13 @@
+/**
+ * ============================================================================
+ * Site Footer & Quick Links Navigation
+ * ============================================================================
+ * - Public links navigate directly without authentication.
+ * - "CBC Manager Portal" is placed at the end of QUICK LINKS and triggers
+ *   the Login screen if the user is not yet logged in.
+ * ============================================================================
+ */
+
 import React from 'react';
 import './Footer.css';
 import { cbcLogo } from '../assets/images';
@@ -18,6 +28,8 @@ const QUICK_LINKS = [
     label: 'Free Registration For Bible Training Course',
     externalUrl: REGISTRATION_FORM_URL,
   },
+  // Placed at the end; App.js routes to Login if user is not logged in
+  { label: 'CBC Manager Portal', screen: 'creation', hash: '', isManagerLink: true },
 ];
 
 export function scrollToSectionWithRetry(sectionId, maxAttempts = 20, delayMs = 50) {
@@ -111,7 +123,9 @@ export default function Footer({ setActiveScreen, onNavigate }) {
                   <a
                     href={`#${item.hash || item.subPage || item.screen}`}
                     onClick={(e) => handleLinkClick(e, item)}
-                    className="footer-link-item"
+                    className={`footer-link-item ${
+                      item.isManagerLink ? 'footer-manager-link' : ''
+                    }`}
                   >
                     {item.label}
                   </a>

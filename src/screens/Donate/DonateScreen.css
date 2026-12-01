@@ -1,0 +1,470 @@
+.donate-screen-wrapper {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 44px;
+  padding-bottom: 56px;
+}
+
+/* Section 1: Hero Banner */
+.donate-hero-banner {
+  position: relative;
+  width: 100%;
+  min-height: 390px;
+  display: flex;
+  align-items: center;
+  padding: 56px 8%;
+  box-sizing: border-box;
+  border-top: 3px solid #f59e0b;
+  overflow: hidden;
+}
+
+.donate-hero-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--donate-hero-bg);
+  background-size: cover;
+  background-position: center;
+  z-index: 0;
+}
+
+.donate-hero-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(19, 34, 68, 0.94) 0%,
+    rgba(24, 42, 82, 0.86) 55%,
+    rgba(24, 42, 82, 0.72) 100%
+  );
+  z-index: 1;
+}
+
+.donate-hero-content {
+  position: relative;
+  z-index: 2;
+  max-width: 650px;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.donate-hero-title {
+  margin: 0;
+  font-size: 46px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #ffffff;
+  letter-spacing: -0.4px;
+}
+
+.donate-hero-highlight {
+  color: #fbbf24;
+}
+
+.donate-hero-subtitle {
+  margin: 0;
+  font-size: 20px;
+  font-style: italic;
+  color: #cbd5e1;
+  font-weight: 400;
+}
+
+.donate-hero-description {
+  margin: 6px 0 0 0;
+  font-size: 15px;
+  line-height: 1.65;
+  color: #e2e8f0;
+}
+
+/* Section 2: Ways to Give */
+.ways-to-give-section {
+  max-width: 1180px;
+  width: 92%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
+.ways-to-give-header {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.ways-to-give-header h2 {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 800;
+  color: #162a56;
+}
+
+.ways-to-give-underline {
+  width: 64px;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fbbf24 0%, #f97316 100%);
+}
+
+.ways-to-give-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  align-items: stretch;
+}
+
+.give-method-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 28px 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 22px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04);
+}
+
+.give-method-top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.give-step-number {
+  font-size: 26px;
+  font-weight: 800;
+  color: #fde68a;
+  line-height: 1;
+}
+
+.give-method-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  color: #162a56;
+}
+
+.give-method-tag {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #ea580c;
+  text-transform: uppercase;
+}
+
+.give-method-desc {
+  margin: 8px 0 0 0;
+  font-size: 14px;
+  color: #64748b;
+  line-height: 1.6;
+}
+
+.give-method-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.give-btn-primary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #162a56;
+  color: #ffffff;
+  text-decoration: none;
+  padding: 12px 18px;
+  border-radius: 6px;
+  transition: background-color 0.18s ease, transform 0.15s ease;
+}
+
+.give-btn-primary:hover {
+  background: #1e3a8a;
+  transform: translateY(-1px);
+}
+
+.give-btn-main {
+  font-size: 15px;
+  font-weight: 700;
+  font-style: italic;
+}
+
+.give-btn-sub {
+  font-size: 10.5px;
+  color: #cbd5e1;
+}
+
+.give-btn-email {
+  flex-direction: row;
+  gap: 8px;
+  padding: 15px 18px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+}
+
+.give-btn-outline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: #162a56;
+  border: 1.5px solid #162a56;
+  text-decoration: none;
+  padding: 13px 18px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  transition: background-color 0.18s ease;
+}
+
+.give-btn-outline:hover {
+  background: #f1f5f9;
+}
+
+/* UPI QR & ID Box */
+.give-upi-qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.give-upi-qr-placeholder,
+.give-upi-qr-img {
+  padding: 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.give-upi-qr-img {
+  width: 140px;
+  height: 140px;
+  object-fit: contain;
+}
+
+.give-upi-caption {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.give-upi-id-box {
+  background: #f1f5f9;
+  border-radius: 8px;
+  padding: 14px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.give-upi-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+.give-upi-id-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.give-upi-value {
+  font-size: 16px;
+  font-weight: 800;
+  color: #162a56;
+}
+
+.give-copy-chip {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #162a56;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.give-copy-chip:hover {
+  background: #e2e8f0;
+}
+
+/* Section 3: Bank Transfer Card */
+.bank-transfer-card {
+  max-width: 1180px;
+  width: 92%;
+  margin: 0 auto;
+  background: #162a56;
+  color: #ffffff;
+  border-radius: 12px;
+  padding: 44px 48px;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 44px;
+  align-items: center;
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16);
+}
+
+.bank-transfer-heading {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 800;
+  color: #fbbf24;
+}
+
+.bank-transfer-sub {
+  margin: 4px 0 16px 0;
+  font-size: 15px;
+  color: #cbd5e1;
+}
+
+.bank-transfer-intro {
+  margin: 0 0 24px 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: #e2e8f0;
+}
+
+.bank-details-table {
+  display: flex;
+  flex-direction: column;
+}
+
+.bank-detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.bank-detail-row:last-child {
+  border-bottom: none;
+}
+
+.bank-detail-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  color: #94a3b8;
+  text-transform: uppercase;
+}
+
+.bank-detail-val-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bank-detail-val {
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+  text-align: right;
+}
+
+.bank-detail-val--gold {
+  color: #fbbf24;
+  letter-spacing: 0.6px;
+}
+
+.bank-copy-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.bank-copy-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.bank-address-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.bank-box-heading {
+  margin: 0 0 10px 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+
+.bank-box-heading--blue {
+  color: #60a5fa;
+}
+
+.bank-box-heading--coral {
+  color: #fb7185;
+}
+
+.bank-box-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #e2e8f0;
+}
+
+.bank-box-text--bold {
+  font-weight: 700;
+  color: #ffffff;
+}
+
+@media (max-width: 960px) {
+  .ways-to-give-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bank-transfer-card {
+    grid-template-columns: 1fr;
+    padding: 32px 24px;
+    gap: 28px;
+  }
+}
+
+@media (max-width: 600px) {
+  .donate-hero-title {
+    font-size: 34px;
+  }
+
+  .donate-hero-banner {
+    padding: 40px 20px;
+  }
+
+  .bank-detail-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .bank-detail-val {
+    text-align: left;
+  }
+}

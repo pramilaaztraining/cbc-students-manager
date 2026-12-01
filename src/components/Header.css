@@ -1,68 +1,57 @@
-.cbc-manager-header-wrapper {
+.cbc-manager-header {
+  background: linear-gradient(180deg, #f8fafc 0%, #eef2f6 100%);
+  border-bottom: 1px solid #cbd5e1;
+  padding: 18px 20px 16px;
   text-align: center;
-  padding: 15px 20px 10px 20px;
-  background-color: #ffffff;
-  width: 100%;
-  box-sizing: border-box;
 }
 
-.cbc-dashboard-title-area {
-  margin-bottom: 12px;
+.cbc-manager-header-inner {
+  max-width: 1200px;
+  margin: 0 auto;
 }
 
-.cbc-main-title {
-  color: #0f172a;
-  font-size: 26px;
-  font-weight: 800;
+.cbc-manager-title {
   margin: 0 0 4px 0;
-  letter-spacing: -0.5px;
+  font-size: 24px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.3px;
 }
 
-.cbc-sub-title {
-  color: #64748b;
+.cbc-manager-subtitle {
+  margin: 0 0 14px 0;
   font-size: 13px;
-  margin: 0;
-  font-weight: 500;
+  color: #475569;
 }
 
-.cbc-tabs-row {
+.cbc-manager-tabs {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 15px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  gap: 10px;
 }
 
-/* Default tab styling (Dark Slate) */
-.cbc-tab-btn {
-  background-color: #1e293b;
-  color: #ffffff;
-  border: none;
-  padding: 10px 20px;
+.cbc-manager-tab-btn {
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid #1e293b;
   border-radius: 8px;
-  font-size: 14px;
+  padding: 9px 18px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-  transition: background-color 0.2s, transform 0.1s;
+  transition: transform 0.14s ease, background 0.18s ease, box-shadow 0.18s ease;
 }
 
-.cbc-tab-btn:hover {
-  background-color: #334155;
+.cbc-manager-tab-btn:hover {
+  background: #1e3a8a;
+  transform: translateY(-1px);
 }
 
-/* Active tab styling (Vibrant Blue) */
-.cbc-tab-btn.active {
-  background-color: #2563eb !important;
-}
-
-/* Sticky Container wrapping Navbar, Announcement, and Header */
-.sticky-top-all-container {
-  position: sticky;
-  top: 0;
-  z-index: 1000;
-  width: 100%;
-  background-color: #0f172a;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.15);
+.cbc-manager-tab-btn.active {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  border-color: #1d4ed8;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
 }

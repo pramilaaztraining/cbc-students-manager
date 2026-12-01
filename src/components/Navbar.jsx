@@ -1,12 +1,34 @@
+/**
+ * ============================================================================
+ * Top Floating Navigation Bar
+ * ============================================================================
+ * Menu Order:
+ *   HOME | ABOUT ▾ | COURSES | BATCHES | CONTACT | DONATE | CBC MANAGER
+ *
+ * Behavior:
+ *  - All public pages navigate directly without requiring login.
+ *  - Clicking "CBC MANAGER" (at the end) opens the Login screen if no user
+ *    is currently authenticated, or navigates to Student Creation ('creation')
+ *    when logged in.
+ * ============================================================================
+ */
+
 import React from 'react';
 import './Navbar.css';
 import { cbcLogo } from '../assets/images';
 
-export default function Navbar({ activeScreen, setCurrentScreen }) {
+export default function Navbar({ activeScreen, setCurrentScreen, currentUser }) {
+  const isManagerActive = [
+    'creation',
+    'academics',
+    'examinationScore',
+    'stayCalendar',
+    'login',
+  ].includes(activeScreen);
+
   return (
     <header className="floating-navbar-wrapper">
       <div className="floating-nav-container">
-        
         {/* Brand Logo & Title */}
         <div
           className="nav-brand-section"
@@ -24,9 +46,8 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
           </div>
         </div>
 
-        {/* Navigation Menu Links */}
+        {/* Navigation Menu Links (CBC MANAGER placed at the end) */}
         <nav className="nav-links-section">
-          
           {/* HOME */}
           <button
             type="button"
@@ -63,20 +84,6 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
               </button>
             </div>
           </div>
-
-          {/* CBC MANAGER */}
-          <button
-            type="button"
-            onClick={() => setCurrentScreen('creation')}
-            className={`nav-item ${
-              ['creation', 'academics', 'examinationScore', 'stayCalendar'].includes(activeScreen)
-                ? 'active-nav-item'
-                : ''
-            }`}
-            style={{ background: 'none', border: 'none', cursor: 'pointer' }}
-          >
-            CBC MANAGER
-          </button>
 
           {/* COURSES */}
           <button
@@ -117,8 +124,16 @@ export default function Navbar({ activeScreen, setCurrentScreen }) {
             DONATE
           </button>
 
+          {/* CBC MANAGER (Placed at the end; triggers Login if not authenticated) */}
+          <button
+            type="button"
+            onClick={() => setCurrentScreen(currentUser ? 'creation' : 'login')}
+            className={`nav-item nav-manager-btn ${isManagerActive ? 'active-nav-item' : ''}`}
+            style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+          >
+            CBC MANAGER
+          </button>
         </nav>
-
       </div>
     </header>
   );

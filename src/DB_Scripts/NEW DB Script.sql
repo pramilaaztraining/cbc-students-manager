@@ -954,3 +954,89 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_exam_schedule_batch_subject_date ON exam_sc
 ALTER TABLE students
 ADD COLUMN IF NOT EXISTS aadhar_card_url TEXT,
 ADD COLUMN IF NOT EXISTS education_doc_url TEXT;
+
+-- 1. Roles table & default roles
+CREATE TABLE IF NOT EXISTS roles (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(50) UNIQUE NOT NULL
+);
+
+INSERT INTO roles (name)
+VALUES ('admin'), ('faculty'), ('student'), ('anonymous')
+ON CONFLICT (name) DO NOTHING;
+
+-- 2. Update app_users for registered & anonymous users
+CREATE TABLE IF NOT EXISTS app_users (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(255) UNIQUE,
+    password_hash VARCHAR(255),
+    full_name VARCHAR(150),
+    is_anonymous BOOLEAN DEFAULT FALSE,
+    anonymous_id VARCHAR(100) UNIQUE,
+    role_id INTEGER REFERENCES roles(id) DEFAULT 3,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE app_users ALTER COLUMN email DROP NOT NULL;
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255);
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS full_name VARCHAR(150);
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS is_anonymous BOOLEAN DEFAULT FALSE;
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS anonymous_id VARCHAR(100) UNIQUE;
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
+
+-- 3. User profiles table
+CREATE TABLE IF NOT EXISTS user_profiles (
+    user_id INTEGER PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
+    avatar_url TEXT,
+    bio TEXT,
+    phone VARCHAR(30),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 4. Ensure students table has document & interest columns
+ALTER TABLE students ADD COLUMN IF NOT EXISTS title_prefix VARCHAR(50);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS interest JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS aadhar_card_url TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS education_doc_url TEXT;
+
+-- 5. Ensure exam_schedules supports batch-level scheduling
+ALTER TABLE exam_schedules ADD COLUMN IF NOT EXISTS batch VARCHAR(100) NOT NULL DEFAULT 'ALL';
+DROP INDEX IF EXISTS uq_exam_schedule_subject_date;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_exam_schedule_batch_subject_date
+    ON exam_schedules (LOWER(TRIM(batch)), LOWER(TRIM(subject)), exam_date);
+
+-- 6. (Optional) Promote an existing user to admin
+-- UPDATE app_users
+-- SET role_id = (SELECT id FROM roles WHERE name = 'admin')
+-- WHERE LOWER(TRIM(email)) = 'your-admin-email@example.com';
+
+ALTER TABLE students ADD COLUMN IF NOT EXISTS is_batch_admitted BOOLEAN DEFAULT FALSE;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS admitted_at TIMESTAMP;
+
+--==================================================================
+-- See which students are currently pending admission
+SELECT id, first_name, last_name, email, course, batch, is_batch_admitted, admitted_at
+FROM students
+WHERE COALESCE(is_batch_admitted, FALSE) = FALSE
+ORDER BY id ASC;
+
+-- Update ALL pending students to Admitted (assigning 'Batch 1' if batch is null/empty/'ALL')
+UPDATE students
+SET
+  batch = CASE
+    WHEN batch IS NULL OR TRIM(batch) = '' OR UPPER(TRIM(batch)) = 'ALL'
+      THEN 'Batch 1'
+    ELSE TRIM(batch)
+  END,
+  course = CASE
+    WHEN course IS NULL OR TRIM(course) = '' OR course = 'Not Assigned'
+      THEN 'B.Th'
+    ELSE TRIM(course)
+  END,
+  is_batch_admitted = TRUE,
+  admitted_at = COALESCE(admitted_at, CURRENT_TIMESTAMP)
+WHERE COALESCE(is_batch_admitted, FALSE) = FALSE
+RETURNING id, first_name, last_name, email, course, batch, is_batch_admitted, admitted_at;
+
+-----==========================================================
