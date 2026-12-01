@@ -15,8 +15,8 @@
  *     - Full student creation validation is enforced (Title, First Name, Valid Phone
  *       Number >= 7 digits, Course, Batch, District, Passport Photo, Supporting Doc).
  *     - Batch-admitted students (`is_batch_admitted === true` and `batch !== 'ALL'`)
- *       can view their own Academic Evaluations (professors, subjects, exam/notes,
- *       permissions, morning devotions) in read-only mode and access Stay Calendar.
+ *       can view and submit their own Academic Evaluations (professors, subjects,
+ *       exam/notes, permissions, morning devotions) and access Stay Calendar.
  *
  *  2. FACULTY (`faculty`) & ADMIN (`admin`):
  *     - Full searchable/filterable Registered Student Directory below the form.
@@ -24,6 +24,7 @@
  *       Admin can also admit students into batches and delete records.
  * ============================================================================
  */
+
 import React, { useState, useEffect, useCallback } from 'react';
 import './App.css';
 
@@ -39,7 +40,7 @@ import LeadershipScreen from './screens/Leadership/LeadershipScreen';
 import DonateScreen from './screens/Donate/DonateScreen';
 import StayCalendarScreen from './screens/PostGraduationStayDetails/StayCalendarScreen';
 
-// Shell chrome, authentication, and public info components
+// Shell chrome, authentication, chatbot, and public info components
 import Header from './components/Header';
 import Footer, { scrollToSectionWithRetry } from './components/Footer';
 import FloatingSocialBar from './components/FloatingSocialBar';
@@ -47,6 +48,7 @@ import FlashAnnouncement from './components/FlashAnnouncement';
 import Login from './components/Login';
 import BatchesScreen from './screens/Batches/BatchesScreen';
 import AdmissionsPopup from './components/AdmissionsPopup';
+import CbcChatbot from './components/CbcChatbot';
 
 import { AuthProvider } from './context/AuthContext';
 import { apiFetch } from './utils/api';
@@ -101,6 +103,10 @@ function App() {
   const [activeScreen, setActiveScreen] = useState('home');
   const [calendarFilterDate, setCalendarFilterDate] = useState('');
 
+  // Floating widgets state (AdmissionsPopup minimized into Navbar & Chatbot open state)
+  const [isAdmissionsMinimized, setIsAdmissionsMinimized] = useState(false);
+  const [, setIsChatOpen] = useState(false);
+
   // Clear any stale persisted auth tokens on mount so sessions start cleanly in memory
   useEffect(() => {
     localStorage.removeItem('cbc_token');
@@ -117,8 +123,8 @@ function App() {
   // A student is batch-admitted only after Admin sets is_batch_admitted = true and assigns a batch
   const isBatchAdmitted = Boolean(
     ownStudentRecord?.is_batch_admitted &&
-      ownStudentRecord?.batch &&
-      String(ownStudentRecord.batch).trim().toUpperCase() !== 'ALL'
+    ownStudentRecord?.batch &&
+    String(ownStudentRecord.batch).trim().toUpperCase() !== 'ALL'
   );
 
   // Determine whether the current user can open a given screen
@@ -450,15 +456,15 @@ function App() {
 
     const hasPhoto = Boolean(
       targetData.photo instanceof File ||
-        targetData.photoUrl ||
-        targetData.photo_url ||
-        targetData.photoLink
+      targetData.photoUrl ||
+      targetData.photo_url ||
+      targetData.photoLink
     );
     const hasDocument = Boolean(
       targetData.aadhar_card instanceof File ||
-        targetData.aadhar_card_url ||
-        targetData.education_document instanceof File ||
-        targetData.education_doc_url
+      targetData.aadhar_card_url ||
+      targetData.education_document instanceof File ||
+      targetData.education_doc_url
     );
 
     if (
@@ -733,6 +739,8 @@ function App() {
           activeScreen={activeScreen}
           setCurrentScreen={handleScreenChange}
           currentUser={currentUser}
+          isAdmissionsMinimized={isAdmissionsMinimized}
+          onExpandAdmissions={() => setIsAdmissionsMinimized(false)}
         />
         <FlashAnnouncement />
 
@@ -902,8 +910,19 @@ function App() {
         )}
       </main>
 
+      {/* Always mounted: expands in bottom-right or docks next to Donate in Navbar when minimized */}
       <AdmissionsPopup
         onExploreCourses={() => handleScreenChange('courses')}
+        isMinimized={isAdmissionsMinimized}
+        onMinimize={() => setIsAdmissionsMinimized(true)}
+        onExpand={() => setIsAdmissionsMinimized(false)}
+      />
+
+      {/* Bottom-left Help Assistant Chatbot (clear of right-side social bar & admissions popup) */}
+      <CbcChatbot
+        currentUser={currentUser}
+        authorizedApiFetch={authorizedApiFetch}
+        onToggleOpen={setIsChatOpen}
       />
 
       <Footer

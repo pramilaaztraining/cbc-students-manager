@@ -23,6 +23,9 @@ const { handleAcademicEvaluationRoutes } = require('./backend/academicEvaluation
 const { handleCampusStayRoutes } = require('./backend/campusStay');
 const { handleExaminationRoutes } = require('./backend/examination');
 
+// Near the top with other route imports:
+const { handleChatbotRoutes } = require('./backend/chatbot');
+
 const PORT = process.env.PORT || 5000;
 
 // Ensure DB tables, columns, and professor-subject mappings are initialized once per start
@@ -140,6 +143,9 @@ const requestHandler = async (req, res) => {
     if (await handleAcademicEvaluationRoutes(req, res, url, parseBody)) return;
     if (await handleCampusStayRoutes(req, res, url, parseBody)) return;
     if (await handleExaminationRoutes(req, res, url, parseBody)) return;
+
+    // Inside requestHandler before the 404 fallback:
+    if (await handleChatbotRoutes(req, res, url, parseBody)) return;
 
     // Fallback 404 JSON response
     res.writeHead(404, { 'Content-Type': 'application/json' });

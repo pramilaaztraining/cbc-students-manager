@@ -3,10 +3,12 @@
  * Top Floating Navigation Bar
  * ============================================================================
  * Menu Order:
- *   HOME | ABOUT ▾ | COURSES | BATCHES | CONTACT | DONATE | CBC MANAGER
+ *   HOME | ABOUT ▾ | COURSES | BATCHES | CONTACT | DONATE | [ADMISSIONS OPEN] | CBC MANAGER
  *
  * Behavior:
  *  - All public pages navigate directly without requiring login.
+ *  - When AdmissionsPopup is minimized, its "Admissions Open" pill docks right
+ *    next to the DONATE link and expands the popup when clicked.
  *  - Clicking "CBC MANAGER" (at the end) opens the Login screen if no user
  *    is currently authenticated, or navigates to Student Creation ('creation')
  *    when logged in.
@@ -17,7 +19,13 @@ import React from 'react';
 import './Navbar.css';
 import { cbcLogo } from '../assets/images';
 
-export default function Navbar({ activeScreen, setCurrentScreen, currentUser }) {
+export default function Navbar({
+  activeScreen,
+  setCurrentScreen,
+  currentUser,
+  isAdmissionsMinimized = false,
+  onExpandAdmissions,
+}) {
   const isManagerActive = [
     'creation',
     'academics',
@@ -123,6 +131,20 @@ export default function Navbar({ activeScreen, setCurrentScreen, currentUser }) 
           >
             DONATE
           </button>
+
+          {/* MINIMIZED ADMISSIONS PILL (Docked right next to DONATE when minimized) */}
+          {isAdmissionsMinimized && (
+            <button
+              type="button"
+              className="nav-admissions-pill"
+              onClick={onExpandAdmissions}
+              aria-label="Expand Admissions Open Notice"
+              title="Click to expand Admissions Open notice"
+            >
+              <span className="nav-admissions-dot" aria-hidden="true" />
+              ADMISSIONS OPEN
+            </button>
+          )}
 
           {/* CBC MANAGER (Placed at the end; triggers Login if not authenticated) */}
           <button

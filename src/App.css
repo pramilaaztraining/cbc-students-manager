@@ -1,12 +1,15 @@
 /* ========================================== */
 /* MODERN APP LAYOUT & GLOBAL STYLES          */
 /* ========================================== */
-html, body, #root {
+html,
+body,
+#root {
   margin: 0;
   padding: 0;
   width: 100%;
   overflow-x: hidden;
-  overflow-y: visible; /* Crucial: allows sticky to track the main window scroll */
+  overflow-y: visible;
+  /* Crucial: allows sticky to track the main window scroll */
 }
 
 body {
@@ -82,12 +85,12 @@ body {
 .app-nav-menu button {
   transition: all 0.2s ease-in-out;
   font-size: 0.9rem;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
 .app-nav-menu button:hover {
   transform: translateY(-2px);
-  box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
 }
 
 /* ========================================== */
@@ -201,7 +204,8 @@ body {
 /* ========================================== */
 /* CARDS & COMPONENTS POLISH                  */
 /* ========================================== */
-.form-card, .calendar-widget-card {
+.form-card,
+.calendar-widget-card {
   background: #fff;
   padding: 30px;
   border-radius: 12px;
@@ -213,7 +217,7 @@ body {
 .table-wrapper {
   background: #fff;
   border-radius: 10px;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
   border: 1px solid #e2e8f0;
   overflow: hidden;
 }

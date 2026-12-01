@@ -528,4 +528,5 @@ module.exports = {
   authenticateRequest,
   authorizeRoles,
   handleAuthRoutes,
+  verifyJwt,
 };

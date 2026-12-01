@@ -5,15 +5,45 @@ const REGISTRATION_FORM_URL =
   process.env.REACT_APP_REGISTRATION_FORM_URL ||
   'https://docs.google.com/forms/d/e/1FAIpQLSfvmAM9HIiiEySdGDL2gsASVTzzuC5-j5hqidx-BxnSQUA3Uw/viewform?usp=header';
 
-export default function AdmissionsPopup({ onExploreCourses }) {
-  const [isDismissed, setIsDismissed] = useState(false);
+export default function AdmissionsPopup({
+  onExploreCourses,
+  isMinimized,
+  onMinimize,
+  onExpand,
+}) {
+  // Fallback internal state if controlled props are not passed from App.js
+  const [internalDismissed, setInternalDismissed] = useState(false);
 
-  if (isDismissed) {
+  const isControlled = typeof isMinimized === 'boolean';
+  const minimized = isControlled ? isMinimized : internalDismissed;
+
+  const handleMinimize = () => {
+    if (typeof onMinimize === 'function') {
+      onMinimize();
+    } else {
+      setInternalDismissed(true);
+    }
+  };
+
+  const handleExpand = () => {
+    if (typeof onExpand === 'function') {
+      onExpand();
+    } else {
+      setInternalDismissed(false);
+    }
+  };
+
+  // When controlled by App.js, the minimized pill renders inside Navbar next to Donate
+  if (minimized) {
+    if (isControlled) {
+      return null;
+    }
+
     return (
       <button
         type="button"
         className="cbc-admissions-reopen-btn"
-        onClick={() => setIsDismissed(false)}
+        onClick={handleExpand}
         aria-label="Open Admissions Popup"
       >
         <span className="cbc-reopen-dot" aria-hidden="true" />
@@ -34,9 +64,9 @@ export default function AdmissionsPopup({ onExploreCourses }) {
       <button
         type="button"
         className="cbc-popup-close-btn"
-        onClick={() => setIsDismissed(true)}
-        aria-label="Close admissions popup"
-        title="Close"
+        onClick={handleMinimize}
+        aria-label="Minimize admissions popup to top menu"
+        title="Minimize to Top Menu"
       >
         ✕
       </button>
@@ -59,7 +89,8 @@ export default function AdmissionsPopup({ onExploreCourses }) {
         <div className="cbc-popup-highlight-box">
           <span aria-hidden="true">✅</span>
           <span>
-            Free Admission, Tuition &amp; Study Books for <strong>BTC (Certificate in Bible Training Course)</strong>
+            Free Admission, Tuition &amp; Study Books for{' '}
+            <strong>BTC (Certificate in Bible Training Course)</strong>
           </span>
         </div>
 
