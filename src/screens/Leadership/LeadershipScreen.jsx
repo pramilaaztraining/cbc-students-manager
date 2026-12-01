@@ -216,7 +216,7 @@ export default function LeadershipScreen() {
                 <div className="leader-avatar">R</div>
                 <div className="leader-title-area">
                   <span className="leader-badge">FACULTY</span>
-                  <h3 className="leader-name">Prof. Raju</h3>
+                  <h3 className="leader-name">Prof. Immanuel Raju</h3>
                   <p className="leader-short-bio">B. Sc; DMB (Technical Advisor for Online course), Bangalore City.</p>
                   <p className="leader-short-bio">Contact Phone: +91 9632521428</p>
                 </div>
@@ -253,7 +253,7 @@ export default function LeadershipScreen() {
           </div>
         </div>
 
-        {/* Leader 3: Prof. Rajshekar Sir */}
+        {/* Leader 3: Prof. Raja Sekhar Sir */}
         <div className="leader-profile-card">
           <div className="leader-card-split">
             <div className="leader-card-main">
@@ -261,7 +261,7 @@ export default function LeadershipScreen() {
                 <div className="leader-avatar">RS</div>
                 <div className="leader-title-area">
                   <span className="leader-badge">FACULTY</span>
-                  <h3 className="leader-name">Prof. Raja Shekar</h3>
+                  <h3 className="leader-name">Prof. Raja Sekhar</h3>
                   <p className="leader-short-bio">M.Com; M.Div; B.ED, Andhra Pradesh</p>
                   <p className="leader-short-bio">Contact Phone: +91 8885831588</p>
 
@@ -270,7 +270,7 @@ export default function LeadershipScreen() {
 
               <div className="leader-quote-box">
                 <p>
-                  <em>"Prof. Raja Shekar brings extensive experience in biblical studies and instruction, guiding students through rigorous curriculum studies and spiritual formation."</em>
+                  <em>"Prof. Raja Sekhar brings extensive experience in biblical studies and instruction, guiding students through rigorous curriculum studies and spiritual formation."</em>
                 </p>
               </div>
 
@@ -497,7 +497,7 @@ export default function LeadershipScreen() {
             <div className="leader-avatar">R</div>
             <div className="leader-title-area">
               <span className="leader-badge">FACULTY</span>
-              <h3 className="leader-name">Prof. Ram</h3>
+              <h3 className="leader-name">Prof. Ramu</h3>
               <p className="leader-short-bio">M.Div M.Com, Kurnool City</p>
             </div>
           </div>
@@ -522,7 +522,7 @@ export default function LeadershipScreen() {
             <div className="leader-title-area">
               <span className="leader-badge">FACULTY</span>
               <h3 className="leader-name">Prof. Baskar</h3>
-              <p className="leader-short-bio">Ph.D; M.Th; M.Div</p>
+              <p className="leader-short-bio">Ph.D; M.Th; M.Div, Kurnool City</p>
             </div>
           </div>
 
@@ -546,7 +546,7 @@ export default function LeadershipScreen() {
             <div className="leader-title-area">
               <span className="leader-badge">FACULTY</span>
               <h3 className="leader-name">Prof. Rahul John</h3>
-              <p className="leader-short-bio">M.Div; B.Th</p>
+              <p className="leader-short-bio">M.Div; B.Th, Bangalore</p>
             </div>
           </div>
 

@@ -9,7 +9,7 @@ const buildDocUrl = (fileName) => `${DOCS_BASE_URL}/${encodeURIComponent(fileNam
 const COURSES = [
   {
     number: 1,
-    title: 'C.Th (Certificate in Theology)',
+    title: 'BTC (Certificate in Bible Training Course)',
     duration: '1 Year',
     requirement: '2 Years of Ministry Experience',
     availability: 'Campus / Online / Offline / Correspondence',

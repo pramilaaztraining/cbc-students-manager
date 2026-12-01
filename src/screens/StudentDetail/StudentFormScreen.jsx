@@ -3,7 +3,7 @@ import './StudentFormScreen.css';
 import { API_BASE_URL } from '../../utils/api';
 
 const TITLE_OPTIONS = ['Bro.', 'Sis.', 'Pr.', 'Rev.', 'Mr.', 'Mrs.', 'Ms.'];
-const COURSE_OPTIONS = ['C.Th', 'D.Th', 'B.Th', 'M.Div', 'Free Bible Training'];
+const COURSE_OPTIONS = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div','M.Th'];
 const BLOCKED_BATCH_NUMBERS = new Set([1, 2, 3, 4, 5, 6, 7]);
 const ALL_BATCH_ITEMS = Array.from({ length: 20 }, (_, i) => {
   const num = i + 1;

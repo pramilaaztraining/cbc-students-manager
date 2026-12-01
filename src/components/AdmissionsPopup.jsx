@@ -52,14 +52,14 @@ export default function AdmissionsPopup({ onExploreCourses }) {
         </h3>
 
         <p className="cbc-popup-description">
-          Join our theology programmes: <strong>C.Th, D.Th, B.Th, M.Min, M.Div</strong> and{' '}
+          Join our theology programmes: <strong>BTC, D.Th, B.Th, M.Min, M.Div</strong> and{' '}
           <strong>M.Th</strong> (English, Telugu, Kannada &amp; Hindi).
         </p>
 
         <div className="cbc-popup-highlight-box">
           <span aria-hidden="true">✅</span>
           <span>
-            Free Admission, Tuition &amp; Study Books for <strong>C.Th (BTC)</strong>
+            Free Admission, Tuition &amp; Study Books for <strong>BTC (Certificate in Bible Training Course)</strong>
           </span>
         </div>
 

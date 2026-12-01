@@ -33,7 +33,7 @@ export default function FlashAnnouncement() {
       <div className="flash-marquee-container">
         <div className="flash-marquee-content">
           <span>
-            📖 8వ బ్యాచ్ | FREE BIBLE ONLINE TRAINING COURSE 🎓 3 నెలల ఉచిత బైబిల్ కోర్స్ (Free Admission, Tuition Fee &amp; Books)! Online/Offline Classes. కేవలం 100 సీట్లు మాత్రమే! 📞 Contact: 8885831588 | 8074852725
+            📖 10 వ బ్యాచ్ | FREE BIBLE ONLINE TRAINING COURSE 🎓 3 నెలల ఉచిత బైబిల్ కోర్స్ (Free Admission, Tuition Fee &amp; Books)! Online/Offline Classes. కేవలం 100 సీట్లు మాత్రమే! 📞 Contact: 8885831588 | 8074852725
           </span>
           <span>
             ✨ దేవుని వాక్యాన్ని లోతుగా నేర్చుకోండి! ముందుగా ప్రార్థించి ఈ అవకాశాన్ని ఉపయోగించుకోండి. 🙏 Share with others!
