@@ -2,15 +2,20 @@
  * ============================================================================
  * CBC Student Manager & Exam Portal — Main Server Entry Point
  * ============================================================================
- * Delegates all API routes cleanly to modular scenario files in ./backend/:
+ * Runs as a standalone HTTP server locally (`node server.js`) and as a
+ * Serverless Function handler on Vercel via `api/index.js`[cite: 18, 19].
+ *
+ * Delegates domain routes to modular files in ./backend/:
  *  - ./backend/db.js                  -> PostgreSQL pool, schema & professor-subject seed
  *  - ./backend/auth.js                -> Auth, OTP, Guest sessions, RBAC & Admin
  *  - ./backend/studentDetails.js      -> Student Creation, Validation & Self-Edit
  *  - ./backend/academicEvaluations.js -> Professors, Subjects, Evaluations & Devotions
- *  - ./backend/campusStay.js          -> Campus Accomodation & Calendar CRUD
+ *  - ./backend/campusStay.js          -> Campus Accommodation & Calendar CRUD
  *  - ./backend/examination.js         -> Exam Schedules, Questions & Scores
+ *  - ./backend/chatbot.js             -> Portal Help Assistant (`POST /api/chatbot`)[cite: 15, 19]
  * ============================================================================
  */
+
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -22,48 +27,83 @@ const { handleStudentRoutes } = require('./backend/studentDetails');
 const { handleAcademicEvaluationRoutes } = require('./backend/academicEvaluations');
 const { handleCampusStayRoutes } = require('./backend/campusStay');
 const { handleExaminationRoutes } = require('./backend/examination');
-
-// Near the top with other route imports:
 const { handleChatbotRoutes } = require('./backend/chatbot');
 
 const PORT = process.env.PORT || 5000;
+const MAX_BODY_BYTES = 15 * 1024 * 1024; // 15 MB limit for JSON payloads (including base64 uploads)
 
-// Ensure DB tables, columns, and professor-subject mappings are initialized once per start
+/**
+ * Ensures database tables, columns, and seed mappings are initialized once
+ * per process lifetime. Resets the promise on failure so subsequent requests retry.
+ *
+ * @returns {Promise<void>}
+ */
 let dbInitPromise = null;
+let isDbInitialized = false;
+
 const ensureDbInitialized = () => {
+  if (isDbInitialized) {
+    return Promise.resolve();
+  }
   if (!dbInitPromise) {
-    dbInitPromise = initDatabase().catch((err) => {
-      dbInitPromise = null;
-      throw err;
-    });
+    dbInitPromise = initDatabase()
+      .then(() => {
+        isDbInitialized = true;
+      })
+      .catch((err) => {
+        dbInitPromise = null;
+        throw err;
+      });
   }
   return dbInitPromise;
 };
 
-// Parse JSON request bodies safely
+/**
+ * Reads and parses the incoming request body as JSON.
+ * Returns an empty object `{}` for empty bodies.
+ *
+ * @param {import('http').IncomingMessage} req - Incoming HTTP request stream
+ * @returns {Promise<Object>} Parsed JSON object
+ */
 const parseBody = (req) =>
   new Promise((resolve, reject) => {
     let raw = '';
+
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 15 * 1024 * 1024) {
+      if (raw.length > MAX_BODY_BYTES) {
+        req.destroy();
         reject(new Error('Request payload too large'));
       }
     });
+
     req.on('end', () => {
-      if (!raw || !raw.trim()) return resolve({});
+      if (!raw || !raw.trim()) {
+        return resolve({});
+      }
       try {
         resolve(JSON.parse(raw));
       } catch {
         reject(new Error('Invalid JSON payload'));
       }
     });
+
     req.on('error', reject);
   });
 
-// Serve uploaded files from /uploads/* during local development
+/**
+ * Serves files under `/uploads/*` from `UPLOADS_DIR` (primarily for local development).
+ * Prevents directory traversal by stripping `..` segments.
+ *
+ * @param {import('http').IncomingMessage} req - Incoming HTTP request
+ * @param {import('http').ServerResponse} res - Outgoing HTTP response
+ * @param {string} pathname - Normalized URL pathname
+ * @returns {boolean} `true` if handled as an upload request, `false` otherwise
+ */
 const serveStaticUpload = (req, res, pathname) => {
-  if (!pathname.startsWith('/uploads/')) return false;
+  if (!pathname.startsWith('/uploads/')) {
+    return false;
+  }
 
   const safeRelative = pathname.replace(/^\/uploads\//, '').replace(/\.\./g, '');
   const filePath = path.join(UPLOADS_DIR, safeRelative);
@@ -93,9 +133,17 @@ const serveStaticUpload = (req, res, pathname) => {
   return true;
 };
 
-// Main HTTP / Vercel Serverless request handler
+/**
+ * Unified HTTP and Vercel Serverless request handler.
+ * Applies CORS headers, initializes PostgreSQL, handles public/health endpoints,
+ * and delegates feature routes to modular handlers in `./backend/`.
+ *
+ * @param {import('http').IncomingMessage} req - Incoming HTTP request
+ * @param {import('http').ServerResponse} res - Outgoing HTTP response
+ * @returns {Promise<void>}
+ */
 const requestHandler = async (req, res) => {
-  // CORS headers for both local dev and cross-origin deployments
+  // Allow cross-origin requests and preflight checks
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -107,20 +155,21 @@ const requestHandler = async (req, res) => {
   }
 
   try {
-    await ensureDbInitialized();
-
     const protocol = req.headers['x-forwarded-proto'] || 'http';
-    const host = req.headers.host || 'localhost:5000';
+    const host = req.headers.host || `localhost:${PORT}`;
     const url = new URL(req.url, `${protocol}://${host}`);
 
-    // Health check endpoint
+    // Fast health-check endpoint before DB query
     if (url.pathname === '/api/health' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true, status: 'healthy' }));
       return;
     }
 
-    // Active flash announcements endpoint (public)
+    // Initialize database schema/seed once before database-backed routes
+    await ensureDbInitialized();
+
+    // Public active announcements endpoint
     if (url.pathname === '/api/announcements' && req.method === 'GET') {
       const annRes = await pool.query(`
         SELECT id, message, is_active, created_at
@@ -134,20 +183,20 @@ const requestHandler = async (req, res) => {
       return;
     }
 
-    // Static uploaded files
-    if (serveStaticUpload(req, res, url.pathname)) return;
+    // Local static uploads
+    if (serveStaticUpload(req, res, url.pathname)) {
+      return;
+    }
 
-    // Modular API route handlers
+    // Modular backend route handlers
     if (await handleAuthRoutes(req, res, url, parseBody)) return;
     if (await handleStudentRoutes(req, res, url, parseBody)) return;
     if (await handleAcademicEvaluationRoutes(req, res, url, parseBody)) return;
     if (await handleCampusStayRoutes(req, res, url, parseBody)) return;
     if (await handleExaminationRoutes(req, res, url, parseBody)) return;
-
-    // Inside requestHandler before the 404 fallback:
     if (await handleChatbotRoutes(req, res, url, parseBody)) return;
 
-    // Fallback 404 JSON response
+    // Fallback 404 JSON response for unmatched API/server paths
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: `API route not found: ${req.method} ${url.pathname}` }));
   } catch (err) {
@@ -159,7 +208,7 @@ const requestHandler = async (req, res) => {
   }
 };
 
-// Start standalone HTTP server when run locally (`node server.js` / `npm run dev`)
+// Start local HTTP server only when executed directly (`node server.js`)
 if (require.main === module) {
   const server = http.createServer(requestHandler);
   server.listen(PORT, () => {
@@ -167,5 +216,5 @@ if (require.main === module) {
   });
 }
 
-// Export handler for Vercel Serverless (@vercel/node)
+// Export request handler for Vercel Serverless Functions (`api/index.js`)[cite: 18]
 module.exports = requestHandler;
