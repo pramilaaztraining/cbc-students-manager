@@ -11,75 +11,88 @@
  *  - ./backend/examination.js         -> Exam Schedules, Questions & Scores
  * ============================================================================
  */
-
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { URL } = require('url');
 
-const { initDatabase, UPLOAD_ROOT } = require('./backend/db');
+const { initDatabase, UPLOADS_DIR } = require('./backend/db');
 const { handleAuthRoutes } = require('./backend/auth');
 const { handleStudentRoutes } = require('./backend/studentDetails');
 const { handleAcademicEvaluationRoutes } = require('./backend/academicEvaluations');
 const { handleCampusStayRoutes } = require('./backend/campusStay');
 const { handleExaminationRoutes } = require('./backend/examination');
 
-const ANNOUNCEMENTS_DIR = path.join(
-  __dirname,
-  'src',
-  'assets',
-  'images',
-  'announcements'
-);
-fs.mkdirSync(ANNOUNCEMENTS_DIR, { recursive: true });
+const PORT = process.env.PORT || 5000;
 
-const MIME_BY_EXT = {
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.pdf': 'application/pdf',
-  '.doc': 'application/msword',
-  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+// Ensure DB tables/columns are initialized once per server/serverless cold start
+let dbInitPromise = null;
+const ensureDbInitialized = () => {
+  if (!dbInitPromise) {
+    dbInitPromise = initDatabase().catch((err) => {
+      dbInitPromise = null;
+      throw err;
+    });
+  }
+  return dbInitPromise;
 };
 
-const serveStaticFromRoot = (rootDir, prefixRegex, urlPathname, res, extraHeaders = {}) => {
-  const relativePath = decodeURIComponent(urlPathname.replace(prefixRegex, ''));
-  const resolvedPath = path.resolve(rootDir, relativePath);
+// Parse JSON request bodies safely
+const parseBody = (req) =>
+  new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 15 * 1024 * 1024) {
+        reject(new Error('Request payload too large'));
+      }
+    });
+    req.on('end', () => {
+      if (!raw || !raw.trim()) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('Invalid JSON payload'));
+      }
+    });
+    req.on('error', reject);
+  });
 
-  if (!resolvedPath.startsWith(rootDir + path.sep) && resolvedPath !== rootDir) {
-    res.writeHead(403, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Forbidden' }));
+// Serve uploaded files from /uploads/*
+const serveStaticUpload = (req, res, pathname) => {
+  if (!pathname.startsWith('/uploads/')) return false;
+
+  const safeRelative = pathname.replace(/^\/uploads\//, '').replace(/\.\./g, '');
+  const filePath = path.join(UPLOADS_DIR, safeRelative);
+
+  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Uploaded file not found' }));
     return true;
   }
 
-  if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
-    return false;
-  }
+  const ext = path.extname(filePath).toLowerCase();
+  const mimeMap = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.pdf': 'application/pdf',
+    '.doc': 'application/msword',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  };
 
-  const ext = path.extname(resolvedPath).toLowerCase();
   res.writeHead(200, {
-    'Content-Type': MIME_BY_EXT[ext] || 'application/octet-stream',
-    ...extraHeaders,
+    'Content-Type': mimeMap[ext] || 'application/octet-stream',
   });
-  fs.createReadStream(resolvedPath).pipe(res);
+  fs.createReadStream(filePath).pipe(res);
   return true;
 };
 
-const parseBody = (req) =>
-  new Promise((resolve, reject) => {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', () => {
-      try {
-        resolve(JSON.parse(body || '{}'));
-      } catch (e) {
-        reject(e);
-      }
-    });
-  });
-
-const server = http.createServer(async (req, res) => {
+// Main HTTP / Vercel Serverless request handler
+const requestHandler = async (req, res) => {
+  // CORS headers for both local dev and cross-origin deployments
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -90,92 +103,49 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  try {
+    await ensureDbInitialized();
 
-  // Static uploaded student files & announcement assets
-  if (url.pathname.startsWith('/uploads/') && req.method === 'GET') {
-    if (serveStaticFromRoot(UPLOAD_ROOT, /^\/uploads\/?/, url.pathname, res)) return;
-  }
+    const protocol = req.headers['x-forwarded-proto'] || 'http';
+    const host = req.headers.host || 'localhost:5000';
+    const url = new URL(req.url, `${protocol}://${host}`);
 
-  if (url.pathname.startsWith('/announcements-assets/') && req.method === 'GET') {
-    if (
-      serveStaticFromRoot(
-        ANNOUNCEMENTS_DIR,
-        /^\/announcements-assets\/?/,
-        url.pathname,
-        res,
-        { 'Cache-Control': 'no-store' }
-      )
-    ) {
+    // Health check endpoint
+    if (url.pathname === '/api/health' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, status: 'healthy' }));
       return;
     }
-  }
 
-  if (url.pathname === '/api/announcements' && req.method === 'GET') {
-    fs.mkdirSync(ANNOUNCEMENTS_DIR, { recursive: true });
-    fs.readdir(ANNOUNCEMENTS_DIR, (err, files) => {
-      if (err) {
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Unable to read Announcements folder' }));
-        return;
-      }
+    // Static uploaded files
+    if (serveStaticUpload(req, res, url.pathname)) return;
 
-      const imageFiles = files
-        .filter((file) => /\.(png|jpe?g|webp|gif)$/i.test(file))
-        .map((file) => {
-          const fullPath = path.join(ANNOUNCEMENTS_DIR, file);
-          const stat = fs.statSync(fullPath);
-          if (!stat.isFile()) return null;
-          return {
-            name: file,
-            url: `/announcements-assets/${encodeURIComponent(file)}?t=${Math.floor(stat.mtimeMs)}`,
-            mtimeMs: stat.mtimeMs,
-          };
-        })
-        .filter(Boolean)
-        .sort((a, b) => b.mtimeMs - a.mtimeMs);
-
-      res.writeHead(200, {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-store',
-      });
-      res.end(JSON.stringify(imageFiles));
-    });
-    return;
-  }
-
-  // Health check
-  if (url.pathname === '/' && req.method === 'GET') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ status: 'CBC Modular API Server is running!' }));
-    return;
-  }
-
-  // Delegate requests to each scenario module in order
-  try {
+    // Modular API route handlers
     if (await handleAuthRoutes(req, res, url, parseBody)) return;
     if (await handleStudentRoutes(req, res, url, parseBody)) return;
     if (await handleAcademicEvaluationRoutes(req, res, url, parseBody)) return;
     if (await handleCampusStayRoutes(req, res, url, parseBody)) return;
     if (await handleExaminationRoutes(req, res, url, parseBody)) return;
 
+    // Fallback 404 JSON response
     res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Endpoint not found' }));
+    res.end(JSON.stringify({ error: `API route not found: ${req.method} ${url.pathname}` }));
   } catch (err) {
-    console.error('Server error:', err);
-    res.writeHead(500, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: err.message }));
+    console.error('Server request error:', err);
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+    }
+    res.end(JSON.stringify({ error: err.message || 'Internal server error' }));
   }
-});
+};
 
-const PORT = Number(process.env.PORT) || 5000;
-initDatabase()
-  .then(() => {
-    server.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
-    });
-  })
-  .catch((err) => {
-    console.error('Failed to initialize database:', err);
-    process.exit(1);
+// Start standalone HTTP server when run locally (`node server.js` / `npm run dev`)
+if (require.main === module) {
+  const server = http.createServer(requestHandler);
+  server.listen(PORT, () => {
+    console.log(`CBC Manager API server running on http://localhost:${PORT}`);
   });
+}
+
+// Export handler for Vercel Serverless (@vercel/node)
+module.exports = requestHandler;

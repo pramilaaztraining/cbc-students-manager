@@ -1,4 +1,4 @@
-// Determine the default backend base URL depending on whether the app is running locally or in production
+// Determine the default backend base URL depending on whether the app is running locally or on Vercel
 const getDefaultBaseUrl = () => {
   if (typeof window !== 'undefined') {
     const host = window.location.hostname;
@@ -20,6 +20,21 @@ export function resolveApiUrl(path = '') {
   const trimmed = String(path).trim();
   if (/^(https?:\/\/|data:|blob:)/i.test(trimmed)) return trimmed;
   return `${API_BASE_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+}
+
+// Safely parse JSON from a Response without throwing "Unexpected end of JSON input" on empty bodies
+export async function parseJsonSafely(response) {
+  const rawText = await response.text();
+  if (!rawText || !rawText.trim()) {
+    return {};
+  }
+  try {
+    return JSON.parse(rawText);
+  } catch {
+    throw new Error(
+      `Server returned a non-JSON response (HTTP ${response.status}). Verify Vercel API routing or REACT_APP_API_URL.`
+    );
+  }
 }
 
 // Wrapper around fetch that resolves API endpoints and lets the browser set multipart boundaries for FormData
