@@ -4,8 +4,24 @@ import { API_BASE_URL } from '../../utils/api';
 
 const TITLE_OPTIONS = ['Bro.', 'Sis.', 'Pr.', 'Rev.', 'Mr.', 'Mrs.', 'Ms.'];
 const COURSE_OPTIONS = ['C.Th', 'D.Th', 'B.Th', 'M.Div', 'Free Bible Training'];
-const BATCH_OPTIONS = Array.from({ length: 20 }, (_, i) => `Batch ${i + 1}`);
+const BLOCKED_BATCH_NUMBERS = new Set([1, 2, 3, 4, 5, 6, 7]);
+const ALL_BATCH_ITEMS = Array.from({ length: 20 }, (_, i) => {
+  const num = i + 1;
+  const label = `Batch ${num}`;
+  return {
+    value: label,
+    label,
+    isBlocked: BLOCKED_BATCH_NUMBERS.has(num),
+  };
+});
 const INTEREST_OPTIONS = ['Singing', 'Preaching', 'Testimony Sharing'];
+
+const isBatchBlocked = (batchValue) => {
+  const normalized = String(batchValue || '').trim();
+  const match = normalized.match(/^batch\s*(\d+)$/i);
+  if (!match) return false;
+  return BLOCKED_BATCH_NUMBERS.has(Number(match[1]));
+};
 
 const EMPTY_RESET_STATE = {
   id: null,
@@ -94,6 +110,8 @@ export default function StudentFormScreen({
     }
     if (!String(data.batch || '').trim()) {
       nextErrors.batch = 'Please select a Batch.';
+    } else if (isBatchBlocked(data.batch)) {
+      nextErrors.batch = `${data.batch} is closed/blocked. Please select Batch 8 or later.`;
     }
     if (!String(data.district || '').trim()) {
       nextErrors.district = 'District is required.';
@@ -185,7 +203,7 @@ export default function StudentFormScreen({
     setAdmissionDrafts((prev) => ({
       ...prev,
       [row.id]: {
-        batch: prev[row.id]?.batch ?? row.batch ?? '',
+        batch: prev[row.id]?.batch ?? (isBatchBlocked(row.batch) ? '' : row.batch ?? ''),
         course: prev[row.id]?.course ?? row.course ?? '',
         [field]: value,
       },
@@ -375,10 +393,10 @@ export default function StudentFormScreen({
               onChange={handleChange}
               className={`sfs-input ${errors.batch ? 'sfs-input-error' : ''}`}
             >
-              <option value="">Select Batch...</option>
-              {BATCH_OPTIONS.map((b) => (
-                <option key={b} value={b}>
-                  {b}
+              <option value="">Select Batch (Batch 8 – Batch 20)...</option>
+              {ALL_BATCH_ITEMS.map((b) => (
+                <option key={b.value} value={b.value} disabled={b.isBlocked}>
+                  {b.isBlocked ? `${b.label} (Closed)` : b.label}
                 </option>
               ))}
             </select>
@@ -567,9 +585,9 @@ export default function StudentFormScreen({
                 className="sfs-input sfs-filter-select"
               >
                 <option value="ALL">All Batches</option>
-                {BATCH_OPTIONS.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
+                {ALL_BATCH_ITEMS.map((b) => (
+                  <option key={b.value} value={b.value}>
+                    {b.label}
                   </option>
                 ))}
               </select>
@@ -646,7 +664,8 @@ export default function StudentFormScreen({
                   const aadharLink = resolveMediaUrl(row.aadhar_card_url);
                   const eduLink = resolveMediaUrl(row.education_doc_url);
 
-                  const draftBatch = admissionDrafts[row.id]?.batch ?? row.batch ?? '';
+                  const defaultDraftBatch = isBatchBlocked(row.batch) ? '' : row.batch ?? '';
+                  const draftBatch = admissionDrafts[row.id]?.batch ?? defaultDraftBatch;
                   const draftCourse = admissionDrafts[row.id]?.course ?? row.course ?? '';
                   const admitted = Boolean(row.is_batch_admitted);
 
@@ -720,10 +739,10 @@ export default function StudentFormScreen({
                                 className="sfs-input sfs-filter-select"
                                 aria-label={`Select batch for ${fullName}`}
                               >
-                                <option value="">Batch...</option>
-                                {BATCH_OPTIONS.map((b) => (
-                                  <option key={b} value={b}>
-                                    {b}
+                                <option value="">Batch (8–20)...</option>
+                                {ALL_BATCH_ITEMS.map((b) => (
+                                  <option key={b.value} value={b.value} disabled={b.isBlocked}>
+                                    {b.isBlocked ? `${b.label} (Closed)` : b.label}
                                   </option>
                                 ))}
                               </select>

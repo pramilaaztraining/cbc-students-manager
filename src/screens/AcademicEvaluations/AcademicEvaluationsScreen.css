@@ -5,14 +5,44 @@
   font-family: inherit;
 }
 
+/* Header bar with role access pill */
+.section-intro-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
 .section-intro h2 {
-  margin-bottom: 5px;
+  margin: 0 0 5px 0;
   color: #1e293b;
 }
 
 .subtitle {
   color: #64748b;
-  margin-bottom: 20px;
+  margin: 0;
+}
+
+.role-access-badge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+
+.role-access-badge.editable {
+  background: #dbeafe;
+  color: #1e3a8a;
+  border: 1px solid #bfdbfe;
+}
+
+.role-access-badge.readonly {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #bbf7d0;
 }
 
 .form-card {
@@ -65,7 +95,8 @@
   font-size: 1rem;
 }
 
-.telugu-text, .telugu-label {
+.telugu-text,
+.telugu-label {
   font-size: 0.85em;
   color: #64748b;
   font-weight: normal;
@@ -201,6 +232,10 @@
   accent-color: #2563eb;
 }
 
+.checkbox-label input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+}
+
 /* Permissions input row */
 .permissions-row {
   display: flex;
@@ -229,6 +264,12 @@
   border-color: #2563eb;
 }
 
+.permissions-input:disabled {
+  background: #f1f5f9;
+  color: #475569;
+  cursor: not-allowed;
+}
+
 .card-divider {
   border: none;
   border-top: 1px dashed #cbd5e1;
@@ -245,7 +286,7 @@
 .upload-label {
   font-size: 0.85rem;
   font-weight: 600;
-  color: #16a34a; /* Green label matching screenshot */
+  color: #16a34a;
 }
 
 .file-input-wrapper {
@@ -322,7 +363,8 @@ table {
   background: #fff;
 }
 
-th, td {
+th,
+td {
   padding: 12px 15px;
   border-bottom: 1px solid #e2e8f0;
 }
@@ -348,7 +390,6 @@ tr:hover {
   padding: 20px;
 }
 
-/* Additional Styles for Academic Evaluations Screen */
 .locked-card {
   padding: 30px;
   background: #f8fafc;
@@ -363,117 +404,6 @@ tr:hover {
   gap: 20px;
 }
 
-.lecturer-card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 16px;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.02);
-}
-
-.lecturer-title {
-  margin: 0 0 14px 0;
-  font-size: 1rem;
-  color: #1e293b;
-  border-bottom: 2px solid #f1f5f9;
-  padding-bottom: 8px;
-}
-
-.subjects-subgrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 16px;
-}
-
-.subject-item-card {
-  background: #f8fafc;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.subject-item-title {
-  font-weight: 600;
-  color: #1e293b;
-  font-size: 0.95rem;
-  border-bottom: 1px solid #e2e8f0;
-  padding-bottom: 6px;
-}
-
-.subject-controls-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.subject-checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  font-size: 0.8rem;
-}
-
-.permissions-wrapper {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.8rem;
-}
-
-.permissions-num-input {
-  width: 45px;
-  text-align: center;
-  padding: 3px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  font-weight: bold;
-}
-
-.upload-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px dashed #e2e8f0;
-}
-
-.upload-file-label {
-  background: #2563eb;
-  color: #fff;
-  padding: 5px 10px;
-  border-radius: 4px;
-  font-size: 0.78rem;
-  cursor: pointer;
-  font-weight: 500;
-}
-
-.video-selected-badge {
-  font-size: 0.75rem;
-  color: #16a34a;
-  font-weight: 600;
-  background: #dcfce7;
-  padding: 3px 6px;
-  border-radius: 4px;
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.video-none-text {
-  font-size: 0.75rem;
-  color: #94a3b8;
-  font-style: italic;
-}
-
 .submit-eval-btn {
   margin-top: 10px;
   background-color: #2563eb;
@@ -483,6 +413,15 @@ tr:hover {
   border-radius: 6px;
   font-weight: bold;
   cursor: pointer;
+}
+
+.submit-eval-btn:hover:not(:disabled) {
+  background-color: #1d4ed8;
+}
+
+.submit-eval-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .summary-header-wrapper {

@@ -1,20 +1,54 @@
+const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const { pool, STUDENTS_UPLOAD_DIR } = require('./db');
 const { authorizeRoles } = require('./auth');
 
-// ==================== MULTER FILE STORAGE ====================
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, STUDENTS_UPLOAD_DIR),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const base = path
-      .basename(file.originalname, ext)
-      .replace(/[^a-zA-Z0-9_-]/g, '_')
-      .slice(0, 40);
-    cb(null, `${Date.now()}-${base}${ext}`);
-  },
-});
+// Closed/graduated batches that cannot be selected for new student registrations
+const BLOCKED_BATCHES = new Set([
+  'Batch 1',
+  'Batch 2',
+  'Batch 3',
+  'Batch 4',
+  'Batch 5',
+  'Batch 6',
+  'Batch 7',
+]);
+
+const isBlockedBatch = (batchValue) => {
+  const normalized = String(batchValue || '').trim();
+  if (!normalized) return false;
+  if (BLOCKED_BATCHES.has(normalized)) return true;
+  const match = normalized.match(/^batch\s*(\d+)$/i);
+  if (match) {
+    const num = Number(match[1]);
+    return num >= 1 && num <= 7;
+  }
+  return false;
+};
+
+// Detect Vercel / read-only serverless environment
+const isServerlessReadOnly = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+
+// Use memoryStorage on Vercel (read-only /var/task) and diskStorage locally
+const storage = isServerlessReadOnly
+  ? multer.memoryStorage()
+  : multer.diskStorage({
+      destination: (_req, _file, cb) => {
+        fs.mkdirSync(STUDENTS_UPLOAD_DIR, { recursive: true });
+        cb(null, STUDENTS_UPLOAD_DIR);
+      },
+      filename: (_req, file, cb) => {
+        const ext = path.extname(file.originalname).toLowerCase();
+        const base = path
+          .basename(file.originalname, ext)
+          .replace(/[^a-zA-Z0-9_-]/g, '_')
+          .slice(0, 40);
+        cb(null, `${Date.now()}-${base}${ext}`);
+      },
+    });
 
 const allowedMimeTypes = new Set([
   'image/jpeg',
@@ -50,6 +84,19 @@ const runMulter = (req, res) =>
     });
   });
 
+// Convert uploaded file to a data URL when in memoryStorage, or /uploads/students/<filename> on disk
+const resolveUploadedFileUrl = (fileObj) => {
+  if (!fileObj) return null;
+  if (fileObj.buffer) {
+    const mime = fileObj.mimetype || 'application/octet-stream';
+    return `data:${mime};base64,${fileObj.buffer.toString('base64')}`;
+  }
+  if (fileObj.filename) {
+    return `/uploads/students/${fileObj.filename}`;
+  }
+  return null;
+};
+
 const formatInterestForDb = (interest) => {
   if (!interest) return JSON.stringify([]);
   if (Array.isArray(interest)) return JSON.stringify(interest);
@@ -82,6 +129,9 @@ const validateStudentMandatoryFields = (data, files, existingRecord = null) => {
   if (normalizedPhone.length < 7) return 'A valid Phone Number (minimum 7 digits) is mandatory.';
   if (!course) return 'Course is mandatory.';
   if (!batch) return 'Batch is mandatory.';
+  if (isBlockedBatch(batch)) {
+    return `${batch} is closed/blocked. Please select Batch 8 or later.`;
+  }
   if (!district) return 'District is mandatory.';
 
   const hasPhoto = Boolean(
@@ -168,7 +218,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return { data: jsonData, files: {} };
   };
 
-  // 1. Fetch current logged-in student or anonymous user's own profile (for grid, admission status & editing)
+  // 1. Fetch current logged-in student or anonymous user's own profile
   if (url.pathname === '/api/students/me' && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -229,6 +279,12 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     if (shouldAdmit && (!batch || !String(batch).trim())) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Please select a Batch before admitting the student.' }));
+      return true;
+    }
+
+    if (shouldAdmit && isBlockedBatch(batch)) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: `${batch} is closed/blocked. Please select Batch 8 or later.` }));
       return true;
     }
 
@@ -489,15 +545,12 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       education_doc_url,
     } = data;
 
-    const finalPhoto = files.photo?.[0]
-      ? `/uploads/students/${files.photo[0].filename}`
-      : photo_url || photoUrl || null;
-    const finalAadharUrl = files.aadhar_card?.[0]
-      ? `/uploads/students/${files.aadhar_card[0].filename}`
-      : aadhar_card_url || null;
-    const finalEducationDocUrl = files.education_document?.[0]
-      ? `/uploads/students/${files.education_document[0].filename}`
-      : education_doc_url || null;
+    const finalPhoto =
+      resolveUploadedFileUrl(files.photo?.[0]) || photo_url || photoUrl || null;
+    const finalAadharUrl =
+      resolveUploadedFileUrl(files.aadhar_card?.[0]) || aadhar_card_url || null;
+    const finalEducationDocUrl =
+      resolveUploadedFileUrl(files.education_document?.[0]) || education_doc_url || null;
 
     const interestJson = formatInterestForDb(interest);
 
@@ -653,20 +706,25 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       education_doc_url,
     } = data;
 
-    const finalPhoto = files.photo?.[0]
-      ? `/uploads/students/${files.photo[0].filename}`
+    const uploadedPhoto = resolveUploadedFileUrl(files.photo?.[0]);
+    const finalPhoto = uploadedPhoto
+      ? uploadedPhoto
       : photo_url !== undefined
         ? photo_url
         : photoUrl !== undefined
           ? photoUrl
           : existing.photo_url;
-    const finalAadharUrl = files.aadhar_card?.[0]
-      ? `/uploads/students/${files.aadhar_card[0].filename}`
+
+    const uploadedAadhar = resolveUploadedFileUrl(files.aadhar_card?.[0]);
+    const finalAadharUrl = uploadedAadhar
+      ? uploadedAadhar
       : aadhar_card_url !== undefined
         ? aadhar_card_url
         : existing.aadhar_card_url;
-    const finalEducationDocUrl = files.education_document?.[0]
-      ? `/uploads/students/${files.education_document[0].filename}`
+
+    const uploadedEdu = resolveUploadedFileUrl(files.education_document?.[0]);
+    const finalEducationDocUrl = uploadedEdu
+      ? uploadedEdu
       : education_doc_url !== undefined
         ? education_doc_url
         : existing.education_doc_url;
