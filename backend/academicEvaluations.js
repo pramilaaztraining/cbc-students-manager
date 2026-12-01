@@ -2,19 +2,20 @@ const { pool } = require('./db');
 const { authorizeRoles } = require('./auth');
 
 /**
- * Verifies whether the authenticated user can read a student's academic evaluations
- * or Morning Devotion record:
- *  - 'admin' and 'faculty' can view any student record.
- *  - 'student' can only view their own student record (matched by userId or email).
+ * Verifies whether the authenticated user can read or update a student's
+ * academic evaluations and Morning Devotion record:
+ *  - 'admin' and 'faculty' can read and update any student record.
+ *  - 'student' can read and update ONLY their own batch-admitted student record
+ *    (matched by created_by_user_id or email).
  */
-const canReadStudentAcademics = async (authorizedUser, studentId) => {
+const canAccessStudentAcademics = async (authorizedUser, studentId) => {
   if (['admin', 'faculty'].includes(authorizedUser.role)) {
     return true;
   }
 
   if (authorizedUser.role === 'student') {
     const res = await pool.query(
-      `SELECT id, created_by_user_id, email
+      `SELECT id, created_by_user_id, email, is_batch_admitted
        FROM public.students
        WHERE id = $1
        LIMIT 1;`,
@@ -31,7 +32,7 @@ const canReadStudentAcademics = async (authorizedUser, studentId) => {
       String(stu.email || '').trim().toLowerCase() ===
         String(authorizedUser.email).trim().toLowerCase();
 
-    return Boolean(isOwnerById || isOwnerByEmail);
+    return Boolean((isOwnerById || isOwnerByEmail) && stu.is_batch_admitted);
   }
 
   return false;
@@ -95,7 +96,7 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     if (!authorized) return true;
 
     const studentId = Number(evalMatch[1]);
-    const allowed = await canReadStudentAcademics(authorized, studentId);
+    const allowed = await canAccessStudentAcademics(authorized, studentId);
     if (!allowed) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Access denied for this student evaluation record' }));
@@ -130,12 +131,23 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 4. Save/update evaluations for a specific student ID (Admin & Faculty only)
+  // 4. Save/update evaluations for a specific student ID (Admin, Faculty, or Student Owner)
   if (evalMatch && req.method === 'PUT') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty');
+    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
     if (!authorized) return true;
 
     const studentId = Number(evalMatch[1]);
+    const allowed = await canAccessStudentAcademics(authorized, studentId);
+    if (!allowed) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error: 'Only Admin, Faculty, or the batch-admitted student owner can update evaluations.',
+        })
+      );
+      return true;
+    }
+
     const body = await parseBody(req);
     const evaluationsArray = Array.isArray(body.evaluations) ? body.evaluations : [];
 
@@ -165,7 +177,7 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     if (!authorized) return true;
 
     const studentId = Number(devMatch[1]);
-    const allowed = await canReadStudentAcademics(authorized, studentId);
+    const allowed = await canAccessStudentAcademics(authorized, studentId);
     if (!allowed) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Access denied for this student devotion record' }));
@@ -195,12 +207,23 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 6. Save/update Morning Devotion record for a specific student ID (Admin & Faculty only)
+  // 6. Save/update Morning Devotion record for a specific student ID (Admin, Faculty, or Student Owner)
   if (devMatch && req.method === 'PUT') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty');
+    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
     if (!authorized) return true;
 
     const studentId = Number(devMatch[1]);
+    const allowed = await canAccessStudentAcademics(authorized, studentId);
+    if (!allowed) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error: 'Only Admin, Faculty, or the batch-admitted student owner can update devotions.',
+        })
+      );
+      return true;
+    }
+
     const body = await parseBody(req);
 
     const preaching = Boolean(body.preaching);

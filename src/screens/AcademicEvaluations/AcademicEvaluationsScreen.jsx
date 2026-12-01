@@ -14,6 +14,14 @@ const DEFAULT_DEVOTION_STATE = {
   attendance_score: 0,
 };
 
+/**
+ * Section 2: Academic Evaluations Screen
+ * Fetches professors from `public.professors` and subject mappings from
+ * `public.professor_subjects` + `public.subjects` in PostgreSQL, displays them
+ * per student, and lets Admin, Faculty, and Batch-Admitted Students edit and
+ * submit notes, exam written status, class attendance, permissions (0-20),
+ * videos, and morning devotions.
+ */
 export default function AcademicEvaluationsScreen({
   formData,
   rows = [],
@@ -25,7 +33,10 @@ export default function AcademicEvaluationsScreen({
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
   ).toLowerCase();
 
-  const canEditEvaluations = ['admin', 'faculty'].includes(userRole);
+  const isStaff = ['admin', 'faculty'].includes(userRole);
+  // Admin, Faculty, and Batch-Admitted Students can edit and submit evaluations
+  const canEditEvaluations = ['admin', 'faculty', 'student'].includes(userRole);
+
   const formCardRef = useRef(null);
 
   const fetchWithAuth = useCallback(
@@ -213,10 +224,10 @@ export default function AcademicEvaluationsScreen({
       handleStudentSelect(formData.id);
       return;
     }
-    if (!canEditEvaluations && rows.length > 0 && !selectedStudentId) {
+    if (!isStaff && rows.length > 0 && !selectedStudentId) {
       handleStudentSelect(rows[0].id);
     }
-  }, [formData?.id, canEditEvaluations, rows, selectedStudentId, handleStudentSelect]);
+  }, [formData?.id, isStaff, rows, selectedStudentId, handleStudentSelect]);
 
   // Re-hydrate subject entries when professorSubjects finishes loading after student selection
   useEffect(() => {
@@ -298,7 +309,7 @@ export default function AcademicEvaluationsScreen({
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!canEditEvaluations) {
-      alert('Only Admin and Faculty users can submit or modify academic evaluations.');
+      alert('Only Admin, Faculty, or Batch-Admitted Students can submit academic evaluations.');
       return;
     }
     if (!selectedStudentId) return;
@@ -320,7 +331,7 @@ export default function AcademicEvaluationsScreen({
       });
 
       if (res.ok && devRes.ok) {
-        alert('Academic evaluations & Morning Devotion submitted successfully!');
+        alert(`Academic evaluations and Morning Devotion saved for Student #${selectedStudentId}.`);
 
         const refreshedRes = await fetchWithAuth(`/api/evaluations/${selectedStudentId}`);
         if (refreshedRes.ok) {
@@ -509,9 +520,9 @@ export default function AcademicEvaluationsScreen({
         <div className="section-intro">
           <h2>Section 2: Academic Evaluations</h2>
           <p className="subtitle">
-            {canEditEvaluations
+            {isStaff
               ? 'View professor and subject details per student, submit notes & exam written status, track permissions (0-20) and videos, and record morning devotions.'
-              : 'View your professors, subjects, exam/notes status, permissions, and morning devotion records.'}
+              : 'Update and submit your exam written status, notes submitted, class attendance, permissions (0-20), video submissions, and morning devotion records.'}
           </p>
         </div>
         <span
@@ -519,15 +530,17 @@ export default function AcademicEvaluationsScreen({
             canEditEvaluations ? 'editable' : 'readonly'
           }`}
         >
-          {canEditEvaluations
+          {isStaff
             ? `Access: ${userRole.toUpperCase()} (Submission Enabled)`
-            : 'Admitted Student — Read-Only View'}
+            : canEditEvaluations
+            ? 'Admitted Student — Submission Enabled'
+            : 'Guest — Read-Only View'}
         </span>
       </div>
 
       {/* Per-Student Evaluation & Devotion Form */}
       <form ref={formCardRef} onSubmit={handleSubmit} className="form-card">
-        {canEditEvaluations && (
+        {isStaff && (
           <div className="input-group">
             <StudentSelectDropdown
               rows={rows}
@@ -541,7 +554,7 @@ export default function AcademicEvaluationsScreen({
           <div className="locked-card">
             <h4>Academic Evaluations Locked</h4>
             <p>
-              {canEditEvaluations
+              {isStaff
                 ? 'Please select a student above (or click Evaluate in the summary table below) to view professor and subject details.'
                 : 'Your student profile is being loaded. Complete your profile in Section 1 if not yet created.'}
             </p>
@@ -597,7 +610,7 @@ export default function AcademicEvaluationsScreen({
               </div>
             )}
 
-            {/* Always render every professor from public.professors */}
+            {/* Render every professor from public.professors */}
             {professorsList.map((prof) => {
               const profSubjects = getSubjectsForProf(prof.professor_id);
               return (
@@ -633,13 +646,13 @@ export default function AcademicEvaluationsScreen({
       <div className="summary-section">
         <div className="summary-header-wrapper">
           <h3 style={{ margin: 0, color: '#1e293b', fontSize: '1.25rem' }}>
-            {canEditEvaluations
+            {isStaff
               ? 'Student-Wise Professor, Subject & Devotion Summary'
               : 'Your Professor, Subject & Devotion Summary'}
           </h3>
 
           <div className="summary-controls-group">
-            {canEditEvaluations && (
+            {isStaff && (
               <input
                 type="text"
                 placeholder="Search by name, district, ID..."
