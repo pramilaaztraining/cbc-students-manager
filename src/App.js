@@ -6,26 +6,22 @@
  *  0. PUBLIC PAGES vs. CBC MANAGER LOGIN:
  *     - All public pages (Home, About/Leadership, Courses, Batches, Contact, Donate)
  *       are accessible immediately WITHOUT logging in.
- *     - Clicking "CBC MANAGER" (at the end of the navigation bar) or any
- *       protected management screen prompts for login every time on fresh load
- *       or browser refresh (strictly in-memory session; no persistent auto-login).
+ *     - Clicking "CBC MANAGER" or any protected management screen prompts for login
+ *       on fresh load or browser refresh (strictly in-memory session).
  *
  *  1. ANONYMOUS (Guest User) & REGISTERED STUDENT (`student`):
  *     - Routed directly to StudentFormScreen (`creation`) after login/registration
  *       or starting a guest session.
  *     - Full student creation validation is enforced (Title, First Name, Valid Phone
  *       Number >= 7 digits, Course, Batch, District, Passport Photo, Supporting Doc).
- *     - When a student profile is created (or already exists in PostgreSQL), it is
- *       immediately displayed in a personal grid underneath the creation form with
- *       an "Edit" action so the user can update (`PUT /api/students/:id`) their
- *       record anytime.
- *     - Cannot view other students' records in the directory (`rows` contains ONLY
- *       their own profile), cannot delete (`DELETE`), and `anonymous` users cannot
- *       see or access Academics, Exam Portal, or Stay Calendar.
+ *     - Batch-admitted students (`is_batch_admitted === true` and `batch !== 'ALL'`)
+ *       can view their own Academic Evaluations (professors, subjects, exam/notes,
+ *       permissions, morning devotions) in read-only mode and access Stay Calendar.
  *
  *  2. FACULTY (`faculty`) & ADMIN (`admin`):
  *     - Full searchable/filterable Registered Student Directory below the form.
- *     - Faculty can create/edit any student record; Admin can also delete records.
+ *     - Faculty & Admin can submit/update Academic Evaluations and Devotions;
+ *       Admin can also admit students into batches and delete records.
  * ============================================================================
  */
 import React, { useState, useEffect, useCallback } from 'react';
@@ -55,7 +51,7 @@ import AdmissionsPopup from './components/AdmissionsPopup';
 import { AuthProvider } from './context/AuthContext';
 import { apiFetch } from './utils/api';
 
-// Screens accessible without being signed into a CBC Manager session
+// Screens accessible without signing into a CBC Manager session
 const PUBLIC_SCREENS = [
   'home',
   'courses',
@@ -118,7 +114,7 @@ function App() {
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
   ).toLowerCase();
 
-  // A student is batch-admitted only after Admin marks is_batch_admitted true and sets a non-'ALL' batch
+  // A student is batch-admitted only after Admin sets is_batch_admitted = true and assigns a batch
   const isBatchAdmitted = Boolean(
     ownStudentRecord?.is_batch_admitted &&
       ownStudentRecord?.batch &&
@@ -150,7 +146,7 @@ function App() {
     [currentUser, userRole, isBatchAdmitted]
   );
 
-  // Wrapper around apiFetch that automatically attaches the JWT Bearer token when present
+  // Wrapper around apiFetch that attaches the active JWT Bearer token to every API call
   const authorizedApiFetch = useCallback(
     (url, options = {}) => {
       const headers = {
@@ -162,11 +158,10 @@ function App() {
     [token]
   );
 
-  // Populate formData and switch to edit mode using a student row from the backend
+  // Populate formData and switch to edit mode using a student row from PostgreSQL
   const loadExistingProfileForEdit = useCallback((existingStudent) => {
     if (!existingStudent) return;
 
-    // Normalize interest field whether returned as an array, JSON string, or comma-separated string
     let parsedInterest = [];
     if (Array.isArray(existingStudent.interest)) {
       parsedInterest = existingStudent.interest;
@@ -284,7 +279,7 @@ function App() {
     [currentUser, userRole, authorizedApiFetch]
   );
 
-  // Auto-lookup an existing profile once a 10-digit phone number is entered for a new student/guest
+  // Auto-lookup an existing profile once a 10-digit phone number is entered
   useEffect(() => {
     if (!currentUser || ['admin', 'faculty'].includes(userRole)) return;
     const digits = String(formData.phone || '').replace(/\D/g, '');
@@ -431,7 +426,6 @@ function App() {
       return;
     }
 
-    // Read passport photo as a data URL for immediate preview before upload
     const reader = new FileReader();
     reader.onloadend = () => {
       setFormData((prev) => ({
@@ -485,7 +479,6 @@ function App() {
     }
 
     try {
-      // Check for duplicate student profile before creating a new record
       if (!isUpdate) {
         const checkParams = new URLSearchParams({
           title_prefix: targetData.title_prefix || '',
@@ -872,6 +865,7 @@ function App() {
                   rows={rows}
                   handleEdit={(row) => handleEdit(row, 'academics')}
                   currentUser={currentUser}
+                  authorizedApiFetch={authorizedApiFetch}
                 />
               ) : (
                 renderAccessDenied('Admin, Faculty, or Batch-Admitted Students')
@@ -879,7 +873,10 @@ function App() {
 
             {activeScreen === 'examinationScore' &&
               (canAccessScreen('examinationScore') ? (
-                <ExaminationScoreScreen currentUser={currentUser} />
+                <ExaminationScoreScreen
+                  currentUser={currentUser}
+                  authorizedApiFetch={authorizedApiFetch}
+                />
               ) : (
                 renderAccessDenied('Admin, Faculty, or Registered Students')
               ))}

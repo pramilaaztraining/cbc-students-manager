@@ -1040,3 +1040,11 @@ WHERE COALESCE(is_batch_admitted, FALSE) = FALSE
 RETURNING id, first_name, last_name, email, course, batch, is_batch_admitted, admitted_at;
 
 -----==========================================================
+
+INSERT INTO public.professor_subjects (professor_id, subject_id)
+VALUES
+  (1, 16), (1, 17), (1, 18), (1, 19),
+  (2, 20), (2, 21), (2, 22),
+  (3, 23), (3, 24), (3, 25)
+ON CONFLICT DO NOTHING;
+

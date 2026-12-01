@@ -41,7 +41,7 @@ const pool = process.env.DATABASE_URL
       database: process.env.PGDATABASE || 'cbc_db',
     });
 
-// Initialize all required tables and schema migrations idempotently
+// Initialize all required tables, seed professor-subject mappings, and run migrations idempotently
 const initDatabase = async () => {
   // 1. Application users table (Admin, Faculty, Student, and Anonymous/Guest accounts)
   await pool.query(`
@@ -94,7 +94,71 @@ const initDatabase = async () => {
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS admitted_at TIMESTAMP;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER;`);
 
-  // 3. Post-graduation campus accommodation & stay schedule table
+  // 3. Professors, Subjects, and Professor-Subjects join table
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.professors (
+      professor_id SERIAL PRIMARY KEY,
+      lecturer_key VARCHAR(50) UNIQUE NOT NULL,
+      lecturer_name VARCHAR(100) NOT NULL
+    );
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.subjects (
+      subject_id SERIAL PRIMARY KEY,
+      subject_key VARCHAR(50) UNIQUE NOT NULL,
+      subject_label VARCHAR(150) NOT NULL
+    );
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.professor_subjects (
+      id SERIAL PRIMARY KEY,
+      professor_id INTEGER NOT NULL REFERENCES public.professors(professor_id) ON DELETE CASCADE,
+      subject_id INTEGER NOT NULL REFERENCES public.subjects(subject_id) ON DELETE CASCADE,
+      UNIQUE (professor_id, subject_id)
+    );
+  `);
+
+  // Seed default professor-to-subject mappings only when professor_subjects is currently empty
+  const mappingCountRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM public.professor_subjects;`);
+  if (mappingCountRes.rows[0].cnt === 0) {
+    await pool.query(`
+      INSERT INTO public.professor_subjects (professor_id, subject_id)
+      SELECT p.professor_id, s.subject_id
+      FROM (
+        VALUES
+          ('stephen', 'pentateuch'),
+          ('stephen', 'synoptic'),
+          ('stephen', 'historical_books'),
+          ('stephen', 'loc'),
+          ('rajshekar', 'acts_letters'),
+          ('rajshekar', 'poetic'),
+          ('rajshekar', 'general_epistles'),
+          ('sampath', 'evangelism'),
+          ('sampath', 'homiletics'),
+          ('sampath', 'major_prophets')
+      ) AS v(lecturer_key, subject_key)
+      JOIN public.professors p ON LOWER(TRIM(p.lecturer_key)) = v.lecturer_key
+      JOIN public.subjects s ON LOWER(TRIM(s.subject_key)) = v.subject_key
+      ON CONFLICT (professor_id, subject_id) DO NOTHING;
+    `);
+  }
+
+  // 4. Student Morning Devotion practical tracking table
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.student_devotions (
+      id SERIAL PRIMARY KEY,
+      student_id INTEGER UNIQUE NOT NULL REFERENCES public.students(id) ON DELETE CASCADE,
+      preaching BOOLEAN DEFAULT FALSE,
+      hosting BOOLEAN DEFAULT FALSE,
+      singing BOOLEAN DEFAULT FALSE,
+      attendance_score INTEGER DEFAULT 0,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
+  // 5. Post-graduation campus accommodation & stay schedule table
   await pool.query(`
     CREATE TABLE IF NOT EXISTS student_stays (
       id SERIAL PRIMARY KEY,
@@ -111,7 +175,7 @@ const initDatabase = async () => {
     );
   `);
 
-  // 4. Examination scores & live exam submissions table
+  // 6. Examination scores & live exam submissions table
   await pool.query(`
     CREATE TABLE IF NOT EXISTS examination_scores (
       id SERIAL PRIMARY KEY,
@@ -126,7 +190,7 @@ const initDatabase = async () => {
     );
   `);
 
-  // 5. Flash announcements banner table
+  // 7. Flash announcements banner table
   await pool.query(`
     CREATE TABLE IF NOT EXISTS announcements (
       id SERIAL PRIMARY KEY,

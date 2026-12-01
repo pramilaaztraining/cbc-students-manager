@@ -3,10 +3,10 @@
  * CBC Student Manager & Exam Portal — Main Server Entry Point
  * ============================================================================
  * Delegates all API routes cleanly to modular scenario files in ./backend/:
- *  - ./backend/db.js                  -> PostgreSQL pool & schema initialization
+ *  - ./backend/db.js                  -> PostgreSQL pool, schema & professor-subject seed
  *  - ./backend/auth.js                -> Auth, OTP, Guest sessions, RBAC & Admin
  *  - ./backend/studentDetails.js      -> Student Creation, Validation & Self-Edit
- *  - ./backend/academicEvaluations.js -> Academic Evaluations CRUD
+ *  - ./backend/academicEvaluations.js -> Professors, Subjects, Evaluations & Devotions
  *  - ./backend/campusStay.js          -> Post-Graduation Stay & Calendar CRUD
  *  - ./backend/examination.js         -> Exam Schedules, Questions & Scores
  * ============================================================================
@@ -16,7 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
 
-const { initDatabase, UPLOADS_DIR } = require('./backend/db');
+const { pool, initDatabase, UPLOADS_DIR } = require('./backend/db');
 const { handleAuthRoutes } = require('./backend/auth');
 const { handleStudentRoutes } = require('./backend/studentDetails');
 const { handleAcademicEvaluationRoutes } = require('./backend/academicEvaluations');
@@ -25,7 +25,7 @@ const { handleExaminationRoutes } = require('./backend/examination');
 
 const PORT = process.env.PORT || 5000;
 
-// Ensure DB tables/columns are initialized once per server/serverless cold start
+// Ensure DB tables, columns, and professor-subject mappings are initialized once per start
 let dbInitPromise = null;
 const ensureDbInitialized = () => {
   if (!dbInitPromise) {
@@ -58,7 +58,7 @@ const parseBody = (req) =>
     req.on('error', reject);
   });
 
-// Serve uploaded files from /uploads/*
+// Serve uploaded files from /uploads/* during local development
 const serveStaticUpload = (req, res, pathname) => {
   if (!pathname.startsWith('/uploads/')) return false;
 
@@ -114,6 +114,20 @@ const requestHandler = async (req, res) => {
     if (url.pathname === '/api/health' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true, status: 'healthy' }));
+      return;
+    }
+
+    // Active flash announcements endpoint (public)
+    if (url.pathname === '/api/announcements' && req.method === 'GET') {
+      const annRes = await pool.query(`
+        SELECT id, message, is_active, created_at
+        FROM announcements
+        WHERE is_active = TRUE
+        ORDER BY created_at DESC
+        LIMIT 20;
+      `);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(annRes.rows));
       return;
     }
 
