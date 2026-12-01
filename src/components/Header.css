@@ -49,9 +49,41 @@
   transform: translateY(-1px);
 }
 
+.cbc-manager-tab-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 .cbc-manager-tab-btn.active {
   background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
   color: #ffffff;
   border-color: #1d4ed8;
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+}
+
+.cbc-admission-notice {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 7px 14px;
+  background-color: #fef3c7;
+  border: 1px solid #f59e0b;
+  border-radius: 6px;
+  color: #92400e;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .cbc-manager-header {
+    padding: 14px 12px;
+  }
+
+  .cbc-manager-title {
+    font-size: 20px;
+  }
+
+  .cbc-manager-tab-btn {
+    padding: 8px 13px;
+    font-size: 12px;
+  }
 }

@@ -2,17 +2,8 @@ import React from 'react';
 import './ProfessorSubjectCard.css';
 
 /**
- * Displays a single Professor's details from `public.professors` and all subjects
- * assigned to that professor in `public.professor_subjects` + `public.subjects`
- * for the selected student.
- *
- * @param {object}   prof           - Row from public.professors ({ professor_id, lecturer_key, lecturer_name })[cite: 28]
- * @param {Array}    subjects       - Joined rows from public.professor_subjects + public.subjects ({ subject_id, subject_key, subject_label })[cite: 29, 30]
- * @param {object}   evaluationsMap - Map keyed by subject_id holding the active student's evaluation record
- * @param {Function} onChange       - Callback (subjectId, fieldName, value) when a subject evaluation changes
- * @param {boolean}  isCollapsed    - Whether the professor's subject grid is collapsed
- * @param {Function} onToggle       - Callback (professorId) to toggle collapse state
- * @param {boolean}  readOnly       - True for student/anonymous roles; disables editing and uploads
+ * Displays a Professor from `public.professors` and their assigned subjects
+ * from `public.professor_subjects` + `public.subjects` with completion progress.
  */
 export default function ProfessorSubjectCard({
   prof,
@@ -23,7 +14,6 @@ export default function ProfessorSubjectCard({
   onToggle,
   readOnly = false,
 }) {
-  // Capture selected video file name and pass it to parent evaluation state
   const handleFileUpload = (subjectId, e) => {
     if (readOnly) return;
     const file = e.target.files?.[0];
@@ -33,9 +23,12 @@ export default function ProfessorSubjectCard({
     e.target.value = '';
   };
 
+  const completedExamsCount = subjects.filter(
+    (s) => Boolean(evaluationsMap[s.subject_id]?.exam)
+  ).length;
+
   return (
     <div className="prof-subject-card">
-      {/* Professor Header Bar (from public.professors)[cite: 28] */}
       <div
         className="prof-card-header"
         role="button"
@@ -51,13 +44,16 @@ export default function ProfessorSubjectCard({
       >
         <div className="prof-header-main">
           <div className="prof-title-wrapper">
-            <span className="prof-badge">Prof #{prof.professor_id}</span>
+            <span className="prof-badge">PROF #{prof.professor_id}</span>
             <h3>{prof.lecturer_name}</h3>
             {prof.lecturer_key && (
               <span className="prof-key-tag">Key: {prof.lecturer_key}</span>
             )}
             <span className="prof-subject-count">
               {subjects.length} {subjects.length === 1 ? 'Subject' : 'Subjects'}
+            </span>
+            <span className="prof-progress-pill">
+              Exams: {completedExamsCount}/{subjects.length}
             </span>
           </div>
         </div>
@@ -67,12 +63,11 @@ export default function ProfessorSubjectCard({
         </span>
       </div>
 
-      {/* Assigned Subjects Grid for the Selected Student (from public.subjects)[cite: 29] */}
       {!isCollapsed && (
         <div className="prof-card-body">
           {subjects.length === 0 ? (
             <p className="no-subjects-text">
-              No subjects mapped to {prof.lecturer_name} in professor_subjects.
+              No subjects mapped to {prof.lecturer_name}.
             </p>
           ) : (
             <div className="subjects-column-grid">
@@ -88,19 +83,24 @@ export default function ProfessorSubjectCard({
                   video_file_name: '',
                 };
 
+                const isComplete = Boolean(ev.exam && ev.notes && ev.classes);
+
                 return (
-                  <div key={sub.subject_id} className="subject-column-card">
-                    {/* Subject Label, ID & Key Metadata */}
+                  <div
+                    key={sub.subject_id}
+                    className={`subject-column-card ${isComplete ? 'completed' : ''}`}
+                  >
                     <div className="subject-card-top">
-                      <div className="subject-column-title">{sub.subject_label}</div>
+                      <div className="subject-title-row">
+                        <div className="subject-column-title">{sub.subject_label}</div>
+                        <span className="subject-id-chip">#{sub.subject_id}</span>
+                      </div>
                       <div className="subject-prof-caption">
-                        <span>{prof.lecturer_name}</span>
+                        {prof.lecturer_name}
                         {sub.subject_key ? ` • ${sub.subject_key}` : ''}
-                        {` • ID #${sub.subject_id}`}
                       </div>
                     </div>
 
-                    {/* Submission Checkboxes: Exam Written, Notes Submitted, Classes Attended */}
                     <div className="subject-controls-inline">
                       <label className={`control-label ${readOnly ? 'disabled' : ''}`}>
                         <input
@@ -138,7 +138,6 @@ export default function ProfessorSubjectCard({
                         <span>Classes</span>
                       </label>
 
-                      {/* Permissions Input (0 to 20) */}
                       <div className="permissions-wrapper">
                         <span>Perm (0-20):</span>
                         <input
@@ -155,7 +154,6 @@ export default function ProfessorSubjectCard({
                       </div>
                     </div>
 
-                    {/* Video Upload / Recorded File Status */}
                     <div className="video-upload-row">
                       {!readOnly ? (
                         <label className="upload-file-btn">
@@ -168,7 +166,7 @@ export default function ProfessorSubjectCard({
                           />
                         </label>
                       ) : (
-                        <span className="video-readonly-label">Video Submission:</span>
+                        <span className="video-readonly-label">Video:</span>
                       )}
 
                       {ev.video_file_name ? (

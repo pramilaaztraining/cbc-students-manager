@@ -378,7 +378,7 @@ export default function LeadershipScreen() {
             <div className="leader-title-area">
               <span className="leader-badge">FACULTY</span>
               <h3 className="leader-name">Dr. Fazil Sheikh</h3>
-              <p className="leader-short-bio">M.A; Ph.D, Banglore city</p>
+              <p className="leader-short-bio">M.A; Ph.D, Bangalore city</p>
             </div>
           </div>
 

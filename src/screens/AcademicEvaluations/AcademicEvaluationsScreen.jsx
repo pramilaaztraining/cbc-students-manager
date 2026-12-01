@@ -16,11 +16,9 @@ const DEFAULT_DEVOTION_STATE = {
 
 /**
  * Section 2: Academic Evaluations Screen
- * Fetches professors from `public.professors` and subject mappings from
- * `public.professor_subjects` + `public.subjects` in PostgreSQL, displays them
- * per student, and lets Admin, Faculty, and Batch-Admitted Students edit and
- * submit notes, exam written status, class attendance, permissions (0-20),
- * videos, and morning devotions.
+ * - Fetches professors (`public.professors`) and subject mappings (`public.professor_subjects` + `public.subjects`)
+ * - Automatically loads ALL students when logged in as `admin` or `faculty`
+ * - Provides multi-criteria filtering for both professor/subject cards and the student summary table
  */
 export default function AcademicEvaluationsScreen({
   formData,
@@ -34,7 +32,6 @@ export default function AcademicEvaluationsScreen({
   ).toLowerCase();
 
   const isStaff = ['admin', 'faculty'].includes(userRole);
-  // Admin, Faculty, and Batch-Admitted Students can edit and submit evaluations
   const canEditEvaluations = ['admin', 'faculty', 'student'].includes(userRole);
 
   const formCardRef = useRef(null);
@@ -49,27 +46,91 @@ export default function AcademicEvaluationsScreen({
     [authorizedApiFetch]
   );
 
+  // Full student roster (ensures Admin & Faculty always see all students from PostgreSQL)
+  const [staffStudentsList, setStaffStudentsList] = useState([]);
+  const [loadingStudents, setLoadingStudents] = useState(false);
+
+  // Professors and subjects catalog from PostgreSQL
   const [professorsList, setProfessorsList] = useState([]);
   const [professorSubjects, setProfessorSubjects] = useState([]);
   const [configError, setConfigError] = useState('');
   const [loadingConfig, setLoadingConfig] = useState(true);
 
+  // Active student selection & evaluation form state
   const [selectedStudentId, setSelectedStudentId] = useState(null);
   const [studentEvaluations, setStudentEvaluations] = useState({});
   const [morningDevotion, setMorningDevotion] = useState(DEFAULT_DEVOTION_STATE);
 
+  // Form-level professor & subject filters
+  const [selectedProfFilter, setSelectedProfFilter] = useState('ALL');
+  const [subjectStatusFilter, setSubjectStatusFilter] = useState('ALL');
+  const [subjectKeywordFilter, setSubjectKeywordFilter] = useState('');
+
+  // Summary table cached records & filters
   const [allStudentsEvalsMap, setAllStudentsEvalsMap] = useState({});
   const [allStudentsDevotionsMap, setAllStudentsDevotionsMap] = useState({});
   const [gridSearchTerm, setGridSearchTerm] = useState('');
+  const [gridBatchFilter, setGridBatchFilter] = useState('ALL');
+  const [gridCourseFilter, setGridCourseFilter] = useState('ALL');
+  const [gridEvalStatusFilter, setGridEvalStatusFilter] = useState('ALL');
 
   const [collapsedProfessors, setCollapsedProfessors] = useState({});
   const [saving, setSaving] = useState(false);
+
+  // Load ALL students directly from /api/students when user is Admin or Faculty
+  useEffect(() => {
+    let isMounted = true;
+
+    if (!isStaff) {
+      setStaffStudentsList([]);
+      return;
+    }
+
+    setLoadingStudents(true);
+    fetchWithAuth('/api/students')
+      .then(async (res) => {
+        if (!isMounted) return;
+        if (res.ok) {
+          const data = await parseJsonSafely(res);
+          if (Array.isArray(data)) {
+            setStaffStudentsList(data);
+          }
+        }
+      })
+      .catch((err) => {
+        console.error('Error loading full student list for staff:', err);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingStudents(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isStaff, fetchWithAuth]);
+
+  // Effective student list: all students for Admin/Faculty, or own student row for Student
+  const effectiveStudents = useMemo(() => {
+    if (isStaff) {
+      if (staffStudentsList.length > 0) return staffStudentsList;
+      return Array.isArray(rows) ? rows : [];
+    }
+    return Array.isArray(rows) ? rows : [];
+  }, [isStaff, staffStudentsList, rows]);
 
   const toggleProfessorCollapse = (profId) => {
     setCollapsedProfessors((prev) => ({
       ...prev,
       [profId]: !prev[profId],
     }));
+  };
+
+  const setAllProfessorsCollapsed = (collapsedState) => {
+    const next = {};
+    professorsList.forEach((p) => {
+      next[p.professor_id] = collapsedState;
+    });
+    setCollapsedProfessors(next);
   };
 
   // Load professors and professor-subject mappings from PostgreSQL
@@ -98,10 +159,11 @@ export default function AcademicEvaluationsScreen({
 
         if (!subRes.ok) {
           const errBody = await parseJsonSafely(subRes).catch(() => ({}));
-          setConfigError((prev) =>
-            prev ||
-            errBody.error ||
-            `Failed to load professor subjects (HTTP ${subRes.status})`
+          setConfigError(
+            (prev) =>
+              prev ||
+              errBody.error ||
+              `Failed to load professor subjects (HTTP ${subRes.status})`
           );
           setProfessorSubjects([]);
         } else {
@@ -224,10 +286,16 @@ export default function AcademicEvaluationsScreen({
       handleStudentSelect(formData.id);
       return;
     }
-    if (!isStaff && rows.length > 0 && !selectedStudentId) {
-      handleStudentSelect(rows[0].id);
+    if (!isStaff && effectiveStudents.length > 0 && !selectedStudentId) {
+      handleStudentSelect(effectiveStudents[0].id);
     }
-  }, [formData?.id, isStaff, rows, selectedStudentId, handleStudentSelect]);
+  }, [
+    formData?.id,
+    isStaff,
+    effectiveStudents,
+    selectedStudentId,
+    handleStudentSelect,
+  ]);
 
   // Re-hydrate subject entries when professorSubjects finishes loading after student selection
   useEffect(() => {
@@ -239,11 +307,11 @@ export default function AcademicEvaluationsScreen({
     }
   }, [selectedStudentId, professorSubjects, buildEvaluationsMap]);
 
-  // Fetch summary evaluations & devotions across visible students
+  // Fetch summary evaluations & devotions across all effective students
   useEffect(() => {
-    if (!rows || rows.length === 0) return;
+    if (!effectiveStudents || effectiveStudents.length === 0) return;
 
-    rows.forEach(async (row) => {
+    effectiveStudents.forEach(async (row) => {
       try {
         const res = await fetchWithAuth(`/api/evaluations/${row.id}`);
         if (res.ok) {
@@ -270,7 +338,7 @@ export default function AcademicEvaluationsScreen({
         console.error(`Error fetching summary records for student ID ${row.id}:`, err);
       }
     });
-  }, [rows, fetchWithAuth]);
+  }, [effectiveStudents, fetchWithAuth]);
 
   const handleFieldChange = (subjectId, fieldName, value) => {
     if (!canEditEvaluations) return;
@@ -331,7 +399,9 @@ export default function AcademicEvaluationsScreen({
       });
 
       if (res.ok && devRes.ok) {
-        alert(`Academic evaluations and Morning Devotion saved for Student #${selectedStudentId}.`);
+        alert(
+          `Academic evaluations and Morning Devotion saved for Student #${selectedStudentId}.`
+        );
 
         const refreshedRes = await fetchWithAuth(`/api/evaluations/${selectedStudentId}`);
         if (refreshedRes.ok) {
@@ -370,6 +440,139 @@ export default function AcademicEvaluationsScreen({
     }
   };
 
+  // Filtered professors & subjects inside the active evaluation form
+  const filteredProfessorSections = useMemo(() => {
+    const keyword = subjectKeywordFilter.trim().toLowerCase();
+
+    return professorsList
+      .filter(
+        (prof) =>
+          selectedProfFilter === 'ALL' ||
+          String(prof.professor_id) === String(selectedProfFilter)
+      )
+      .map((prof) => {
+        const allProfSubs = getSubjectsForProf(prof.professor_id);
+        const filteredSubs = allProfSubs.filter((sub) => {
+          const ev = studentEvaluations[sub.subject_id] || {};
+
+          if (keyword) {
+            const labelMatch = (sub.subject_label || '').toLowerCase().includes(keyword);
+            const keyMatch = (sub.subject_key || '').toLowerCase().includes(keyword);
+            if (!labelMatch && !keyMatch) return false;
+          }
+
+          if (subjectStatusFilter === 'EXAM_YES' && !ev.exam) return false;
+          if (subjectStatusFilter === 'EXAM_NO' && ev.exam) return false;
+          if (subjectStatusFilter === 'NOTES_YES' && !ev.notes) return false;
+          if (subjectStatusFilter === 'NOTES_NO' && ev.notes) return false;
+          if (subjectStatusFilter === 'VIDEO_YES' && !ev.video_file_name) return false;
+
+          return true;
+        });
+
+        return {
+          prof,
+          allSubjectsCount: allProfSubs.length,
+          subjects: filteredSubs,
+        };
+      })
+      .filter((section) => {
+        if (subjectKeywordFilter.trim() || subjectStatusFilter !== 'ALL') {
+          return section.subjects.length > 0;
+        }
+        return true;
+      });
+  }, [
+    professorsList,
+    selectedProfFilter,
+    subjectKeywordFilter,
+    subjectStatusFilter,
+    getSubjectsForProf,
+    studentEvaluations,
+  ]);
+
+  // Distinct batches and courses for summary table filter dropdowns
+  const availableBatches = useMemo(() => {
+    const set = new Set();
+    effectiveStudents.forEach((s) => {
+      if (s.batch && String(s.batch).trim()) set.add(String(s.batch).trim());
+    });
+    return Array.from(set).sort();
+  }, [effectiveStudents]);
+
+  const availableCourses = useMemo(() => {
+    const set = new Set();
+    effectiveStudents.forEach((s) => {
+      if (s.course && String(s.course).trim()) set.add(String(s.course).trim());
+    });
+    return Array.from(set).sort();
+  }, [effectiveStudents]);
+
+  // Filtered rows for the Student Summary Table
+  const searchedGridRows = useMemo(() => {
+    const query = gridSearchTerm.trim().toLowerCase();
+
+    return effectiveStudents.filter((row) => {
+      if (query) {
+        const fullName = `${row.title_prefix || ''} ${row.first_name || ''} ${
+          row.last_name || ''
+        }`.toLowerCase();
+        const district = (row.district || '').toLowerCase();
+        const phone = (row.phone || '').toLowerCase();
+        const matchesText =
+          fullName.includes(query) ||
+          district.includes(query) ||
+          phone.includes(query) ||
+          String(row.id).includes(query);
+        if (!matchesText) return false;
+      }
+
+      if (gridBatchFilter !== 'ALL' && String(row.batch || '').trim() !== gridBatchFilter) {
+        return false;
+      }
+
+      if (
+        gridCourseFilter !== 'ALL' &&
+        String(row.course || '').trim() !== gridCourseFilter
+      ) {
+        return false;
+      }
+
+      if (gridEvalStatusFilter !== 'ALL') {
+        const evalMap = allStudentsEvalsMap[row.id] || {};
+        const evalList = Object.values(evalMap);
+        const hasAnyExam = evalList.some((ev) => Boolean(ev.exam));
+        const hasAnyNotes = evalList.some((ev) => Boolean(ev.notes));
+        const dev = allStudentsDevotionsMap[row.id] || {};
+        const hasDevotion =
+          Boolean(dev.preaching || dev.hosting || dev.singing) ||
+          Number(dev.attendance_score || 0) > 0;
+
+        if (gridEvalStatusFilter === 'EXAM_COMPLETED' && !hasAnyExam) return false;
+        if (gridEvalStatusFilter === 'EXAM_PENDING' && hasAnyExam) return false;
+        if (gridEvalStatusFilter === 'NOTES_COMPLETED' && !hasAnyNotes) return false;
+        if (gridEvalStatusFilter === 'DEVOTION_RECORDED' && !hasDevotion) return false;
+      }
+
+      return true;
+    });
+  }, [
+    effectiveStudents,
+    gridSearchTerm,
+    gridBatchFilter,
+    gridCourseFilter,
+    gridEvalStatusFilter,
+    allStudentsEvalsMap,
+    allStudentsDevotionsMap,
+  ]);
+
+  const resetGridFilters = () => {
+    setGridSearchTerm('');
+    setGridBatchFilter('ALL');
+    setGridCourseFilter('ALL');
+    setGridEvalStatusFilter('ALL');
+  };
+
   const renderProfSummaryJSX = (studentId, prof) => {
     const studentEvals = allStudentsEvalsMap[studentId] || {};
     const subjects = getSubjectsForProf(prof.professor_id);
@@ -386,66 +589,37 @@ export default function AcademicEvaluationsScreen({
 
       return (
         <div key={sub.subject_id} className="sub-summary-item">
-          <strong>{sub.subject_label}</strong>
+          <div className="sub-summary-title">{sub.subject_label}</div>
           <div className="sub-summary-prof">Prof: {prof.lecturer_name}</div>
-          Exam:
-          <span
-            style={{
-              color: ex === 'Yes' ? '#16a34a' : '#dc2626',
-              fontWeight: 'bold',
-            }}
-          >
-            [{ex}]
-          </span>{' '}
-          Notes:
-          <span
-            style={{
-              color: n === 'Yes' ? '#16a34a' : '#dc2626',
-              fontWeight: 'bold',
-            }}
-          >
-            [{n}]
-          </span>{' '}
-          Classes:
-          <span
-            style={{
-              color: cl === 'Yes' ? '#16a34a' : '#dc2626',
-              fontWeight: 'bold',
-            }}
-          >
-            [{cl}]
-          </span>{' '}
-          Perm:{p}
-          <br />
-          <span
-            style={{ color: ev.video_file_name ? '#16a34a' : '#94a3b8' }}
+          <div className="sub-summary-pills">
+            <span className={`status-pill ${ev.exam ? 'yes' : 'no'}`}>
+              Exam: {ex}
+            </span>
+            <span className={`status-pill ${ev.notes ? 'yes' : 'no'}`}>
+              Notes: {n}
+            </span>
+            <span className={`status-pill ${ev.classes ? 'yes' : 'no'}`}>
+              Classes: {cl}
+            </span>
+            <span className="status-pill neutral">Perm: {p}</span>
+          </div>
+          <div
+            className={`sub-summary-video ${ev.video_file_name ? 'has-video' : ''}`}
             title={vid}
           >
             Video: {vid}
-          </span>
+          </div>
         </div>
       );
     });
   };
 
-  const searchedGridRows = useMemo(() => {
-    const query = gridSearchTerm.trim().toLowerCase();
-    return (rows || []).filter((row) => {
-      if (!query) return true;
-      const fullName = `${row.first_name || ''} ${row.last_name || ''}`.toLowerCase();
-      const district = (row.district || '').toLowerCase();
-      return (
-        fullName.includes(query) ||
-        district.includes(query) ||
-        String(row.id).includes(query)
-      );
-    });
-  }, [rows, gridSearchTerm]);
-
   const activeStudent = useMemo(() => {
     if (!selectedStudentId) return null;
-    return rows.find((r) => Number(r.id) === Number(selectedStudentId)) || null;
-  }, [rows, selectedStudentId]);
+    return (
+      effectiveStudents.find((r) => Number(r.id) === Number(selectedStudentId)) || null
+    );
+  }, [effectiveStudents, selectedStudentId]);
 
   const handleSelectStudentFromTable = (row) => {
     handleStudentSelect(row.id);
@@ -463,7 +637,7 @@ export default function AcademicEvaluationsScreen({
     const tableColumns = [
       'ID',
       'Student Name',
-      'District',
+      'Batch / Course',
       'Morning Devotion',
       ...professorsList.map((p) => p.lecturer_name),
     ];
@@ -477,7 +651,7 @@ export default function AcademicEvaluationsScreen({
       return [
         row.id,
         `${row.first_name || ''} ${row.last_name || ''}`,
-        row.district || 'N/A',
+        `${row.batch || 'N/A'}\n${row.course || 'N/A'}`,
         devString,
         ...professorsList.map((prof) => {
           const studentEvals = allStudentsEvalsMap[row.id] || {};
@@ -521,21 +695,28 @@ export default function AcademicEvaluationsScreen({
           <h2>Section 2: Academic Evaluations</h2>
           <p className="subtitle">
             {isStaff
-              ? 'View professor and subject details per student, submit notes & exam written status, track permissions (0-20) and videos, and record morning devotions.'
+              ? 'Manage evaluations across all students: filter by professor, subject status, batch, or course, and record exam, notes, attendance, permissions, videos, and morning devotions.'
               : 'Update and submit your exam written status, notes submitted, class attendance, permissions (0-20), video submissions, and morning devotion records.'}
           </p>
         </div>
-        <span
-          className={`role-access-badge ${
-            canEditEvaluations ? 'editable' : 'readonly'
-          }`}
-        >
-          {isStaff
-            ? `Access: ${userRole.toUpperCase()} (Submission Enabled)`
-            : canEditEvaluations
-            ? 'Admitted Student — Submission Enabled'
-            : 'Guest — Read-Only View'}
-        </span>
+        <div className="intro-badges-cluster">
+          {isStaff && (
+            <span className="staff-total-badge">
+              Total Students: {effectiveStudents.length}
+            </span>
+          )}
+          <span
+            className={`role-access-badge ${
+              canEditEvaluations ? 'editable' : 'readonly'
+            }`}
+          >
+            {isStaff
+              ? `Access: ${userRole.toUpperCase()} (All Students)`
+              : canEditEvaluations
+              ? 'Admitted Student — Submission Enabled'
+              : 'Guest — Read-Only View'}
+          </span>
+        </div>
       </div>
 
       {/* Per-Student Evaluation & Devotion Form */}
@@ -543,7 +724,7 @@ export default function AcademicEvaluationsScreen({
         {isStaff && (
           <div className="input-group">
             <StudentSelectDropdown
-              rows={rows}
+              rows={effectiveStudents}
               selectedStudentId={selectedStudentId || ''}
               onStudentChange={handleStudentSelect}
             />
@@ -552,10 +733,14 @@ export default function AcademicEvaluationsScreen({
 
         {!selectedStudentId ? (
           <div className="locked-card">
-            <h4>Academic Evaluations Locked</h4>
+            <h4>
+              {loadingStudents
+                ? 'Loading Student Directory...'
+                : 'Select a Student to Evaluate'}
+            </h4>
             <p>
               {isStaff
-                ? 'Please select a student above (or click Evaluate in the summary table below) to view professor and subject details.'
+                ? 'Choose any student from the dropdown above or click Evaluate on any row in the summary directory below.'
                 : 'Your student profile is being loaded. Complete your profile in Section 1 if not yet created.'}
             </p>
           </div>
@@ -564,23 +749,32 @@ export default function AcademicEvaluationsScreen({
             {/* Active Student Summary Strip */}
             {activeStudent && (
               <div className="active-student-banner">
-                <div>
-                  <strong>Student:</strong>{' '}
-                  {[
-                    activeStudent.title_prefix,
-                    activeStudent.first_name,
-                    activeStudent.last_name,
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}{' '}
-                  (#{activeStudent.id})
+                <div className="banner-item">
+                  <span className="banner-label">Student</span>
+                  <span className="banner-value">
+                    {[
+                      activeStudent.title_prefix,
+                      activeStudent.first_name,
+                      activeStudent.last_name,
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}{' '}
+                    <span className="banner-id">(#{activeStudent.id})</span>
+                  </span>
                 </div>
-                <div>
-                  <strong>Course / Batch:</strong> {activeStudent.course || '—'} •{' '}
-                  {activeStudent.batch || '—'}
+                <div className="banner-item">
+                  <span className="banner-label">Course &amp; Batch</span>
+                  <span className="banner-value">
+                    {activeStudent.course || '—'} • {activeStudent.batch || '—'}
+                  </span>
                 </div>
-                <div>
-                  <strong>District:</strong> {activeStudent.district || '—'}
+                <div className="banner-item">
+                  <span className="banner-label">District</span>
+                  <span className="banner-value">{activeStudent.district || '—'}</span>
+                </div>
+                <div className="banner-item">
+                  <span className="banner-label">Phone</span>
+                  <span className="banner-value">{activeStudent.phone || '—'}</span>
                 </div>
               </div>
             )}
@@ -592,9 +786,65 @@ export default function AcademicEvaluationsScreen({
               readOnly={!canEditEvaluations}
             />
 
+            {/* Single-Line Filter & Collapse Bar for Professors & Subjects */}
+            <div className="eval-filter-toolbar">
+              <select
+                className="filter-select"
+                value={selectedProfFilter}
+                onChange={(e) => setSelectedProfFilter(e.target.value)}
+                aria-label="Filter by Professor"
+              >
+                <option value="ALL">All Professors ({professorsList.length})</option>
+                {professorsList.map((p) => (
+                  <option key={p.professor_id} value={p.professor_id}>
+                    {p.lecturer_name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="filter-select"
+                value={subjectStatusFilter}
+                onChange={(e) => setSubjectStatusFilter(e.target.value)}
+                aria-label="Filter by Subject Status"
+              >
+                <option value="ALL">All Subject Statuses</option>
+                <option value="EXAM_YES">Exam Written: Yes</option>
+                <option value="EXAM_NO">Exam Written: Pending</option>
+                <option value="NOTES_YES">Notes Submitted: Yes</option>
+                <option value="NOTES_NO">Notes Submitted: Pending</option>
+                <option value="VIDEO_YES">Video Uploaded</option>
+              </select>
+
+              <input
+                type="text"
+                className="filter-search-input"
+                placeholder="Filter subjects (e.g., Pentateuch, Homiletics)..."
+                value={subjectKeywordFilter}
+                onChange={(e) => setSubjectKeywordFilter(e.target.value)}
+              />
+
+              <div className="toolbar-collapse-actions">
+                <button
+                  type="button"
+                  className="secondary-mini-btn"
+                  onClick={() => setAllProfessorsCollapsed(false)}
+                >
+                  Expand All
+                </button>
+                <button
+                  type="button"
+                  className="secondary-mini-btn"
+                  onClick={() => setAllProfessorsCollapsed(true)}
+                >
+                  Collapse All
+                </button>
+              </div>
+            </div>
+
             {/* Diagnostic notice if /api/professors returned an error or empty list */}
             {configError && (
-              <div className="locked-card" style={{ borderColor: '#fca5a5', color: '#b91c1c' }}>
+              <div className="locked-card error-card">
                 <strong>Database Configuration Error:</strong> {configError}
               </div>
             )}
@@ -604,28 +854,33 @@ export default function AcademicEvaluationsScreen({
                 <strong>No Professors Found</strong>
                 <p>
                   <code>/api/professors</code> returned 0 records. Verify that{' '}
-                  <code>server.js</code> exposes <code>GET /api/professors</code> and{' '}
-                  <code>public.professors</code> contains rows.
+                  <code>public.professors</code> contains rows in PostgreSQL.
                 </p>
               </div>
             )}
 
-            {/* Render every professor from public.professors */}
-            {professorsList.map((prof) => {
-              const profSubjects = getSubjectsForProf(prof.professor_id);
-              return (
-                <ProfessorSubjectCard
-                  key={prof.professor_id}
-                  prof={prof}
-                  subjects={profSubjects}
-                  evaluationsMap={studentEvaluations}
-                  onChange={handleFieldChange}
-                  isCollapsed={!!collapsedProfessors[prof.professor_id]}
-                  onToggle={toggleProfessorCollapse}
-                  readOnly={!canEditEvaluations}
-                />
-              );
-            })}
+            {!loadingConfig &&
+              professorsList.length > 0 &&
+              filteredProfessorSections.length === 0 && (
+                <div className="locked-card">
+                  <strong>No Matching Subjects</strong>
+                  <p>No professor subjects match your active filter criteria.</p>
+                </div>
+              )}
+
+            {/* Render Filtered Professors & Subjects */}
+            {filteredProfessorSections.map(({ prof, subjects }) => (
+              <ProfessorSubjectCard
+                key={prof.professor_id}
+                prof={prof}
+                subjects={subjects}
+                evaluationsMap={studentEvaluations}
+                onChange={handleFieldChange}
+                isCollapsed={!!collapsedProfessors[prof.professor_id]}
+                onToggle={toggleProfessorCollapse}
+                readOnly={!canEditEvaluations}
+              />
+            ))}
 
             {canEditEvaluations && professorsList.length > 0 && (
               <button
@@ -634,36 +889,33 @@ export default function AcademicEvaluationsScreen({
                 disabled={saving}
               >
                 {saving
-                  ? 'Submitting Evaluations...'
-                  : `Submit Academic Evaluations & Devotions [Student ID: ${selectedStudentId}]`}
+                  ? 'Saving Evaluations...'
+                  : `Save Academic Evaluations & Devotions [Student ID: ${selectedStudentId}]`}
               </button>
             )}
           </div>
         )}
       </form>
 
-      {/* Summary Grid Across Students */}
+      {/* Summary Grid Across All Students */}
       <div className="summary-section">
         <div className="summary-header-wrapper">
-          <h3 style={{ margin: 0, color: '#1e293b', fontSize: '1.25rem' }}>
-            {isStaff
-              ? 'Student-Wise Professor, Subject & Devotion Summary'
-              : 'Your Professor, Subject & Devotion Summary'}
-          </h3>
+          <div>
+            <h3 className="summary-section-title">
+              {isStaff
+                ? 'All Students — Professor, Subject & Devotion Directory'
+                : 'Your Professor, Subject & Devotion Summary'}
+            </h3>
+            <p className="summary-section-sub">
+              {isStaff
+                ? 'Showing all registered students. Use filters to narrow by batch, course, or evaluation completion.'
+                : 'Overview of your subject evaluations and morning devotion status.'}
+            </p>
+          </div>
 
           <div className="summary-controls-group">
-            {isStaff && (
-              <input
-                type="text"
-                placeholder="Search by name, district, ID..."
-                value={gridSearchTerm}
-                onChange={(e) => setGridSearchTerm(e.target.value)}
-                className="grid-search-input"
-              />
-            )}
-
             <span className="records-count-badge">
-              Records: {searchedGridRows.length}
+              Showing {searchedGridRows.length} of {effectiveStudents.length}
             </span>
 
             <button
@@ -676,13 +928,80 @@ export default function AcademicEvaluationsScreen({
           </div>
         </div>
 
+        {/* Multi-Criteria Filter Bar for Staff Summary Directory */}
+        {isStaff && (
+          <div className="grid-filter-bar">
+            <input
+              type="text"
+              placeholder="Search name, district, phone, or ID..."
+              value={gridSearchTerm}
+              onChange={(e) => setGridSearchTerm(e.target.value)}
+              className="grid-search-input"
+            />
+
+            <select
+              value={gridBatchFilter}
+              onChange={(e) => setGridBatchFilter(e.target.value)}
+              className="grid-filter-select"
+              aria-label="Filter by Batch"
+            >
+              <option value="ALL">All Batches</option>
+              {availableBatches.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={gridCourseFilter}
+              onChange={(e) => setGridCourseFilter(e.target.value)}
+              className="grid-filter-select"
+              aria-label="Filter by Course"
+            >
+              <option value="ALL">All Courses</option>
+              {availableCourses.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={gridEvalStatusFilter}
+              onChange={(e) => setGridEvalStatusFilter(e.target.value)}
+              className="grid-filter-select"
+              aria-label="Filter by Evaluation Progress"
+            >
+              <option value="ALL">All Progress Statuses</option>
+              <option value="EXAM_COMPLETED">Has Exam Written</option>
+              <option value="EXAM_PENDING">No Exam Written Yet</option>
+              <option value="NOTES_COMPLETED">Has Notes Submitted</option>
+              <option value="DEVOTION_RECORDED">Has Morning Devotion</option>
+            </select>
+
+            {(gridSearchTerm ||
+              gridBatchFilter !== 'ALL' ||
+              gridCourseFilter !== 'ALL' ||
+              gridEvalStatusFilter !== 'ALL') && (
+              <button
+                type="button"
+                onClick={resetGridFilters}
+                className="reset-filters-btn"
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="summary-table-container">
           <div className="table-wrapper">
             <table className="summary-table">
               <thead>
                 <tr>
                   <th>ID</th>
-                  <th>Student Name</th>
+                  <th>Student Details</th>
                   <th>Morning Devotion</th>
                   {professorsList.map((prof) => (
                     <th key={prof.professor_id}>
@@ -699,7 +1018,9 @@ export default function AcademicEvaluationsScreen({
                 {searchedGridRows.length === 0 ? (
                   <tr>
                     <td colSpan={professorsList.length + 4} className="no-data">
-                      No student records found matching your search.
+                      {loadingStudents
+                        ? 'Loading student records...'
+                        : 'No student records found matching your filter criteria.'}
                     </td>
                   </tr>
                 ) : (
@@ -713,9 +1034,21 @@ export default function AcademicEvaluationsScreen({
                         key={row.id}
                         className={isCurrentRow ? 'active-summary-row' : ''}
                       >
-                        <td>#{row.id}</td>
-                        <td style={{ fontWeight: '600' }}>
-                          {row.first_name} {row.last_name}
+                        <td className="id-cell">#{row.id}</td>
+                        <td>
+                          <div className="student-name-primary">
+                            {[row.title_prefix, row.first_name, row.last_name]
+                              .filter(Boolean)
+                              .join(' ')}
+                          </div>
+                          <div className="student-meta-secondary">
+                            {row.batch || 'No Batch'} • {row.course || 'No Course'}
+                          </div>
+                          {row.district && (
+                            <div className="student-meta-tertiary">
+                              {row.district}
+                            </div>
+                          )}
                         </td>
                         <td className="devotion-summary-cell">
                           <div>
@@ -727,11 +1060,8 @@ export default function AcademicEvaluationsScreen({
                           <div>
                             Sing: <strong>{dev.singing ? 'Yes' : 'No'}</strong>
                           </div>
-                          <div>
-                            Score:{' '}
-                            <strong style={{ color: '#2563eb' }}>
-                              {dev.attendance_score ?? 0}/20
-                            </strong>
+                          <div className="devotion-score-pill">
+                            Score: {dev.attendance_score ?? 0}/20
                           </div>
                         </td>
                         {professorsList.map((prof) => (
@@ -743,9 +1073,15 @@ export default function AcademicEvaluationsScreen({
                           <button
                             type="button"
                             onClick={() => handleSelectStudentFromTable(row)}
-                            className="evaluate-action-btn"
+                            className={`evaluate-action-btn ${
+                              isCurrentRow ? 'selected' : ''
+                            }`}
                           >
-                            {canEditEvaluations ? 'Evaluate' : 'View'}
+                            {isCurrentRow
+                              ? 'Selected'
+                              : canEditEvaluations
+                              ? 'Evaluate'
+                              : 'View'}
                           </button>
                         </td>
                       </tr>

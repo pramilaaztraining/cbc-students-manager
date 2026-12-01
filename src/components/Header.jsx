@@ -1,6 +1,14 @@
 import React from 'react';
 import './Header.css';
 
+/**
+ * CBC Manager sub-navigation bar.
+ * Displays the 4 workflow tabs in order based on user role & Admin batch admission:
+ *  1. Student Details Creation
+ *  2. Academic Evaluations
+ *  3. Examination Score
+ *  4. Post-Graduation Stay
+ */
 export default function Header({
   activeScreen,
   setActiveScreen,
@@ -14,7 +22,7 @@ export default function Header({
   const isStaff = ['admin', 'faculty'].includes(userRole);
   const isStudent = userRole === 'student';
 
-  // Build visible CBC Manager tabs based on role and Admin batch admission status
+  // Build visible CBC Manager tabs in updated order (Examination Score in 3rd place)
   const navItems = [
     {
       id: 'creation',
@@ -27,14 +35,14 @@ export default function Header({
       visible: isStaff || (isStudent && isBatchAdmitted),
     },
     {
-      id: 'stayCalendar',
-      label: '3. Post-Graduation Stay',
-      visible: isStaff || (isStudent && isBatchAdmitted),
+      id: 'examinationScore',
+      label: '3. Examination Score',
+      visible: isStaff || isStudent,
     },
     {
-      id: 'examinationScore',
-      label: '4. Examination Score',
-      visible: isStaff || isStudent,
+      id: 'stayCalendar',
+      label: '4. Post-Graduation Stay',
+      visible: isStaff || (isStudent && isBatchAdmitted),
     },
   ].filter((item) => item.visible);
 
@@ -65,8 +73,8 @@ export default function Header({
         </nav>
 
         {isStudent && !isBatchAdmitted && (
-          <div className="cbc-admission-notice">
-            Pending Admin Batch Admission: Once an Admin admits you into a batch, full student pages in CBC Manager unlock.
+          <div className="cbc-admission-notice" role="status">
+            Pending Admin Batch Admission: Once an Admin admits you into a batch, Academic Evaluations and Post-Graduation Stay unlock.
           </div>
         )}
       </div>
