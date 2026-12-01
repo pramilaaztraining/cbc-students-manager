@@ -13,7 +13,7 @@
  *     - Routed directly to StudentFormScreen (`creation`) after login/registration
  *       or starting a guest session.
  *     - Full student creation validation is enforced (Title, First Name, Valid Phone
- *       Number >= 7 digits, Course, Batch, District, Passport Photo, Supporting Doc).
+ *       Number >= 7 digits, Course, Batch, District, Passport Photo, 1 Supporting Doc).
  *     - Batch-admitted students (`is_batch_admitted === true` and `batch !== 'ALL'`)
  *       can view and submit their own Academic Evaluations (professors, subjects,
  *       exam/notes, permissions, morning devotions) and access Stay Calendar.
@@ -80,7 +80,7 @@ const EMPTY_FORM_STATE = {
   photoLink: '',
   photoUrl: '',
   photo_url: '',
-  supporting_doc_type: 'aadhar',
+  supporting_doc_type: 'document',
   aadhar_card: null,
   aadhar_card_url: '',
   education_document: null,
@@ -205,10 +205,7 @@ function App() {
       aadhar_card_url: existingStudent.aadhar_card_url || '',
       education_document: null,
       education_doc_url: existingStudent.education_doc_url || '',
-      supporting_doc_type:
-        existingStudent.education_doc_url && !existingStudent.aadhar_card_url
-          ? 'education'
-          : 'aadhar',
+      supporting_doc_type: 'document',
     });
   }, []);
 
@@ -409,25 +406,18 @@ function App() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  // Handle passport photo or supporting document file selection
+  // Handle passport photo or single supporting document file selection
   const handleFileChange = (e, docType = null) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (docType === 'aadhar') {
+    if (docType === 'document' || docType === 'aadhar' || docType === 'education') {
       setFormData((prev) => ({
         ...prev,
+        supporting_doc_type: 'document',
         aadhar_card: file,
         education_document: null,
-      }));
-      return;
-    }
-
-    if (docType === 'education') {
-      setFormData((prev) => ({
-        ...prev,
-        education_document: file,
-        aadhar_card: null,
+        education_doc_url: '',
       }));
       return;
     }

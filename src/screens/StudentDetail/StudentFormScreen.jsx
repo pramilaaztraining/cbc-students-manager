@@ -3,7 +3,7 @@ import './StudentFormScreen.css';
 import { API_BASE_URL } from '../../utils/api';
 
 const TITLE_OPTIONS = ['Bro.', 'Sis.', 'Pr.', 'Rev.', 'Mr.', 'Mrs.', 'Ms.'];
-const COURSE_OPTIONS = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div','M.Th'];
+const COURSE_OPTIONS = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
 const BLOCKED_BATCH_NUMBERS = new Set([1, 2, 3, 4, 5, 6, 7]);
 const ALL_BATCH_ITEMS = Array.from({ length: 20 }, (_, i) => {
   const num = i + 1;
@@ -38,7 +38,7 @@ const EMPTY_RESET_STATE = {
   photoLink: '',
   photoUrl: '',
   photo_url: '',
-  supporting_doc_type: 'aadhar',
+  supporting_doc_type: 'document',
   aadhar_card: null,
   aadhar_card_url: '',
   education_document: null,
@@ -133,12 +133,12 @@ export default function StudentFormScreen({
 
     const hasDocument = Boolean(
       data.aadhar_card instanceof File ||
-        data.aadhar_card_url ||
-        data.education_document instanceof File ||
-        data.education_doc_url
+      data.aadhar_card_url ||
+      data.education_document instanceof File ||
+      data.education_doc_url
     );
     if (!hasDocument) {
-      nextErrors.document = 'Please upload either an Aadhaar Card or an Education Document.';
+      nextErrors.document = 'Please upload 1 Supporting Document.';
     }
 
     return nextErrors;
@@ -176,16 +176,6 @@ export default function StudentFormScreen({
     setFormData((prev) => ({
       ...prev,
       interest: updatedInterests,
-    }));
-  };
-
-  const handleDocTypeChange = (docType) => {
-    setFormData((prev) => ({
-      ...prev,
-      supporting_doc_type: docType,
-      ...(docType === 'aadhar'
-        ? { education_document: null, education_doc_url: '' }
-        : { aadhar_card: null, aadhar_card_url: '' }),
     }));
   };
 
@@ -237,18 +227,13 @@ export default function StudentFormScreen({
     });
   }, [rows, canManageDirectory, searchTerm, batchFilter, courseFilter]);
 
-  const activeDocType =
-    formData.supporting_doc_type ||
-    (formData.education_document || formData.education_doc_url ? 'education' : 'aadhar');
-
   const photoPreviewSrc = resolveMediaUrl(formData.photoUrl || formData.photo_url);
 
   const selectedDocName =
-    activeDocType === 'aadhar'
-      ? formData.aadhar_card?.name ||
-        (formData.aadhar_card_url ? formData.aadhar_card_url.split('/').pop() : '')
-      : formData.education_document?.name ||
-        (formData.education_doc_url ? formData.education_doc_url.split('/').pop() : '');
+    formData.aadhar_card?.name ||
+    formData.education_document?.name ||
+    (formData.aadhar_card_url ? formData.aadhar_card_url.split('/').pop() : '') ||
+    (formData.education_doc_url ? formData.education_doc_url.split('/').pop() : '');
 
   const errorList = Object.values(errors);
 
@@ -258,7 +243,7 @@ export default function StudentFormScreen({
         <div>
           <h1 className="sfs-page-title">Section 1: Initial Student Detail Creation</h1>
           <p className="sfs-page-subtitle">
-            Add or edit student demographics, courses, batch details, and verification documents.
+            Add or edit student demographics, courses, batch details, and verification document.
           </p>
         </div>
         <span className={`sfs-role-badge role-${userRole || 'guest'}`}>
@@ -354,9 +339,8 @@ export default function StudentFormScreen({
               onChange={handleChange}
               placeholder="Enter email..."
               readOnly={userRole === 'student' && Boolean(currentUser?.email)}
-              className={`sfs-input ${errors.email ? 'sfs-input-error' : ''} ${
-                userRole === 'student' && Boolean(currentUser?.email) ? 'sfs-input-readonly' : ''
-              }`}
+              className={`sfs-input ${errors.email ? 'sfs-input-error' : ''} ${userRole === 'student' && Boolean(currentUser?.email) ? 'sfs-input-readonly' : ''
+                }`}
             />
             {errors.email && <span className="sfs-error-text">{errors.email}</span>}
           </div>
@@ -492,44 +476,21 @@ export default function StudentFormScreen({
 
           <div className="sfs-field">
             <label className="sfs-label">
-              Supporting Document (Either Aadhaar or Education){' '}
-              <span className="sfs-req">* (Mandatory)</span>
+              Supporting Document <span className="sfs-req">* (Mandatory — Any 1 Document)</span>
             </label>
-            <div className={`sfs-upload-box sfs-doc-box ${errors.document ? 'sfs-input-error' : ''}`}>
-              <div className="sfs-radio-row">
-                <label className="sfs-radio-label">
-                  <input
-                    type="radio"
-                    name="supporting_doc_type"
-                    checked={activeDocType === 'aadhar'}
-                    onChange={() => handleDocTypeChange('aadhar')}
-                  />
-                  <span>Aadhaar Card</span>
-                </label>
-
-                <label className="sfs-radio-label">
-                  <input
-                    type="radio"
-                    name="supporting_doc_type"
-                    checked={activeDocType === 'education'}
-                    onChange={() => handleDocTypeChange('education')}
-                  />
-                  <span>Education Document</span>
-                </label>
-              </div>
-
+            <div className={`sfs-upload-box ${errors.document ? 'sfs-input-error' : ''}`}>
               <div className="sfs-upload-controls">
                 <label className="sfs-upload-btn">
-                  {activeDocType === 'aadhar' ? 'Add Aadhaar Card' : 'Add Education Document'}
+                  Add Supporting Document
                   <input
                     type="file"
                     accept="image/*,.pdf,.doc,.docx"
-                    onChange={(e) => handleFileChange(e, activeDocType)}
+                    onChange={(e) => handleFileChange(e, 'document')}
                     hidden
                   />
                 </label>
                 <span className="sfs-file-status">
-                  {selectedDocName || 'No file chosen'}
+                  {selectedDocName || 'No file chosen (Any 1 ID or Education document)'}
                 </span>
               </div>
             </div>
@@ -641,7 +602,7 @@ export default function StudentFormScreen({
                 <th>Course / Batch</th>
                 <th>Admission Status</th>
                 <th>District</th>
-                <th>Documents</th>
+                <th>Document</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -661,8 +622,9 @@ export default function StudentFormScreen({
                     .join(' ')
                     .trim();
                   const rowPhoto = resolveMediaUrl(row.photo_url);
-                  const aadharLink = resolveMediaUrl(row.aadhar_card_url);
-                  const eduLink = resolveMediaUrl(row.education_doc_url);
+                  const singleDocLink = resolveMediaUrl(
+                    row.aadhar_card_url || row.education_doc_url
+                  );
 
                   const defaultDraftBatch = isBatchBlocked(row.batch) ? '' : row.batch ?? '';
                   const draftBatch = admissionDrafts[row.id]?.batch ?? defaultDraftBatch;
@@ -697,27 +659,18 @@ export default function StudentFormScreen({
                       </td>
                       <td>{row.district || '—'}</td>
                       <td>
-                        {aadharLink && (
+                        {singleDocLink ? (
                           <a
-                            href={aadharLink}
+                            href={singleDocLink}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="sfs-doc-link aadhar"
                           >
-                            Aadhaar
+                            View Document
                           </a>
+                        ) : (
+                          <span className="sfs-muted">—</span>
                         )}
-                        {eduLink && (
-                          <a
-                            href={eduLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="sfs-doc-link edu"
-                          >
-                            Education
-                          </a>
-                        )}
-                        {!aadharLink && !eduLink && <span className="sfs-muted">—</span>}
                       </td>
                       <td>
                         <div className="sfs-table-actions">

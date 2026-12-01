@@ -230,27 +230,6 @@
   box-sizing: border-box;
 }
 
-.sfs-doc-box {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-}
-
-.sfs-radio-row {
-  display: flex;
-  gap: 18px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #1e293b;
-}
-
-.sfs-radio-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-
 .sfs-upload-controls {
   display: flex;
   align-items: center;
@@ -360,6 +339,12 @@
   color: #0f172a;
 }
 
+.sfs-directory-subnote {
+  margin: 4px 0 0 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
 .sfs-filter-group {
   display: flex;
   gap: 10px;
@@ -403,6 +388,10 @@
   color: #1e293b;
   border-bottom: 1px solid #e2e8f0;
   vertical-align: middle;
+}
+
+.sfs-active-row {
+  background: #f0fdf4;
 }
 
 .sfs-empty-row {
