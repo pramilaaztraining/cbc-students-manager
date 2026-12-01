@@ -7,7 +7,7 @@
  *  - ./backend/auth.js                -> Auth, OTP, Guest sessions, RBAC & Admin
  *  - ./backend/studentDetails.js      -> Student Creation, Validation & Self-Edit
  *  - ./backend/academicEvaluations.js -> Professors, Subjects, Evaluations & Devotions
- *  - ./backend/campusStay.js          -> Post-Graduation Stay & Calendar CRUD
+ *  - ./backend/campusStay.js          -> Campus Accomodation & Calendar CRUD
  *  - ./backend/examination.js         -> Exam Schedules, Questions & Scores
  * ============================================================================
  */

@@ -34,14 +34,14 @@ const COURSES = [
     documents: [
       {
         label: 'D.Th Prospectus',
-        fileName: 'CBC-Prospectus.pdf',
-        downloadName: 'D.Th-Prospectus.pdf',
+        fileName: 'CBC_D.Th-Prospectus.pdf',
+        downloadName: 'CBC_D.Th-Prospectus.pdf',
         variant: 'secondary',
       },
       {
         label: 'D.Th Application Form',
-        fileName: 'CBC-Application-Form.pdf',
-        downloadName: 'D.Th-Application-Form.pdf',
+        fileName: 'CBC_D.Th-Application-Form.pdf',
+        downloadName: 'CBC_D.Th-Application-Form.pdf',
         variant: 'primary',
       },
     ],
@@ -56,40 +56,61 @@ const COURSES = [
     documents: [
       {
         label: 'B.Th Prospectus',
-        fileName: 'CBC-Prospectus.pdf',
-        downloadName: 'B.Th-Prospectus.pdf',
+        fileName: 'CBC_B.Th-Prospectus.pdf',
+        downloadName: 'CBC_B.Th-Prospectus.pdf',
         variant: 'secondary',
       },
       {
         label: 'B.Th Application Form',
-        fileName: 'CBC-Application-Form.pdf',
-        downloadName: 'B.Th-Application-Form.pdf',
+        fileName: 'CBC_B.Th-Application-Form.pdf',
+        downloadName: 'CBC_B.Th-Application-Form.pdf',
         variant: 'primary',
       },
     ],
   },
   {
     number: 4,
-    title: 'M.Min (Master of Ministry)',
-    duration: '2 Years (1 Year Practical Ministry)',
-    availability: 'Campus / Online / Offline / Correspondence',
-    highlighted: false,
-  },
-  {
-    number: 5,
-    title: 'M.Div (Master of Divinity)',
+    title: 'M.Div (Master of Divinity) / M.Min (Master of Ministry)',
     duration: '2 Years (1 Year Practical Ministry)',
     requirement: 'Any Degree / B.Th',
     availability: 'Campus / Online / Offline / Correspondence',
-    highlighted: false,
+    highlighted: true,
+    documents: [
+      {
+        label: 'M.Div / M.Min Prospectus',
+        fileName: 'CBC_M.Div-M.Min-Prospectus.pdf',
+        downloadName: 'CBC_M.Div-M.Min-Prospectus.pdf',
+        variant: 'secondary',
+      },
+      {
+        label: 'M.Div / M.Min Application Form',
+        fileName: 'CBC_M.Div-M.Min-Application-Form.pdf',
+        downloadName: 'CBC_M.Div-M.Min-Application-Form.pdf',
+        variant: 'primary',
+      },
+    ],
   },
   {
-    number: 6,
+    number: 5,
     title: 'M.Th (Master of Theology)',
     duration: '2 Years (1 Year Practical Ministry & Thesis)',
     requirement: 'M.A. / M.Sc. / M.Com. / M.Div',
     availability: 'Campus / Online / Offline / Correspondence',
-    highlighted: false,
+    highlighted: true,
+    documents: [
+      {
+        label: 'M.Th Prospectus',
+        fileName: 'CBC_M.Th-Prospectus.pdf',
+        downloadName: 'CBC_M.Th-Prospectus.pdf',
+        variant: 'secondary',
+      },
+      {
+        label: 'M.Th Application Form',
+        fileName: 'CBC_M.Th-Application-Form.pdf',
+        downloadName: 'CBC_M.Th-Application-Form.pdf',
+        variant: 'primary',
+      },
+    ],
   },
 ];
 
@@ -167,11 +188,10 @@ export default function CoursesScreen() {
                         <a
                           href={fileUrl}
                           download={doc.downloadName || doc.fileName}
-                          className={`doc-btn ${
-                            doc.variant === 'secondary'
+                          className={`doc-btn ${doc.variant === 'secondary'
                               ? 'doc-btn--secondary'
                               : 'doc-btn--download'
-                          }`}
+                            }`}
                         >
                           ⬇️ Download PDF
                         </a>
