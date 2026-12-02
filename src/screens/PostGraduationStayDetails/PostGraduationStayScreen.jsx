@@ -64,7 +64,7 @@ export default function PostGraduationStayScreen({
   return (
     <div className="screen-section">
       <div className="section-intro">
-        <h2>Section 3: Post-Graduation Campus Stay & Time Window</h2>
+        <h2>Section 3: Campus Accommodation & Time Window</h2>
         <p className="subtitle">Manage precise arrival/departure schedules and filter campus stay dates.</p>
       </div>
 
@@ -140,7 +140,7 @@ export default function PostGraduationStayScreen({
       </form>
 
       <div className="summary-section" style={{ marginTop: '40px' }}>
-        <h3>Post-Graduation Stay Records Summary</h3>
+        <h3>Campus Accommodation Records Summary</h3>
         <div className="table-wrapper">
           <table>
             <thead>

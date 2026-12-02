@@ -82,7 +82,7 @@ export default function Header({
         {showPendingBanner && (
           <div className="cbc-mgmt-pending-banner" role="status">
             Pending Admin Batch Admission: Once an Admin admits you into a batch, Academic
-            Evaluations, Post-Graduation Stay, and Fee Payments unlock.
+            Evaluations, Campus Accommodation, and Fee Payments unlock.
           </div>
         )}
       </div>

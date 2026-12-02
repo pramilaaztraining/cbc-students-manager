@@ -1,6 +1,6 @@
 # CBC Management — Christ Bible College Student & Exam Portal
 
-A full-stack **React.js**, **Node.js**, and **PostgreSQL** web application built for **Christ Bible College (CBC), Bangalore** to manage student admissions, role-based access control, academic evaluations, online examinations, post-graduation campus stay schedules, course prospectuses/application PDFs, and an interactive portal help assistant[cite: 19].
+A full-stack **React.js**, **Node.js**, and **PostgreSQL** web application built for **Christ Bible College (CBC), Bangalore** to manage student admissions, role-based access control, academic evaluations, online examinations, Campus Accommodation schedules, course prospectuses/application PDFs, and an interactive portal help assistant[cite: 19].
 
 ---
 
@@ -16,7 +16,7 @@ A full-stack **React.js**, **Node.js**, and **PostgreSQL** web application built
 * **Role-Based Authentication & Guest Sessions (`backend/auth.js`):** Supports Email + Password login, Email OTP verification, Guest registration sessions with account upgrades, and role-based permissions (`Admin`, `Faculty`, `Student`, `Anonymous/Guest`)[cite: 19].
 * **Academic Evaluations & Devotions (`backend/academicEvaluations.js`):** Track professor-subject assignments, exam completion, notes submission, and morning devotion attendance[cite: 19].
 * **Online Examination Portal (`backend/examination.js`):** Schedule batch-wise daily exams, administer single-attempt timed tests, auto-grade answers, and store scores in PostgreSQL[cite: 19].
-* **Post-Graduation Stay & Calendar (`backend/campusStay.js`):** Manage arrival/departure windows (minimum 2-hour duration validation) and accompanying family member counts for admitted students and staff[cite: 19].
+* **Campus Accommodation & Calendar (`backend/campusStay.js`):** Manage arrival/departure windows (minimum 2-hour duration validation) and accompanying family member counts for admitted students and staff[cite: 19].
 * **Dynamic Batch-Wise Photo Gallery (`BatchesScreen`):** Automatically scans `src/assets/images/batches/batch-<number>/` folders via Webpack `require.context()`, builds a sorted dropdown menu, and opens full-screen lightbox previews with zero code edits for future batches[cite: 19].
 * **PDF & Report Exports (`exportUtils.js`):** Export formatted student directory lists and reports using `jsPDF` and `jspdf-autotable`[cite: 19].
 * **Vercel Serverless & Local Node Support (`server.js` & `api/index.js`):** Runs as a standalone HTTP server locally (`node server.js`) and as a unified Serverless Function on Vercel (`api/index.js`)[cite: 19].
@@ -32,7 +32,7 @@ cbc-students--manager/
 ├── backend/                              # Modular Node.js + PostgreSQL API route handlers
 │   ├── academicEvaluations.js            # Professors, subjects, evaluations & morning devotions
 │   ├── auth.js                           # JWT auth, OTP verification, guest sessions & RBAC
-│   ├── campusStay.js                     # Post-graduation campus stay & calendar CRUD
+│   ├── campusStay.js                     # Campus Accommodation& calendar CRUD
 │   ├── chatbot.js                        # Rule-based + live PostgreSQL chatbot endpoint (POST /api/chatbot)
 │   ├── db.js                             # PostgreSQL connection pool, table migrations & seed data
 │   ├── examination.js                    # Exam schedules, question banks & auto-graded submissions

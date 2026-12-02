@@ -224,7 +224,7 @@ const initDatabase = async () => {
     );
   `);
 
-  // 5. Post-graduation campus accommodation & stay schedule table
+  // 5. Campus Accommodation & stay schedule table
   await pool.query(`
     CREATE TABLE IF NOT EXISTS student_stays (
       id SERIAL PRIMARY KEY,
