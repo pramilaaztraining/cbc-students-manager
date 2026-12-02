@@ -1,13 +1,17 @@
 /**
  * ============================================================================
  * @file StudentDirectoryPdfExport.js
- * @description Dedicated PDF Export utility for Section 1: Registered Student
- *              Directory and Individual Student Application Profiles.
+ * @description Printable PDF export helpers for the Student Management directory
+ *              (filtered student list) and individual student admission profiles.
  * ============================================================================
  */
 
-import { resolveMediaUrl } from './StudentFormConstants';
+import {
+  resolveEffectiveOfficeDecision,
+  resolveMediaUrl,
+} from './StudentFormConstants';
 
+// Escape dynamic student and filter strings before injecting into print HTML
 const escapeHtml = (value) => {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -17,9 +21,7 @@ const escapeHtml = (value) => {
     .replace(/'/g, '&#39;');
 };
 
-/**
- * Sanitizes a segment so it is safe for filenames on Windows, macOS, and Linux.
- */
+// Strip filesystem-unsafe characters so exported PDF titles work cleanly across OSes
 const sanitizeFileSegment = (value) => {
   return String(value ?? '')
     .trim()
@@ -29,9 +31,7 @@ const sanitizeFileSegment = (value) => {
     .replace(/^-|-$/g, '');
 };
 
-/**
- * Returns today's date formatted as YYYY-MM-DD in local time.
- */
+// Format current local date as YYYY-MM-DD for report filenames
 const getTodayDateSegment = () => {
   const now = new Date();
   const yyyy = now.getFullYear();
@@ -40,10 +40,7 @@ const getTodayDateSegment = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-/**
- * Builds a descriptive filename containing active Batch, Course, and Date.
- * Example: Student_Directory_Batch-8_All-Courses_2026-12-02
- */
+// Build a descriptive filename reflecting active batch and course filters
 const buildDirectoryPdfFilename = ({ batchFilter = 'ALL', courseFilter = 'ALL' }) => {
   const batchPart =
     batchFilter && batchFilter !== 'ALL'
@@ -60,10 +57,7 @@ const buildDirectoryPdfFilename = ({ batchFilter = 'ALL', courseFilter = 'ALL' }
   return `Student_Directory_${batchPart}_${coursePart}_${datePart}`;
 };
 
-/**
- * Opens a clean, styled print-to-PDF window so users can save directly as PDF
- * with headers, footers, page numbers, and crisp table borders.
- */
+// Render HTML into a print window and trigger browser PDF/print dialog reliably
 const openPdfPrintWindow = (htmlContent, documentTitle) => {
   const printWindow = window.open('', '_blank', 'width=1100,height=800');
   if (!printWindow) {
@@ -71,22 +65,29 @@ const openPdfPrintWindow = (htmlContent, documentTitle) => {
     return;
   }
 
+  let triggered = false;
+  const triggerPrint = () => {
+    if (triggered) return;
+    triggered = true;
+    try {
+      printWindow.document.title = documentTitle;
+      printWindow.focus();
+      printWindow.print();
+    } catch {
+      // Ignore errors if the print window was closed early
+    }
+  };
+
   printWindow.document.open();
   printWindow.document.write(htmlContent);
   printWindow.document.close();
   printWindow.document.title = documentTitle;
-
-  printWindow.onload = () => {
-    printWindow.document.title = documentTitle;
-    setTimeout(() => {
-      printWindow.focus();
-      printWindow.print();
-    }, 250);
-  };
+  printWindow.onload = triggerPrint;
+  setTimeout(triggerPrint, 450);
 };
 
 /**
- * Exports the currently filtered Registered Student Directory table as a PDF.
+ * Exports the currently filtered student directory table as a landscape A4 PDF.
  */
 export function downloadStudentDirectoryPdf({
   rows = [],
@@ -113,34 +114,33 @@ export function downloadStudentDirectoryPdf({
     rows.length === 0
       ? `<tr><td colspan="${isAdmin ? 10 : 9}" class="empty">No student records match the current filters.</td></tr>`
       : rows
-          .map((row, idx) => {
-            const fullName = [row.title_prefix, row.first_name, row.last_name]
-              .filter(Boolean)
-              .join(' ')
-              .trim();
-            const location = [row.district, row.city, row.state]
-              .filter(Boolean)
-              .join(', ');
-            const admissionStatus = row.is_batch_admitted
-              ? `Admitted (${row.batch || ''})`
-              : 'Pending Admission';
-            const decision = row.office_decision || 'Pending';
+        .map((row, idx) => {
+          const fullName = [row.title_prefix, row.first_name, row.last_name]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+          const location = [row.district, row.city, row.state]
+            .filter(Boolean)
+            .join(', ');
+          const admissionStatus = row.is_batch_admitted
+            ? `Admitted (${row.batch || ''})`
+            : 'Pending Admission';
+          const decision = resolveEffectiveOfficeDecision(row);
 
-            return `
+          return `
               <tr>
                 <td>${idx + 1}</td>
                 <td>${escapeHtml(row.id)}</td>
                 <td>
                   <strong>${escapeHtml(fullName || '—')}</strong>
-                  ${
-                    row.gender || row.age
-                      ? `<div class="sub">${escapeHtml(
-                          [row.gender, row.age ? `${row.age} yrs` : '']
-                            .filter(Boolean)
-                            .join(' • ')
-                        )}</div>`
-                      : ''
-                  }
+                  ${row.gender || row.age
+              ? `<div class="sub">${escapeHtml(
+                [row.gender, row.age ? `${row.age} yrs` : '']
+                  .filter(Boolean)
+                  .join(' • ')
+              )}</div>`
+              : ''
+            }
                 </td>
                 <td>${escapeHtml(row.phone || '—')}</td>
                 <td>${escapeHtml(row.email || '—')}</td>
@@ -150,21 +150,20 @@ export function downloadStudentDirectoryPdf({
                     ${escapeHtml(admissionStatus)}
                   </span>
                 </td>
-                ${
-                  isAdmin
-                    ? `<td>
+                ${isAdmin
+              ? `<td>
                         <span class="badge badge-${decision.toLowerCase()}">
                           ${escapeHtml(decision)}
                         </span>
                       </td>`
-                    : ''
-                }
+              : ''
+            }
                 <td>${escapeHtml(location || '—')}</td>
                 <td>${escapeHtml(row.country || 'India')}</td>
               </tr>
             `;
-          })
-          .join('');
+        })
+        .join('');
 
   const html = `
     <!DOCTYPE html>
@@ -304,7 +303,8 @@ export function downloadStudentDirectoryPdf({
 }
 
 /**
- * Exports an individual student's complete application record as a printable A4 PDF.
+ * Exports a single student's complete profile, qualifications, and optional
+ * office-use review block as a portrait A4 PDF.
  */
 export function downloadSingleStudentPdf(row, isAdmin = false) {
   if (!row) return;
@@ -320,9 +320,55 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
   const singlePdfFilename = `Student_Profile_${row.id}_${safeName}_${safeBatch}_${safeCourse}_${datePart}`;
 
   const photoUrl = resolveMediaUrl(row.photo_url);
+  const effectiveDecision = resolveEffectiveOfficeDecision(row);
   const interests = Array.isArray(row.interest)
     ? row.interest.join(', ')
     : row.interest || '—';
+
+  // Parse educational qualifications whether stored as an array or JSON string
+  let parsedQualifications = row.qualifications;
+  if (typeof parsedQualifications === 'string') {
+    try {
+      parsedQualifications = JSON.parse(parsedQualifications);
+    } catch {
+      parsedQualifications = [];
+    }
+  }
+  const qualificationRows = Array.isArray(parsedQualifications)
+    ? parsedQualifications.filter(
+      (q) => q && (q.degree || q.institution || q.year)
+    )
+    : [];
+
+  const qualificationTableHtml =
+    qualificationRows.length > 0
+      ? `
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 10%;">S. No</th>
+              <th style="width: 35%;">Degree / Qualification</th>
+              <th style="width: 40%;">Institution / Board / University</th>
+              <th style="width: 15%;">Year</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${qualificationRows
+        .map(
+          (q, i) => `
+              <tr>
+                <td>${i + 1}</td>
+                <td>${escapeHtml(q.degree || '—')}</td>
+                <td>${escapeHtml(q.institution || '—')}</td>
+                <td>${escapeHtml(q.year || '—')}</td>
+              </tr>
+            `
+        )
+        .join('')}
+          </tbody>
+        </table>
+      `
+      : `<p class="note-line"><strong>Qualifications:</strong> —</p>`;
 
   const html = `
     <!DOCTYPE html>
@@ -374,6 +420,13 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             width: 100%;
             border-collapse: collapse;
           }
+          th {
+            background: #f1f5f9;
+            text-align: left;
+            padding: 6px 8px;
+            border: 1px solid #cbd5e1;
+            font-size: 11px;
+          }
           td {
             padding: 6px 8px;
             border: 1px solid #cbd5e1;
@@ -383,6 +436,10 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             font-weight: 700;
             background: #f8fafc;
             color: #334155;
+          }
+          .note-line {
+            margin: 6px 0 0;
+            font-size: 11.5px;
           }
           .office-box {
             border: 2px solid #0f172a;
@@ -408,7 +465,7 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
           ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" class="photo" alt="Photo" />` : ''}
         </div>
 
-        <h2>Personal & Identity Details</h2>
+        <h2>Personal &amp; Identity Details</h2>
         <table>
           <tr>
             <td class="lbl">Full Name</td>
@@ -436,7 +493,7 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
           </tr>
         </table>
 
-        <h2>Contact & Residential Address</h2>
+        <h2>Contact &amp; Residential Address</h2>
         <table>
           <tr>
             <td class="lbl">Phone</td>
@@ -462,7 +519,7 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
           </tr>
         </table>
 
-        <h2>Family & Marital Details</h2>
+        <h2>Family &amp; Marital Details</h2>
         <table>
           <tr>
             <td class="lbl">Father's Name</td>
@@ -484,9 +541,14 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
           </tr>
         </table>
 
-        ${
-          isAdmin
-            ? `
+        <h2>Educational Qualification &amp; College Reference</h2>
+        ${qualificationTableHtml}
+        <p class="note-line"><strong>How did you know about Christ Bible College?:</strong> ${escapeHtml(
+    row.how_did_you_know_cbc || '—'
+  )}</p>
+
+        ${isAdmin
+      ? `
           <div class="office-box">
             <h2>FOR OFFICE USE ONLY</h2>
             <table>
@@ -504,7 +566,7 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
               </tr>
               <tr>
                 <td class="lbl">Decision</td>
-                <td>${escapeHtml(row.office_decision || 'Pending')}</td>
+                <td>${escapeHtml(effectiveDecision)}</td>
                 <td class="lbl">Decision Date</td>
                 <td>${escapeHtml(row.office_decision_date || '—')}</td>
               </tr>
@@ -515,8 +577,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             </table>
           </div>
         `
-            : ''
-        }
+      : ''
+    }
       </body>
     </html>
   `;

@@ -1,21 +1,23 @@
 /**
  * ============================================================================
- * @file studentFormConstants.js
- * @description Lookup constants, validation helpers, and reset defaults for
- *              Section 1: Initial Student Detail Creation & Directory.
+ * @file StudentFormConstants.js
+ * @description Shared constants, batch/course helpers, age calculation,
+ *              admission decision normalization, dynamic spouse labels, and
+ *              initial/reset state for student registration and directory management.
  * ============================================================================
  */
 
 import { Country } from 'country-state-city';
 import { API_BASE_URL } from '../../utils/api';
 
+// Student honorific prefixes, courses, demographics, and ministry interest options
 export const TITLE_OPTIONS = ['Bro.', 'Sis.', 'Pr.', 'Rev.', 'Mr.', 'Mrs.', 'Ms.'];
 export const COURSE_OPTIONS = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
 export const GENDER_OPTIONS = ['Male', 'Female'];
 export const MARITAL_STATUS_OPTIONS = ['Single', 'Engaged', 'Married', 'Widowed'];
 export const INTEREST_OPTIONS = ['Singing', 'Preaching', 'Testimony Sharing'];
 
-/** Batches 1–7 are closed to new registrations; Batches 8–20 remain open */
+// Batches 1–7 are closed for new student registrations; Batches 8–20 remain open
 export const BLOCKED_BATCH_NUMBERS = new Set([1, 2, 3, 4, 5, 6, 7]);
 
 export const ALL_BATCH_ITEMS = Array.from({ length: 20 }, (_, i) => {
@@ -28,7 +30,7 @@ export const ALL_BATCH_ITEMS = Array.from({ length: 20 }, (_, i) => {
   };
 });
 
-/** Country options with India pinned at the top */
+// Country options with India pinned at the top for student enrollment
 export const COUNTRY_SELECT_OPTIONS = (() => {
   const all = Country.getAllCountries().map((c) => ({
     value: c.name,
@@ -40,6 +42,7 @@ export const COUNTRY_SELECT_OPTIONS = (() => {
   return india ? [india, ...others] : all;
 })();
 
+// Returns true if a batch label refers to a closed batch (Batches 1–7)
 export const isBatchBlocked = (batchValue) => {
   const normalized = String(batchValue || '').trim();
   const match = normalized.match(/^batch\s*(\d+)$/i);
@@ -47,11 +50,28 @@ export const isBatchBlocked = (batchValue) => {
   return BLOCKED_BATCH_NUMBERS.has(Number(match[1]));
 };
 
+// Returns true when a student record/state is already admitted into a batch
+export const isStudentAdmitted = (record = {}) => {
+  if (!record || typeof record !== 'object') return false;
+  return Boolean(record.is_batch_admitted) || isBatchBlocked(record.batch);
+};
+
+// Resolves effective office decision ('Approved' | 'Rejected' | 'Pending')
+// so admitted students automatically show as 'Approved' unless 'Rejected'
+export const resolveEffectiveOfficeDecision = (record = {}) => {
+  const raw = String(record?.office_decision || '').trim();
+  if (raw.toLowerCase() === 'rejected') return 'Rejected';
+  if (isStudentAdmitted(record) || raw.toLowerCase() === 'approved') return 'Approved';
+  return 'Pending';
+};
+
+// Returns true when the selected course requires extended student admission fields
 export const isExtendedCourse = (courseValue) => {
   const normalized = String(courseValue || '').trim().toUpperCase();
   return Boolean(normalized && normalized !== 'BTC');
 };
 
+// Computes whole-year age from a YYYY-MM-DD date of birth string
 export const calculateAgeFromDob = (dobString) => {
   if (!dobString) return '';
   const parts = String(dobString).trim().split('-');
@@ -71,6 +91,7 @@ export const calculateAgeFromDob = (dobString) => {
   return age >= 0 ? String(age) : '';
 };
 
+// Resolves relative uploaded asset paths against API_BASE_URL when needed
 export const resolveMediaUrl = (url) => {
   if (!url) return '';
   if (url.startsWith('data:') || url.startsWith('blob:') || /^https?:\/\//i.test(url)) {
@@ -79,7 +100,7 @@ export const resolveMediaUrl = (url) => {
   return `${API_BASE_URL || ''}${url.startsWith('/') ? url : `/${url}`}`;
 };
 
-/** Returns dynamic Husband / Wife labels based on selected Gender */
+// Returns Husband / Wife labels and validation messages based on student gender
 export const getSpouseFieldLabels = (genderValue) => {
   const g = String(genderValue || '').trim().toLowerCase();
   if (g === 'female') {
@@ -109,6 +130,7 @@ export const getSpouseFieldLabels = (genderValue) => {
   };
 };
 
+// Clean default state used when creating a new student record or canceling an edit
 export const EMPTY_RESET_STATE = {
   id: null,
   title_prefix: '',
@@ -121,6 +143,7 @@ export const EMPTY_RESET_STATE = {
   state: '',
   country: 'India',
   phone: '',
+  phone_dial_code: '+91',
   date_of_birth: '',
   age: '',
   mother_tongue: '',
@@ -138,6 +161,13 @@ export const EMPTY_RESET_STATE = {
   spouse_occupation: '',
   children_count: '0',
   occupation: '',
+  qualifications: [
+    { degree: '', institution: '', year: '' },
+    { degree: '', institution: '', year: '' },
+    { degree: '', institution: '', year: '' },
+    { degree: '', institution: '', year: '' },
+  ],
+  how_did_you_know_cbc: '',
   office_application_received: '',
   office_application_fee_received: '',
   office_photograph_received: '',

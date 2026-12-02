@@ -1,199 +1,295 @@
 /**
  * ============================================================================
  * @file StudentPhoneField.jsx
- * @description Searchable country dial-code selector (defaulting to India +91)
- *              + per-country phone number validation using libphonenumber-js.
+ * @description Student mobile phone input with searchable country dial codes
+ *              (defaulting to India +91) and automatic country-based digit
+ *              length limits and validation powered by libphonenumber-js.
  * ============================================================================
  */
 
-import React, { useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Country } from 'country-state-city';
-import { isValidPhoneNumber, AsYouType } from 'libphonenumber-js';
-import FilterableSelect from './FilterableSelect';
+import {
+  isValidPhoneNumber,
+  validatePhoneNumberLength,
+  getExampleNumber,
+} from 'libphonenumber-js/max';
+import examples from 'libphonenumber-js/mobile/examples';
+import './StudentPhoneField.css';
 
-const ALL_COUNTRIES = Country.getAllCountries();
-
-/**
- * Builds dial-code options formatted for FilterableSelect, with India placed
- * first at the top of the list for instant selection.
- */
-export const PHONE_CODE_OPTIONS = ALL_COUNTRIES.filter((c) => c.phonecode)
+// Build sorted country dial-code list with India (+91) pinned first for student admissions
+const ALL_DIAL_ENTRIES = Country.getAllCountries()
+  .filter((c) => c.phonecode)
   .map((c) => {
-    const cleanCode = String(c.phonecode).replace(/[^\d+]/g, '').replace(/^\+?/, '+');
+    const cleanCode = String(c.phonecode).replace(/^\+/, '').split('-')[0].trim();
     return {
-      value: `${c.isoCode}|${cleanCode}`,
-      label: `${cleanCode} (${c.name} - ${c.isoCode})`,
       isoCode: c.isoCode,
-      countryName: c.name,
-      dialCode: cleanCode,
+      name: c.name,
+      dialCode: `+${cleanCode}`,
     };
   })
   .sort((a, b) => {
     if (a.isoCode === 'IN') return -1;
     if (b.isoCode === 'IN') return 1;
-    return a.countryName.localeCompare(b.countryName);
+    return a.name.localeCompare(b.name);
   });
 
-export const INDIA_DIAL_ENTRY =
-  PHONE_CODE_OPTIONS.find((item) => item.isoCode === 'IN') || {
-    value: 'IN|+91',
-    label: '+91 (India - IN)',
-    isoCode: 'IN',
-    countryName: 'India',
-    dialCode: '+91',
-  };
-
 /**
- * Resolves the active dial-code entry, strictly defaulting to India (+91).
+ * Resolves the active country dial-code entry from the student's selected
+ * country name or explicit dial code, falling back to India (+91).
  */
-export function resolveDialCodeEntry({ countryName = 'India', dialCode = '' }) {
-  const cleanCountry = String(countryName || '').trim().toLowerCase();
-  const normalizedCode = dialCode
-    ? String(dialCode).replace(/[^\d+]/g, '').replace(/^\+?/, '+')
-    : '';
+export function resolveDialCodeEntry({ countryName = 'India', dialCode = '' } = {}) {
+  const trimmedCode = String(dialCode || '').trim();
+  const trimmedCountry = String(countryName || '').trim().toLowerCase();
 
-  // If both countryName and dialCode are empty, default straight to India (+91)
-  if (!cleanCountry && !normalizedCode) {
-    return INDIA_DIAL_ENTRY;
-  }
-
-  // If country is India and no custom dialCode override is provided, return India (+91)
-  if (cleanCountry === 'india' && (!normalizedCode || normalizedCode === '+91')) {
-    return INDIA_DIAL_ENTRY;
-  }
-
-  if (normalizedCode) {
-    const exactMatch = PHONE_CODE_OPTIONS.find(
-      (item) =>
-        item.dialCode === normalizedCode &&
-        item.countryName.toLowerCase() === cleanCountry
+  if (trimmedCode) {
+    const byCodeAndCountry = ALL_DIAL_ENTRIES.find(
+      (e) => e.dialCode === trimmedCode && e.name.toLowerCase() === trimmedCountry
     );
-    if (exactMatch) return exactMatch;
+    if (byCodeAndCountry) return byCodeAndCountry;
 
-    const codeMatch = PHONE_CODE_OPTIONS.find((item) => item.dialCode === normalizedCode);
-    if (codeMatch) return codeMatch;
+    const byCode = ALL_DIAL_ENTRIES.find((e) => e.dialCode === trimmedCode);
+    if (byCode) return byCode;
   }
 
-  if (cleanCountry) {
-    const countryMatch = PHONE_CODE_OPTIONS.find(
-      (item) => item.countryName.toLowerCase() === cleanCountry
+  if (trimmedCountry) {
+    const byCountry = ALL_DIAL_ENTRIES.find(
+      (e) => e.name.toLowerCase() === trimmedCountry
     );
-    if (countryMatch) return countryMatch;
+    if (byCountry) return byCountry;
   }
 
-  return INDIA_DIAL_ENTRY;
+  return ALL_DIAL_ENTRIES[0]; // Default: IN | +91
 }
 
 /**
- * Validates a phone number against the selected country's numbering plan.
- * Returns an error message string if invalid, or '' if valid.
+ * Automatically determines a sample mobile number and maximum allowed national
+ * digit count for the given country using libphonenumber metadata.
  */
-export function validateCountryPhoneNumber({ phone, countryName = 'India', dialCode = '' }) {
+export function getCountryPhoneMeta(isoCode = 'IN') {
+  try {
+    const exampleObj = getExampleNumber(isoCode, examples);
+    const exampleNational = exampleObj?.nationalNumber
+      ? String(exampleObj.nationalNumber)
+      : '9876543210';
+
+    // Probe lengths up to E.164 max (15) to find the true maximum allowed national length
+    let maxDigits = exampleNational.length;
+    for (let len = exampleNational.length; len <= 15; len += 1) {
+      const probe = '9'.repeat(len);
+      const status = validatePhoneNumberLength(probe, isoCode);
+      if (status === 'TOO_LONG') {
+        break;
+      }
+      maxDigits = len;
+    }
+
+    return {
+      example: exampleNational,
+      maxDigits,
+    };
+  } catch {
+    return {
+      example: '9876543210',
+      maxDigits: 15,
+    };
+  }
+}
+
+/**
+ * Validates a student's phone number against the selected country's numbering rules.
+ * Returns an error message string when invalid, or an empty string when valid.
+ */
+export function validateCountryPhoneNumber({
+  phone = '',
+  countryName = 'India',
+  dialCode = '+91',
+} = {}) {
   const digits = String(phone || '').replace(/\D/g, '');
+  const entry = resolveDialCodeEntry({ countryName, dialCode });
+  const { example } = getCountryPhoneMeta(entry.isoCode);
+
   if (!digits) {
     return 'Phone Number is required.';
   }
 
-  const entry = resolveDialCodeEntry({ countryName, dialCode });
-  const isoCode = entry?.isoCode || 'IN';
-  const activeDial = entry?.dialCode || '+91';
+  const lengthStatus = validatePhoneNumberLength(digits, entry.isoCode);
 
-  try {
-    if (isValidPhoneNumber(digits, isoCode)) {
-      return '';
-    }
-  } catch {
-    // Fallback below if library encounters an edge input
+  if (lengthStatus === 'TOO_SHORT') {
+    return `${entry.name} (${entry.dialCode}) number is too short (e.g., ${example}).`;
   }
 
-  return `Enter a valid phone number for ${entry?.countryName || countryName} (${activeDial}).`;
-}
+  if (lengthStatus === 'TOO_LONG') {
+    return `${entry.name} (${entry.dialCode}) number is too long (e.g., ${example}).`;
+  }
 
-/**
- * Formats dial code + local digits into E.164 format (e.g., "+919876543210").
- */
-export function formatInternationalPhone({ phone, countryName = 'India', dialCode = '' }) {
-  const digits = String(phone || '').replace(/\D/g, '');
-  if (!digits) return '';
-  const entry = resolveDialCodeEntry({ countryName, dialCode });
-  const code = entry?.dialCode || '+91';
-  return `${code}${digits}`;
+  if (lengthStatus === 'INVALID_LENGTH') {
+    return `Invalid digit length for ${entry.name} (${entry.dialCode}) (e.g., ${example}).`;
+  }
+
+  if (!isValidPhoneNumber(digits, entry.isoCode)) {
+    return `Please enter a valid ${entry.name} (${entry.dialCode}) mobile number (e.g., ${example}).`;
+  }
+
+  return '';
 }
 
 export default function StudentPhoneField({
-  phone,
-  dialCode,
+  phone = '',
+  dialCode = '+91',
   countryName = 'India',
   onPhoneChange,
   onDialCodeChange,
   error = '',
   required = true,
 }) {
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [touched, setTouched] = useState(false);
+  const containerRef = useRef(null);
+
   const activeEntry = useMemo(
-    () => resolveDialCodeEntry({ countryName: countryName || 'India', dialCode }),
+    () => resolveDialCodeEntry({ countryName, dialCode }),
     [countryName, dialCode]
   );
 
-  const currentIso = activeEntry?.isoCode || 'IN';
+  const phoneMeta = useMemo(
+    () => getCountryPhoneMeta(activeEntry.isoCode),
+    [activeEntry.isoCode]
+  );
 
-  const formattedPreview = useMemo(() => {
-    const digits = String(phone || '').replace(/\D/g, '');
-    if (!digits) return '';
-    try {
-      const formatter = new AsYouType(currentIso);
-      return formatter.input(digits);
-    } catch {
-      return digits;
-    }
-  }, [phone, currentIso]);
+  // Show live validation feedback once the user interacts with or enters digits
+  const liveError = useMemo(() => {
+    if (!touched && !phone) return '';
+    return validateCountryPhoneNumber({
+      phone,
+      countryName: activeEntry.name,
+      dialCode: activeEntry.dialCode,
+    });
+  }, [touched, phone, activeEntry]);
 
+  const displayedError = error || liveError;
+
+  // Filter countries by country name, ISO code, or calling code
+  const filteredOptions = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return ALL_DIAL_ENTRIES;
+    return ALL_DIAL_ENTRIES.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.isoCode.toLowerCase().includes(q) ||
+        item.dialCode.toLowerCase().includes(q)
+    );
+  }, [searchTerm]);
+
+  // Close the country dial-code dropdown when clicking outside the component
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setDropdownOpen(false);
+        setSearchTerm('');
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  // Strip non-digits and cap input at the selected country's maximum digit count
   const handleDigitsInput = (e) => {
-    const cleanedDigits = e.target.value.replace(/\D/g, '').slice(0, 15);
-    onPhoneChange(cleanedDigits);
+    setTouched(true);
+    const cleaned = e.target.value.replace(/\D/g, '').slice(0, phoneMeta.maxDigits);
+    onPhoneChange(cleaned);
+  };
+
+  // Update dial code and trim any excess digits if switching to a shorter-digit country
+  const handleSelectDial = (item) => {
+    const nextMeta = getCountryPhoneMeta(item.isoCode);
+    const trimmedPhone = String(phone || '').replace(/\D/g, '').slice(0, nextMeta.maxDigits);
+    if (onDialCodeChange) {
+      onDialCodeChange(item.dialCode);
+    }
+    if (trimmedPhone !== phone && onPhoneChange) {
+      onPhoneChange(trimmedPhone);
+    }
+    setDropdownOpen(false);
+    setSearchTerm('');
   };
 
   return (
-    <div className="sfs-field">
+    <div className="sfs-field" ref={containerRef}>
       <label className="sfs-label">
         Phone Number (Mob) {required && <span className="sfs-req">*</span>}
       </label>
 
-      <div
-        className="sfs-phone-input-group"
-        style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: '8px',
-        }}
-      >
-        <div style={{ width: '205px', flexShrink: 0 }}>
-          <FilterableSelect
-            options={PHONE_CODE_OPTIONS}
-            value={activeEntry?.value || 'IN|+91'}
-            onChange={(selectedVal) => {
-              const [, nextCode] = String(selectedVal || 'IN|+91').split('|');
-              onDialCodeChange(nextCode || '+91');
-            }}
-            placeholder="+91 (India - IN)"
-            searchPlaceholder="Search +91, India, US..."
-            hasError={Boolean(error)}
-          />
-        </div>
+      <div className="spf-input-row">
+        {/* Searchable Country Dial-Code Trigger */}
+        <button
+          type="button"
+          onClick={() => setDropdownOpen((prev) => !prev)}
+          className={`sfs-input spf-dial-trigger ${displayedError ? 'sfs-input-error' : ''}`}
+          title={`${activeEntry.name} (${activeEntry.dialCode})`}
+        >
+          <span>
+            {activeEntry.isoCode} | {activeEntry.dialCode}
+          </span>
+          <span className="spf-dial-caret">▼</span>
+        </button>
 
+        {/* Country Dial-Code Search Popover */}
+        {dropdownOpen && (
+          <div className="spf-dropdown-menu">
+            <div className="spf-dropdown-search-wrap">
+              <input
+                type="text"
+                autoFocus
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search country or +code..."
+                className="sfs-input spf-dropdown-search-input"
+              />
+            </div>
+
+            <div className="spf-dropdown-list">
+              {filteredOptions.length === 0 ? (
+                <div className="spf-dropdown-empty">No matching country code</div>
+              ) : (
+                filteredOptions.map((item) => {
+                  const selected =
+                    item.isoCode === activeEntry.isoCode &&
+                    item.dialCode === activeEntry.dialCode;
+                  return (
+                    <button
+                      key={`${item.isoCode}-${item.dialCode}`}
+                      type="button"
+                      onClick={() => handleSelectDial(item)}
+                      className={`spf-dropdown-option ${selected ? 'selected' : ''}`}
+                    >
+                      <span>{item.name}</span>
+                      <span className="spf-option-code">
+                        {item.isoCode} | {item.dialCode}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Student Phone Digit Input */}
         <input
           type="tel"
-          name="phone"
           inputMode="numeric"
-          autoComplete="off"
-          value={formattedPreview}
+          maxLength={phoneMeta.maxDigits}
+          value={phone}
           onChange={handleDigitsInput}
-          placeholder={`Enter ${activeEntry?.countryName || 'India'} phone number...`}
-          className={`sfs-input ${error ? 'sfs-input-error' : ''}`}
-          style={{ flex: 1 }}
+          onBlur={() => setTouched(true)}
+          placeholder={`e.g., ${phoneMeta.example} (${phoneMeta.maxDigits} digits)`}
+          className={`sfs-input ${displayedError ? 'sfs-input-error' : ''}`}
         />
       </div>
 
-      {error && <span className="sfs-error-text">{error}</span>}
+      {displayedError && <span className="sfs-error-text">{displayedError}</span>}
     </div>
   );
 }

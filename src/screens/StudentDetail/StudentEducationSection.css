@@ -1,7 +1,10 @@
 /* ==========================================================================
-   Educational Qualification Table & College Referral Section Styles
-   ========================================================================== */
+ * StudentEducationSection.css
+ * Styles for the student Educational Qualification table (Degree, Institution,
+ * Year, dynamic row controls) and college referral source input.
+ * ========================================================================== */
 
+/* Wrapper for the qualification label, add-row action, and table */
 .sfs-edu-block {
   display: flex;
   flex-direction: column;
@@ -15,6 +18,7 @@
   gap: 10px;
 }
 
+/* Button to append an extra qualification row for a student */
 .sfs-edu-add-btn {
   padding: 5px 11px;
   border-radius: 7px;
@@ -34,6 +38,7 @@
   border-color: #1d4ed8;
 }
 
+/* Scrollable container around the qualification table */
 .sfs-edu-table-wrap {
   width: 100%;
   overflow-x: auto;
@@ -81,6 +86,7 @@
   border-right: none;
 }
 
+/* Column widths for S. No, Degree, Institution, Year, and optional Action column */
 .sfs-edu-table .col-sno {
   width: 64px;
   text-align: center;
@@ -110,6 +116,7 @@
   background: #f8fafc;
 }
 
+/* Cell inputs inside each qualification row */
 .sfs-edu-cell-input {
   width: 100%;
   box-sizing: border-box;
@@ -143,6 +150,7 @@
   text-align: center;
 }
 
+/* Remove button shown on rows added beyond the initial 4 rows */
 .sfs-edu-remove-btn {
   width: 24px;
   height: 24px;
@@ -161,6 +169,7 @@
   color: #ffffff;
 }
 
+/* Spacing above the referral source textarea */
 .sfs-edu-referral-field {
   margin-top: 14px;
 }

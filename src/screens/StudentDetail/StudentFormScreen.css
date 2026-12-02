@@ -1,13 +1,17 @@
 /* ==========================================================================
-   Section 1: Initial Student Detail Creation Form Styles
-   ========================================================================== */
+ * StudentFormScreen.css
+ * Page layout, student registration form sections, filterable dropdowns,
+ * admin-only Office Use review panel, uploads, and action button styles.
+ * ========================================================================== */
 
+/* Main student management container */
 .sfs-page-wrapper {
   max-width: 1440px;
   margin: 1.5rem auto 2.5rem;
   padding: 0 14px;
 }
 
+/* Top title bar and active user role badge */
 .sfs-page-header {
   display: flex;
   justify-content: space-between;
@@ -47,7 +51,7 @@
   border-color: #cbd5e1;
 }
 
-/* Main Form Card */
+/* Primary student registration / edit form card */
 .sfs-form-card {
   background: #ffffff;
   border: 1px solid #cbd5e1;
@@ -82,6 +86,7 @@
   color: #0f172a;
 }
 
+/* Status pills for active edit state and pending review state */
 .sfs-editing-pill {
   display: inline-block;
   background: #dcfce7;
@@ -118,7 +123,7 @@
   font-weight: 700;
 }
 
-/* Validation Summary Banner */
+/* Form-level validation error summary banner */
 .sfs-validation-banner {
   background: #fef2f2;
   border: 1px solid #fecaca;
@@ -139,7 +144,7 @@
   margin: 2px 0;
 }
 
-/* Categorized Form Section Cards */
+/* Grouped form section cards (student identity, course/batch, contact, family, etc.) */
 .sfs-category-card {
   background: #f8fafc;
   border: 1.5px solid #e2e8f0;
@@ -173,7 +178,7 @@
   color: #64748b;
 }
 
-/* Responsive Grids */
+/* Responsive multi-column form grids */
 .sfs-grid-4 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -215,7 +220,7 @@
   margin-bottom: 6px;
 }
 
-/* Unified Input & Select Styling */
+/* Unified inputs, selects, and textareas */
 .sfs-input {
   width: 100%;
   min-height: 41px;
@@ -241,11 +246,13 @@
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
+/* Read-only styling for auto-calculated age or locked office fields */
 .sfs-input-readonly {
   background: #f1f5f9;
   color: #475569;
 }
 
+/* Field-level validation error highlight and message */
 .sfs-input-error {
   border-color: #dc2626 !important;
   background: #fffafa;
@@ -269,8 +276,8 @@
 }
 
 /* ==========================================================================
-   Filter-Only Country & State Dropdown (Non-editable main input trigger)
-   ========================================================================== */
+ * FilterableSelect Dropdown Styling
+ * ========================================================================== */
 
 .sfs-filter-dropdown {
   position: relative;
@@ -382,7 +389,10 @@
   text-align: center;
 }
 
-/* FOR OFFICE USE ONLY Box (Admin Only) */
+/* ==========================================================================
+ * Admin-Only "FOR OFFICE USE ONLY" Box & Review Status Badges
+ * ========================================================================== */
+
 .sfs-office-use-box {
   border: 2px solid #0f172a;
   background: #f8fafc;
@@ -448,7 +458,7 @@
   border: 1px solid #fde047;
 }
 
-/* Radio Group */
+/* Radio option group */
 .sfs-radio-group {
   display: flex;
   align-items: center;
@@ -472,7 +482,7 @@
   cursor: pointer;
 }
 
-/* Areas of Interest Pills */
+/* Ministry / student interest toggle pills */
 .sfs-interest-box {
   display: flex;
   flex-wrap: wrap;
@@ -504,7 +514,7 @@
   color: #1d4ed8;
 }
 
-/* Upload Boxes */
+/* Student photo and supporting document upload panels */
 .sfs-upload-box {
   display: flex;
   align-items: center;
@@ -556,7 +566,7 @@
   flex-shrink: 0;
 }
 
-/* Action Buttons */
+/* Form submit and cancel buttons */
 .sfs-actions-row {
   display: flex;
   align-items: center;
@@ -600,4 +610,10 @@
 
 .sfs-cancel-btn:hover {
   background: #cbd5e1;
+}
+
+.sfs-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }

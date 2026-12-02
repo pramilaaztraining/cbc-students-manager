@@ -1,8 +1,10 @@
 /**
  * ============================================================================
  * @file StudentDirectoryTable.jsx
- * @description Registered Student Directory & Self-Record Table with
- *              single-line Batch Admission, Edit, Delete, and PDF controls.
+ * @description Renders the student management directory table with search,
+ *              batch/course filtering, self-record lookup for students,
+ *              single-line batch admission/update controls, row editing/deletion,
+ *              and PDF report export.
  * ============================================================================
  */
 
@@ -11,6 +13,7 @@ import {
   ALL_BATCH_ITEMS,
   COURSE_OPTIONS,
   isBatchBlocked,
+  resolveEffectiveOfficeDecision,
   resolveMediaUrl,
 } from './StudentFormConstants';
 import {
@@ -30,6 +33,7 @@ export default function StudentDirectoryTable({
   handleAdmitStudentToBatch,
   lookupOwnProfile,
 }) {
+  // Per-student draft batch/course selections used by inline Admit/Update buttons
   const [admissionDrafts, setAdmissionDrafts] = useState({});
   const [searchTerm, setSearchTerm] = useState('');
   const [batchFilter, setBatchFilter] = useState('ALL');
@@ -46,6 +50,7 @@ export default function StudentDirectoryTable({
     }));
   };
 
+  // Filter student records by batch, course, and free-text search when directory management is enabled
   const displayedRows = useMemo(() => {
     if (!canManageDirectory) {
       return Array.isArray(rows) ? rows : [];
@@ -78,6 +83,7 @@ export default function StudentDirectoryTable({
 
   return (
     <div className="sfs-directory-card">
+      {/* Directory Header & Filter Controls */}
       <div className="sfs-directory-toolbar">
         <div>
           <h3 className="sfs-directory-title">
@@ -167,7 +173,7 @@ export default function StudentDirectoryTable({
         )}
       </div>
 
-      {/* Directory Data Table */}
+      {/* Student Records Table */}
       <div className="sfs-table-scroll">
         <table className="sfs-table">
           <thead>
@@ -206,6 +212,7 @@ export default function StudentDirectoryTable({
                   row.aadhar_card_url || row.education_doc_url
                 );
 
+                // Avoid pre-selecting closed batches (Batches 1–7) when admitting a student
                 const defaultDraftBatch = isBatchBlocked(row.batch) ? '' : row.batch ?? '';
                 const draftBatch = admissionDrafts[row.id]?.batch ?? defaultDraftBatch;
                 const draftCourse = admissionDrafts[row.id]?.course ?? row.course ?? '';
@@ -215,7 +222,7 @@ export default function StudentDirectoryTable({
                   .filter(Boolean)
                   .join(', ');
 
-                const decision = row.office_decision || 'Pending';
+                const decision = resolveEffectiveOfficeDecision(row);
 
                 return (
                   <tr
@@ -284,6 +291,7 @@ export default function StudentDirectoryTable({
                     </td>
                     <td>
                       <div className="sfs-table-actions">
+                        {/* Admin inline batch assignment / admission update */}
                         {isAdmin && handleAdmitStudentToBatch && (
                           <div className="sfs-admit-group">
                             <select
@@ -316,6 +324,7 @@ export default function StudentDirectoryTable({
                           </div>
                         )}
 
+                        {/* Edit, Delete, and Single-Student PDF Export Actions */}
                         <div className="sfs-crud-group">
                           <button
                             type="button"

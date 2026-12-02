@@ -1,15 +1,15 @@
 /**
  * ============================================================================
  * @file StudentEducationSection.jsx
- * @description Dedicated Educational Qualification Table (S. No, Degree,
- *              Institution, Year) & Referral Source ("How did you know about
- *              Christ Bible College?") section for StudentFormScreen.
+ * @description Student educational qualification table (Degree, Institution,
+ *              Year) and referral field ("How did you know about Christ Bible *              College?") for the student registration and admission workflow.
  * ============================================================================
  */
 
 import React from 'react';
 import './StudentEducationSection.css';
 
+// Default 4 blank qualification rows displayed on a new student form
 export const DEFAULT_QUALIFICATION_ROWS = [
   { degree: '', institution: '', year: '' },
   { degree: '', institution: '', year: '' },
@@ -18,8 +18,8 @@ export const DEFAULT_QUALIFICATION_ROWS = [
 ];
 
 /**
- * Normalizes incoming qualifications (array or JSON string from DB) into
- * at least 4 editable rows for the form UI.
+ * Normalizes student qualification records (array or JSON string from PostgreSQL)
+ * into at least 4 editable rows for the form UI.
  */
 export function normalizeQualifications(rawQualifications) {
   let parsed = rawQualifications;
@@ -47,9 +47,8 @@ export function normalizeQualifications(rawQualifications) {
 }
 
 /**
- * Validates educational details:
- * - If a row is partially filled, requires Degree, Institution, and valid Year.
- * - Requires at least 1 complete qualification entry when requireAtLeastOne is true.
+ * Validates student qualification rows and enforces at least one complete
+ * qualification entry when `requireAtLeastOne` is true (e.g., non-BTC courses).
  */
 export function validateEducationDetails(data, { requireAtLeastOne = false } = {}) {
   const errors = {};
@@ -142,7 +141,7 @@ export default function StudentEducationSection({
         </span>
       </div>
 
-      {/* Your Qualification Table */}
+      {/* Student Qualification Table */}
       <div className="sfs-edu-block">
         <div className="sfs-edu-label-row">
           <label className="sfs-label">
@@ -158,9 +157,8 @@ export default function StudentEducationSection({
         </div>
 
         <div
-          className={`sfs-edu-table-wrap ${
-            errors.qualifications ? 'sfs-input-error' : ''
-          }`}
+          className={`sfs-edu-table-wrap ${errors.qualifications ? 'sfs-input-error' : ''
+            }`}
         >
           <table className="sfs-edu-table">
             <thead>
@@ -187,10 +185,10 @@ export default function StudentEducationSection({
                         index === 0
                           ? 'e.g., SSC / 10th'
                           : index === 1
-                          ? 'e.g., Intermediate / +2'
-                          : index === 2
-                          ? 'e.g., B.A. / B.Com / B.Sc'
-                          : 'e.g., B.Th / M.Div / Other'
+                            ? 'e.g., Intermediate / +2'
+                            : index === 2
+                              ? 'e.g., B.A. / B.Com / B.Sc'
+                              : 'e.g., B.Th / M.Div / Other'
                       }
                       className="sfs-edu-cell-input"
                     />
@@ -246,7 +244,7 @@ export default function StudentEducationSection({
         )}
       </div>
 
-      {/* How did you know about Christ Bible College? */}
+      {/* Referral Source Field */}
       <div className="sfs-field sfs-edu-referral-field">
         <label className="sfs-label">
           How did you know about Christ Bible College?

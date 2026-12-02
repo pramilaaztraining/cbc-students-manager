@@ -126,9 +126,9 @@ export default function StudentFormScreen({
 
   const hasPhotoSelected = Boolean(
     formData.photo instanceof File ||
-      formData.photoUrl ||
-      formData.photo_url ||
-      formData.photoLink
+    formData.photoUrl ||
+    formData.photo_url ||
+    formData.photoLink
   );
 
   // Enforce India (+91) as the default country & phone dial code
@@ -389,14 +389,14 @@ export default function StudentFormScreen({
     setFormData((prev) =>
       !prev.id
         ? {
-            ...prev,
-            email: '',
-            country: 'India',
-            phone_country_code: '+91',
-            office_application_received: todayIso,
-            office_decision_date: todayIso,
-            office_photograph_received: '',
-          }
+          ...prev,
+          email: '',
+          country: 'India',
+          phone_country_code: '+91',
+          office_application_received: todayIso,
+          office_decision_date: todayIso,
+          office_photograph_received: '',
+        }
         : prev
     );
   };
@@ -632,9 +632,8 @@ export default function StudentFormScreen({
                     value={formData.age || ''}
                     readOnly
                     placeholder="Select Date of Birth"
-                    className={`sfs-input sfs-input-readonly ${
-                      errors.age ? 'sfs-input-error' : ''
-                    }`}
+                    className={`sfs-input sfs-input-readonly ${errors.age ? 'sfs-input-error' : ''
+                      }`}
                   />
                   {errors.age && <span className="sfs-error-text">{errors.age}</span>}
                 </div>

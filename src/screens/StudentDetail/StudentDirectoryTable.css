@@ -1,7 +1,10 @@
 /* ==========================================================================
-   Registered Student Directory & Single-Line Table Actions
-   ========================================================================== */
+ * StudentDirectoryTable.css
+ * Styles for the Student Management directory card, search/batch/course
+ * filters, student rows, and single-line admission/edit/delete/PDF actions.
+ * ========================================================================== */
 
+/* Outer card wrapping the student directory toolbar and table */
 .sfs-directory-card {
   background: #ffffff;
   border: 1px solid #cbd5e1;
@@ -10,6 +13,7 @@
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05);
 }
 
+/* Top bar with directory heading on the left and filter/PDF controls on the right */
 .sfs-directory-toolbar {
   display: flex;
   justify-content: space-between;
@@ -33,6 +37,7 @@
   color: #64748b;
 }
 
+/* Filter inputs, dropdowns, and directory PDF export button */
 .sfs-filter-group {
   display: flex;
   align-items: center;
@@ -53,7 +58,7 @@
   padding: 7px 8px;
 }
 
-/* Toolbar Download PDF Button (placed last) */
+/* Toolbar button for exporting the filtered student directory to PDF */
 .sfs-btn-download-pdf {
   height: 36px;
   padding: 0 14px;
@@ -73,7 +78,7 @@
   background: #1d4ed8;
 }
 
-/* No horizontal scrollbar — all columns fit cleanly inside container */
+/* Full-width student directory table wrapper */
 .sfs-table-scroll {
   width: 100%;
   overflow-x: visible;
@@ -107,6 +112,7 @@
   word-break: break-word;
 }
 
+/* Highlight row currently loaded into the student edit form */
 .sfs-active-row {
   background: #f0fdf4;
 }
@@ -117,6 +123,7 @@
   color: #64748b !important;
 }
 
+/* Circular student portrait thumbnail in the directory table */
 .sfs-table-avatar {
   width: 30px;
   height: 30px;
@@ -128,6 +135,7 @@
   font-weight: 600;
 }
 
+/* Secondary metadata line (gender, age, marital status, or reviewer) */
 .sfs-subcell-meta {
   font-size: 10.5px;
   font-weight: 500;
@@ -139,6 +147,7 @@
   color: #94a3b8;
 }
 
+/* Uploaded supporting document link styling */
 .sfs-doc-link {
   font-weight: 600;
   text-decoration: none;
@@ -153,7 +162,7 @@
   color: #059669;
 }
 
-/* Single-Line Action Controls (Batch + Admit/Update + Edit + Delete + PDF) */
+/* Keep batch admission, edit, delete, and PDF controls on a single row */
 .sfs-table-actions {
   display: inline-flex;
   align-items: center;
@@ -162,6 +171,7 @@
   white-space: nowrap;
 }
 
+/* Combined batch selector + Admit/Update action button */
 .sfs-admit-group {
   display: inline-flex;
   align-items: stretch;
@@ -216,6 +226,7 @@
   background: #059669;
 }
 
+/* Row action buttons for Edit, Delete, and single-student PDF download */
 .sfs-crud-group {
   display: inline-flex;
   align-items: center;

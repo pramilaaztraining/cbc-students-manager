@@ -1,7 +1,9 @@
 /**
  * ============================================================================
  * @file FilterableSelect.jsx
- * @description Filter-only dropdown component (no typing in main trigger box).
+ * @description Filterable select dropdown used in the student registration form
+ *              (such as Country and State selection) without allowing free text
+ *              entry inside the main trigger button.
  * ============================================================================
  */
 
@@ -21,6 +23,7 @@ export default function FilterableSelect({
   const wrapperRef = useRef(null);
   const searchInputRef = useRef(null);
 
+  // Dismiss dropdown when clicking outside the select container
   useEffect(() => {
     const handleOutsideClick = (event) => {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
@@ -32,12 +35,14 @@ export default function FilterableSelect({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  // Automatically focus the filter input when the dropdown opens
   useEffect(() => {
     if (isOpen && searchInputRef.current) {
       searchInputRef.current.focus();
     }
   }, [isOpen]);
 
+  // Filter available options case-insensitively by label
   const filteredOptions = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();
     if (!q) return options;
@@ -61,15 +66,15 @@ export default function FilterableSelect({
 
   return (
     <div className="sfs-filter-dropdown" ref={wrapperRef}>
+      {/* Dropdown Trigger Button */}
       <button
         type="button"
         disabled={disabled}
         onClick={handleToggleOpen}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        className={`sfs-input sfs-filter-trigger ${hasError ? 'sfs-input-error' : ''} ${
-          isOpen ? 'is-open' : ''
-        }`}
+        className={`sfs-input sfs-filter-trigger ${hasError ? 'sfs-input-error' : ''} ${isOpen ? 'is-open' : ''
+          }`}
       >
         <span className={value ? 'sfs-filter-value' : 'sfs-filter-placeholder'}>
           {value || placeholder}
@@ -79,6 +84,7 @@ export default function FilterableSelect({
         </span>
       </button>
 
+      {/* Searchable Option List */}
       {isOpen && (
         <div className="sfs-filter-menu" role="listbox">
           <div className="sfs-filter-search-wrap">
