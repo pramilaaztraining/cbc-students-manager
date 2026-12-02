@@ -2,6 +2,15 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import './ExaminationScoreScreen.css';
 import { API_BASE_URL } from '../../utils/api';
+import {
+  STUDENT_COURSES,
+  DTH_BTH_CURRICULUM,
+  MDIV_MTH_CURRICULUM,
+  resolveCourseTrack,
+  getSectionsForCourse,
+  resolveSubjectCategory,
+  resolveSubjectSemester,
+} from '../AcademicEvaluations/SubjectCategories';
 
 // Helper to get today's local date in YYYY-MM-DD format (avoids UTC timezone shift)
 function getTodayLocalDate() {
@@ -44,7 +53,7 @@ function normalizeSubjectKey(name) {
     'LIFE OF CHRIST': 'LIFE OF CHRIST',
     'ACTS & LETTERS': 'ACTS & LETTERS',
     'EVANGELISM MINISTRY AND MISSIOON': 'EVANGELISM MINISTRY AND MISSION',
-    'EVANGELISM MINISTRY AND MISSION': 'EVANGELISM MINISTRY AND MISSION'
+    'EVANGELISM MINISTRY AND MISSION': 'EVANGELISM MINISTRY AND MISSION',
   };
 
   return aliases[cleaned] || cleaned;
@@ -90,7 +99,7 @@ function shuffleArray(list) {
   return arr;
 }
 
-const EXAM_SUBJECT_OPTIONS = [
+const BTC_EXAM_SUBJECTS = [
   'SCIENCE QUIZ',
   'PENTATEUCH',
   'SYNOPTIC GOSPEL',
@@ -101,8 +110,37 @@ const EXAM_SUBJECT_OPTIONS = [
   'GENERAL EPISTLES & REVELATION',
   'EVANGELISM MINISTRY AND MISSION',
   'HOMILETICS',
-  'MAJOR PROPHETS'
+  'MAJOR PROPHETS',
 ];
+
+function getSubjectsForTrack(track) {
+  if (track === 'DTH_BTH') {
+    return DTH_BTH_CURRICULUM.map((item) => ({
+      id: item.key,
+      label: item.label,
+      sectionKey: item.section,
+      semester: item.semester,
+    }));
+  }
+  if (track === 'MDIV_MTH') {
+    return MDIV_MTH_CURRICULUM.map((item) => ({
+      id: item.key,
+      label: item.label,
+      sectionKey: item.section,
+      semester: item.semester,
+    }));
+  }
+  return BTC_EXAM_SUBJECTS.map((title) => {
+    const cat = resolveSubjectCategory({ subject_key: title, subject_label: title });
+    const sem = resolveSubjectSemester({ subject_key: title, subject_label: title });
+    return {
+      id: title.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+      label: title,
+      sectionKey: cat.key,
+      semester: sem,
+    };
+  });
+}
 
 const ExaminationScoreScreen = ({ currentUser }) => {
   const effectiveUser = useMemo(() => getLoggedInUser(currentUser), [currentUser]);
@@ -115,22 +153,9 @@ const ExaminationScoreScreen = ({ currentUser }) => {
   const [submittedScoresByStudent, setSubmittedScoresByStudent] = useState({});
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSheetBatch, setSelectedSheetBatch] = useState('ALL_GROUPED');
+  const [selectedSheetCourse, setSelectedSheetCourse] = useState('BTC');
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState('sheet'); // 'sheet' | 'exam' | 'schedule'
-
-  const subjectsList = [
-    { id: 'science_quiz', label: 'SCIENCE QUIZ' },
-    { id: 'pentateuch', label: 'PENTATECH' },
-    { id: 'synoptic_gospel', label: 'SYNOPTIC GOSPEL' },
-    { id: 'historical_books', label: 'HISTORICAL BOOKS' },
-    { id: 'life_of_christ', label: 'LIFFE OF CHRIST' },
-    { id: 'acts_letters', label: 'ACTS & letters' },
-    { id: 'poetic_books', label: 'POETIC BOOKS' },
-    { id: 'general_epistles', label: 'GENERAL EPISTLES & REVELATION' },
-    { id: 'evangelism_mission', label: 'EVANGELISM MINISTRY AND MISSIOON' },
-    { id: 'homiletics', label: 'HOMILETICS' },
-    { id: 'major_prophets', label: 'MAJOR PROPHETS' }
-  ];
 
   // Logged-in User / Student Profile from Database (Read-Only) & Locked Current Date
   const todayLocalISO = getTodayLocalDate();
@@ -139,15 +164,17 @@ const ExaminationScoreScreen = ({ currentUser }) => {
   const [studentBatch, setStudentBatch] = useState('ALL');
   const [studentCourse, setStudentCourse] = useState('');
   const [studentProfileWarning, setStudentProfileWarning] = useState('');
-  const [examSubject, setExamSubject] = useState(EXAM_SUBJECT_OPTIONS[0]);
+  const [examSubject, setExamSubject] = useState(BTC_EXAM_SUBJECTS[0]);
   const [examDate] = useState(todayLocalISO);
 
   // Batch schedule map for today
   const [enabledTodayMap, setEnabledTodayMap] = useState({});
   const [loadingSchedule, setLoadingSchedule] = useState(false);
 
-  // Examiner schedule controls
+  // Examiner schedule controls (Batch + Course + Year/Semester)
   const [examinerBatch, setExaminerBatch] = useState('ALL');
+  const [examinerCourseFilter, setExaminerCourseFilter] = useState('ALL');
+  const [examinerSemesterFilter, setExaminerSemesterFilter] = useState('ALL');
   const [examinerScheduleMap, setExaminerScheduleMap] = useState({});
   const [togglingSubject, setTogglingSubject] = useState('');
   const [scheduleMessage, setScheduleMessage] = useState('');
@@ -164,6 +191,30 @@ const ExaminationScoreScreen = ({ currentUser }) => {
   const [examResult, setExamResult] = useState(null);
   const [showUnansweredHighlight, setShowUnansweredHighlight] = useState(false);
 
+  // Active subjects list for the Live Exam Portal (tailored to logged-in student's course or all courses for Examiner)
+  const portalSubjectOptions = useMemo(() => {
+    if (
+      isExaminer &&
+      (!studentCourse || studentCourse === 'All Courses' || studentCourse === 'Not Assigned')
+    ) {
+      const all = [
+        ...BTC_EXAM_SUBJECTS,
+        ...DTH_BTH_CURRICULUM.map((d) => d.label),
+        ...MDIV_MTH_CURRICULUM.map((m) => m.label),
+      ];
+      return Array.from(new Set(all));
+    }
+    const track = resolveCourseTrack(studentCourse);
+    return getSubjectsForTrack(track).map((s) => s.label);
+  }, [isExaminer, studentCourse]);
+
+  // Keep examSubject valid whenever portalSubjectOptions changes
+  useEffect(() => {
+    if (portalSubjectOptions.length > 0 && !portalSubjectOptions.includes(examSubject)) {
+      setExamSubject(portalSubjectOptions[0]);
+    }
+  }, [portalSubjectOptions, examSubject]);
+
   // Distinct batches sorted naturally (e.g., Batch 1, Batch 2, ..., Batch 8)
   const studentBatchOptions = useMemo(() => {
     const set = new Set();
@@ -179,87 +230,96 @@ const ExaminationScoreScreen = ({ currentUser }) => {
     return ['ALL', ...studentBatchOptions.filter((b) => b !== 'Unassigned Batch')];
   }, [studentBatchOptions]);
 
-  const fetchScheduleForBatch = useCallback(async (batchName, isStudentView = true) => {
-    if (isStudentView) {
-      setLoadingSchedule(true);
-    }
-    try {
-      const res = await axios.get(`${API_BASE_URL}/api/exams/schedule`, {
-        params: { date: todayLocalISO, batch: batchName || 'ALL' }
-      });
-      const map = {};
-      (res.data?.schedules || []).forEach((item) => {
-        const key = normalizeSubjectKey(item.subject);
-        if (key) {
-          map[key] = Boolean(item.is_enabled);
-        }
-      });
+  const fetchScheduleForBatch = useCallback(
+    async (batchName, isStudentView = true) => {
       if (isStudentView) {
-        setEnabledTodayMap(map);
-      } else {
-        setExaminerScheduleMap(map);
+        setLoadingSchedule(true);
       }
-      return map;
-    } catch (err) {
-      console.error('Error fetching exam schedule:', err);
-      return {};
-    } finally {
-      if (isStudentView) {
-        setLoadingSchedule(false);
-      }
-    }
-  }, [todayLocalISO]);
-
-  const fetchStudentAttempts = useCallback(async (sid, batchName, autoSelectSubject = false) => {
-    if (!sid) return {};
-    setLoadingAttempts(true);
-    try {
-      const [subRes, schedMap] = await Promise.all([
-        axios.get(`${API_BASE_URL}/api/exams/submissions`, { params: { studentId: sid } }),
-        fetchScheduleForBatch(batchName || 'ALL', true)
-      ]);
-
-      const attemptMap = {};
-      (subRes.data || []).forEach((sub) => {
-        const key = normalizeSubjectKey(sub.subject);
-        if (key) {
-          attemptMap[key] = sub;
-        }
-      });
-      setAttemptedSubjectsMap(attemptMap);
-
-      if (autoSelectSubject) {
-        const enabledUnattempted = EXAM_SUBJECT_OPTIONS.find((subj) => {
-          const norm = normalizeSubjectKey(subj);
-          return !attemptMap[norm] && schedMap[norm] === true;
+      try {
+        const res = await axios.get(`${API_BASE_URL}/api/exams/schedule`, {
+          params: { date: todayLocalISO, batch: batchName || 'ALL' },
         });
-        if (enabledUnattempted) {
-          setExamSubject(enabledUnattempted);
+        const map = {};
+        (res.data?.schedules || []).forEach((item) => {
+          const key = normalizeSubjectKey(item.subject);
+          if (key) {
+            map[key] = Boolean(item.is_enabled);
+          }
+        });
+        if (isStudentView) {
+          setEnabledTodayMap(map);
         } else {
-          const anyUnattempted = EXAM_SUBJECT_OPTIONS.find(
-            (subj) => !attemptMap[normalizeSubjectKey(subj)]
-          );
-          if (anyUnattempted) {
-            setExamSubject(anyUnattempted);
+          setExaminerScheduleMap(map);
+        }
+        return map;
+      } catch (err) {
+        console.error('Error fetching exam schedule:', err);
+        return {};
+      } finally {
+        if (isStudentView) {
+          setLoadingSchedule(false);
+        }
+      }
+    },
+    [todayLocalISO]
+  );
+
+  const fetchStudentAttempts = useCallback(
+    async (sid, batchName, courseName, autoSelectSubject = false) => {
+      if (!sid) return {};
+      setLoadingAttempts(true);
+      try {
+        const [subRes, schedMap] = await Promise.all([
+          axios.get(`${API_BASE_URL}/api/exams/submissions`, { params: { studentId: sid } }),
+          fetchScheduleForBatch(batchName || 'ALL', true),
+        ]);
+
+        const attemptMap = {};
+        (subRes.data || []).forEach((sub) => {
+          const key = normalizeSubjectKey(sub.subject);
+          if (key) {
+            attemptMap[key] = sub;
+          }
+        });
+        setAttemptedSubjectsMap(attemptMap);
+
+        if (autoSelectSubject) {
+          const track = resolveCourseTrack(courseName);
+          const candidateSubjects = getSubjectsForTrack(track).map((s) => s.label);
+
+          const enabledUnattempted = candidateSubjects.find((subj) => {
+            const norm = normalizeSubjectKey(subj);
+            return !attemptMap[norm] && schedMap[norm] === true;
+          });
+          if (enabledUnattempted) {
+            setExamSubject(enabledUnattempted);
+          } else {
+            const anyUnattempted = candidateSubjects.find(
+              (subj) => !attemptMap[normalizeSubjectKey(subj)]
+            );
+            if (anyUnattempted) {
+              setExamSubject(anyUnattempted);
+            }
           }
         }
-      }
 
-      return attemptMap;
-    } catch (err) {
-      console.error('Error fetching student attempts:', err);
-      return {};
-    } finally {
-      setLoadingAttempts(false);
-    }
-  }, [fetchScheduleForBatch]);
+        return attemptMap;
+      } catch (err) {
+        console.error('Error fetching student attempts:', err);
+        return {};
+      } finally {
+        setLoadingAttempts(false);
+      }
+    },
+    [fetchScheduleForBatch]
+  );
 
   const fetchAllData = useCallback(async () => {
     setLoading(true);
     try {
       const [studentsRes, allSubmissionsRes] = await Promise.all([
         axios.get(`${API_BASE_URL}/api/students`),
-        axios.get(`${API_BASE_URL}/api/exams/submissions`).catch(() => ({ data: [] }))
+        axios.get(`${API_BASE_URL}/api/exams/submissions`).catch(() => ({ data: [] })),
       ]);
 
       const fetchedStudents = studentsRes.data || [];
@@ -287,6 +347,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
 
       let resolvedId = '';
       let resolvedBatch = 'ALL';
+      let resolvedCourse = '';
 
       if (loggedEmail) {
         const matched = fetchedStudents.find(
@@ -296,7 +357,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
           const fullName = getStudentFullName(matched);
           resolvedId = String(matched.id);
           resolvedBatch = (matched.batch && String(matched.batch).trim()) || 'ALL';
-          const resolvedCourse = getStudentCourseLabel(matched);
+          resolvedCourse = getStudentCourseLabel(matched);
           setStudentName(fullName);
           setStudentId(resolvedId);
           setStudentBatch(resolvedBatch);
@@ -305,11 +366,12 @@ const ExaminationScoreScreen = ({ currentUser }) => {
         } else {
           try {
             const byEmailRes = await axios.get(`${API_BASE_URL}/api/students/by-email`, {
-              params: { email: loggedEmail }
+              params: { email: loggedEmail },
             });
             resolvedId = String(byEmailRes.data.id);
-            resolvedBatch = (byEmailRes.data.batch && String(byEmailRes.data.batch).trim()) || 'ALL';
-            const resolvedCourse = getStudentCourseLabel(byEmailRes.data);
+            resolvedBatch =
+              (byEmailRes.data.batch && String(byEmailRes.data.batch).trim()) || 'ALL';
+            resolvedCourse = getStudentCourseLabel(byEmailRes.data);
             setStudentName(byEmailRes.data.full_name);
             setStudentId(resolvedId);
             setStudentBatch(resolvedBatch);
@@ -320,7 +382,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
               effectiveUser?.name || loggedEmail.split('@')[0].toUpperCase();
             const fallbackBatch =
               (effectiveUser?.batch && String(effectiveUser.batch).trim()) || 'ALL';
-            const fallbackCourse =
+            resolvedCourse =
               getStudentCourseLabel(effectiveUser) !== 'Not Assigned'
                 ? getStudentCourseLabel(effectiveUser)
                 : isExaminer
@@ -328,7 +390,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                 : 'Not Assigned';
             setStudentName(fallbackDisplayName);
             setStudentBatch(fallbackBatch);
-            setStudentCourse(fallbackCourse);
+            setStudentCourse(resolvedCourse);
             if (!isExaminer) {
               setStudentProfileWarning(
                 `No student record in database matched your login email (${loggedEmail}). Please ensure your student profile is created in Section 1.`
@@ -339,14 +401,15 @@ const ExaminationScoreScreen = ({ currentUser }) => {
       } else if (effectiveUser?.id || effectiveUser?.name) {
         resolvedId = effectiveUser.id ? String(effectiveUser.id) : '';
         resolvedBatch = (effectiveUser.batch && String(effectiveUser.batch).trim()) || 'ALL';
+        resolvedCourse = getStudentCourseLabel(effectiveUser);
         setStudentName(effectiveUser.name || '');
         setStudentId(resolvedId);
         setStudentBatch(resolvedBatch);
-        setStudentCourse(getStudentCourseLabel(effectiveUser));
+        setStudentCourse(resolvedCourse);
       }
 
       if (resolvedId) {
-        await fetchStudentAttempts(resolvedId, resolvedBatch, true);
+        await fetchStudentAttempts(resolvedId, resolvedBatch, resolvedCourse, true);
       } else {
         await fetchScheduleForBatch(resolvedBatch || 'ALL', true);
       }
@@ -377,11 +440,11 @@ const ExaminationScoreScreen = ({ currentUser }) => {
         subject: subj,
         examDate: todayLocalISO,
         isEnabled: nextEnabled,
-        enabledBy: loggedEmail || null
+        enabledBy: loggedEmail || null,
       });
       setExaminerScheduleMap((prev) => ({
         ...prev,
-        [normalizeSubjectKey(subj)]: nextEnabled
+        [normalizeSubjectKey(subj)]: nextEnabled,
       }));
       if (
         examinerBatch.trim().toUpperCase() === 'ALL' ||
@@ -402,11 +465,89 @@ const ExaminationScoreScreen = ({ currentUser }) => {
     }
   };
 
+  // Grouped Examiner Schedule structure by Course -> Year & Semester
+  const groupedExaminerSchedule = useMemo(() => {
+    const courseBuckets = [
+      {
+        key: 'BTC',
+        title: 'BTC (Bible Training Certificate)',
+        subtitle: '1-Year Certificate • Semester 1 & Semester 2',
+        track: 'BTC',
+      },
+      {
+        key: 'DTH_BTH',
+        title: 'D.Th & B.Th',
+        subtitle: '2-Year Program • Year 1 & Year 2 (First & Second Semester)',
+        track: 'DTH_BTH',
+      },
+      {
+        key: 'MDIV_MTH',
+        title: 'M.Div \\ M.Min & M.Th',
+        subtitle: '2-Year Master Program • Year 1 & Year 2 (First & Second Semester)',
+        track: 'MDIV_MTH',
+      },
+    ];
+
+    const selectedTrack =
+      examinerCourseFilter === 'ALL' ? 'ALL' : resolveCourseTrack(examinerCourseFilter);
+
+    return courseBuckets
+      .filter((bucket) => selectedTrack === 'ALL' || bucket.track === selectedTrack)
+      .map((bucket) => {
+        const sections = getSectionsForCourse(bucket.title);
+        const subjects = getSubjectsForTrack(bucket.track);
+
+        const groupedSections = sections
+          .map((sec) => {
+            const items = subjects.filter((sub) => {
+              if (sub.sectionKey !== sec.key) return false;
+              if (
+                examinerSemesterFilter !== 'ALL' &&
+                sub.semester !== examinerSemesterFilter
+              ) {
+                return false;
+              }
+              return true;
+            });
+            return { ...sec, items };
+          })
+          .filter((sec) => sec.items.length > 0);
+
+        return {
+          ...bucket,
+          sections: groupedSections,
+        };
+      })
+      .filter((bucket) => bucket.sections.length > 0);
+  }, [examinerCourseFilter, examinerSemesterFilter]);
+
+  const examinerAvailableSemesters = useMemo(() => {
+    if (examinerCourseFilter === 'ALL') {
+      return [
+        'Semester 1',
+        'Semester 2',
+        'First Year - Sem 1',
+        'First Year - Sem 2',
+        'Second Year - Sem 1',
+        'Second Year - Sem 2',
+      ];
+    }
+    const track = resolveCourseTrack(examinerCourseFilter);
+    return track === 'BTC'
+      ? ['Semester 1', 'Semester 2']
+      : [
+          'First Year - Sem 1',
+          'First Year - Sem 2',
+          'Second Year - Sem 1',
+          'Second Year - Sem 2',
+        ];
+  }, [examinerCourseFilter]);
+
   const unattemptedSubjects = useMemo(() => {
-    return EXAM_SUBJECT_OPTIONS.filter(
+    return portalSubjectOptions.filter(
       (subj) => !attemptedSubjectsMap[normalizeSubjectKey(subj)]
     );
-  }, [attemptedSubjectsMap]);
+  }, [portalSubjectOptions, attemptedSubjectsMap]);
 
   const enabledUnattemptedSubjects = useMemo(() => {
     return unattemptedSubjects.filter(
@@ -438,8 +579,8 @@ const ExaminationScoreScreen = ({ currentUser }) => {
             subject: selectedSubject,
             batch: studentBatch,
             studentId,
-            email: loggedEmail
-          }
+            email: loggedEmail,
+          },
         });
         const fetched = res.data?.questions || [];
         setQuestions(shuffleArray(fetched));
@@ -543,7 +684,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
         email: loggedEmail,
         subject: examSubject,
         examDate: todayLocalISO,
-        answers
+        answers,
       });
 
       setShowUnansweredHighlight(false);
@@ -554,8 +695,8 @@ const ExaminationScoreScreen = ({ currentUser }) => {
           subject: examSubject,
           score: res.data.score,
           total_marks: res.data.totalMarks,
-          exam_date: todayLocalISO
-        }
+          exam_date: todayLocalISO,
+        },
       }));
 
       setExamResult({
@@ -564,14 +705,14 @@ const ExaminationScoreScreen = ({ currentUser }) => {
         subject: examSubject,
         examDate: todayLocalISO,
         score: res.data.score,
-        totalMarks: res.data.totalMarks
+        totalMarks: res.data.totalMarks,
       });
 
       fetchAllData();
     } catch (err) {
       console.error('Error submitting exam:', err);
       if (err.response?.status === 409 && err.response?.data?.existingSubmission) {
-        await fetchStudentAttempts(studentId, studentBatch, false);
+        await fetchStudentAttempts(studentId, studentBatch, studentCourse, false);
       }
       setExamError(
         err.response?.data?.error || 'Failed to submit exam. Please try again.'
@@ -585,7 +726,13 @@ const ExaminationScoreScreen = ({ currentUser }) => {
     window.print();
   };
 
-  // Filter by selected batch + search query
+  // Columns for Master Score Sheet based on selectedSheetCourse
+  const activeSheetSubjects = useMemo(() => {
+    const track = resolveCourseTrack(selectedSheetCourse);
+    return getSubjectsForTrack(track);
+  }, [selectedSheetCourse]);
+
+  // Filter by selected batch, course & search query
   const filteredStudents = useMemo(() => {
     return students.filter((student) => {
       const batchLabel = getStudentBatchLabel(student);
@@ -593,10 +740,19 @@ const ExaminationScoreScreen = ({ currentUser }) => {
         return false;
       }
 
+      const studentCourseLabel = getStudentCourseLabel(student);
+      if (
+        selectedSheetCourse &&
+        studentCourseLabel !== 'Not Assigned' &&
+        resolveCourseTrack(studentCourseLabel) !== resolveCourseTrack(selectedSheetCourse)
+      ) {
+        return false;
+      }
+
       const fullName = `${student.first_name || ''} ${student.last_name || ''}`.toLowerCase();
       const place = (student.district || student.place || '').toLowerCase();
       const batchLower = batchLabel.toLowerCase();
-      const courseLower = getStudentCourseLabel(student).toLowerCase();
+      const courseLower = studentCourseLabel.toLowerCase();
       const query = searchTerm.toLowerCase();
       return (
         fullName.includes(query) ||
@@ -606,7 +762,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
         String(student.id).includes(query)
       );
     });
-  }, [students, selectedSheetBatch, searchTerm]);
+  }, [students, selectedSheetBatch, selectedSheetCourse, searchTerm]);
 
   // Group filtered students batch-wise (sorted naturally by batch name)
   const groupedStudentsByBatch = useMemo(() => {
@@ -634,7 +790,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
         return {
           batchName,
           courseSummary: distinctCourses.join(', '),
-          students: batchStudents
+          students: batchStudents,
         };
       });
   }, [filteredStudents]);
@@ -708,54 +864,161 @@ const ExaminationScoreScreen = ({ currentUser }) => {
               <span className="live-exam-eyebrow">EXAMINER BATCH SCHEDULE CONTROL</span>
               <h3>Enable / Disable Exams for Today ({todayLocalISO})</h3>
             </div>
-            <div className="exam-schedule-batch-picker">
-              <label htmlFor="examiner-batch-select">Target Batch:</label>
-              <select
-                id="examiner-batch-select"
-                value={examinerBatch}
-                onChange={(e) => setExaminerBatch(e.target.value)}
-              >
-                {availableBatches.map((b) => (
-                  <option key={b} value={b}>
-                    {b === 'ALL' ? 'ALL BATCHES' : b}
-                  </option>
-                ))}
-              </select>
+
+            <div className="examiner-schedule-filters-row">
+              <div className="exam-schedule-batch-picker">
+                <label htmlFor="examiner-course-select">Course:</label>
+                <select
+                  id="examiner-course-select"
+                  value={examinerCourseFilter}
+                  onChange={(e) => {
+                    setExaminerCourseFilter(e.target.value);
+                    setExaminerSemesterFilter('ALL');
+                  }}
+                >
+                  <option value="ALL">ALL COURSES</option>
+                  {STUDENT_COURSES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="exam-schedule-batch-picker">
+                <label htmlFor="examiner-sem-select">Year / Sem:</label>
+                <select
+                  id="examiner-sem-select"
+                  value={examinerSemesterFilter}
+                  onChange={(e) => setExaminerSemesterFilter(e.target.value)}
+                >
+                  <option value="ALL">ALL SEMESTERS</option>
+                  {examinerAvailableSemesters.map((sem) => (
+                    <option key={sem} value={sem}>
+                      {sem}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="exam-schedule-batch-picker">
+                <label htmlFor="examiner-batch-select">Target Batch:</label>
+                <select
+                  id="examiner-batch-select"
+                  value={examinerBatch}
+                  onChange={(e) => setExaminerBatch(e.target.value)}
+                >
+                  {availableBatches.map((b) => (
+                    <option key={b} value={b}>
+                      {b === 'ALL' ? 'ALL BATCHES' : b}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 
           {scheduleMessage && <div className="exam-schedule-notice">{scheduleMessage}</div>}
 
-          <div className="exam-schedule-list">
-            {EXAM_SUBJECT_OPTIONS.map((subj) => {
-              const isEnabled = examinerScheduleMap[normalizeSubjectKey(subj)] === true;
-              const isBusy = togglingSubject === subj;
+          <div className="exam-course-groups-wrapper">
+            {groupedExaminerSchedule.map((courseGroup) => {
+              const trackClass = `track-${courseGroup.track.toLowerCase()}`;
               return (
-                <div key={subj} className="exam-schedule-row">
-                  <div>
-                    <strong>{subj}</strong>
-                    <span className="exam-schedule-meta">
-                      Batch: <strong>{examinerBatch}</strong> · Date: <strong>{todayLocalISO}</strong>
+                <div
+                  key={courseGroup.key}
+                  className={`exam-course-group-box ${trackClass}`}
+                >
+                  {/* Distinct Outer Course Box Header */}
+                  <div className="exam-course-group-header">
+                    <div className="exam-course-header-left">
+                      <span className="exam-course-pill">{courseGroup.title}</span>
+                      <span className="exam-course-sub">{courseGroup.subtitle}</span>
+                    </div>
+                    <span className="exam-course-total-pill">
+                      {courseGroup.sections.reduce((acc, s) => acc + s.items.length, 0)} Subjects
                     </span>
                   </div>
-                  <div className="exam-schedule-actions">
-                    <span
-                      className={`exam-status-chip ${
-                        isEnabled ? 'exam-status-chip--open' : 'exam-status-chip--locked'
-                      }`}
-                    >
-                      {isEnabled ? '🟢 Enabled Today' : '🔒 Not Enabled Today'}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      className={`exam-toggle-btn ${
-                        isEnabled ? 'exam-toggle-btn--disable' : 'exam-toggle-btn--enable'
-                      }`}
-                      onClick={() => handleToggleSubjectForBatch(subj, !isEnabled)}
-                    >
-                      {isBusy ? 'Updating...' : isEnabled ? 'Disable for Today' : 'Enable for Today'}
-                    </button>
+
+                  {/* Distinct Inner Boxes for Each Year/Semester or BTC Category */}
+                  <div className="exam-sections-boxes-grid">
+                    {courseGroup.sections.map((sec) => (
+                      <div
+                        key={sec.key}
+                        className={`exam-year-sem-box sem-${sec.key.toLowerCase()}`}
+                      >
+                        <div className="exam-year-sem-box-header">
+                          <div className="exam-year-sem-title-left">
+                            <span className="exam-year-sem-badge">{sec.badgeCode}</span>
+                            <div>
+                              <h4>{sec.label}</h4>
+                              {sec.teluguLabel && (
+                                <span className="exam-year-sem-telugu">{sec.teluguLabel}</span>
+                              )}
+                            </div>
+                          </div>
+                          <span className="exam-year-sem-count">
+                            {sec.items.length} {sec.items.length === 1 ? 'Subject' : 'Subjects'}
+                          </span>
+                        </div>
+
+                        <div className="exam-schedule-list">
+                          {sec.items.map((item) => {
+                            const subj = item.label;
+                            const isEnabled =
+                              examinerScheduleMap[normalizeSubjectKey(subj)] === true;
+                            const isBusy = togglingSubject === subj;
+                            return (
+                              <div
+                                key={`${courseGroup.key}-${item.id}`}
+                                className={`exam-schedule-row ${
+                                  isEnabled ? 'exam-schedule-row--enabled' : ''
+                                }`}
+                              >
+                                <div className="exam-schedule-subject-info">
+                                  <div className="exam-subject-title-line">
+                                    <strong>{subj}</strong>
+                                    <span className="exam-inline-tag">{item.semester}</span>
+                                  </div>
+                                  <span className="exam-schedule-meta">
+                                    Course: <strong>{courseGroup.title}</strong> · Category/Term:{' '}
+                                    <strong>{sec.label}</strong> · Batch:{' '}
+                                    <strong>{examinerBatch}</strong> · Date:{' '}
+                                    <strong>{todayLocalISO}</strong>
+                                  </span>
+                                </div>
+                                <div className="exam-schedule-actions">
+                                  <span
+                                    className={`exam-status-chip ${
+                                      isEnabled
+                                        ? 'exam-status-chip--open'
+                                        : 'exam-status-chip--locked'
+                                    }`}
+                                  >
+                                    {isEnabled ? '🟢 Enabled Today' : '🔒 Not Enabled Today'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    className={`exam-toggle-btn ${
+                                      isEnabled
+                                        ? 'exam-toggle-btn--disable'
+                                        : 'exam-toggle-btn--enable'
+                                    }`}
+                                    onClick={() => handleToggleSubjectForBatch(subj, !isEnabled)}
+                                  >
+                                    {isBusy
+                                      ? 'Updating...'
+                                      : isEnabled
+                                      ? 'Disable for Today'
+                                      : 'Enable for Today'}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               );
@@ -772,7 +1035,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
             <div className="live-exam-progress-pill">
               Open Today ({studentBatch}): <strong>{enabledUnattemptedSubjects.length}</strong> ·
               Unattempted: <strong>{unattemptedSubjects.length}</strong> /{' '}
-              {EXAM_SUBJECT_OPTIONS.length}
+              {portalSubjectOptions.length}
               {!currentSubjectAttempt &&
                 isCurrentSubjectEnabledToday &&
                 !examResult &&
@@ -846,7 +1109,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                   value={examSubject}
                   onChange={(e) => setExamSubject(e.target.value)}
                 >
-                  {EXAM_SUBJECT_OPTIONS.map((subj) => {
+                  {portalSubjectOptions.map((subj) => {
                     const norm = normalizeSubjectKey(subj);
                     const past = attemptedSubjectsMap[norm];
                     const enabledForToday = enabledTodayMap[norm] === true;
@@ -912,9 +1175,9 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                   </button>
                 ) : unattemptedSubjects.length > 0 ? (
                   <p className="exam-attempted-subtext">
-                    No other unattempted subjects are enabled for batch <strong>{studentBatch}</strong>{' '}
-                    today ({todayLocalISO}). Please check back when your examiner enables the next
-                    exam.
+                    No other unattempted subjects are enabled for batch{' '}
+                    <strong>{studentBatch}</strong> today ({todayLocalISO}). Please check back when
+                    your examiner enables the next exam.
                   </p>
                 ) : (
                   <p className="exam-all-done-note">
@@ -992,7 +1255,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                       { key: 'A', text: q.option_a },
                       { key: 'B', text: q.option_b },
                       { key: 'C', text: q.option_c },
-                      { key: 'D', text: q.option_d }
+                      { key: 'D', text: q.option_d },
                     ].filter(
                       (opt) =>
                         opt.text !== null &&
@@ -1066,12 +1329,27 @@ const ExaminationScoreScreen = ({ currentUser }) => {
           </form>
         </div>
       ) : (
-        /* Batch-Wise Read-Only Examination Score Sheet */
+        /* Batch-Wise & Course-Wise Read-Only Examination Score Sheet */
         <div className="summary-section">
           <div className="summary-header-wrapper">
-            <h3 className="summary-section-title">Examination Score Sheet (Batch-Wise)</h3>
+            <h3 className="summary-section-title">
+              Examination Score Sheet (Batch &amp; Course-Wise)
+            </h3>
 
             <div className="summary-controls-group">
+              <select
+                aria-label="Filter by Course Curriculum"
+                value={selectedSheetCourse}
+                onChange={(e) => setSelectedSheetCourse(e.target.value)}
+                className="grid-batch-select"
+              >
+                {STUDENT_COURSES.map((c) => (
+                  <option key={c} value={c}>
+                    Course: {c}
+                  </option>
+                ))}
+              </select>
+
               <select
                 aria-label="Filter by Batch"
                 value={selectedSheetBatch}
@@ -1114,9 +1392,10 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                       <th className="yellow-header" style={{ width: '190px' }}>
                         Name / District / Course
                       </th>
-                      {subjectsList.map((sub) => (
-                        <th key={sub.id} className="yellow-header subject-th">
-                          {sub.label}
+                      {activeSheetSubjects.map((sub) => (
+                        <th key={sub.id} className="yellow-header subject-th" title={sub.semester}>
+                          <div>{sub.label}</div>
+                          <div className="subject-th-sem">{sub.semester}</div>
                         </th>
                       ))}
                     </tr>
@@ -1126,7 +1405,7 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                       groupedStudentsByBatch.map((group) => (
                         <React.Fragment key={group.batchName}>
                           <tr className="batch-group-header-row">
-                            <td colSpan={subjectsList.length + 2}>
+                            <td colSpan={activeSheetSubjects.length + 2}>
                               <div className="batch-group-header-inner">
                                 <span>
                                   📚 {group.batchName}
@@ -1168,14 +1447,14 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                                         fontSize: '0.72rem',
                                         color: '#1e40af',
                                         fontWeight: '600',
-                                        marginTop: '2px'
+                                        marginTop: '2px',
                                       }}
                                     >
                                       🎓 {courseName}
                                     </div>
                                   )}
                                 </td>
-                                {subjectsList.map((sub) => {
+                                {activeSheetSubjects.map((sub) => {
                                   const normSubj = normalizeSubjectKey(sub.label);
                                   const hasAttempted = Object.prototype.hasOwnProperty.call(
                                     studentAttemptedScores,
@@ -1214,8 +1493,8 @@ const ExaminationScoreScreen = ({ currentUser }) => {
                       ))
                     ) : (
                       <tr>
-                        <td colSpan={subjectsList.length + 2} className="no-data">
-                          No student records found matching your batch or search filter.
+                        <td colSpan={activeSheetSubjects.length + 2} className="no-data">
+                          No student records found matching your batch, course, or search filter.
                         </td>
                       </tr>
                     )}

@@ -1058,3 +1058,55 @@ ALTER TABLE students
   UPDATE public.students
 SET course = 'BTC' -- or the appropriate updated course
 WHERE course = 'C.Th';
+
+
+
+
+---=============================================
+
+INSERT INTO public.subjects (subject_key, subject_label)
+VALUES
+  -- D.Th & B.Th Subjects (20)
+  ('dth_ot_survey', 'O.T Survey (3 CH)'),
+  ('dth_basic_spirituality', 'Basic Spirituality (2 CH)'),
+  ('dth_church_history_1', 'Church History - I (3 CH)'),
+  ('dth_systematic_theology_1', 'Systematic Theology - I (3 CH)'),
+  ('dth_outreach_program', 'Outreach Program (2 CH)'),
+  ('dth_nt_survey', 'N.T Survey (3 CH)'),
+  ('dth_major_religions_india', 'Major Religions in India (3 CH)'),
+  ('dth_church_history_2', 'Church History - II (Indian) (3 CH)'),
+  ('dth_systematic_theology_2', 'Systematic Theology - II (3 CH)'),
+  ('dth_intro_to_mission', 'Introduction to Mission (2 CH)'),
+  ('dth_life_of_christ', 'Life of Christ (2 CH)'),
+  ('dth_pastoral_care', 'Pastoral Care & Counseling (3 CH)'),
+  ('dth_research_methodology', 'Research Methodology (3 CH)'),
+  ('dth_christian_ethics', 'Christian Ethics (3 CH)'),
+  ('dth_personal_evangelism', 'Personal Evangelism (2 CH)'),
+  ('dth_praise_worship', 'Praise & Worship (2 CH)'),
+  ('dth_christian_education', 'Christian Education (3 CH)'),
+  ('dth_hermeneutics_homiletics', 'Hermeneutics & Homiletics (3 CH)'),
+  ('dth_church_admin', 'Church Administration & Leadership (3 CH)'),
+  ('dth_apologetics', 'Apologetics (2 CH)'),
+
+  -- M.Div / M.Min & M.Th Subjects (20)
+  ('mdiv_adv_ot_survey', 'Advan. O.T Survey'),
+  ('mdiv_christian_leadership', 'Christian Leadership'),
+  ('mdiv_indian_christian_theology', 'Indian Christian Theology'),
+  ('mdiv_personal_discipleship', 'Personal Discipleship'),
+  ('mdiv_church_planting_missions', 'Church Planting & Missions'),
+  ('mdiv_hermeneutics_homiletics', 'Hermeneutics & Homiletics'),
+  ('mdiv_advanced_nt', 'Advanced N.T'),
+  ('mdiv_history_israel_india', 'History of Israel & India'),
+  ('mdiv_systematic_theology', 'Systematic Theology'),
+  ('mdiv_pastoral_theology', 'Pastoral Theology'),
+  ('mdiv_adv_christian_education', 'Adv. Christian Education'),
+  ('mdiv_world_religions', 'World Religions'),
+  ('mdiv_christian_apologetics', 'Christian Apologetics'),
+  ('mdiv_research_methodology', 'Research Methodology'),
+  ('mdiv_christian_counseling', 'Christian Counseling'),
+  ('mdiv_modern_church_history', 'Modern Church History'),
+  ('mdiv_children_youth_ministry', 'Children & Youth Ministry'),
+  ('mdiv_biblical_theology', 'Biblical Theology'),
+  ('mdiv_practical_preaching', 'Practical Preaching'),
+  ('mdiv_thesis_writing', 'Thesis Writing')
+ON CONFLICT (subject_key) DO NOTHING;
