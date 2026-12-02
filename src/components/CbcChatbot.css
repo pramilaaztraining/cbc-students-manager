@@ -1,0 +1,208 @@
+/* ==========================================================================
+   CBC Portal Assistant — Floating Chatbot Styles
+   ========================================================================== */
+
+/* Bottom-left anchor wrapper (keeps right edge free for FloatingSocialBar) */
+.cbc-chatbot-wrapper {
+    position: fixed;
+    left: 20px;
+    bottom: 20px;
+    z-index: 1500;
+    font-family: inherit;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+/* Floating Toggle Launcher Button */
+.cbc-chatbot-launcher {
+    background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+    color: #ffffff;
+    border: none;
+    border-radius: 999px;
+    padding: 12px 20px;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(30, 58, 138, 0.35);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cbc-chatbot-launcher:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(30, 58, 138, 0.42);
+}
+
+/* Main Chat Dialog Window */
+.cbc-chatbot-window {
+    width: 360px;
+    max-width: calc(100vw - 88px); /* Keeps clear of FloatingSocialBar on narrow screens */
+    height: 480px;
+    max-height: calc(100vh - 110px);
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 14px;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.24);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    margin-bottom: 12px;
+}
+
+/* Chat Window Header */
+.cbc-chatbot-header {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+    color: #ffffff;
+    padding: 13px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.cbc-chatbot-title {
+    font-size: 14.5px;
+    font-weight: 800;
+}
+
+.cbc-chatbot-status {
+    font-size: 11.5px;
+    color: #cbd5e1;
+    margin-top: 2px;
+}
+
+.cbc-chatbot-close {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    border: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.cbc-chatbot-close:hover {
+    background: rgba(255, 255, 255, 0.25);
+}
+
+/* Message History Feed */
+.cbc-chatbot-messages {
+    flex: 1;
+    padding: 14px;
+    overflow-y: auto;
+    background: #f8fafc;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+/* Individual Chat Bubbles (Bot vs User) */
+.cbc-chat-bubble {
+    max-width: 86%;
+    padding: 10px 13px;
+    border-radius: 12px;
+    font-size: 13px;
+    line-height: 1.45;
+    word-break: break-word;
+}
+
+.cbc-chat-bubble.bot {
+    align-self: flex-start;
+    background: #ffffff;
+    color: #0f172a;
+    border: 1px solid #e2e8f0;
+    border-bottom-left-radius: 3px;
+}
+
+.cbc-chat-bubble.user {
+    align-self: flex-end;
+    background: #2563eb;
+    color: #ffffff;
+    border-bottom-right-radius: 3px;
+}
+
+.cbc-chat-bubble.typing {
+    font-style: italic;
+    color: #64748b;
+}
+
+.cbc-chat-line {
+    min-height: 1.2em;
+}
+
+/* Horizontal Quick-Suggestion Chips */
+.cbc-chatbot-suggestions {
+    padding: 8px 10px;
+    background: #ffffff;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    white-space: nowrap;
+}
+
+.cbc-suggestion-chip {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.cbc-suggestion-chip:hover:not(:disabled) {
+    background: #dbeafe;
+}
+
+/* Bottom Message Input Bar */
+.cbc-chatbot-input-bar {
+    display: flex;
+    gap: 8px;
+    padding: 10px 12px;
+    background: #ffffff;
+    border-top: 1px solid #e2e8f0;
+}
+
+.cbc-chatbot-input-bar input {
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+    padding: 0 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 13px;
+}
+
+.cbc-chatbot-input-bar button {
+    height: 36px;
+    padding: 0 14px;
+    background: #2563eb;
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.cbc-chatbot-input-bar button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* Mobile Responsive Adjustments */
+@media (max-width: 640px) {
+    .cbc-chatbot-wrapper {
+        left: 12px;
+        bottom: 12px;
+    }
+
+    .cbc-chatbot-window {
+        width: calc(100vw - 74px);
+        height: 430px;
+    }
+}

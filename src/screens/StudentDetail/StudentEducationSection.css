@@ -1,0 +1,166 @@
+/* ==========================================================================
+   Educational Qualification Table & College Referral Section Styles
+   ========================================================================== */
+
+.sfs-edu-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sfs-edu-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.sfs-edu-add-btn {
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.sfs-edu-add-btn:hover {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #1d4ed8;
+}
+
+.sfs-edu-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.sfs-edu-table-wrap.sfs-input-error {
+  border-color: #dc2626;
+}
+
+.sfs-edu-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.sfs-edu-table thead tr {
+  background: #f1f5f9;
+  border-bottom: 1.5px solid #cbd5e1;
+}
+
+.sfs-edu-table th {
+  padding: 10px 10px;
+  text-align: left;
+  font-weight: 700;
+  color: #1e293b;
+  border-right: 1px solid #cbd5e1;
+  white-space: nowrap;
+}
+
+.sfs-edu-table th:last-child {
+  border-right: none;
+}
+
+.sfs-edu-table td {
+  padding: 6px 8px;
+  border-top: 1px solid #e2e8f0;
+  border-right: 1px solid #e2e8f0;
+  vertical-align: middle;
+}
+
+.sfs-edu-table td:last-child {
+  border-right: none;
+}
+
+.sfs-edu-table .col-sno {
+  width: 64px;
+  text-align: center;
+}
+
+.sfs-edu-table .col-degree {
+  width: 34%;
+}
+
+.sfs-edu-table .col-inst {
+  width: 44%;
+}
+
+.sfs-edu-table .col-year {
+  width: 120px;
+}
+
+.sfs-edu-table .col-act {
+  width: 56px;
+  text-align: center;
+}
+
+.sfs-edu-sno {
+  text-align: center;
+  font-weight: 700;
+  color: #334155;
+  background: #f8fafc;
+}
+
+.sfs-edu-cell-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  color: #0f172a;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.sfs-edu-cell-input:hover {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+.sfs-edu-cell-input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
+.sfs-edu-year-input {
+  text-align: center;
+}
+
+.sfs-edu-act-cell {
+  text-align: center;
+}
+
+.sfs-edu-remove-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sfs-edu-remove-btn:hover {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.sfs-edu-referral-field {
+  margin-top: 14px;
+}

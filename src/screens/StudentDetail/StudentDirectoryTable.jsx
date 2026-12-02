@@ -1,0 +1,358 @@
+/**
+ * ============================================================================
+ * @file StudentDirectoryTable.jsx
+ * @description Registered Student Directory & Self-Record Table with
+ *              single-line Batch Admission, Edit, Delete, and PDF controls.
+ * ============================================================================
+ */
+
+import React, { useState, useMemo } from 'react';
+import {
+  ALL_BATCH_ITEMS,
+  COURSE_OPTIONS,
+  isBatchBlocked,
+  resolveMediaUrl,
+} from './StudentFormConstants';
+import {
+  downloadStudentDirectoryPdf,
+  downloadSingleStudentPdf,
+} from './StudentDirectoryPdfExport';
+import './StudentDirectoryTable.css';
+
+export default function StudentDirectoryTable({
+  rows = [],
+  activeStudentId,
+  canManageDirectory,
+  isAdmin,
+  formData,
+  handleEdit,
+  handleDelete,
+  handleAdmitStudentToBatch,
+  lookupOwnProfile,
+}) {
+  const [admissionDrafts, setAdmissionDrafts] = useState({});
+  const [searchTerm, setSearchTerm] = useState('');
+  const [batchFilter, setBatchFilter] = useState('ALL');
+  const [courseFilter, setCourseFilter] = useState('ALL');
+
+  const handleAdmissionDraftChange = (row, field, value) => {
+    setAdmissionDrafts((prev) => ({
+      ...prev,
+      [row.id]: {
+        batch: prev[row.id]?.batch ?? (isBatchBlocked(row.batch) ? '' : row.batch ?? ''),
+        course: prev[row.id]?.course ?? row.course ?? '',
+        [field]: value,
+      },
+    }));
+  };
+
+  const displayedRows = useMemo(() => {
+    if (!canManageDirectory) {
+      return Array.isArray(rows) ? rows : [];
+    }
+
+    const term = searchTerm.trim().toLowerCase();
+
+    return rows.filter((row) => {
+      if (batchFilter !== 'ALL' && (row.batch || '') !== batchFilter) return false;
+      if (courseFilter !== 'ALL' && (row.course || '') !== courseFilter) return false;
+
+      if (!term) return true;
+      const fullName = [row.title_prefix, row.first_name, row.last_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      return (
+        fullName.includes(term) ||
+        String(row.phone || '').toLowerCase().includes(term) ||
+        String(row.email || '').toLowerCase().includes(term) ||
+        String(row.district || '').toLowerCase().includes(term) ||
+        String(row.city || '').toLowerCase().includes(term) ||
+        String(row.state || '').toLowerCase().includes(term) ||
+        String(row.country || '').toLowerCase().includes(term) ||
+        String(row.id || '').includes(term)
+      );
+    });
+  }, [rows, canManageDirectory, searchTerm, batchFilter, courseFilter]);
+
+  return (
+    <div className="sfs-directory-card">
+      <div className="sfs-directory-toolbar">
+        <div>
+          <h3 className="sfs-directory-title">
+            {canManageDirectory
+              ? `Registered Student Directory (${displayedRows.length})`
+              : `Your Student Record (${displayedRows.length})`}
+          </h3>
+          {!canManageDirectory && (
+            <p className="sfs-directory-subnote">
+              Your saved record appears below. Click <strong>Edit</strong> to load it into the form
+              above and update your details.
+            </p>
+          )}
+        </div>
+
+        {canManageDirectory ? (
+          <div className="sfs-filter-group">
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search name, phone, district, state, country..."
+              className="sfs-input sfs-filter-search"
+            />
+
+            <select
+              value={batchFilter}
+              onChange={(e) => setBatchFilter(e.target.value)}
+              className="sfs-input sfs-filter-select"
+            >
+              <option value="ALL">All Batches</option>
+              {ALL_BATCH_ITEMS.map((b) => (
+                <option key={b.value} value={b.value}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={courseFilter}
+              onChange={(e) => setCourseFilter(e.target.value)}
+              className="sfs-input sfs-filter-select"
+            >
+              <option value="ALL">All Courses</option>
+              {COURSE_OPTIONS.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              className="sfs-btn-download-pdf"
+              onClick={() =>
+                downloadStudentDirectoryPdf({
+                  rows: displayedRows,
+                  filters: { searchTerm, batchFilter, courseFilter },
+                  isAdmin,
+                })
+              }
+            >
+              Download PDF
+            </button>
+          </div>
+        ) : (
+          <div className="sfs-filter-group">
+            <button
+              type="button"
+              className="sfs-btn-edit"
+              onClick={async () => {
+                if (!lookupOwnProfile) return;
+                const found = await lookupOwnProfile({
+                  phone: formData.phone || '',
+                  first_name: formData.first_name || '',
+                });
+                if (!found) {
+                  alert(
+                    'No existing student profile found yet. Enter your Phone Number above and click "Find My Existing Record", or fill out the form to create your profile.'
+                  );
+                }
+              }}
+            >
+              Find My Existing Record
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Directory Data Table */}
+      <div className="sfs-table-scroll">
+        <table className="sfs-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Photo</th>
+              <th>Full Name</th>
+              <th>Phone</th>
+              <th>Email</th>
+              <th>Course / Batch</th>
+              <th>Admission Status</th>
+              {isAdmin && <th>Office Review</th>}
+              <th>District / City / State</th>
+              <th>Country</th>
+              <th>Document</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {displayedRows.length === 0 ? (
+              <tr>
+                <td colSpan={isAdmin ? 12 : 11} className="sfs-empty-row">
+                  {canManageDirectory
+                    ? 'No student records found.'
+                    : 'No student profile saved yet. Fill out the form above and click "Save Student Details" (or enter your registered Phone Number and click "Find My Existing Record").'}
+                </td>
+              </tr>
+            ) : (
+              displayedRows.map((row) => {
+                const fullName = [row.title_prefix, row.first_name, row.last_name]
+                  .filter(Boolean)
+                  .join(' ')
+                  .trim();
+                const rowPhoto = resolveMediaUrl(row.photo_url);
+                const singleDocLink = resolveMediaUrl(
+                  row.aadhar_card_url || row.education_doc_url
+                );
+
+                const defaultDraftBatch = isBatchBlocked(row.batch) ? '' : row.batch ?? '';
+                const draftBatch = admissionDrafts[row.id]?.batch ?? defaultDraftBatch;
+                const draftCourse = admissionDrafts[row.id]?.course ?? row.course ?? '';
+                const admitted = Boolean(row.is_batch_admitted);
+
+                const locationLabel = [row.district, row.city, row.state]
+                  .filter(Boolean)
+                  .join(', ');
+
+                const decision = row.office_decision || 'Pending';
+
+                return (
+                  <tr
+                    key={row.id}
+                    className={Number(activeStudentId) === Number(row.id) ? 'sfs-active-row' : ''}
+                  >
+                    <td>{row.id}</td>
+                    <td>
+                      {rowPhoto ? (
+                        <img src={rowPhoto} alt={fullName} className="sfs-table-avatar" />
+                      ) : (
+                        <span className="sfs-muted">—</span>
+                      )}
+                    </td>
+                    <td className="sfs-bold">
+                      {fullName}
+                      {row.gender && (
+                        <div className="sfs-subcell-meta">
+                          {row.gender}
+                          {row.age ? ` • ${row.age} yrs` : ''}
+                          {row.marital_status ? ` • ${row.marital_status}` : ''}
+                        </div>
+                      )}
+                    </td>
+                    <td>{row.phone || '—'}</td>
+                    <td>{row.email || '—'}</td>
+                    <td>
+                      {row.course} ({row.batch})
+                    </td>
+                    <td>
+                      {admitted ? (
+                        <span className="sfs-editing-pill sfs-nowrap">
+                          Admitted ({row.batch})
+                        </span>
+                      ) : (
+                        <span className="sfs-pending-pill sfs-nowrap">Pending Admission</span>
+                      )}
+                    </td>
+                    {isAdmin && (
+                      <td>
+                        <span
+                          className={`sfs-office-status-pill status-${decision.toLowerCase()}`}
+                        >
+                          {decision}
+                        </span>
+                        {row.office_reviewed_by && (
+                          <div className="sfs-subcell-meta">By: {row.office_reviewed_by}</div>
+                        )}
+                      </td>
+                    )}
+                    <td>{locationLabel || '—'}</td>
+                    <td>{row.country || 'India'}</td>
+                    <td>
+                      {singleDocLink ? (
+                        <a
+                          href={singleDocLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="sfs-doc-link aadhar"
+                        >
+                          View Document
+                        </a>
+                      ) : (
+                        <span className="sfs-muted">—</span>
+                      )}
+                    </td>
+                    <td>
+                      <div className="sfs-table-actions">
+                        {isAdmin && handleAdmitStudentToBatch && (
+                          <div className="sfs-admit-group">
+                            <select
+                              value={draftBatch}
+                              onChange={(e) =>
+                                handleAdmissionDraftChange(row, 'batch', e.target.value)
+                              }
+                              className="sfs-action-select"
+                              aria-label={`Select batch for ${fullName}`}
+                            >
+                              <option value="">Batch...</option>
+                              {ALL_BATCH_ITEMS.map((b) => (
+                                <option key={b.value} value={b.value} disabled={b.isBlocked}>
+                                  {b.isBlocked ? `${b.label} (Closed)` : b.label}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleAdmitStudentToBatch(row.id, {
+                                  batch: draftBatch,
+                                  course: draftCourse,
+                                })
+                              }
+                              className={`sfs-btn-admit ${admitted ? 'is-admitted' : ''}`}
+                            >
+                              {admitted ? 'Update' : 'Admit'}
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="sfs-crud-group">
+                          <button
+                            type="button"
+                            onClick={() => handleEdit(row)}
+                            className="sfs-btn-edit"
+                          >
+                            Edit
+                          </button>
+
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(row.id)}
+                              className="sfs-btn-delete"
+                            >
+                              Delete
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => downloadSingleStudentPdf(row, isAdmin)}
+                            className="sfs-btn-pdf"
+                            title="Download Student Profile PDF"
+                          >
+                            PDF
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

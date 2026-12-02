@@ -1,0 +1,763 @@
+/**
+ * @file src/screens/FeePayments/FeePaymentsScreen.jsx
+ * @description 4-Semester Student Course Fee, Installment Schedule, Courseware & Assignments Portal.
+ */
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import './FeePaymentsScreen.css';
+import { ProfStefenSureshPhonepeQr } from '../../assets/images';
+
+const COURSES = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
+const SEMESTERS = [1, 2, 3, 4];
+
+export default function FeePaymentsScreen({
+  userRole = 'guest',
+  currentUser = null,
+  ownStudentRecord = null,
+  authorizedApiFetch = fetch,
+}) {
+  const isAdmin = String(userRole).toLowerCase() === 'admin';
+  const isStaff = ['admin', 'faculty'].includes(String(userRole).toLowerCase());
+
+  const [students, setStudents] = useState([]);
+  const [selectedCourse, setSelectedCourse] = useState(ownStudentRecord?.course || 'B.Th');
+  const [selectedStudentId, setSelectedStudentId] = useState(
+    ownStudentRecord?.id ? String(ownStudentRecord.id) : ''
+  );
+
+  // Main view: 'payment' | 'courseware' | 'assignments'
+  const [activeView, setActiveView] = useState('payment');
+  // Semester tab: 0 = All 4 Semesters, 1..4 = Specific Semester
+  const [activeSemester, setActiveSemester] = useState(1);
+  // Payment history tab: 'Course Fee' | 'Other'
+  const [historyTab, setHistoryTab] = useState('Course Fee');
+
+  const [feeRecords, setFeeRecords] = useState([]);
+  const [subjects, setSubjects] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
+
+  // Pay modal (shows PhonePe QR to students, or installment entry to Admin)
+  const [showPayModal, setShowPayModal] = useState(false);
+  const [seedForm, setSeedForm] = useState({
+    academic_year: '2026-27',
+    per_semester_fee: '15300',
+    installments_per_sem: '4',
+  });
+  const [installmentForm, setInstallmentForm] = useState({
+    semester_number: '1',
+    amount: '3825',
+    payment_mode: 'UPI / PhonePe',
+    transaction_ref: '',
+    payment_date: new Date().toISOString().slice(0, 10),
+    fee_category: 'Course Fee',
+    status: 'Paid',
+    remarks: '',
+  });
+
+  // Load students list for staff
+  useEffect(() => {
+    if (!isStaff) {
+      if (ownStudentRecord) {
+        setStudents([ownStudentRecord]);
+        setSelectedStudentId(String(ownStudentRecord.id));
+        if (ownStudentRecord.course) setSelectedCourse(ownStudentRecord.course);
+      }
+      return;
+    }
+
+    (async () => {
+      try {
+        const res = await authorizedApiFetch('/api/students');
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data.students || [];
+        setStudents(list);
+      } catch (err) {
+        console.error('Failed to load students:', err);
+      }
+    })();
+  }, [isStaff, ownStudentRecord, authorizedApiFetch]);
+
+  // Filter students by selected course & auto-select first student
+  const courseStudents = useMemo(() => {
+    return students.filter(
+      (s) => String(s.course || '').toUpperCase() === String(selectedCourse).toUpperCase()
+    );
+  }, [students, selectedCourse]);
+
+  useEffect(() => {
+    if (!isStaff) return;
+    if (courseStudents.length > 0) {
+      const exists = courseStudents.some((s) => String(s.id) === String(selectedStudentId));
+      if (!exists) setSelectedStudentId(String(courseStudents[0].id));
+    } else {
+      setSelectedStudentId('');
+    }
+  }, [courseStudents, selectedStudentId, isStaff]);
+
+  // Fetch fees & 4-semester curriculum
+  const loadPortalData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const feeUrl = selectedStudentId
+        ? `/api/fees?studentId=${selectedStudentId}`
+        : `/api/fees?course=${encodeURIComponent(selectedCourse)}`;
+
+      const [feesRes, currRes] = await Promise.all([
+        authorizedApiFetch(feeUrl),
+        authorizedApiFetch(`/api/course-curriculum?course=${encodeURIComponent(selectedCourse)}`),
+      ]);
+      const feesData = await feesRes.json();
+      const currData = await currRes.json();
+
+      setFeeRecords(feesData.records || []);
+      setSubjects(currData.subjects || []);
+    } catch (err) {
+      setStatusMsg({ type: 'error', text: 'Unable to load 4-semester course records.' });
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedStudentId, selectedCourse, authorizedApiFetch]);
+
+  useEffect(() => {
+    loadPortalData();
+  }, [loadPortalData]);
+
+  // Aggregate 4-semester or single-semester fee totals
+  const activeFeeRecords = useMemo(() => {
+    if (activeSemester === 0) return feeRecords;
+    return feeRecords.filter((r) => Number(r.semester_number) === Number(activeSemester));
+  }, [feeRecords, activeSemester]);
+
+  const paymentSummary = useMemo(() => {
+    const totals = activeFeeRecords.reduce(
+      (acc, r) => {
+        acc.total += Number(r.total_fee || 0);
+        acc.paid += Number(r.amount_paid || 0);
+        acc.balance += Number(r.pending_fee || 0);
+        acc.instPaid += Number(r.installments_paid || 0);
+        acc.instPending += Number(r.installments_pending || 0);
+        return acc;
+      },
+      { total: 0, paid: 0, balance: 0, instPaid: 0, instPending: 0 }
+    );
+    const pct = totals.total > 0 ? Math.min(100, Math.round((totals.paid / totals.total) * 100)) : 0;
+    return { ...totals, pct };
+  }, [activeFeeRecords]);
+
+  // Flatten installments filtered by Course Fee vs Other
+  const visibleInstallments = useMemo(() => {
+    const all = activeFeeRecords.flatMap((rec) =>
+      (rec.installments || []).map((inst) => ({
+        ...inst,
+        semester_number: rec.semester_number,
+      }))
+    );
+    return all.filter((inst) => (inst.fee_category || 'Course Fee') === historyTab);
+  }, [activeFeeRecords, historyTab]);
+
+  // Subjects for selected semester (defaults to Semester 1 if All is active)
+  const semesterSubjects = useMemo(() => {
+    const sem = activeSemester === 0 ? 1 : activeSemester;
+    return subjects.filter((s) => Number(s.semester_number) === Number(sem));
+  }, [subjects, activeSemester]);
+
+  const handleInitialize4Semesters = async (e) => {
+    e.preventDefault();
+    if (!selectedStudentId) return;
+    setStatusMsg({ type: '', text: '' });
+
+    try {
+      const res = await authorizedApiFetch('/api/fees/seed-4-semesters', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          student_id: selectedStudentId,
+          ...seedForm,
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setStatusMsg({ type: 'error', text: data.message });
+        return;
+      }
+      setStatusMsg({
+        type: 'success',
+        text: '4-Semester fee structure generated successfully!',
+      });
+      loadPortalData();
+    } catch (err) {
+      setStatusMsg({ type: 'error', text: 'Failed to generate 4-semester plan.' });
+    }
+  };
+
+  const handleRecordInstallment = async (e) => {
+    e.preventDefault();
+    const targetSem = Number(installmentForm.semester_number);
+    const semRecord = feeRecords.find((r) => Number(r.semester_number) === targetSem);
+    if (!semRecord) {
+      setStatusMsg({
+        type: 'error',
+        text: `Semester ${targetSem} fee plan not initialized yet. Click "Generate 4-Semester Fee Plan" first.`,
+      });
+      return;
+    }
+
+    try {
+      const res = await authorizedApiFetch('/api/fees/installment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          semester_fee_id: semRecord.id,
+          ...installmentForm,
+          recorded_by: currentUser?.full_name || currentUser?.email || 'Admin',
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setStatusMsg({ type: 'error', text: data.message });
+        return;
+      }
+      setStatusMsg({
+        type: 'success',
+        text: `Installment recorded for Semester ${targetSem}!`,
+      });
+      setShowPayModal(false);
+      loadPortalData();
+    } catch (err) {
+      setStatusMsg({ type: 'error', text: 'Failed to record installment.' });
+    }
+  };
+
+  const handleDownloadReceipt = (inst) => {
+    const studentObj = students.find((s) => String(s.id) === String(selectedStudentId));
+    const studentName = studentObj
+      ? `${studentObj.title_prefix || ''} ${studentObj.first_name || ''} ${studentObj.last_name || ''}`.trim()
+      : 'Student';
+
+    const receiptText = [
+      'CHRIST BIBLE COLLEGE (CBC) — FEE PAYMENT RECEIPT',
+      '==================================================',
+      `Student Name   : ${studentName}`,
+      `Course         : ${selectedCourse}`,
+      `Semester       : Semester ${inst.semester_number}`,
+      `Installment    : Installment #${inst.installment_no} (${inst.fee_category || 'Course Fee'})`,
+      `Amount         : Rs. ${Number(inst.amount).toLocaleString('en-IN')}/-`,
+      `Payment Date   : ${String(inst.payment_date).slice(0, 10)}`,
+      `Payment Mode   : ${inst.payment_mode}`,
+      `Transaction Ref: ${inst.transaction_ref || 'N/A'}`,
+      `Status         : ${inst.status || 'Paid'}`,
+      '==================================================',
+    ].join('\n');
+
+    const blob = new Blob([receiptText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `CBC-Sem${inst.semester_number}-Inst${inst.installment_no}-Receipt.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // SVG Ring math
+  const radius = 44;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (paymentSummary.pct / 100) * circumference;
+
+  return (
+    <div className="lms-portal-wrapper">
+      {/* Course Pills & Student Selector Bar */}
+      <div className="lms-top-controls">
+        <div className="lms-course-pills" role="tablist" aria-label="Select Course">
+          {COURSES.map((course) => (
+            <button
+              key={course}
+              type="button"
+              disabled={!isStaff && ownStudentRecord?.course && ownStudentRecord.course !== course}
+              className={`lms-course-pill ${selectedCourse === course ? 'active' : ''}`}
+              onClick={() => setSelectedCourse(course)}
+            >
+              {course}
+            </button>
+          ))}
+        </div>
+
+        {isStaff && (
+          <div className="lms-student-picker">
+            <label htmlFor="lms-student-select">Student:</label>
+            <select
+              id="lms-student-select"
+              value={selectedStudentId}
+              onChange={(e) => setSelectedStudentId(e.target.value)}
+            >
+              {courseStudents.length === 0 ? (
+                <option value="">No students in {selectedCourse}</option>
+              ) : (
+                courseStudents.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.title_prefix} {st.first_name} {st.last_name} (Batch {st.batch || 'N/A'})
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+        )}
+      </div>
+
+      {/* Section Switcher: Payment | Courseware | Assignments */}
+      <div className="lms-section-switcher">
+        <button
+          type="button"
+          className={`lms-section-btn ${activeView === 'payment' ? 'active' : ''}`}
+          onClick={() => setActiveView('payment')}
+        >
+          Payment
+        </button>
+        <button
+          type="button"
+          className={`lms-section-btn ${activeView === 'courseware' ? 'active' : ''}`}
+          onClick={() => {
+            if (activeSemester === 0) setActiveSemester(1);
+            setActiveView('courseware');
+          }}
+        >
+          Courseware
+        </button>
+        <button
+          type="button"
+          className={`lms-section-btn ${activeView === 'assignments' ? 'active' : ''}`}
+          onClick={() => {
+            if (activeSemester === 0) setActiveSemester(1);
+            setActiveView('assignments');
+          }}
+        >
+          Assignments
+        </button>
+      </div>
+
+      {/* Semester Underline Tabs (matching mobile LMS reference) */}
+      <div className="lms-semester-tabs" role="tablist">
+        {activeView === 'payment' && (
+          <button
+            type="button"
+            className={`lms-sem-tab ${activeSemester === 0 ? 'active' : ''}`}
+            onClick={() => setActiveSemester(0)}
+          >
+            All 4 Semesters
+          </button>
+        )}
+        {SEMESTERS.map((sem) => (
+          <button
+            key={sem}
+            type="button"
+            className={`lms-sem-tab ${activeSemester === sem ? 'active' : ''}`}
+            onClick={() => setActiveSemester(sem)}
+          >
+            Semester {sem}
+          </button>
+        ))}
+      </div>
+
+      {statusMsg.text && (
+        <div className={`lms-alert lms-alert--${statusMsg.type}`}>{statusMsg.text}</div>
+      )}
+
+      {/* ==================== VIEW 1: PAYMENT DETAILS & SCHEDULE ==================== */}
+      {activeView === 'payment' && (
+        <div className="lms-payment-view">
+          {/* Admin Quick 4-Semester Fee Generator when student has no fee plan yet */}
+          {isAdmin && selectedStudentId && feeRecords.length === 0 && (
+            <form className="lms-seed-box" onSubmit={handleInitialize4Semesters}>
+              <h4>Initialize 4-Semester Fee Schedule for Selected Student ({selectedCourse})</h4>
+              <div className="lms-seed-row">
+                <label>
+                  Academic Year
+                  <input
+                    type="text"
+                    value={seedForm.academic_year}
+                    onChange={(e) => setSeedForm({ ...seedForm, academic_year: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Fee Per Semester (Rs.)
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={seedForm.per_semester_fee}
+                    onChange={(e) =>
+                      setSeedForm({ ...seedForm, per_semester_fee: e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Installments / Semester
+                  <input
+                    type="number"
+                    min="1"
+                    max="12"
+                    required
+                    value={seedForm.installments_per_sem}
+                    onChange={(e) =>
+                      setSeedForm({ ...seedForm, installments_per_sem: e.target.value })
+                    }
+                  />
+                </label>
+                <button type="submit" className="lms-primary-btn">
+                  Generate 4-Semester Plan
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Main Payment Details Card (Circular Ring + 3 Stacked Boxes + Pay Button) */}
+          <div className="lms-payment-card">
+            <div className="lms-payment-card-header">
+              <h3>Payment Details</h3>
+              <span>
+                Plan type:{' '}
+                <strong>
+                  {activeSemester === 0
+                    ? '4-Semester Course Plan'
+                    : `Semester ${activeSemester} Payment`}
+                </strong>
+              </span>
+            </div>
+
+            <div className="lms-payment-card-body">
+              {/* Circular Progress Ring */}
+              <div className="lms-ring-wrapper">
+                <svg width="114" height="114" viewBox="0 0 114 114">
+                  <circle
+                    cx="57"
+                    cy="57"
+                    r={radius}
+                    fill="none"
+                    stroke="#e2e8f0"
+                    strokeWidth="10"
+                  />
+                  <circle
+                    cx="57"
+                    cy="57"
+                    r={radius}
+                    fill="none"
+                    stroke="#3b82f6"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={strokeDashoffset}
+                    transform="rotate(-90 57 57)"
+                  />
+                </svg>
+                <div className="lms-ring-label">
+                  <span>Course</span>
+                  <span>Fees</span>
+                  <strong>{paymentSummary.pct}%</strong>
+                </div>
+              </div>
+
+              {/* Stacked Amount Boxes */}
+              <div className="lms-amount-stack">
+                <div className="lms-amount-box lms-amount-box--muted">
+                  <span className="lms-amount-title">Total Course Fees</span>
+                  <strong className="lms-amount-val">
+                    Rs. {paymentSummary.total.toLocaleString('en-IN')}/-
+                  </strong>
+                </div>
+
+                <div className="lms-amount-box">
+                  <span className="lms-amount-title">
+                    Paid Amount ({paymentSummary.instPaid} Installment(s) Paid)
+                  </span>
+                  <strong className="lms-amount-val">
+                    Rs. {paymentSummary.paid.toLocaleString('en-IN')}/-
+                  </strong>
+                </div>
+
+                <div className="lms-amount-box lms-amount-box--balance">
+                  <div>
+                    <span className="lms-amount-title">
+                      Balance Amount ({paymentSummary.instPending} Installment(s) Pending)
+                    </span>
+                    <strong className="lms-amount-val">
+                      Rs. {paymentSummary.balance.toLocaleString('en-IN')}/-
+                    </strong>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`lms-pay-btn ${paymentSummary.balance > 0 || isAdmin ? 'active' : ''}`}
+                    disabled={paymentSummary.balance === 0 && !isAdmin}
+                    onClick={() => {
+                      setInstallmentForm((prev) => ({
+                        ...prev,
+                        semester_number: String(activeSemester === 0 ? 1 : activeSemester),
+                      }));
+                      setShowPayModal((prev) => !prev);
+                    }}
+                  >
+                    Pay
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Pay / Record Installment Drawer */}
+          {showPayModal && (
+            <div className="lms-pay-drawer">
+              <div className="lms-pay-drawer-top">
+                <h4>
+                  {isAdmin
+                    ? 'Record Student Installment Payment'
+                    : 'Scan PhonePe QR or Transfer via SBI to Pay Semester Fee'}
+                </h4>
+                <button
+                  type="button"
+                  className="lms-close-btn"
+                  onClick={() => setShowPayModal(false)}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="lms-pay-drawer-grid">
+                <div className="lms-qr-preview">
+                  <img src={ProfStefenSureshPhonepeQr} alt="PhonePe QR Scanner" />
+                  <p>
+                    <strong>SBI Account:</strong> 32055012211 (IFSC: SBIN0002765)
+                  </p>
+                </div>
+
+                {isAdmin ? (
+                  <form className="lms-inst-form" onSubmit={handleRecordInstallment}>
+                    <label>
+                      Semester
+                      <select
+                        value={installmentForm.semester_number}
+                        onChange={(e) =>
+                          setInstallmentForm({ ...installmentForm, semester_number: e.target.value })
+                        }
+                      >
+                        {SEMESTERS.map((s) => (
+                          <option key={s} value={s}>
+                            Semester {s}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label>
+                      Fee Category
+                      <select
+                        value={installmentForm.fee_category}
+                        onChange={(e) =>
+                          setInstallmentForm({ ...installmentForm, fee_category: e.target.value })
+                        }
+                      >
+                        <option value="Course Fee">Course Fee</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </label>
+
+                    <label>
+                      Amount (Rs.)
+                      <input
+                        type="number"
+                        min="1"
+                        step="0.01"
+                        required
+                        value={installmentForm.amount}
+                        onChange={(e) =>
+                          setInstallmentForm({ ...installmentForm, amount: e.target.value })
+                        }
+                      />
+                    </label>
+
+                    <label>
+                      Status
+                      <select
+                        value={installmentForm.status}
+                        onChange={(e) =>
+                          setInstallmentForm({ ...installmentForm, status: e.target.value })
+                        }
+                      >
+                        <option value="Paid">Paid</option>
+                        <option value="Failed">Failed</option>
+                        <option value="Pending">Pending</option>
+                      </select>
+                    </label>
+
+                    <label>
+                      Payment Date
+                      <input
+                        type="date"
+                        required
+                        value={installmentForm.payment_date}
+                        onChange={(e) =>
+                          setInstallmentForm({ ...installmentForm, payment_date: e.target.value })
+                        }
+                      />
+                    </label>
+
+                    <label>
+                      UPI / UTR Reference
+                      <input
+                        type="text"
+                        placeholder="PhonePe / Bank Ref"
+                        value={installmentForm.transaction_ref}
+                        onChange={(e) =>
+                          setInstallmentForm({
+                            ...installmentForm,
+                            transaction_ref: e.target.value,
+                          })
+                        }
+                      />
+                    </label>
+
+                    <button type="submit" className="lms-primary-btn">
+                      Save Installment Entry
+                    </button>
+                  </form>
+                ) : (
+                  <div className="lms-student-pay-note">
+                    <p>
+                      Scan the PhonePe QR code or transfer to the SBI account above, then share your
+                      transaction screenshot/UTR with the CBC office to update your installment status.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Payment History & Schedule Section */}
+          <div className="lms-history-section">
+            <h3>Payment history &amp; Schedule</h3>
+            <div className="lms-history-tabs">
+              {['Course Fee', 'Other'].map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className={`lms-history-tab ${historyTab === tab ? 'active' : ''}`}
+                  onClick={() => setHistoryTab(tab)}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+
+            {loading ? (
+              <p className="lms-empty-note">Loading payment history...</p>
+            ) : visibleInstallments.length === 0 ? (
+              <p className="lms-empty-note">
+                No {historyTab.toLowerCase()} installment entries recorded for this selection yet.
+              </p>
+            ) : (
+              <div className="lms-installment-cards">
+                {visibleInstallments.map((inst) => {
+                  const stLower = String(inst.status || 'Paid').toLowerCase();
+                  return (
+                    <div key={inst.id} className="lms-inst-card">
+                      <div className="lms-inst-card-top">
+                        <span className={`lms-status-dot lms-status-dot--${stLower}`}>
+                          ● {inst.status || 'Paid'}
+                        </span>
+                      </div>
+
+                      <h4 className="lms-inst-title">
+                        {inst.installment_no === 1
+                          ? 'Course fees (Installment,EMI,Downpayment)'
+                          : `Installment ${inst.installment_no}`}{' '}
+                        <span className="lms-sem-chip">Sem {inst.semester_number}</span>
+                      </h4>
+
+                      <div className="lms-inst-card-bottom">
+                        <div>
+                          <p>
+                            Payment Date{' '}
+                            <strong>{String(inst.payment_date).slice(0, 10)}</strong>
+                          </p>
+                          <p>
+                            Payment <strong>Rs. {Number(inst.amount).toLocaleString('en-IN')}/-</strong>
+                          </p>
+                        </div>
+
+                        {stLower === 'paid' && (
+                          <button
+                            type="button"
+                            className="lms-receipt-btn"
+                            title="Download Receipt"
+                            onClick={() => handleDownloadReceipt(inst)}
+                          >
+                            ↓
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== VIEW 2: COURSEWARE (4 SEMESTERS) ==================== */}
+      {activeView === 'courseware' && (
+        <div className="lms-courseware-view">
+          <p className="lms-subject-count">Total Subjects : {semesterSubjects.length}</p>
+          <div className="lms-subject-cards">
+            {semesterSubjects.map((subj) => (
+              <div key={subj.id} className="lms-courseware-card">
+                <span className="lms-not-started">● Not Started</span>
+                <h4>{subj.subject_name}</h4>
+                <div className="lms-pill-row">
+                  <span className="lms-orange-pill">Chapters {subj.chapters_count}</span>
+                  <span className="lms-orange-pill">Assignments {subj.assignments_count}</span>
+                </div>
+                <div className="lms-progress-bar" />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== VIEW 3: ASSIGNMENTS (4 SEMESTERS) ==================== */}
+      {activeView === 'assignments' && (
+        <div className="lms-assignments-view">
+          <p className="lms-subject-count">Total Subjects : {semesterSubjects.length}</p>
+          {semesterSubjects.map((subj) => (
+            <div key={subj.id} className="lms-assignment-group">
+              <h3>{subj.subject_name}</h3>
+              <div className="lms-assignment-grid">
+                {[1, 2].map((num) => (
+                  <div key={num} className="lms-assignment-card">
+                    <div className="lms-assign-top">
+                      <span className="lms-blue-badge">Objective</span>
+                      <span className="lms-not-started">● Not Started</span>
+                    </div>
+                    <h4>Assignment {num}</h4>
+                    <span className="lms-graded-label">Graded</span>
+                    <div className="lms-meta-pills">
+                      <span>📄 {subj.question_count} Questions</span>
+                      <span>🕒 {subj.duration_mins} Mins</span>
+                    </div>
+                    <div className="lms-assign-footer">
+                      <span>
+                        Last Attempt- <strong>N/A</strong>
+                      </span>
+                      <span>
+                        Due- <strong>{String(subj.due_date).slice(0, 10)}</strong>
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

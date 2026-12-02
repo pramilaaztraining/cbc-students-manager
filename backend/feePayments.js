@@ -1,0 +1,326 @@
+/**
+ * @file backend/feePayments.js
+ * @description 4-Semester Course Fee, Installment History & Courseware Curriculum APIs.
+ */
+
+const { pool } = require('./db');
+
+const DEFAULT_4_SEM_FEES = {
+  BTC: { perSemesterFee: 5000, installmentsPerSem: 2 },
+  'D.Th': { perSemesterFee: 10000, installmentsPerSem: 4 },
+  'B.Th': { perSemesterFee: 15300, installmentsPerSem: 4 },
+  'M.Min / M.Div': { perSemesterFee: 18000, installmentsPerSem: 4 },
+  'M.Th': { perSemesterFee: 20000, installmentsPerSem: 4 },
+};
+
+async function recalculateSemesterFee(client, semesterFeeId) {
+  const feeRes = await client.query(`SELECT * FROM student_semester_fees WHERE id = $1`, [
+    semesterFeeId,
+  ]);
+  if (feeRes.rows.length === 0) return null;
+
+  const fee = feeRes.rows[0];
+  const instRes = await client.query(
+    `SELECT COALESCE(SUM(amount), 0) AS total_paid, COUNT(*)::int AS paid_count
+     FROM student_fee_installments
+     WHERE semester_fee_id = $1 AND COALESCE(status, 'Paid') = 'Paid'`,
+    [semesterFeeId]
+  );
+
+  const totalFee = Number(fee.total_fee) || 0;
+  const totalInstallments = Number(fee.total_installments) || 1;
+  const amountPaid = Number(instRes.rows[0].total_paid) || 0;
+  const installmentsPaid = Number(instRes.rows[0].paid_count) || 0;
+
+  const pendingFee = Math.max(0, Number((totalFee - amountPaid).toFixed(2)));
+  const installmentsPending =
+    pendingFee === 0 ? 0 : Math.max(0, totalInstallments - installmentsPaid);
+
+  let status = 'Pending';
+  if (totalFee > 0 && pendingFee === 0) status = 'Paid';
+  else if (amountPaid > 0) status = 'Partial';
+
+  const updated = await client.query(
+    `UPDATE student_semester_fees
+     SET amount_paid = $1,
+         pending_fee = $2,
+         installments_paid = $3,
+         installments_pending = $4,
+         status = $5,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = $6
+     RETURNING *`,
+    [amountPaid, pendingFee, installmentsPaid, installmentsPending, status, semesterFeeId]
+  );
+
+  return updated.rows[0];
+}
+
+async function getSemesterFees(req, res) {
+  try {
+    const { batch, semester, studentId, course } = req.query;
+    const conditions = [];
+    const params = [];
+
+    if (batch) {
+      params.push(batch);
+      conditions.push(`s.batch = $${params.length}`);
+    }
+    if (course) {
+      params.push(course);
+      conditions.push(`s.course = $${params.length}`);
+    }
+    if (semester) {
+      params.push(Number(semester));
+      conditions.push(`f.semester_number = $${params.length}`);
+    }
+    if (studentId) {
+      params.push(Number(studentId));
+      conditions.push(`f.student_id = $${params.length}`);
+    }
+
+    const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    const feesQuery = await pool.query(
+      `SELECT
+         f.*,
+         TRIM(CONCAT_WS(' ', s.title_prefix, s.first_name, s.last_name)) AS student_name,
+         s.course,
+         s.batch,
+         s.phone
+       FROM student_semester_fees f
+       JOIN students s ON s.id = f.student_id
+       ${whereClause}
+       ORDER BY s.first_name ASC, f.semester_number ASC`,
+      params
+    );
+
+    const instQuery = await pool.query(
+      `SELECT * FROM student_fee_installments
+       ORDER BY semester_number ASC, installment_no ASC, id ASC`
+    );
+
+    const installmentsByFeeId = {};
+    for (const row of instQuery.rows) {
+      if (!installmentsByFeeId[row.semester_fee_id]) {
+        installmentsByFeeId[row.semester_fee_id] = [];
+      }
+      installmentsByFeeId[row.semester_fee_id].push(row);
+    }
+
+    const records = feesQuery.rows.map((row) => ({
+      ...row,
+      installments: installmentsByFeeId[row.id] || [],
+    }));
+
+    return res.json({ success: true, records });
+  } catch (err) {
+    console.error('getSemesterFees error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load semester fees.' });
+  }
+}
+
+async function upsertSemesterFeePlan(req, res) {
+  const client = await pool.connect();
+  try {
+    const { student_id, semester_number, academic_year, total_fee, total_installments } = req.body;
+
+    if (!student_id || !semester_number || Number(total_fee) <= 0 || Number(total_installments) < 1) {
+      return res.status(400).json({
+        success: false,
+        message: 'Student, semester, valid total fee, and total installments (>= 1) are required.',
+      });
+    }
+
+    await client.query('BEGIN');
+    const upsertRes = await client.query(
+      `INSERT INTO student_semester_fees
+        (student_id, semester_number, academic_year, total_fee, total_installments, pending_fee, installments_pending)
+       VALUES ($1, $2, $3, $4, $5, $4, $5)
+       ON CONFLICT (student_id, semester_number)
+       DO UPDATE SET
+         academic_year = EXCLUDED.academic_year,
+         total_fee = EXCLUDED.total_fee,
+         total_installments = EXCLUDED.total_installments,
+         updated_at = CURRENT_TIMESTAMP
+       RETURNING id`,
+      [
+        Number(student_id),
+        Number(semester_number),
+        academic_year || '2026-27',
+        Number(total_fee),
+        Number(total_installments),
+      ]
+    );
+
+    const updatedRecord = await recalculateSemesterFee(client, upsertRes.rows[0].id);
+    await client.query('COMMIT');
+    return res.json({ success: true, record: updatedRecord });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('upsertSemesterFeePlan error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to save semester fee plan.' });
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * POST /api/fees/seed-4-semesters
+ * Generates a 4-semester fee schedule for a student based on their enrolled course.
+ */
+async function seedFourSemesterPlan(req, res) {
+  const client = await pool.connect();
+  try {
+    const { student_id, academic_year = '2026-27', per_semester_fee, installments_per_sem } = req.body;
+    if (!student_id) {
+      return res.status(400).json({ success: false, message: 'student_id is required.' });
+    }
+
+    const stRes = await client.query(`SELECT id, course FROM students WHERE id = $1`, [
+      Number(student_id),
+    ]);
+    if (stRes.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Student not found.' });
+    }
+
+    const courseKey = stRes.rows[0].course || 'B.Th';
+    const preset = DEFAULT_4_SEM_FEES[courseKey] || { perSemesterFee: 15300, installmentsPerSem: 4 };
+    const semFee = Number(per_semester_fee) > 0 ? Number(per_semester_fee) : preset.perSemesterFee;
+    const instCount =
+      Number(installments_per_sem) >= 1 ? Number(installments_per_sem) : preset.installmentsPerSem;
+
+    await client.query('BEGIN');
+    for (let sem = 1; sem <= 4; sem += 1) {
+      const ins = await client.query(
+        `INSERT INTO student_semester_fees
+          (student_id, semester_number, academic_year, total_fee, total_installments, pending_fee, installments_pending)
+         VALUES ($1, $2, $3, $4, $5, $4, $5)
+         ON CONFLICT (student_id, semester_number)
+         DO UPDATE SET
+           academic_year = EXCLUDED.academic_year,
+           total_fee = EXCLUDED.total_fee,
+           total_installments = EXCLUDED.total_installments
+         RETURNING id`,
+        [Number(student_id), sem, academic_year, semFee, instCount]
+      );
+      await recalculateSemesterFee(client, ins.rows[0].id);
+    }
+    await client.query('COMMIT');
+
+    return res.json({ success: true, message: '4-Semester fee plan initialized.' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('seedFourSemesterPlan error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to initialize 4-semester plan.' });
+  } finally {
+    client.release();
+  }
+}
+
+async function recordInstallmentPayment(req, res) {
+  const client = await pool.connect();
+  try {
+    const {
+      semester_fee_id,
+      amount,
+      payment_mode,
+      transaction_ref,
+      payment_date,
+      remarks,
+      recorded_by,
+      fee_category = 'Course Fee',
+      status = 'Paid',
+    } = req.body;
+
+    if (!semester_fee_id || Number(amount) <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Semester fee record and valid payment amount (> 0) are required.',
+      });
+    }
+
+    await client.query('BEGIN');
+
+    const feeRes = await client.query(
+      `SELECT * FROM student_semester_fees WHERE id = $1 FOR UPDATE`,
+      [Number(semester_fee_id)]
+    );
+    if (feeRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, message: 'Semester fee record not found.' });
+    }
+
+    const fee = feeRes.rows[0];
+    const payAmount = Number(amount);
+
+    if (status === 'Paid' && payAmount > Number(fee.pending_fee)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: `Payment amount (Rs. ${payAmount}) exceeds pending fee (Rs. ${fee.pending_fee}).`,
+      });
+    }
+
+    const nextInstallmentNo = Number(fee.installments_paid) + 1;
+
+    await client.query(
+      `INSERT INTO student_fee_installments
+        (semester_fee_id, student_id, semester_number, installment_no, amount, payment_mode, transaction_ref, payment_date, remarks, recorded_by, fee_category, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        fee.id,
+        fee.student_id,
+        fee.semester_number,
+        nextInstallmentNo,
+        payAmount,
+        payment_mode || 'UPI / PhonePe',
+        transaction_ref || '',
+        payment_date || new Date().toISOString().slice(0, 10),
+        remarks || '',
+        recorded_by || 'Admin',
+        fee_category,
+        status,
+      ]
+    );
+
+    const updatedRecord = await recalculateSemesterFee(client, fee.id);
+    await client.query('COMMIT');
+    return res.json({ success: true, record: updatedRecord });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('recordInstallmentPayment error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to record installment payment.' });
+  } finally {
+    client.release();
+  }
+}
+
+async function getCourseCurriculum(req, res) {
+  try {
+    const { course } = req.query;
+    const params = [];
+    let where = '';
+    if (course) {
+      params.push(course);
+      where = 'WHERE course = $1';
+    }
+    const result = await pool.query(
+      `SELECT * FROM course_semester_subjects ${where}
+       ORDER BY course ASC, semester_number ASC, id ASC`,
+      params
+    );
+    return res.json({ success: true, subjects: result.rows });
+  } catch (err) {
+    console.error('getCourseCurriculum error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load curriculum.' });
+  }
+}
+
+module.exports = {
+  getSemesterFees,
+  upsertSemesterFeePlan,
+  seedFourSemesterPlan,
+  recordInstallmentPayment,
+  getCourseCurriculum,
+};

@@ -1,0 +1,129 @@
+/**
+ * ============================================================================
+ * @file FilterableSelect.jsx
+ * @description Filter-only dropdown component (no typing in main trigger box).
+ * ============================================================================
+ */
+
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+
+export default function FilterableSelect({
+  options = [],
+  value = '',
+  onChange,
+  placeholder = 'Select...',
+  searchPlaceholder = 'Filter options...',
+  hasError = false,
+  disabled = false,
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [filterQuery, setFilterQuery] = useState('');
+  const wrapperRef = useRef(null);
+  const searchInputRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
+        setIsOpen(false);
+        setFilterQuery('');
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
+    if (isOpen && searchInputRef.current) {
+      searchInputRef.current.focus();
+    }
+  }, [isOpen]);
+
+  const filteredOptions = useMemo(() => {
+    const q = filterQuery.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((opt) => opt.label.toLowerCase().includes(q));
+  }, [options, filterQuery]);
+
+  const handleToggleOpen = () => {
+    if (disabled) return;
+    setIsOpen((prev) => {
+      const next = !prev;
+      if (!next) setFilterQuery('');
+      return next;
+    });
+  };
+
+  const handleSelectOption = (optionValue) => {
+    onChange(optionValue);
+    setIsOpen(false);
+    setFilterQuery('');
+  };
+
+  return (
+    <div className="sfs-filter-dropdown" ref={wrapperRef}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={handleToggleOpen}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        className={`sfs-input sfs-filter-trigger ${hasError ? 'sfs-input-error' : ''} ${
+          isOpen ? 'is-open' : ''
+        }`}
+      >
+        <span className={value ? 'sfs-filter-value' : 'sfs-filter-placeholder'}>
+          {value || placeholder}
+        </span>
+        <span className="sfs-filter-arrow" aria-hidden="true">
+          ▾
+        </span>
+      </button>
+
+      {isOpen && (
+        <div className="sfs-filter-menu" role="listbox">
+          <div className="sfs-filter-search-wrap">
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={filterQuery}
+              onChange={(e) => setFilterQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setIsOpen(false);
+                  setFilterQuery('');
+                } else if (e.key === 'Enter' && filteredOptions.length > 0) {
+                  e.preventDefault();
+                  handleSelectOption(filteredOptions[0].value);
+                }
+              }}
+              placeholder={searchPlaceholder}
+              className="sfs-filter-menu-input"
+            />
+          </div>
+
+          <ul className="sfs-filter-list">
+            {filteredOptions.length === 0 ? (
+              <li className="sfs-filter-empty">No matching results</li>
+            ) : (
+              filteredOptions.map((opt) => {
+                const isSelected =
+                  opt.value.toLowerCase() === String(value || '').trim().toLowerCase();
+                return (
+                  <li
+                    key={`${opt.isoCode || opt.value}`}
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => handleSelectOption(opt.value)}
+                    className={`sfs-filter-option ${isSelected ? 'selected' : ''}`}
+                  >
+                    {opt.label}
+                  </li>
+                );
+              })
+            )}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
