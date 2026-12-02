@@ -5,7 +5,7 @@
  * ============================================================================
  */
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { State } from 'country-state-city';
 import FilterableSelect from './FilterableSelect';
 import StudentDirectoryTable from './StudentDirectoryTable';
@@ -106,8 +106,13 @@ export default function StudentFormScreen({
   );
 
   const effectiveOfficeDecision = useMemo(
-    () => resolveEffectiveOfficeDecision(formData),
-    [formData]
+    () =>
+      resolveEffectiveOfficeDecision({
+        is_batch_admitted: formData.is_batch_admitted,
+        batch: formData.batch,
+        office_decision: formData.office_decision,
+      }),
+    [formData.is_batch_admitted, formData.batch, formData.office_decision]
   );
 
   const showExtendedCourseFields = isExtendedCourse(formData.course);
@@ -167,7 +172,11 @@ export default function StudentFormScreen({
 
   // Sync office_decision to 'Approved' when an admitted student record is loaded into the form
   useEffect(() => {
-    const resolved = resolveEffectiveOfficeDecision(formData);
+    const resolved = resolveEffectiveOfficeDecision({
+      is_batch_admitted: formData.is_batch_admitted,
+      batch: formData.batch,
+      office_decision: formData.office_decision,
+    });
     if (resolved === 'Approved' && formData.office_decision !== 'Approved') {
       setFormData((prev) => ({
         ...prev,
@@ -267,7 +276,7 @@ export default function StudentFormScreen({
     }));
   };
 
-  const validateFields = (data) => {
+  const validateFields = useCallback((data) => {
     const nextErrors = {};
 
     // Section 1: Course & Batch
@@ -407,12 +416,12 @@ export default function StudentFormScreen({
     }
 
     return nextErrors;
-  };
+  }, []);
 
   useEffect(() => {
     if (!submitAttempted) return;
     setErrors(validateFields(formData));
-  }, [formData, submitAttempted]);
+  }, [formData, submitAttempted, validateFields]);
 
   const onFormSubmit = async (e) => {
     e.preventDefault();
@@ -514,7 +523,7 @@ export default function StudentFormScreen({
             )}
           </div>
           <span className="sfs-mandatory-note">
-            Fields marked with <span className="s-req sfs-req">*</span> are mandatory
+            Fields marked with <span className="sfs-req">*</span> are mandatory
           </span>
         </div>
 
