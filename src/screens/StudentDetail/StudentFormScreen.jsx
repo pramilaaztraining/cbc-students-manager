@@ -15,6 +15,8 @@ import StudentEducationSection, {
 import StudentPhoneField, {
   validateCountryPhoneNumber,
   resolveDialCodeEntry,
+  getPostalCodeRule,
+  validatePostalCodeByCountry,
 } from './StudentPhoneField';
 import {
   TITLE_OPTIONS,
@@ -29,6 +31,7 @@ import {
   calculateAgeFromDob,
   resolveMediaUrl,
   getSpouseFieldLabels,
+  resolveEffectiveOfficeDecision,
   EMPTY_RESET_STATE,
 } from './StudentFormConstants';
 import './StudentFormScreen.css';
@@ -74,6 +77,7 @@ export default function StudentFormScreen({
   const isExistingRecord = Boolean(isEditing && formData.id);
 
   const selectedCountryName = formData.country || 'India';
+  const activeDialCode = formData.phone_country_code || '+91';
 
   const selectedCountryOption = useMemo(() => {
     return (
@@ -91,6 +95,20 @@ export default function StudentFormScreen({
       isoCode: s.isoCode,
     }));
   }, [selectedCountryOption]);
+
+  const postalRule = useMemo(
+    () =>
+      getPostalCodeRule({
+        countryName: selectedCountryName,
+        dialCode: activeDialCode,
+      }),
+    [selectedCountryName, activeDialCode]
+  );
+
+  const effectiveOfficeDecision = useMemo(
+    () => resolveEffectiveOfficeDecision(formData),
+    [formData]
+  );
 
   const showExtendedCourseFields = isExtendedCourse(formData.course);
 
@@ -126,9 +144,9 @@ export default function StudentFormScreen({
 
   const hasPhotoSelected = Boolean(
     formData.photo instanceof File ||
-    formData.photoUrl ||
-    formData.photo_url ||
-    formData.photoLink
+      formData.photoUrl ||
+      formData.photo_url ||
+      formData.photoLink
   );
 
   // Enforce India (+91) as the default country & phone dial code
@@ -146,6 +164,23 @@ export default function StudentFormScreen({
       }));
     }
   }, [formData.country, formData.phone_country_code, setFormData]);
+
+  // Sync office_decision to 'Approved' when an admitted student record is loaded into the form
+  useEffect(() => {
+    const resolved = resolveEffectiveOfficeDecision(formData);
+    if (resolved === 'Approved' && formData.office_decision !== 'Approved') {
+      setFormData((prev) => ({
+        ...prev,
+        office_decision: 'Approved',
+      }));
+    }
+  }, [
+    formData.id,
+    formData.is_batch_admitted,
+    formData.batch,
+    formData.office_decision,
+    setFormData,
+  ]);
 
   // Auto-populate Office Use dates ("Student application received" & "Date") with current date
   useEffect(() => {
@@ -297,7 +332,7 @@ export default function StudentFormScreen({
       }
     }
 
-    // Contact (Country-Specific Phone) & Full Residential Address (All Courses)
+    // Contact (Country-Specific 10–12 Digit Phone) & Full Residential Address (All Courses)
     const phoneError = validateCountryPhoneNumber({
       phone: data.phone,
       countryName: data.country || 'India',
@@ -328,9 +363,18 @@ export default function StudentFormScreen({
     if (!String(data.town || '').trim()) {
       nextErrors.town = 'Town is required.';
     }
-    if (!/^\d{5,6}$/.test(String(data.pin_code || '').trim())) {
-      nextErrors.pin_code = 'Enter a valid 5 or 6-digit Pin Code.';
+
+    // Country / Dial-Code Specific Pin / Postal Code Validation
+    const pinError = validatePostalCodeByCountry({
+      pinCode: data.pin_code,
+      countryName: data.country || 'India',
+      dialCode: data.phone_country_code || '+91',
+      required: true,
+    });
+    if (pinError) {
+      nextErrors.pin_code = pinError;
     }
+
     if (!String(data.permanent_address || '').trim()) {
       nextErrors.permanent_address = 'Permanent Address is required.';
     }
@@ -353,9 +397,9 @@ export default function StudentFormScreen({
 
     const hasDocument = Boolean(
       data.aadhar_card instanceof File ||
-      data.aadhar_card_url ||
-      data.education_document instanceof File ||
-      data.education_doc_url
+        data.aadhar_card_url ||
+        data.education_document instanceof File ||
+        data.education_doc_url
     );
     if (!hasDocument) {
       nextErrors.document =
@@ -389,14 +433,14 @@ export default function StudentFormScreen({
     setFormData((prev) =>
       !prev.id
         ? {
-          ...prev,
-          email: '',
-          country: 'India',
-          phone_country_code: '+91',
-          office_application_received: todayIso,
-          office_decision_date: todayIso,
-          office_photograph_received: '',
-        }
+            ...prev,
+            email: '',
+            country: 'India',
+            phone_country_code: '+91',
+            office_application_received: todayIso,
+            office_decision_date: todayIso,
+            office_photograph_received: '',
+          }
         : prev
     );
   };
@@ -470,7 +514,7 @@ export default function StudentFormScreen({
             )}
           </div>
           <span className="sfs-mandatory-note">
-            Fields marked with <span className="sfs-req">*</span> are mandatory
+            Fields marked with <span className="s-req sfs-req">*</span> are mandatory
           </span>
         </div>
 
@@ -632,8 +676,9 @@ export default function StudentFormScreen({
                     value={formData.age || ''}
                     readOnly
                     placeholder="Select Date of Birth"
-                    className={`sfs-input sfs-input-readonly ${errors.age ? 'sfs-input-error' : ''
-                      }`}
+                    className={`sfs-input sfs-input-readonly ${
+                      errors.age ? 'sfs-input-error' : ''
+                    }`}
                   />
                   {errors.age && <span className="sfs-error-text">{errors.age}</span>}
                 </div>
@@ -861,7 +906,7 @@ export default function StudentFormScreen({
           <div className="sfs-grid-2">
             <StudentPhoneField
               phone={formData.phone || ''}
-              dialCode={formData.phone_country_code || '+91'}
+              dialCode={activeDialCode}
               countryName={selectedCountryName}
               onPhoneChange={(digits) =>
                 setFormData((prev) => ({
@@ -985,10 +1030,15 @@ export default function StudentFormScreen({
               <input
                 type="text"
                 name="pin_code"
-                maxLength={6}
+                inputMode={postalRule.inputMode}
+                maxLength={postalRule.maxLength}
                 value={formData.pin_code || ''}
                 onChange={handleChange}
-                placeholder="Enter 6-digit Pin Code..."
+                placeholder={
+                  postalRule.isoCode === 'IN'
+                    ? 'Enter 6-digit Pin Code...'
+                    : `Enter ${postalRule.label} (e.g., ${postalRule.example})...`
+                }
                 className={`sfs-input ${errors.pin_code ? 'sfs-input-error' : ''}`}
               />
               {errors.pin_code && <span className="sfs-error-text">{errors.pin_code}</span>}
@@ -1195,7 +1245,7 @@ export default function StudentFormScreen({
                         type="radio"
                         name="office_decision"
                         value={statusOpt}
-                        checked={(formData.office_decision || 'Pending') === statusOpt}
+                        checked={effectiveOfficeDecision === statusOpt}
                         onChange={() => handleOfficeDecisionChange(statusOpt)}
                       />
                       <span>{statusOpt}</span>

@@ -1,9 +1,10 @@
 /**
  * ============================================================================
  * @file StudentPhoneField.jsx
- * @description Student mobile phone input with searchable country dial codes
- *              (defaulting to India +91) and automatic country-based digit
- *              length limits and validation powered by libphonenumber-js.
+ * @description Student mobile phone input with a compact country dial-code
+ *              picker (~5-character width, defaulting to +91), 10–12 digit
+ *              country-aware phone limits/validation, and country-aware Pin/
+ *              Postal Code validation.
  * ============================================================================
  */
 
@@ -16,6 +17,10 @@ import {
 } from 'libphonenumber-js/max';
 import examples from 'libphonenumber-js/mobile/examples';
 import './StudentPhoneField.css';
+
+// Minimum and maximum allowed national phone digits across countries
+export const MIN_PHONE_DIGITS = 10;
+export const MAX_PHONE_DIGITS = 12;
 
 // Build sorted country dial-code list with India (+91) pinned first for student admissions
 const ALL_DIAL_ENTRIES = Country.getAllCountries()
@@ -63,42 +68,54 @@ export function resolveDialCodeEntry({ countryName = 'India', dialCode = '' } = 
 }
 
 /**
- * Automatically determines a sample mobile number and maximum allowed national
- * digit count for the given country using libphonenumber metadata.
+ * Computes a sample mobile number and allowed min/max national digit length
+ * (clamped to 10–12 digits) for the selected country.
  */
 export function getCountryPhoneMeta(isoCode = 'IN') {
   try {
     const exampleObj = getExampleNumber(isoCode, examples);
-    const exampleNational = exampleObj?.nationalNumber
-      ? String(exampleObj.nationalNumber)
+    const rawExample = exampleObj?.nationalNumber
+      ? String(exampleObj.nationalNumber).replace(/\D/g, '')
       : '9876543210';
 
-    // Probe lengths up to E.164 max (15) to find the true maximum allowed national length
-    let maxDigits = exampleNational.length;
-    for (let len = exampleNational.length; len <= 15; len += 1) {
+    let detectedMax = rawExample.length;
+    for (let len = Math.max(1, rawExample.length); len <= 15; len += 1) {
       const probe = '9'.repeat(len);
       const status = validatePhoneNumberLength(probe, isoCode);
       if (status === 'TOO_LONG') {
         break;
       }
-      maxDigits = len;
+      detectedMax = len;
     }
 
+    const minDigits = MIN_PHONE_DIGITS;
+    const maxDigits = Math.min(
+      MAX_PHONE_DIGITS,
+      Math.max(minDigits, detectedMax)
+    );
+
+    const example =
+      rawExample.length >= minDigits
+        ? rawExample.slice(0, maxDigits)
+        : rawExample.padEnd(minDigits, '8').slice(0, maxDigits);
+
     return {
-      example: exampleNational,
+      example,
+      minDigits,
       maxDigits,
     };
   } catch {
     return {
       example: '9876543210',
-      maxDigits: 15,
+      minDigits: MIN_PHONE_DIGITS,
+      maxDigits: MAX_PHONE_DIGITS,
     };
   }
 }
 
 /**
- * Validates a student's phone number against the selected country's numbering rules.
- * Returns an error message string when invalid, or an empty string when valid.
+ * Validates a student's phone number against the selected country code and
+ * enforces 10–12 digits. Returns an error message or an empty string when valid.
  */
 export function validateCountryPhoneNumber({
   phone = '',
@@ -107,28 +124,131 @@ export function validateCountryPhoneNumber({
 } = {}) {
   const digits = String(phone || '').replace(/\D/g, '');
   const entry = resolveDialCodeEntry({ countryName, dialCode });
-  const { example } = getCountryPhoneMeta(entry.isoCode);
+  const { example, minDigits, maxDigits } = getCountryPhoneMeta(entry.isoCode);
 
   if (!digits) {
     return 'Phone Number is required.';
   }
 
-  const lengthStatus = validatePhoneNumberLength(digits, entry.isoCode);
-
-  if (lengthStatus === 'TOO_SHORT') {
-    return `${entry.name} (${entry.dialCode}) number is too short (e.g., ${example}).`;
+  if (digits.length < minDigits) {
+    return `${entry.name} (${entry.dialCode}) phone number must be at least ${minDigits} digits (e.g., ${example}).`;
   }
 
-  if (lengthStatus === 'TOO_LONG') {
-    return `${entry.name} (${entry.dialCode}) number is too long (e.g., ${example}).`;
+  if (digits.length > maxDigits) {
+    return `${entry.name} (${entry.dialCode}) phone number must be at most ${maxDigits} digits (e.g., ${example}).`;
   }
 
-  if (lengthStatus === 'INVALID_LENGTH') {
-    return `Invalid digit length for ${entry.name} (${entry.dialCode}) (e.g., ${example}).`;
+  if (entry.isoCode === 'IN') {
+    if (!/^[6-9]\d{9}$/.test(digits)) {
+      return `Please enter a valid 10-digit Indian (${entry.dialCode}) mobile number starting with 6–9 (e.g., ${example}).`;
+    }
+    return '';
   }
 
   if (!isValidPhoneNumber(digits, entry.isoCode)) {
-    return `Please enter a valid ${entry.name} (${entry.dialCode}) mobile number (e.g., ${example}).`;
+    return `Please enter a valid ${entry.name} (${entry.dialCode}) phone number (${minDigits}–${maxDigits} digits, e.g., ${example}).`;
+  }
+
+  return '';
+}
+
+/**
+ * Returns Pin / Postal Code validation rules for a country or dial code.
+ */
+export function getPostalCodeRule({ countryName = 'India', dialCode = '+91' } = {}) {
+  const entry = resolveDialCodeEntry({ countryName, dialCode });
+  const iso = String(entry.isoCode || 'IN').toUpperCase();
+
+  if (iso === 'IN') {
+    return {
+      isoCode: iso,
+      countryName: entry.name,
+      regex: /^[1-9]\d{5}$/,
+      maxLength: 6,
+      inputMode: 'numeric',
+      label: '6-digit Indian Pin Code',
+      example: '500001',
+    };
+  }
+
+  if (iso === 'US' || iso === 'PR') {
+    return {
+      isoCode: iso,
+      countryName: entry.name,
+      regex: /^\d{5}(-\d{4})?$/,
+      maxLength: 10,
+      inputMode: 'text',
+      label: '5-digit US ZIP Code',
+      example: '10001',
+    };
+  }
+
+  if (iso === 'GB') {
+    return {
+      isoCode: iso,
+      countryName: entry.name,
+      regex: /^[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}$/i,
+      maxLength: 8,
+      inputMode: 'text',
+      label: 'UK Postcode',
+      example: 'SW1A 1AA',
+    };
+  }
+
+  if (iso === 'CA') {
+    return {
+      isoCode: iso,
+      countryName: entry.name,
+      regex: /^[A-Z]\d[A-Z]\s?\d[A-Z]\d$/i,
+      maxLength: 7,
+      inputMode: 'text',
+      label: 'Canadian Postal Code',
+      example: 'K1A 0B1',
+    };
+  }
+
+  if (iso === 'AU' || iso === 'NZ' || iso === 'PH' || iso === 'ID') {
+    return {
+      isoCode: iso,
+      countryName: entry.name,
+      regex: /^\d{4,6}$/,
+      maxLength: 6,
+      inputMode: 'numeric',
+      label: `4 to 6-digit ${entry.name} Postal Code`,
+      example: '2000',
+    };
+  }
+
+  return {
+    isoCode: iso,
+    countryName: entry.name,
+    regex: /^[A-Z0-9\s-]{4,10}$/i,
+    maxLength: 10,
+    inputMode: 'text',
+    label: `${entry.name} (${entry.dialCode}) Pin / Postal Code`,
+    example: '10001',
+  };
+}
+
+/**
+ * Validates a Pin / Postal Code against the selected country / dial code.
+ * Returns an error message string when invalid, or an empty string when valid.
+ */
+export function validatePostalCodeByCountry({
+  pinCode = '',
+  countryName = 'India',
+  dialCode = '+91',
+  required = true,
+} = {}) {
+  const trimmed = String(pinCode || '').trim();
+  const rule = getPostalCodeRule({ countryName, dialCode });
+
+  if (!trimmed) {
+    return required ? 'Pin Code is required.' : '';
+  }
+
+  if (!rule.regex.test(trimmed)) {
+    return `Enter a valid ${rule.label} (e.g., ${rule.example}).`;
   }
 
   return '';
@@ -158,7 +278,6 @@ export default function StudentPhoneField({
     [activeEntry.isoCode]
   );
 
-  // Show live validation feedback once the user interacts with or enters digits
   const liveError = useMemo(() => {
     if (!touched && !phone) return '';
     return validateCountryPhoneNumber({
@@ -170,7 +289,6 @@ export default function StudentPhoneField({
 
   const displayedError = error || liveError;
 
-  // Filter countries by country name, ISO code, or calling code
   const filteredOptions = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return ALL_DIAL_ENTRIES;
@@ -182,7 +300,6 @@ export default function StudentPhoneField({
     );
   }, [searchTerm]);
 
-  // Close the country dial-code dropdown when clicking outside the component
   useEffect(() => {
     const handleOutsideClick = (event) => {
       if (containerRef.current && !containerRef.current.contains(event.target)) {
@@ -194,17 +311,17 @@ export default function StudentPhoneField({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // Strip non-digits and cap input at the selected country's maximum digit count
   const handleDigitsInput = (e) => {
     setTouched(true);
     const cleaned = e.target.value.replace(/\D/g, '').slice(0, phoneMeta.maxDigits);
     onPhoneChange(cleaned);
   };
 
-  // Update dial code and trim any excess digits if switching to a shorter-digit country
   const handleSelectDial = (item) => {
     const nextMeta = getCountryPhoneMeta(item.isoCode);
-    const trimmedPhone = String(phone || '').replace(/\D/g, '').slice(0, nextMeta.maxDigits);
+    const trimmedPhone = String(phone || '')
+      .replace(/\D/g, '')
+      .slice(0, nextMeta.maxDigits);
     if (onDialCodeChange) {
       onDialCodeChange(item.dialCode);
     }
@@ -222,16 +339,14 @@ export default function StudentPhoneField({
       </label>
 
       <div className="spf-input-row">
-        {/* Searchable Country Dial-Code Trigger */}
+        {/* Compact ~5-char Country Dial-Code Trigger */}
         <button
           type="button"
           onClick={() => setDropdownOpen((prev) => !prev)}
           className={`sfs-input spf-dial-trigger ${displayedError ? 'sfs-input-error' : ''}`}
           title={`${activeEntry.name} (${activeEntry.dialCode})`}
         >
-          <span>
-            {activeEntry.isoCode} | {activeEntry.dialCode}
-          </span>
+          <span className="spf-dial-code-text">{activeEntry.dialCode}</span>
           <span className="spf-dial-caret">▼</span>
         </button>
 
@@ -276,7 +391,7 @@ export default function StudentPhoneField({
           </div>
         )}
 
-        {/* Student Phone Digit Input */}
+        {/* Student Phone Digit Input (10–12 digits based on selected country code) */}
         <input
           type="tel"
           inputMode="numeric"
@@ -284,8 +399,8 @@ export default function StudentPhoneField({
           value={phone}
           onChange={handleDigitsInput}
           onBlur={() => setTouched(true)}
-          placeholder={`e.g., ${phoneMeta.example} (${phoneMeta.maxDigits} digits)`}
-          className={`sfs-input ${displayedError ? 'sfs-input-error' : ''}`}
+          placeholder={`e.g., ${phoneMeta.example} (${phoneMeta.minDigits}-${phoneMeta.maxDigits} digits)`}
+          className={`sfs-input spf-phone-digits-input ${displayedError ? 'sfs-input-error' : ''}`}
         />
       </div>
 
