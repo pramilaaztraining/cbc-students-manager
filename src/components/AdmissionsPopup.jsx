@@ -82,7 +82,7 @@ export default function AdmissionsPopup({
         </h3>
 
         <p className="cbc-popup-description">
-          Join our theology programmes: <strong>BTC, D.Th, B.Th, M.Min, M.Div</strong> and{' '}
+          Join our theology programmes: <strong>BTC, D.Th, B.Th, M.Min / M.Div</strong> and{' '}
           <strong>M.Th</strong> (English, Telugu, Kannada &amp; Hindi).
         </p>
 
