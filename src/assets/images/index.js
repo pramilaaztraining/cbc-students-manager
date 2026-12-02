@@ -1,5 +1,7 @@
 // src/assets/images/index.js
 
+import ProfStefenSureshPhonepeQr from './ProfStefenSuresh_phonepe-qr.jpg';
+
 function resolveAssetUrl(asset) {
   if (!asset) return '';
   if (typeof asset === 'string') return asset;
@@ -206,4 +208,4 @@ export const leaderImages = {
   rajaShekarPhoto,
 };
 
-export { cbcLogo, cbcCoursesPoster, heroBannerImage };
+export { cbcLogo, cbcCoursesPoster, heroBannerImage, ProfStefenSureshPhonepeQr };

@@ -1,22 +1,23 @@
 import React, { useState } from 'react';
 import './DonateScreen.css';
-import { heroBannerImage } from '../../assets/images';
+import { heroBannerImage, ProfStefenSureshPhonepeQr } from '../../assets/images';
 
 const DONATION_CONFIG = {
   razorpayUrl: 'https://razorpay.com/',
   bankPortalUrl: 'https://www.onlinesbi.sbi/sbicollect/',
   upiId: 'cbc4abc@sbi',
-  upiQrImage: '',
-  financeEmail: 'cbc4abc@gmail.com',
+  upiQrImage: ProfStefenSureshPhonepeQr,
+  upiPayeeName: 'BOLLE SURESH BABU',
+  financeEmail: 'stephensureshbabu01@gmail.com',
   bankDetails: {
-    accountName: 'Yesu Kristhana Prathana Mandhira Trust / CBC',
-    accountNumber: 'XXXXXXXXXXXX',
-    ifscCode: 'SBIN00XXXXX',
-    bankAndBranch: 'State Bank of India, Gauribidanur',
+    accountName: 'B Suresh Babu',
+    accountNumber: '32055012211',
+    ifscCode: 'SBIN0002765',
+    bankAndBranch: 'State Bank of India, Nandyal Bazar',
     bankAddressLines: [
       'State Bank of India',
-      'Gauribidanur Branch',
-      'Bangalore / Chikkaballapur District, Karnataka – 561213, India',
+      'Nandyal Bazar Branch',
+      'Nandyal, Andhra Pradesh, India',
     ],
     ddFavourOf: 'Christ Bible College (CBC), Bangalore',
   },
@@ -50,7 +51,7 @@ export default function DonateScreen() {
             Partner in Theological Education &amp; Kingdom Impact
           </p>
           <p className="donate-hero-description">
-            Your generosity enables Christ Bible College to equip leaders, strengthen the
+            Your generosity enables Christ Bible College (CBC), Bangalore to equip leaders, strengthen the
             Church, and support free Bible training across communities. Every contribution—big
             or small—helps shape lives for God&apos;s mission.
           </p>
@@ -103,16 +104,24 @@ export default function DonateScreen() {
             <div className="give-method-top">
               <span className="give-step-number">02</span>
               <h3 className="give-method-title">UPI Transfer</h3>
-              <span className="give-method-tag">QUICK INDIA PAYMENTS</span>
+              <span className="give-method-tag">PHONEPE / QUICK INDIA PAYMENTS</span>
             </div>
 
             <div className="give-upi-qr-box">
               {DONATION_CONFIG.upiQrImage ? (
-                <img
-                  src={DONATION_CONFIG.upiQrImage}
-                  alt="CBC Official UPI QR Code"
-                  className="give-upi-qr-img"
-                />
+                <a
+                  href={DONATION_CONFIG.upiQrImage}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Click to view full-size PhonePe QR Scanner"
+                  className="give-upi-qr-link"
+                >
+                  <img
+                    src={DONATION_CONFIG.upiQrImage}
+                    alt={`PhonePe UPI QR Scanner - ${DONATION_CONFIG.upiPayeeName}`}
+                    className="give-upi-qr-img"
+                  />
+                </a>
               ) : (
                 <div className="give-upi-qr-placeholder" aria-label="UPI QR Code">
                   <svg viewBox="0 0 120 120" width="128" height="128" fill="#0f172a">
@@ -122,21 +131,23 @@ export default function DonateScreen() {
                     <rect x="86" y="18" width="16" height="16" />
                     <rect x="10" y="78" width="32" height="32" fill="none" stroke="#0f172a" strokeWidth="6" />
                     <rect x="18" y="86" width="16" height="16" />
-                    <rect x="52" y="12" width="8" height="8" />
-                    <rect x="52" y="28" width="14" height="8" />
-                    <rect x="12" y="52" width="16" height="8" />
-                    <rect x="36" y="52" width="12" height="12" />
-                    <rect x="56" y="48" width="16" height="16" />
-                    <rect x="80" y="52" width="12" height="8" />
-                    <rect x="98" y="52" width="12" height="16" />
-                    <rect x="52" y="74" width="10" height="16" />
-                    <rect x="70" y="78" width="18" height="10" />
-                    <rect x="94" y="84" width="16" height="16" />
-                    <rect x="52" y="98" width="24" height="12" />
                   </svg>
                 </div>
               )}
-              <span className="give-upi-caption">Scan to pay with any UPI App</span>
+
+              <span className="give-upi-caption">
+                Scan using <strong>PhonePe</strong> or any UPI App
+              </span>
+
+              {DONATION_CONFIG.upiQrImage && (
+                <a
+                  href={DONATION_CONFIG.upiQrImage}
+                  download="CBC-PhonePe-QR-Scanner.jpg"
+                  className="give-qr-download-btn"
+                >
+                  ⬇ Download QR Scanner
+                </a>
+              )}
             </div>
 
             <div className="give-upi-id-box">
