@@ -1,89 +1,93 @@
-.cbc-manager-header {
-  background: linear-gradient(180deg, #f8fafc 0%, #eef2f6 100%);
+/* ==========================================================================
+   CBC Management Header Bar (Dark Navy Pills, Blue Active Tab, Amber Notice)
+   ========================================================================== */
+
+.cbc-mgmt-header {
+  width: 100%;
+  background: linear-gradient(180deg, #f1f5f9 0%, #e9eff6 100%);
   border-bottom: 1px solid #cbd5e1;
-  padding: 18px 20px 16px;
+  padding: 22px 16px 24px;
+  box-sizing: border-box;
   text-align: center;
 }
 
-.cbc-manager-header-inner {
-  max-width: 1200px;
+.cbc-mgmt-header-inner {
+  max-width: 1180px;
   margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
-.cbc-manager-title {
-  margin: 0 0 4px 0;
-  font-size: 24px;
+.cbc-mgmt-title {
+  margin: 0 0 6px;
+  font-size: 26px;
   font-weight: 800;
-  color: #0f172a;
+  color: #020617;
   letter-spacing: -0.3px;
 }
 
-.cbc-manager-subtitle {
-  margin: 0 0 14px 0;
-  font-size: 13px;
-  color: #475569;
+.cbc-mgmt-subtitle {
+  margin: 0 0 18px;
+  font-size: 13.5px;
+  color: #334155;
+  font-weight: 500;
 }
 
-.cbc-manager-tabs {
+.cbc-mgmt-tabs {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  flex-wrap: wrap;
   gap: 10px;
 }
 
-.cbc-manager-tab-btn {
-  background: #0f172a;
-  color: #f8fafc;
-  border: 1px solid #1e293b;
+.cbc-mgmt-tab {
+  appearance: none;
+  border: none;
   border-radius: 8px;
-  padding: 9px 18px;
-  font-size: 13px;
+  padding: 11px 20px;
+  font-size: 13.5px;
   font-weight: 700;
+  color: #ffffff;
+  background-color: #0f172a;
   cursor: pointer;
-  transition: transform 0.14s ease, background 0.18s ease, box-shadow 0.18s ease;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
 }
 
-.cbc-manager-tab-btn:hover {
-  background: #1e3a8a;
+.cbc-mgmt-tab:hover {
+  background-color: #1e293b;
   transform: translateY(-1px);
 }
 
-.cbc-manager-tab-btn:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 2px;
+.cbc-mgmt-tab.active {
+  background-color: #1d4ed8;
+  box-shadow: 0 4px 14px rgba(29, 78, 216, 0.36);
 }
 
-.cbc-manager-tab-btn.active {
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  color: #ffffff;
-  border-color: #1d4ed8;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
-}
-
-.cbc-admission-notice {
-  display: inline-block;
-  margin-top: 12px;
-  padding: 7px 14px;
+.cbc-mgmt-pending-banner {
+  margin-top: 16px;
+  padding: 10px 22px;
+  max-width: 820px;
+  width: 100%;
+  box-sizing: border-box;
   background-color: #fef3c7;
   border: 1px solid #f59e0b;
-  border-radius: 6px;
-  color: #92400e;
-  font-size: 12.5px;
+  border-radius: 8px;
+  color: #78350f;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1.45;
 }
 
 @media (max-width: 640px) {
-  .cbc-manager-header {
-    padding: 14px 12px;
+  .cbc-mgmt-title {
+    font-size: 22px;
   }
 
-  .cbc-manager-title {
-    font-size: 20px;
-  }
-
-  .cbc-manager-tab-btn {
-    padding: 8px 13px;
-    font-size: 12px;
+  .cbc-mgmt-tab {
+    padding: 9px 14px;
+    font-size: 12.5px;
   }
 }

@@ -3,7 +3,7 @@
  * CBC Student Manager & Exam Portal — Main Server Entry Point
  * ============================================================================
  * Runs as a standalone HTTP server locally (`node server.js`) and as a
- * Serverless Function handler on Vercel via `api/index.js`[cite: 18, 19].
+ * Serverless Function handler on Vercel via `api/index.js`.
  *
  * Delegates domain routes to modular files in ./backend/:
  *  - ./backend/db.js                  -> PostgreSQL pool, schema & professor-subject seed
@@ -12,7 +12,8 @@
  *  - ./backend/academicEvaluations.js -> Professors, Subjects, Evaluations & Devotions
  *  - ./backend/campusStay.js          -> Campus Accommodation & Calendar CRUD
  *  - ./backend/examination.js         -> Exam Schedules, Questions & Scores
- *  - ./backend/chatbot.js             -> Portal Help Assistant (`POST /api/chatbot`)[cite: 15, 19]
+ *  - ./backend/feePayments.js         -> Semester Fee Plans & Installment Tracking
+ *  - ./backend/chatbot.js             -> Portal Help Assistant (`POST /api/chatbot`)
  * ============================================================================
  */
 
@@ -28,6 +29,11 @@ const { handleAcademicEvaluationRoutes } = require('./backend/academicEvaluation
 const { handleCampusStayRoutes } = require('./backend/campusStay');
 const { handleExaminationRoutes } = require('./backend/examination');
 const { handleChatbotRoutes } = require('./backend/chatbot');
+const {
+  getSemesterFees,
+  upsertSemesterFeePlan,
+  recordInstallmentPayment,
+} = require('./backend/feePayments');
 
 const PORT = process.env.PORT || 5000;
 const MAX_BODY_BYTES = 15 * 1024 * 1024; // 15 MB limit for JSON payloads (including base64 uploads)
@@ -90,6 +96,23 @@ const parseBody = (req) =>
 
     req.on('error', reject);
   });
+
+/**
+ * Attaches Express-compatible `res.status()` and `res.json()` helpers
+ * onto Node's native `http.ServerResponse`.
+ */
+const attachResponseHelpers = (res) => {
+  res.status = (code) => {
+    res.statusCode = code;
+    return res;
+  };
+  res.json = (data) => {
+    if (!res.headersSent) {
+      res.writeHead(res.statusCode || 200, { 'Content-Type': 'application/json' });
+    }
+    res.end(JSON.stringify(data));
+  };
+};
 
 /**
  * Serves files under `/uploads/*` from `UPLOADS_DIR` (primarily for local development).
@@ -188,6 +211,46 @@ const requestHandler = async (req, res) => {
       return;
     }
 
+    // Semester Fee & Installment Management routes
+    if (url.pathname === '/api/fees' && req.method === 'GET') {
+      req.query = Object.fromEntries(url.searchParams.entries());
+      attachResponseHelpers(res);
+      return getSemesterFees(req, res);
+    }
+
+    if (url.pathname === '/api/fees/plan' && req.method === 'POST') {
+      req.body = await parseBody(req);
+      attachResponseHelpers(res);
+      return upsertSemesterFeePlan(req, res);
+    }
+
+    if (url.pathname === '/api/fees/installment' && req.method === 'POST') {
+      req.body = await parseBody(req);
+      attachResponseHelpers(res);
+      return recordInstallmentPayment(req, res);
+    }
+
+    const {
+  getSemesterFees,
+  upsertSemesterFeePlan,
+  seedFourSemesterPlan,
+  recordInstallmentPayment,
+  getCourseCurriculum,
+} = require('./backend/feePayments');
+
+// Inside requestHandler in server.js:
+if (url.pathname === '/api/fees/seed-4-semesters' && req.method === 'POST') {
+  req.body = await parseBody(req);
+  attachResponseHelpers(res);
+  return seedFourSemesterPlan(req, res);
+}
+
+if (url.pathname === '/api/course-curriculum' && req.method === 'GET') {
+  req.query = Object.fromEntries(url.searchParams.entries());
+  attachResponseHelpers(res);
+  return getCourseCurriculum(req, res);
+}
+
     // Modular backend route handlers
     if (await handleAuthRoutes(req, res, url, parseBody)) return;
     if (await handleStudentRoutes(req, res, url, parseBody)) return;
@@ -216,5 +279,5 @@ if (require.main === module) {
   });
 }
 
-// Export request handler for Vercel Serverless Functions (`api/index.js`)[cite: 18]
+// Export request handler for Vercel Serverless Functions (`api/index.js`)
 module.exports = requestHandler;

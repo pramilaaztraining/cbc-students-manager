@@ -265,6 +265,143 @@ const initDatabase = async () => {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
   `);
+
+
+  // Inside initDb() in backend/db.js
+await pool.query(`
+  CREATE TABLE IF NOT EXISTS student_semester_fees (
+    id SERIAL PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    semester_number INTEGER NOT NULL CHECK (semester_number >= 1 AND semester_number <= 12),
+    academic_year VARCHAR(20),
+    total_fee NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    total_installments INTEGER NOT NULL DEFAULT 1 CHECK (total_installments >= 1),
+    amount_paid NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    pending_fee NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    installments_paid INTEGER NOT NULL DEFAULT 0,
+    installments_pending INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(20) NOT NULL DEFAULT 'Pending',
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (student_id, semester_number)
+  );
+`);
+
+await pool.query(`
+  CREATE TABLE IF NOT EXISTS student_fee_installments (
+    id SERIAL PRIMARY KEY,
+    semester_fee_id INTEGER NOT NULL REFERENCES student_semester_fees(id) ON DELETE CASCADE,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    semester_number INTEGER NOT NULL,
+    installment_no INTEGER NOT NULL,
+    amount NUMERIC(10, 2) NOT NULL CHECK (amount > 0),
+    payment_mode VARCHAR(30) NOT NULL DEFAULT 'UPI / PhonePe',
+    transaction_ref VARCHAR(100),
+    payment_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    remarks TEXT,
+    recorded_by VARCHAR(120),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  );
+`);
+
+// Add inside initDatabase() in backend/db.js:
+await pool.query(`
+  ALTER TABLE student_fee_installments
+  ADD COLUMN IF NOT EXISTS fee_category VARCHAR(40) NOT NULL DEFAULT 'Course Fee';
+`);
+
+await pool.query(`
+  ALTER TABLE student_fee_installments
+  ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'Paid';
+`);
+
+await pool.query(`
+  CREATE TABLE IF NOT EXISTS course_semester_subjects (
+    id SERIAL PRIMARY KEY,
+    course VARCHAR(80) NOT NULL,
+    semester_number INTEGER NOT NULL CHECK (semester_number BETWEEN 1 AND 4),
+    subject_name VARCHAR(160) NOT NULL,
+    chapters_count INTEGER NOT NULL DEFAULT 8,
+    assignments_count INTEGER NOT NULL DEFAULT 2,
+    question_count INTEGER NOT NULL DEFAULT 15,
+    duration_mins INTEGER NOT NULL DEFAULT 30,
+    due_date DATE DEFAULT '2027-02-14',
+    UNIQUE (course, semester_number, subject_name)
+  );
+`);
+
+// Seed sample 4-semester curriculum across CBC courses if empty
+const subjCountRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM course_semester_subjects;`);
+if (subjCountRes.rows[0].cnt === 0) {
+  await pool.query(`
+    INSERT INTO course_semester_subjects (course, semester_number, subject_name, chapters_count, assignments_count)
+    VALUES
+      ('BTC', 1, 'Pentateuch (Genesis - Deuteronomy)', 8, 2),
+      ('BTC', 1, 'Synoptic Gospels', 8, 2),
+      ('BTC', 1, 'Basic Christian Doctrines', 6, 2),
+      ('BTC', 2, 'Historical Books', 8, 2),
+      ('BTC', 2, 'Acts & Early Church History', 8, 2),
+      ('BTC', 2, 'Personal Evangelism', 6, 2),
+      ('BTC', 3, 'Poetic & Wisdom Literature', 8, 2),
+      ('BTC', 3, 'General Epistles', 8, 2),
+      ('BTC', 3, 'Homiletics & Preaching', 6, 2),
+      ('BTC', 4, 'Major & Minor Prophets', 8, 2),
+      ('BTC', 4, 'Pastoral Ministry & Leadership', 8, 2),
+      ('BTC', 4, 'Biblical Hermeneutics', 6, 2),
+
+      ('D.Th', 1, 'Old Testament Survey I', 8, 2),
+      ('D.Th', 1, 'New Testament Survey I', 8, 2),
+      ('D.Th', 1, 'Systematic Theology I', 8, 2),
+      ('D.Th', 2, 'Old Testament Survey II', 8, 2),
+      ('D.Th', 2, 'New Testament Survey II', 8, 2),
+      ('D.Th', 2, 'Church History I', 8, 2),
+      ('D.Th', 3, 'Biblical Hermeneutics', 8, 2),
+      ('D.Th', 3, 'Homiletics & Expository Preaching', 8, 2),
+      ('D.Th', 3, 'Christian Ethics', 8, 2),
+      ('D.Th', 4, 'Pastoral Care & Counseling', 8, 2),
+      ('D.Th', 4, 'Missiology & Evangelism', 8, 2),
+      ('D.Th', 4, 'Eschatology & Apologetics', 8, 2),
+
+      ('B.Th', 1, 'Introduction to Biblical Studies', 8, 2),
+      ('B.Th', 1, 'Pentateuch & Historical Books', 8, 2),
+      ('B.Th', 1, 'New Testament Greek I', 8, 2),
+      ('B.Th', 2, 'Prophetic Literature', 8, 2),
+      ('B.Th', 2, 'Pauline Epistles', 8, 2),
+      ('B.Th', 2, 'Systematic Theology II', 8, 2),
+      ('B.Th', 3, 'Biblical Hebrew Foundations', 8, 2),
+      ('B.Th', 3, 'Church Administration & Leadership', 8, 2),
+      ('B.Th', 3, 'Comparative Religions', 8, 2),
+      ('B.Th', 4, 'Advanced Homiletics', 8, 2),
+      ('B.Th', 4, 'Contemporary Theology', 8, 2),
+      ('B.Th', 4, 'Capstone Ministry Practicum', 8, 2),
+
+      ('M.Min / M.Div', 1, 'Advanced Old Testament Exegesis', 8, 2),
+      ('M.Min / M.Div', 1, 'Advanced New Testament Exegesis', 8, 2),
+      ('M.Min / M.Div', 1, 'Biblical Theology & Hermeneutics', 8, 2),
+      ('M.Min / M.Div', 2, 'Historical & Systematic Theology', 8, 2),
+      ('M.Min / M.Div', 2, 'Transformational Church Leadership', 8, 2),
+      ('M.Min / M.Div', 2, 'Cross-Cultural Missions', 8, 2),
+      ('M.Min / M.Div', 3, 'Pastoral Counseling & Family Ministry', 8, 2),
+      ('M.Min / M.Div', 3, 'Expository Preaching Lab', 8, 2),
+      ('M.Min / M.Div', 3, 'Christian Apologetics', 8, 2),
+      ('M.Min / M.Div', 4, 'Ministry Research Methodology', 8, 2),
+      ('M.Min / M.Div', 4, 'Church Planting Strategy', 8, 2),
+      ('M.Min / M.Div', 4, 'Master Thesis / Field Project', 8, 2),
+
+      ('M.Th', 1, 'Seminar in Old Testament Theology', 8, 2),
+      ('M.Th', 1, 'Seminar in New Testament Theology', 8, 2),
+      ('M.Th', 1, 'Research Methods in Theology', 8, 2),
+      ('M.Th', 2, 'Advanced Systematic Theology', 8, 2),
+      ('M.Th', 2, 'History of Christian Thought', 8, 2),
+      ('M.Th', 2, 'Biblical Languages Exegesis', 8, 2),
+      ('M.Th', 3, 'Contextual & Indian Christian Theology', 8, 2),
+      ('M.Th', 3, 'Theological Education & Pedagogy', 8, 2),
+      ('M.Th', 3, 'Dissertation Proposal Seminar', 8, 2),
+      ('M.Th', 4, 'M.Th Thesis Research I', 8, 2),
+      ('M.Th', 4, 'M.Th Thesis Research II', 8, 2),
+      ('M.Th', 4, 'Thesis Defense & Colloquium', 8, 2)
+    ON CONFLICT DO NOTHING;
+  `);
+}
 };
 
 module.exports = {

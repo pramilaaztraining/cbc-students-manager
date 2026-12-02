@@ -17,12 +17,13 @@
  *       plus extended Admission Form fields with Age > 18, Indian States, and Country
  *       when Course is not BTC).
  *     - Batch-admitted students (`is_batch_admitted === true` and `batch !== 'ALL'`)
- *       can view and submit their own Academic Evaluations (professors, subjects,
- *       exam/notes, permissions, morning devotions) and access Stay Calendar.
+ *       can view and submit their own Academic Evaluations, access Stay Calendar,
+ *       and view their Semester Fee & Installment records (`fees`).
  *
  *  2. FACULTY (`faculty`) & ADMIN (`admin`):
  *     - Full searchable/filterable Registered Student Directory below the form.
- *     - Admin sees and manages the "FOR OFFICE USE ONLY" section on student records.
+ *     - Admin sees and manages the "FOR OFFICE USE ONLY" section on student records
+ *       and sets/records Semester Fee Plans & Installment Payments (`fees`).
  *     - Faculty & Admin can submit/update Academic Evaluations and Devotions;
  *       Admin can also admit students into batches and delete records.
  * ============================================================================
@@ -42,6 +43,7 @@ import ContactScreen from './screens/Contact/ContactScreen';
 import LeadershipScreen from './screens/Leadership/LeadershipScreen';
 import DonateScreen from './screens/Donate/DonateScreen';
 import StayCalendarScreen from './screens/PostGraduationStayDetails/StayCalendarScreen';
+import FeePaymentsScreen from './screens/FeePayments/FeePaymentsScreen';
 
 // Shell chrome, authentication, chatbot, and public info components
 import Header from './components/Header';
@@ -192,12 +194,14 @@ function App() {
       if (!currentUser) return false;
 
       if (['admin', 'faculty'].includes(userRole)) {
-        return ['creation', 'academics', 'examinationScore', 'stayCalendar'].includes(screenName);
+        return ['creation', 'academics', 'examinationScore', 'stayCalendar', 'fees'].includes(
+          screenName
+        );
       }
 
       if (userRole === 'student') {
         if (screenName === 'creation' || screenName === 'examinationScore') return true;
-        if (['academics', 'stayCalendar'].includes(screenName)) return isBatchAdmitted;
+        if (['academics', 'stayCalendar', 'fees'].includes(screenName)) return isBatchAdmitted;
         return false;
       }
 
@@ -1085,6 +1089,18 @@ function App() {
                   currentUser={currentUser}
                   authorizedApiFetch={authorizedApiFetch}
                   isBatchAdmitted={isBatchAdmitted}
+                />
+              ) : (
+                renderAccessDenied('Admin, Faculty, or Batch-Admitted Students')
+              ))}
+
+            {activeScreen === 'fees' &&
+              (canAccessScreen('fees') ? (
+                <FeePaymentsScreen
+                  userRole={userRole}
+                  currentUser={currentUser}
+                  ownStudentRecord={ownStudentRecord}
+                  authorizedApiFetch={authorizedApiFetch}
                 />
               ) : (
                 renderAccessDenied('Admin, Faculty, or Batch-Admitted Students')

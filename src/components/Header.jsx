@@ -1,14 +1,12 @@
+/**
+ * @file src/components/Header.jsx
+ * @description CBC Management sub-navigation header bar preserving the dark navy
+ * rounded pill buttons, blue active tab highlight, and pending admission banner.
+ */
+
 import React from 'react';
 import './Header.css';
 
-/**
- * CBC Manager sub-navigation bar.
- * Displays the 4 workflow tabs in order based on user role & Admin batch admission:
- *  1. Student Details Creation
- *  2. Academic Evaluations
- *  3. Examination Score
- *  4. Post-Graduation Stay
- */
 export default function Header({
   activeScreen,
   setActiveScreen,
@@ -20,61 +18,71 @@ export default function Header({
   ).toLowerCase();
 
   const isStaff = ['admin', 'faculty'].includes(userRole);
-  const isStudent = userRole === 'student';
-
-  // Build visible CBC Manager tabs in updated order (Examination Score in 3rd place)
-  const navItems = [
-    {
-      id: 'creation',
-      label: '1. Student Details Creation',
-      visible: true,
-    },
-    {
-      id: 'academics',
-      label: '2. Academic Evaluations',
-      visible: isStaff || (isStudent && isBatchAdmitted),
-    },
-    {
-      id: 'examinationScore',
-      label: '3. Examination Score',
-      visible: isStaff || isStudent,
-    },
-    {
-      id: 'stayCalendar',
-      label: '4. Post-Graduation Stay',
-      visible: isStaff || (isStudent && isBatchAdmitted),
-    },
-  ].filter((item) => item.visible);
+  const canViewAdmittedTabs = isStaff || (userRole === 'student' && isBatchAdmitted);
+  const showPendingBanner = userRole === 'student' && !isBatchAdmitted;
 
   return (
-    <header className="cbc-manager-header">
-      <div className="cbc-manager-header-inner">
-        <div className="cbc-manager-title-block">
-          <h2 className="cbc-manager-title">CBC Management</h2>
-          <p className="cbc-manager-subtitle">
-            Student Academic Records &amp; Campus Accommodation Management (విద్యార్థుల రికార్డుల నిర్వహణ)
-          </p>
-        </div>
+    <header className="cbc-mgmt-header">
+      <div className="cbc-mgmt-header-inner">
+        <h1 className="cbc-mgmt-title">CBC Management</h1>
+        <p className="cbc-mgmt-subtitle">
+          Student Academic Records &amp; Campus Accommodation Management (విద్యార్థుల రికార్డుల నిర్వహణ)
+        </p>
 
-        <nav className="cbc-manager-tabs" aria-label="CBC Manager Sections">
-          {navItems.map((tab) => {
-            const isActive = activeScreen === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveScreen(tab.id)}
-                className={`cbc-manager-tab-btn ${isActive ? 'active' : ''}`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <nav className="cbc-mgmt-tabs" aria-label="CBC Management Navigation">
+          <button
+            type="button"
+            className={`cbc-mgmt-tab ${activeScreen === 'creation' ? 'active' : ''}`}
+            onClick={() => setActiveScreen('creation')}
+          >
+            1. Student Details Creation
+          </button>
+
+          {canViewAdmittedTabs && (
+            <button
+              type="button"
+              className={`cbc-mgmt-tab ${activeScreen === 'academics' ? 'active' : ''}`}
+              onClick={() => setActiveScreen('academics')}
+            >
+              2. Academic Evaluations
+            </button>
+          )}
+
+          {(isStaff || userRole === 'student') && (
+            <button
+              type="button"
+              className={`cbc-mgmt-tab ${activeScreen === 'examinationScore' ? 'active' : ''}`}
+              onClick={() => setActiveScreen('examinationScore')}
+            >
+              3. Examination Score
+            </button>
+          )}
+
+          {canViewAdmittedTabs && (
+            <button
+              type="button"
+              className={`cbc-mgmt-tab ${activeScreen === 'stayCalendar' ? 'active' : ''}`}
+              onClick={() => setActiveScreen('stayCalendar')}
+            >
+              4. Campus Accommodation
+            </button>
+          )}
+
+          {canViewAdmittedTabs && (
+            <button
+              type="button"
+              className={`cbc-mgmt-tab ${activeScreen === 'fees' ? 'active' : ''}`}
+              onClick={() => setActiveScreen('fees')}
+            >
+              5. Fee Payments
+            </button>
+          )}
         </nav>
 
-        {isStudent && !isBatchAdmitted && (
-          <div className="cbc-admission-notice" role="status">
-            Pending Admin Batch Admission: Once an Admin admits you into a batch, Academic Evaluations and Post-Graduation Stay unlock.
+        {showPendingBanner && (
+          <div className="cbc-mgmt-pending-banner" role="status">
+            Pending Admin Batch Admission: Once an Admin admits you into a batch, Academic
+            Evaluations, Post-Graduation Stay, and Fee Payments unlock.
           </div>
         )}
       </div>
