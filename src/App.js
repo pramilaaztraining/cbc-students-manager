@@ -13,13 +13,16 @@
  *     - Routed directly to StudentFormScreen (`creation`) after login/registration
  *       or starting a guest session.
  *     - Full student creation validation is enforced (Title, First Name, Valid Phone
- *       Number >= 7 digits, Course, Batch, District, Passport Photo, 1 Supporting Doc).
+ *       Number >= 7 digits, Course, Batch, District, Passport Photo, 1 Supporting Doc,
+ *       plus extended Admission Form fields with Age > 18, Indian States, and Country
+ *       when Course is not BTC).
  *     - Batch-admitted students (`is_batch_admitted === true` and `batch !== 'ALL'`)
  *       can view and submit their own Academic Evaluations (professors, subjects,
  *       exam/notes, permissions, morning devotions) and access Stay Calendar.
  *
  *  2. FACULTY (`faculty`) & ADMIN (`admin`):
  *     - Full searchable/filterable Registered Student Directory below the form.
+ *     - Admin sees and manages the "FOR OFFICE USE ONLY" section on student records.
  *     - Faculty & Admin can submit/update Academic Evaluations and Devotions;
  *       Admin can also admit students into batches and delete records.
  * ============================================================================
@@ -75,6 +78,35 @@ const EMPTY_FORM_STATE = {
   batch: '',
   district: '',
   phone: '',
+  // Extended Admission Details for D.Th, B.Th, M.Min / M.Div, and M.Th
+  date_of_birth: '',
+  age: '',
+  mother_tongue: '',
+  other_languages: '',
+  gender: '',
+  permanent_address: '',
+  town: '',
+  city: '',
+  state: '',
+  country: 'India',
+  pin_code: '',
+  nationality: 'Indian',
+  father_name: '',
+  mother_name: '',
+  marital_status: '',
+  spouse_name: '',
+  spouse_occupation: '',
+  children_count: '0',
+  occupation: '',
+  // Admin-only FOR OFFICE USE ONLY fields
+  office_application_received: '',
+  office_application_fee_received: '',
+  office_photograph_received: '',
+  office_reviewed_by: '',
+  office_decision: 'Pending',
+  office_decision_date: '',
+  office_remarks: '',
+  // Media & academic tracking
   interest: [],
   photo: null,
   photoLink: '',
@@ -88,6 +120,32 @@ const EMPTY_FORM_STATE = {
   is_batch_admitted: false,
   admitted_at: null,
   evaluations: [],
+};
+
+// Returns true for non-BTC courses (D.Th, B.Th, M.Min / M.Div, M.Th)
+const isExtendedCourse = (courseValue) => {
+  const normalized = String(courseValue || '').trim().toUpperCase();
+  return Boolean(normalized && normalized !== 'BTC');
+};
+
+// Computes completed years from a YYYY-MM-DD Date of Birth
+const calculateAgeFromDob = (dobString) => {
+  if (!dobString) return '';
+  const parts = String(dobString).trim().split('-');
+  if (parts.length !== 3) return '';
+  const year = Number(parts[0]);
+  const month = Number(parts[1]) - 1;
+  const day = Number(parts[2]);
+  const dob = new Date(year, month, day);
+  if (Number.isNaN(dob.getTime())) return '';
+
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const monthDiff = today.getMonth() - dob.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+    age -= 1;
+  }
+  return age >= 0 ? String(age) : '';
 };
 
 function App() {
@@ -182,6 +240,16 @@ function App() {
       }
     }
 
+    const formattedDob = existingStudent.date_of_birth
+      ? String(existingStudent.date_of_birth).slice(0, 10)
+      : '';
+
+    const formattedOfficeDecisionDate = existingStudent.office_decision_date
+      ? String(existingStudent.office_decision_date).slice(0, 10)
+      : '';
+
+    const derivedAge = calculateAgeFromDob(formattedDob);
+
     setIsEditing(true);
     setFormData({
       ...EMPTY_FORM_STATE,
@@ -195,6 +263,40 @@ function App() {
       batch: existingStudent.batch || '',
       district: existingStudent.district || '',
       phone: existingStudent.phone || '',
+      date_of_birth: formattedDob,
+      age:
+        derivedAge !== ''
+          ? derivedAge
+          : existingStudent.age !== null && existingStudent.age !== undefined
+            ? String(existingStudent.age)
+            : '',
+      mother_tongue: existingStudent.mother_tongue || '',
+      other_languages: existingStudent.other_languages || '',
+      gender: existingStudent.gender || '',
+      permanent_address: existingStudent.permanent_address || '',
+      town: existingStudent.town || '',
+      city: existingStudent.city || '',
+      state: existingStudent.state || '',
+      country: existingStudent.country || 'India',
+      pin_code: existingStudent.pin_code || '',
+      nationality: existingStudent.nationality || 'Indian',
+      father_name: existingStudent.father_name || '',
+      mother_name: existingStudent.mother_name || '',
+      marital_status: existingStudent.marital_status || '',
+      spouse_name: existingStudent.spouse_name || '',
+      spouse_occupation: existingStudent.spouse_occupation || '',
+      children_count:
+        existingStudent.children_count !== null && existingStudent.children_count !== undefined
+          ? String(existingStudent.children_count)
+          : '0',
+      occupation: existingStudent.occupation || '',
+      office_application_received: existingStudent.office_application_received || '',
+      office_application_fee_received: existingStudent.office_application_fee_received || '',
+      office_photograph_received: existingStudent.office_photograph_received || '',
+      office_reviewed_by: existingStudent.office_reviewed_by || '',
+      office_decision: existingStudent.office_decision || 'Pending',
+      office_decision_date: formattedOfficeDecisionDate,
+      office_remarks: existingStudent.office_remarks || '',
       interest: parsedInterest,
       is_batch_admitted: Boolean(existingStudent.is_batch_admitted),
       admitted_at: existingStudent.admitted_at || null,
@@ -435,6 +537,84 @@ function App() {
     reader.readAsDataURL(file);
   };
 
+  // Build normalized extended admission fields (null/0 for BTC; populated for D.Th/B.Th/M.Min/M.Th)
+  const buildExtendedFieldsPayload = (targetData) => {
+    if (!isExtendedCourse(targetData.course)) {
+      return {
+        date_of_birth: '',
+        age: '',
+        mother_tongue: '',
+        other_languages: '',
+        gender: '',
+        permanent_address: '',
+        town: '',
+        city: '',
+        state: '',
+        country: '',
+        pin_code: '',
+        nationality: '',
+        father_name: '',
+        mother_name: '',
+        marital_status: '',
+        spouse_name: '',
+        spouse_occupation: '',
+        children_count: '0',
+        occupation: '',
+      };
+    }
+
+    const hasSpouse = ['Married', 'Engaged'].includes(
+      String(targetData.marital_status || '').trim()
+    );
+    const derivedAge = calculateAgeFromDob(targetData.date_of_birth);
+
+    return {
+      date_of_birth: targetData.date_of_birth || '',
+      age:
+        derivedAge !== ''
+          ? derivedAge
+          : targetData.age !== undefined && targetData.age !== null
+            ? String(targetData.age)
+            : '',
+      mother_tongue: targetData.mother_tongue || '',
+      other_languages: targetData.other_languages || '',
+      gender: targetData.gender || '',
+      permanent_address: targetData.permanent_address || '',
+      town: targetData.town || '',
+      city: targetData.city || '',
+      state: targetData.state || '',
+      country: targetData.country || 'India',
+      pin_code: targetData.pin_code || '',
+      nationality: targetData.nationality || 'Indian',
+      father_name: targetData.father_name || '',
+      mother_name: targetData.mother_name || '',
+      marital_status: targetData.marital_status || '',
+      spouse_name: hasSpouse ? targetData.spouse_name || '' : '',
+      spouse_occupation: hasSpouse ? targetData.spouse_occupation || '' : '',
+      children_count:
+        targetData.children_count !== undefined && targetData.children_count !== null
+          ? String(targetData.children_count)
+          : '0',
+      occupation: targetData.occupation || '',
+    };
+  };
+
+  // Build Admin-only FOR OFFICE USE ONLY payload (excluded for non-admin roles)
+  const buildOfficeUsePayload = (targetData) => {
+    if (userRole !== 'admin') {
+      return {};
+    }
+    return {
+      office_application_received: targetData.office_application_received || '',
+      office_application_fee_received: targetData.office_application_fee_received || '',
+      office_photograph_received: targetData.office_photograph_received || '',
+      office_reviewed_by: targetData.office_reviewed_by || '',
+      office_decision: targetData.office_decision || 'Pending',
+      office_decision_date: targetData.office_decision_date || '',
+      office_remarks: targetData.office_remarks || '',
+    };
+  };
+
   // Create or update a student profile via multipart/form-data or JSON
   const handleSubmit = async (e, customPayload = null) => {
     if (e && typeof e.preventDefault === 'function') {
@@ -514,6 +694,9 @@ function App() {
         }
       }
 
+      const extendedFields = buildExtendedFieldsPayload(targetData);
+      const officeUseFields = buildOfficeUsePayload(targetData);
+
       const hasFileUpload =
         targetData.photo instanceof File ||
         targetData.aadhar_card instanceof File ||
@@ -534,6 +717,16 @@ function App() {
         fd.append('course', targetData.course || '');
         fd.append('batch', targetData.batch || '');
         fd.append('interest', JSON.stringify(targetData.interest || []));
+
+        // Append extended Admission Details fields
+        Object.entries(extendedFields).forEach(([key, val]) => {
+          fd.append(key, val ?? '');
+        });
+
+        // Append Admin-only Office Use fields when logged in as Admin
+        Object.entries(officeUseFields).forEach(([key, val]) => {
+          fd.append(key, val ?? '');
+        });
 
         if (targetData.photo instanceof File) {
           fd.append('photo', targetData.photo);
@@ -567,6 +760,8 @@ function App() {
           email: targetData.email || '',
           course: targetData.course || '',
           batch: targetData.batch || '',
+          ...extendedFields,
+          ...officeUseFields,
           interest: targetData.interest || [],
           photo_url: targetData.photo_url || targetData.photoUrl || null,
           aadhar_card_url: targetData.aadhar_card_url || null,

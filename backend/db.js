@@ -1,3 +1,9 @@
+/**
+ * @file backend/db.js
+ * @description PostgreSQL connection pool, upload directory resolution,
+ * idempotent schema creation, migrations, and professor-subject seed data.
+ */
+
 const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
@@ -41,7 +47,12 @@ const pool = process.env.DATABASE_URL
       database: process.env.PGDATABASE || 'cbc_db',
     });
 
-// Initialize all required tables, seed professor-subject mappings, and run migrations idempotently
+/**
+ * Initializes all required tables, seeds professor-subject mappings,
+ * and applies column migrations idempotently.
+ *
+ * @returns {Promise<void>}
+ */
 const initDatabase = async () => {
   // 1. Application users table (Admin, Faculty, Student, and Anonymous/Guest accounts)
   await pool.query(`
@@ -59,7 +70,7 @@ const initDatabase = async () => {
     );
   `);
 
-  // 2. Core student profiles table
+  // 2. Core student profiles table (includes extended fields & Admin-only Office Use fields)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS students (
       id SERIAL PRIMARY KEY,
@@ -71,6 +82,32 @@ const initDatabase = async () => {
       email VARCHAR(255),
       course VARCHAR(100),
       batch VARCHAR(50),
+      date_of_birth DATE,
+      age INTEGER,
+      mother_tongue VARCHAR(100),
+      other_languages TEXT,
+      gender VARCHAR(20),
+      permanent_address TEXT,
+      town VARCHAR(120),
+      city VARCHAR(120),
+      state VARCHAR(120),
+      country VARCHAR(100) DEFAULT 'India',
+      pin_code VARCHAR(20),
+      nationality VARCHAR(100) DEFAULT 'Indian',
+      father_name VARCHAR(150),
+      mother_name VARCHAR(150),
+      marital_status VARCHAR(30),
+      spouse_name VARCHAR(150),
+      spouse_occupation VARCHAR(150),
+      children_count INTEGER DEFAULT 0,
+      occupation VARCHAR(150),
+      office_application_received VARCHAR(150),
+      office_application_fee_received VARCHAR(150),
+      office_photograph_received VARCHAR(150),
+      office_reviewed_by VARCHAR(150),
+      office_decision VARCHAR(30) DEFAULT 'Pending',
+      office_decision_date DATE,
+      office_remarks TEXT,
       interest JSONB DEFAULT '[]'::jsonb,
       evaluations JSONB DEFAULT '[]'::jsonb,
       photo_url TEXT,
@@ -85,6 +122,35 @@ const initDatabase = async () => {
 
   // Ensure newer columns exist on pre-existing databases
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS title_prefix VARCHAR(20);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS date_of_birth DATE;`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS age INTEGER;`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_tongue VARCHAR(100);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS other_languages TEXT;`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS gender VARCHAR(20);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS permanent_address TEXT;`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS town VARCHAR(120);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS city VARCHAR(120);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS state VARCHAR(120);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS country VARCHAR(100) DEFAULT 'India';`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS pin_code VARCHAR(20);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS nationality VARCHAR(100) DEFAULT 'Indian';`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS father_name VARCHAR(150);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_name VARCHAR(150);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS marital_status VARCHAR(30);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS spouse_name VARCHAR(150);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS spouse_occupation VARCHAR(150);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS children_count INTEGER DEFAULT 0;`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS occupation VARCHAR(150);`);
+
+  // Admin-only "FOR OFFICE USE ONLY" columns
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_application_received VARCHAR(150);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_application_fee_received VARCHAR(150);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_photograph_received VARCHAR(150);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_reviewed_by VARCHAR(150);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_decision VARCHAR(30) DEFAULT 'Pending';`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_decision_date DATE;`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_remarks TEXT;`);
+
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS interest JSONB DEFAULT '[]'::jsonb;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS evaluations JSONB DEFAULT '[]'::jsonb;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS photo_url TEXT;`);

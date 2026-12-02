@@ -1,3 +1,10 @@
+/**
+ * @file backend/studentDetails.js
+ * @description Student profile creation, validation, deduplication, file upload
+ * handling, self-lookup, Admin-only "FOR OFFICE USE ONLY" review fields, and
+ * batch admission endpoints.
+ */
+
 const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
@@ -26,6 +33,48 @@ const isBlockedBatch = (batchValue) => {
   }
   return false;
 };
+
+// Returns true for D.Th, B.Th, M.Min / M.Div, M.Th (any course other than BTC)
+const requiresExtendedDetails = (courseValue) => {
+  const normalized = String(courseValue || '').trim().toUpperCase();
+  return Boolean(normalized && normalized !== 'BTC');
+};
+
+// Computes exact completed years from a YYYY-MM-DD Date of Birth
+const calculateCompletedAge = (dobString) => {
+  if (!dobString) return null;
+  const parts = String(dobString).trim().split('-');
+  if (parts.length !== 3) return null;
+  const year = Number(parts[0]);
+  const month = Number(parts[1]) - 1;
+  const day = Number(parts[2]);
+  const dob = new Date(Date.UTC(year, month, day));
+  if (Number.isNaN(dob.getTime())) return null;
+
+  const now = new Date();
+  let age = now.getUTCFullYear() - dob.getUTCFullYear();
+  const mDiff = now.getUTCMonth() - dob.getUTCMonth();
+  if (mDiff < 0 || (mDiff === 0 && now.getUTCDate() < dob.getUTCDate())) {
+    age -= 1;
+  }
+  return age;
+};
+
+// Shared SELECT column list for consistent student payloads
+const STUDENT_SELECT_COLUMNS = `
+  id, title_prefix, first_name, last_name, district, phone, email, course, batch,
+  TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+  age, mother_tongue, other_languages, gender,
+  permanent_address, town, city, state, country, pin_code, nationality,
+  father_name, mother_name, marital_status, spouse_name, spouse_occupation,
+  children_count, occupation,
+  office_application_received, office_application_fee_received, office_photograph_received,
+  office_reviewed_by, office_decision,
+  TO_CHAR(office_decision_date, 'YYYY-MM-DD') AS office_decision_date,
+  office_remarks,
+  interest, evaluations, photo_url, aadhar_card_url, education_doc_url,
+  is_batch_admitted, admitted_at, created_by_user_id, created_at
+`;
 
 // Detect Vercel / read-only serverless environment
 const isServerlessReadOnly = Boolean(
@@ -115,6 +164,106 @@ const formatInterestForDb = (interest) => {
   return JSON.stringify([]);
 };
 
+// Normalize extended admission form fields (null/empty defaults for BTC)
+const normalizeExtendedFields = (data) => {
+  const isExtended = requiresExtendedDetails(data.course);
+  if (!isExtended) {
+    return {
+      date_of_birth: null,
+      age: null,
+      mother_tongue: null,
+      other_languages: null,
+      gender: null,
+      permanent_address: null,
+      town: null,
+      city: null,
+      state: null,
+      country: null,
+      pin_code: null,
+      nationality: null,
+      father_name: null,
+      mother_name: null,
+      marital_status: null,
+      spouse_name: null,
+      spouse_occupation: null,
+      children_count: 0,
+      occupation: null,
+    };
+  }
+
+  const dobRaw = String(data.date_of_birth || '').trim();
+  const derivedAge = calculateCompletedAge(dobRaw);
+  const fallbackAge =
+    data.age !== undefined && data.age !== null && String(data.age).trim() !== ''
+      ? Number(data.age)
+      : null;
+
+  const finalAge = derivedAge !== null ? derivedAge : fallbackAge;
+
+  const maritalStatus = String(data.marital_status || '').trim();
+  const hasSpouse = ['Married', 'Engaged'].includes(maritalStatus);
+
+  const parsedChildren =
+    data.children_count !== undefined &&
+    data.children_count !== null &&
+    String(data.children_count).trim() !== ''
+      ? Math.max(0, Number(data.children_count) || 0)
+      : 0;
+
+  return {
+    date_of_birth: dobRaw || null,
+    age: Number.isFinite(finalAge) ? finalAge : null,
+    mother_tongue: String(data.mother_tongue || '').trim() || null,
+    other_languages: String(data.other_languages || '').trim() || null,
+    gender: String(data.gender || '').trim() || null,
+    permanent_address: String(data.permanent_address || '').trim() || null,
+    town: String(data.town || '').trim() || null,
+    city: String(data.city || '').trim() || null,
+    state: String(data.state || '').trim() || null,
+    country: String(data.country || '').trim() || 'India',
+    pin_code: String(data.pin_code || '').trim() || null,
+    nationality: String(data.nationality || '').trim() || null,
+    father_name: String(data.father_name || '').trim() || null,
+    mother_name: String(data.mother_name || '').trim() || null,
+    marital_status: maritalStatus || null,
+    spouse_name: hasSpouse ? String(data.spouse_name || '').trim() || null : null,
+    spouse_occupation: hasSpouse ? String(data.spouse_occupation || '').trim() || null : null,
+    children_count: parsedChildren,
+    occupation: String(data.occupation || '').trim() || null,
+  };
+};
+
+// Normalize Admin-only "FOR OFFICE USE ONLY" fields (non-admins preserve existing or default values)
+const normalizeOfficeUseFields = (data, isAdmin, existingRecord = null) => {
+  if (!isAdmin) {
+    return {
+      office_application_received: existingRecord?.office_application_received || null,
+      office_application_fee_received: existingRecord?.office_application_fee_received || null,
+      office_photograph_received: existingRecord?.office_photograph_received || null,
+      office_reviewed_by: existingRecord?.office_reviewed_by || null,
+      office_decision: existingRecord?.office_decision || 'Pending',
+      office_decision_date: existingRecord?.office_decision_date || null,
+      office_remarks: existingRecord?.office_remarks || null,
+    };
+  }
+
+  const allowedDecisions = new Set(['Pending', 'Approved', 'Rejected']);
+  const rawDecision = String(data.office_decision || 'Pending').trim();
+  const normalizedDecision = allowedDecisions.has(rawDecision) ? rawDecision : 'Pending';
+  const rawDecisionDate = String(data.office_decision_date || '').trim();
+
+  return {
+    office_application_received: String(data.office_application_received || '').trim() || null,
+    office_application_fee_received:
+      String(data.office_application_fee_received || '').trim() || null,
+    office_photograph_received: String(data.office_photograph_received || '').trim() || null,
+    office_reviewed_by: String(data.office_reviewed_by || '').trim() || null,
+    office_decision: normalizedDecision,
+    office_decision_date: rawDecisionDate || null,
+    office_remarks: String(data.office_remarks || '').trim() || null,
+  };
+};
+
 // ==================== VALIDATION & DEDUPLICATION HELPERS ====================
 const validateStudentMandatoryFields = (data, files, existingRecord = null) => {
   const titlePrefix = String(data.title_prefix || '').trim();
@@ -134,6 +283,62 @@ const validateStudentMandatoryFields = (data, files, existingRecord = null) => {
   }
   if (!district) return 'District is mandatory.';
 
+  // Extended validation strictly for non-BTC courses (D.Th, B.Th, M.Min / M.Div, M.Th)
+  if (requiresExtendedDetails(course)) {
+    const dobRaw = String(data.date_of_birth || '').trim();
+    if (!dobRaw) {
+      return 'Date of Birth is mandatory for D.Th, B.Th, M.Min / M.Div, and M.Th courses.';
+    }
+    const derivedAge = calculateCompletedAge(dobRaw);
+    const ageVal = derivedAge !== null ? derivedAge : Number(data.age);
+    if (!Number.isFinite(ageVal) || ageVal <= 18 || ageVal > 100) {
+      return 'Applicant age must be greater than 18 years based on Date of Birth.';
+    }
+    if (!String(data.mother_tongue || '').trim()) {
+      return 'Mother Tongue is mandatory.';
+    }
+    if (!String(data.gender || '').trim()) {
+      return 'Gender is mandatory.';
+    }
+    if (!String(data.permanent_address || '').trim()) {
+      return 'Permanent Address is mandatory.';
+    }
+    if (!String(data.town || '').trim()) {
+      return 'Town is mandatory.';
+    }
+    if (!String(data.city || '').trim()) {
+      return 'City is mandatory.';
+    }
+    if (!String(data.state || '').trim()) {
+      return 'State is mandatory.';
+    }
+    if (!String(data.country || '').trim()) {
+      return 'Country is mandatory.';
+    }
+    if (!/^\d{5,6}$/.test(String(data.pin_code || '').trim())) {
+      return 'A valid 5 or 6-digit Pin Code is mandatory.';
+    }
+    if (!String(data.nationality || '').trim()) {
+      return 'Nationality is mandatory.';
+    }
+    if (!String(data.father_name || '').trim()) {
+      return "Father's Name is mandatory.";
+    }
+    if (!String(data.mother_name || '').trim()) {
+      return "Mother's Name is mandatory.";
+    }
+    const maritalStatus = String(data.marital_status || '').trim();
+    if (!maritalStatus) {
+      return 'Marital Status is mandatory.';
+    }
+    if (['Married', 'Engaged'].includes(maritalStatus) && !String(data.spouse_name || '').trim()) {
+      return "Spouse's Name is mandatory when Marital Status is Married or Engaged.";
+    }
+    if (!String(data.occupation || '').trim()) {
+      return 'Your Occupation is mandatory.';
+    }
+  }
+
   const hasPhoto = Boolean(
     files.photo?.[0] || data.photo_url || data.photoUrl || existingRecord?.photo_url
   );
@@ -148,7 +353,7 @@ const validateStudentMandatoryFields = (data, files, existingRecord = null) => {
       existingRecord?.education_doc_url
   );
   if (!hasSupportingDoc) {
-    return 'Supporting Document (either Aadhaar Card or Education Document) is mandatory.';
+    return 'Supporting Document (either ID proof or Education Document) is mandatory.';
   }
 
   return null;
@@ -189,9 +394,7 @@ const findExistingStudentByNameAndPhone = async ({
   }
 
   const result = await pool.query(
-    `SELECT id, title_prefix, first_name, last_name, district, phone, email, course, batch,
-            interest, evaluations, photo_url, aadhar_card_url, education_doc_url,
-            is_batch_admitted, admitted_at, created_by_user_id, created_at
+    `SELECT ${STUDENT_SELECT_COLUMNS}
      FROM students
      WHERE (
        LOWER(TRIM(REGEXP_REPLACE(CONCAT_WS(' ', first_name, last_name), '\\s+', ' ', 'g'))) = $1
@@ -230,9 +433,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
     if (authorized.role === 'student' && authorized.email) {
       result = await pool.query(
-        `SELECT id, title_prefix, first_name, last_name, district, phone, email, course, batch,
-                interest, evaluations, photo_url, aadhar_card_url, education_doc_url,
-                is_batch_admitted, admitted_at, created_by_user_id, created_at
+        `SELECT ${STUDENT_SELECT_COLUMNS}
          FROM students
          WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))
             OR created_by_user_id = $2
@@ -243,9 +444,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       );
     } else if (authorized.role === 'anonymous') {
       result = await pool.query(
-        `SELECT id, title_prefix, first_name, last_name, district, phone, email, course, batch,
-                interest, evaluations, photo_url, aadhar_card_url, education_doc_url,
-                is_batch_admitted, admitted_at, created_by_user_id, created_at
+        `SELECT ${STUDENT_SELECT_COLUMNS}
          FROM students
          WHERE created_by_user_id = $1
             OR ($2 <> '' AND LENGTH($2) >= 7 AND REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g') = $2)
@@ -261,7 +460,56 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 2. Admin admits or removes batch admission for a registered student
+  // 2. Admin-only endpoint to update "FOR OFFICE USE ONLY" section directly
+  if (url.pathname.match(/^\/api\/students\/\d+\/office-use$/) && req.method === 'PUT') {
+    const authorized = authorizeRoles(req, res, 'admin');
+    if (!authorized) return true;
+
+    const studentId = Number(url.pathname.split('/')[3]);
+    if (!Number.isInteger(studentId)) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid student ID' }));
+      return true;
+    }
+
+    const body = await parseBody(req);
+    const officeFields = normalizeOfficeUseFields(body, true);
+
+    const result = await pool.query(
+      `UPDATE students
+       SET office_application_received = $1,
+           office_application_fee_received = $2,
+           office_photograph_received = $3,
+           office_reviewed_by = $4,
+           office_decision = $5,
+           office_decision_date = $6,
+           office_remarks = $7
+       WHERE id = $8
+       RETURNING ${STUDENT_SELECT_COLUMNS}`,
+      [
+        officeFields.office_application_received,
+        officeFields.office_application_fee_received,
+        officeFields.office_photograph_received,
+        officeFields.office_reviewed_by,
+        officeFields.office_decision,
+        officeFields.office_decision_date,
+        officeFields.office_remarks,
+        studentId,
+      ]
+    );
+
+    if (result.rows.length === 0) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Student not found' }));
+      return true;
+    }
+
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: true, student: result.rows[0] }));
+    return true;
+  }
+
+  // 3. Admin admits or removes batch admission for a registered student
   if (url.pathname.match(/^\/api\/students\/\d+\/admit$/) && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin');
     if (!authorized) return true;
@@ -295,9 +543,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
            is_batch_admitted = $3::boolean,
            admitted_at = CASE WHEN $3::boolean THEN CURRENT_TIMESTAMP ELSE NULL END
        WHERE id = $4
-       RETURNING id, title_prefix, first_name, last_name, district, phone, email, course, batch,
-                 interest, evaluations, photo_url, aadhar_card_url, education_doc_url,
-                 is_batch_admitted, admitted_at, created_by_user_id, created_at`,
+       RETURNING ${STUDENT_SELECT_COLUMNS}`,
       [batch || '', course || '', shouldAdmit, studentId]
     );
 
@@ -312,7 +558,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 3. Check if student exists by Full Name + Phone Number
+  // 4. Check if student exists by Full Name + Phone Number
   if (url.pathname === '/api/students/check-exists' && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -345,7 +591,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 4. Lookup single student profile by email
+  // 5. Lookup single student profile by email
   if (url.pathname === '/api/students/by-email' && req.method === 'GET') {
     const email = url.searchParams.get('email');
     if (!email || email.trim() === '') {
@@ -355,8 +601,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     }
 
     const result = await pool.query(
-      `SELECT id, title_prefix, first_name, last_name, email, course, batch,
-              is_batch_admitted, admitted_at, aadhar_card_url, education_doc_url
+      `SELECT ${STUDENT_SELECT_COLUMNS}
        FROM students
        WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))
        ORDER BY id DESC
@@ -374,15 +619,11 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
+          ...s,
           id: String(s.id),
           full_name: fullName,
-          email: s.email,
-          course: s.course,
           batch: s.batch || 'ALL',
           is_batch_admitted: Boolean(s.is_batch_admitted),
-          admitted_at: s.admitted_at || null,
-          aadhar_card_url: s.aadhar_card_url || null,
-          education_doc_url: s.education_doc_url || null,
         })
       );
       return true;
@@ -414,15 +655,13 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 5. List all students (Admin & Faculty ONLY)
+  // 6. List all students (Admin & Faculty ONLY)
   if (url.pathname === '/api/students' && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty');
     if (!authorized) return true;
 
     const result = await pool.query(`
-      SELECT id, title_prefix, first_name, last_name, district, phone, email, course, batch,
-             interest, evaluations, photo_url, aadhar_card_url, education_doc_url,
-             is_batch_admitted, admitted_at, created_at
+      SELECT ${STUDENT_SELECT_COLUMNS}
       FROM students ORDER BY id ASC;
     `);
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -430,7 +669,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 6. Create student profile (All roles with validation & deduplication)
+  // 7. Create student profile (All roles; Office Use fields strictly Admin-only)
   if (url.pathname === '/api/students' && req.method === 'POST') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -474,9 +713,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
     if (authorized.role === 'anonymous') {
       const existingGuestProfile = await pool.query(
-        `SELECT id, title_prefix, first_name, last_name, district, phone, email, course, batch,
-                interest, evaluations, photo_url, aadhar_card_url, education_doc_url,
-                is_batch_admitted, admitted_at, created_at
+        `SELECT ${STUDENT_SELECT_COLUMNS}
          FROM students
          WHERE created_by_user_id = $1
          LIMIT 1`,
@@ -501,9 +738,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       data.email = targetEmail;
 
       const existingStudentByEmail = await pool.query(
-        `SELECT id, title_prefix, first_name, last_name, district, phone, email, course, batch,
-                interest, evaluations, photo_url, aadhar_card_url, education_doc_url,
-                is_batch_admitted, admitted_at, created_at
+        `SELECT ${STUDENT_SELECT_COLUMNS}
          FROM students
          WHERE LOWER(TRIM(email)) = $1
          LIMIT 1`,
@@ -545,6 +780,9 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       education_doc_url,
     } = data;
 
+    const extFields = normalizeExtendedFields(data);
+    const officeFields = normalizeOfficeUseFields(data, authorized.role === 'admin');
+
     const finalPhoto =
       resolveUploadedFileUrl(files.photo?.[0]) || photo_url || photoUrl || null;
     const finalAadharUrl =
@@ -557,12 +795,25 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     const result = await pool.query(
       `INSERT INTO students (
          title_prefix, first_name, last_name, district, phone, email, course, batch,
+         date_of_birth, age, mother_tongue, other_languages, gender,
+         permanent_address, town, city, state, country, pin_code, nationality,
+         father_name, mother_name, marital_status, spouse_name, spouse_occupation,
+         children_count, occupation,
+         office_application_received, office_application_fee_received, office_photograph_received,
+         office_reviewed_by, office_decision, office_decision_date, office_remarks,
          interest, photo_url, aadhar_card_url, education_doc_url, is_batch_admitted, created_by_user_id
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, FALSE, $13)
-       RETURNING id, title_prefix, first_name, last_name, district, phone, email, course, batch,
-                 interest, evaluations, photo_url, aadhar_card_url, education_doc_url,
-                 is_batch_admitted, admitted_at, created_by_user_id, created_at;`,
+       VALUES (
+         $1, $2, $3, $4, $5, $6, $7, $8,
+         $9, $10, $11, $12, $13,
+         $14, $15, $16, $17, $18, $19, $20,
+         $21, $22, $23, $24, $25,
+         $26, $27,
+         $28, $29, $30,
+         $31, $32, $33, $34,
+         $35::jsonb, $36, $37, $38, FALSE, $39
+       )
+       RETURNING ${STUDENT_SELECT_COLUMNS};`,
       [
         String(title_prefix).trim(),
         String(first_name).trim(),
@@ -572,6 +823,32 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         String(email || '').trim(),
         String(course).trim(),
         String(batch).trim(),
+        extFields.date_of_birth,
+        extFields.age,
+        extFields.mother_tongue,
+        extFields.other_languages,
+        extFields.gender,
+        extFields.permanent_address,
+        extFields.town,
+        extFields.city,
+        extFields.state,
+        extFields.country,
+        extFields.pin_code,
+        extFields.nationality,
+        extFields.father_name,
+        extFields.mother_name,
+        extFields.marital_status,
+        extFields.spouse_name,
+        extFields.spouse_occupation,
+        extFields.children_count,
+        extFields.occupation,
+        officeFields.office_application_received,
+        officeFields.office_application_fee_received,
+        officeFields.office_photograph_received,
+        officeFields.office_reviewed_by,
+        officeFields.office_decision,
+        officeFields.office_decision_date,
+        officeFields.office_remarks,
         interestJson,
         finalPhoto,
         finalAadharUrl,
@@ -585,7 +862,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 7. Update student profile
+  // 8. Update student profile (Office Use fields strictly Admin-only)
   if (url.pathname.startsWith('/api/students/') && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -599,6 +876,10 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
     const existingRes = await pool.query(
       `SELECT id, title_prefix, first_name, last_name, phone, email,
+              office_application_received, office_application_fee_received, office_photograph_received,
+              office_reviewed_by, office_decision,
+              TO_CHAR(office_decision_date, 'YYYY-MM-DD') AS office_decision_date,
+              office_remarks,
               photo_url, aadhar_card_url, education_doc_url, is_batch_admitted, created_by_user_id
        FROM students
        WHERE id = $1`,
@@ -706,6 +987,9 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       education_doc_url,
     } = data;
 
+    const extFields = normalizeExtendedFields(data);
+    const officeFields = normalizeOfficeUseFields(data, authorized.role === 'admin', existing);
+
     const uploadedPhoto = resolveUploadedFileUrl(files.photo?.[0]);
     const finalPhoto = uploadedPhoto
       ? uploadedPhoto
@@ -734,12 +1018,17 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     const result = await pool.query(
       `UPDATE students 
        SET title_prefix = $1, first_name = $2, last_name = $3, district = $4, phone = $5,
-           email = $6, course = $7, batch = $8, interest = $9::jsonb, photo_url = $10,
-           aadhar_card_url = $11, education_doc_url = $12
-       WHERE id = $13
-       RETURNING id, title_prefix, first_name, last_name, district, phone, email, course, batch,
-                 interest, evaluations, photo_url, aadhar_card_url, education_doc_url,
-                 is_batch_admitted, admitted_at, created_by_user_id, created_at;`,
+           email = $6, course = $7, batch = $8,
+           date_of_birth = $9, age = $10, mother_tongue = $11, other_languages = $12, gender = $13,
+           permanent_address = $14, town = $15, city = $16, state = $17, country = $18, pin_code = $19, nationality = $20,
+           father_name = $21, mother_name = $22, marital_status = $23, spouse_name = $24, spouse_occupation = $25,
+           children_count = $26, occupation = $27,
+           office_application_received = $28, office_application_fee_received = $29, office_photograph_received = $30,
+           office_reviewed_by = $31, office_decision = $32, office_decision_date = $33, office_remarks = $34,
+           interest = $35::jsonb, photo_url = $36,
+           aadhar_card_url = $37, education_doc_url = $38
+       WHERE id = $39
+       RETURNING ${STUDENT_SELECT_COLUMNS};`,
       [
         String(title_prefix).trim(),
         String(first_name).trim(),
@@ -749,6 +1038,32 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         String(email || '').trim(),
         String(course).trim(),
         String(batch).trim(),
+        extFields.date_of_birth,
+        extFields.age,
+        extFields.mother_tongue,
+        extFields.other_languages,
+        extFields.gender,
+        extFields.permanent_address,
+        extFields.town,
+        extFields.city,
+        extFields.state,
+        extFields.country,
+        extFields.pin_code,
+        extFields.nationality,
+        extFields.father_name,
+        extFields.mother_name,
+        extFields.marital_status,
+        extFields.spouse_name,
+        extFields.spouse_occupation,
+        extFields.children_count,
+        extFields.occupation,
+        officeFields.office_application_received,
+        officeFields.office_application_fee_received,
+        officeFields.office_photograph_received,
+        officeFields.office_reviewed_by,
+        officeFields.office_decision,
+        officeFields.office_decision_date,
+        officeFields.office_remarks,
         interestJson,
         finalPhoto,
         finalAadharUrl,
@@ -762,7 +1077,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 8. Delete student profile (Admin ONLY)
+  // 9. Delete student profile (Admin ONLY)
   if (url.pathname.startsWith('/api/students/') && req.method === 'DELETE') {
     const authorized = authorizeRoles(req, res, 'admin');
     if (!authorized) return true;
