@@ -1048,3 +1048,9 @@ VALUES
   (3, 23), (3, 24), (3, 25)
 ON CONFLICT DO NOTHING;
 
+
+------------=====================
+
+ALTER TABLE students
+  ADD COLUMN IF NOT EXISTS qualifications JSONB DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS how_did_you_know_cbc TEXT;

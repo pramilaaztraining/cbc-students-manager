@@ -9,6 +9,13 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { State } from 'country-state-city';
 import FilterableSelect from './FilterableSelect';
 import StudentDirectoryTable from './StudentDirectoryTable';
+import StudentEducationSection, {
+  validateEducationDetails,
+} from './StudentEducationSection';
+import StudentPhoneField, {
+  validateCountryPhoneNumber,
+  resolveDialCodeEntry,
+} from './StudentPhoneField';
 import {
   TITLE_OPTIONS,
   COURSE_OPTIONS,
@@ -25,6 +32,22 @@ import {
   EMPTY_RESET_STATE,
 } from './StudentFormConstants';
 import './StudentFormScreen.css';
+
+function getTodayIsoDate() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function getTodayDisplayDate() {
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yyyy = now.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+}
 
 export default function StudentFormScreen({
   formData,
@@ -71,6 +94,11 @@ export default function StudentFormScreen({
 
   const showExtendedCourseFields = isExtendedCourse(formData.course);
 
+  // Sequential section numbers based on whether Family & Marital Details (Section 3) is shown
+  const addressSectionNum = showExtendedCourseFields ? '4' : '3';
+  const educationSectionNum = showExtendedCourseFields ? '5' : '4';
+  const ministrySectionNum = showExtendedCourseFields ? '6' : '5';
+
   const showSpouseFields = ['Married', 'Widowed'].includes(
     String(formData.marital_status || '').trim()
   );
@@ -96,14 +124,50 @@ export default function StudentFormScreen({
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const didSanitizeNewEmailRef = useRef(false);
 
+  const hasPhotoSelected = Boolean(
+    formData.photo instanceof File ||
+      formData.photoUrl ||
+      formData.photo_url ||
+      formData.photoLink
+  );
+
+  // Enforce India (+91) as the default country & phone dial code
   useEffect(() => {
-    if (!formData.country) {
+    if (!formData.country || !formData.phone_country_code) {
+      const nextCountry = formData.country || 'India';
+      const dialEntry = resolveDialCodeEntry({
+        countryName: nextCountry,
+        dialCode: formData.phone_country_code || '',
+      });
       setFormData((prev) => ({
         ...prev,
-        country: 'India',
+        country: nextCountry,
+        phone_country_code: dialEntry?.dialCode || '+91',
       }));
     }
-  }, [formData.country, setFormData]);
+  }, [formData.country, formData.phone_country_code, setFormData]);
+
+  // Auto-populate Office Use dates ("Student application received" & "Date") with current date
+  useEffect(() => {
+    const todayIso = getTodayIsoDate();
+    if (!formData.office_application_received || !formData.office_decision_date) {
+      setFormData((prev) => ({
+        ...prev,
+        office_application_received: prev.office_application_received || todayIso,
+        office_decision_date: prev.office_decision_date || todayIso,
+      }));
+    }
+  }, [formData.office_application_received, formData.office_decision_date, setFormData]);
+
+  // Auto-sync "3. Student Photograph received" as soon as a photo is uploaded/present above
+  useEffect(() => {
+    if (hasPhotoSelected && !String(formData.office_photograph_received || '').trim()) {
+      setFormData((prev) => ({
+        ...prev,
+        office_photograph_received: `Yes (Uploaded on ${getTodayDisplayDate()})`,
+      }));
+    }
+  }, [hasPhotoSelected, formData.office_photograph_received, setFormData]);
 
   useEffect(() => {
     if (didSanitizeNewEmailRef.current) return;
@@ -116,6 +180,17 @@ export default function StudentFormScreen({
     }
   }, [isExistingRecord, currentUser?.email, formData.email, setFormData]);
 
+  const handlePhotoUploadChange = (e) => {
+    handleFileChange(e);
+    const chosenFile = e.target?.files?.[0];
+    if (chosenFile) {
+      setFormData((prev) => ({
+        ...prev,
+        office_photograph_received: `Yes (Uploaded on ${getTodayDisplayDate()})`,
+      }));
+    }
+  };
+
   const handleDobChange = (e) => {
     const nextDob = e.target.value;
     const computedAge = calculateAgeFromDob(nextDob);
@@ -123,6 +198,17 @@ export default function StudentFormScreen({
       ...prev,
       date_of_birth: nextDob,
       age: computedAge,
+    }));
+  };
+
+  const handleCountryChange = (val) => {
+    const nextCountry = val || 'India';
+    const dialEntry = resolveDialCodeEntry({ countryName: nextCountry });
+    setFormData((prev) => ({
+      ...prev,
+      country: nextCountry,
+      state: '',
+      phone_country_code: dialEntry?.dialCode || '+91',
     }));
   };
 
@@ -138,21 +224,18 @@ export default function StudentFormScreen({
   };
 
   const handleOfficeDecisionChange = (decisionValue) => {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIsoDate();
     setFormData((prev) => ({
       ...prev,
       office_decision: decisionValue,
-      office_decision_date:
-        decisionValue !== 'Pending' && !prev.office_decision_date
-          ? todayStr
-          : prev.office_decision_date || '',
+      office_decision_date: prev.office_decision_date || todayStr,
     }));
   };
 
   const validateFields = (data) => {
     const nextErrors = {};
 
-    // Category 1: Course & Batch
+    // Section 1: Course & Batch
     if (!String(data.course || '').trim()) {
       nextErrors.course = 'Please select a Course.';
     }
@@ -162,7 +245,7 @@ export default function StudentFormScreen({
       nextErrors.batch = `${data.batch} is closed/blocked. Please select Batch 8 or later.`;
     }
 
-    // Category 2: Base Personal Identity
+    // Section 2: Base Personal Identity
     if (!String(data.title_prefix || '').trim()) {
       nextErrors.title_prefix = 'Please select a Title.';
     }
@@ -170,30 +253,7 @@ export default function StudentFormScreen({
       nextErrors.first_name = 'First Name is required.';
     }
 
-    // Category 3: Base Contact & Location
-    const phoneDigits = String(data.phone || '').replace(/\D/g, '');
-    if (!phoneDigits) {
-      nextErrors.phone = 'Phone Number is required.';
-    } else if (phoneDigits.length < 7) {
-      nextErrors.phone = 'Enter a valid Phone Number (at least 7 digits).';
-    }
-    if (data.email && String(data.email).trim() !== '') {
-      const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email).trim());
-      if (!emailOk) {
-        nextErrors.email = 'Please enter a valid email address.';
-      }
-    }
-    if (!String(data.district || '').trim()) {
-      nextErrors.district = 'District is required.';
-    }
-    if (!String(data.state || '').trim()) {
-      nextErrors.state = 'Please select a State / Region.';
-    }
-    if (!String(data.country || 'India').trim()) {
-      nextErrors.country = 'Please select a Country.';
-    }
-
-    // Non-BTC Extended Validations
+    // Non-BTC Extended Validations (Personal Identity + Family & Marital Details)
     if (isExtendedCourse(data.course)) {
       const dobVal = String(data.date_of_birth || '').trim();
       const calculatedAgeStr = calculateAgeFromDob(dobVal);
@@ -222,19 +282,6 @@ export default function StudentFormScreen({
         nextErrors.occupation = 'Your Occupation is required.';
       }
 
-      if (!String(data.permanent_address || '').trim()) {
-        nextErrors.permanent_address = 'Permanent Address is required.';
-      }
-      if (!String(data.town || '').trim()) {
-        nextErrors.town = 'Town is required.';
-      }
-      if (!String(data.city || '').trim()) {
-        nextErrors.city = 'City is required.';
-      }
-      if (!/^\d{5,6}$/.test(String(data.pin_code || '').trim())) {
-        nextErrors.pin_code = 'Enter a valid 5 or 6-digit Pin Code.';
-      }
-
       if (!String(data.father_name || '').trim()) {
         nextErrors.father_name = "Father's Name is required.";
       }
@@ -250,7 +297,53 @@ export default function StudentFormScreen({
       }
     }
 
-    // Category 5: Mandatory Photo & Supporting Document
+    // Contact (Country-Specific Phone) & Full Residential Address (All Courses)
+    const phoneError = validateCountryPhoneNumber({
+      phone: data.phone,
+      countryName: data.country || 'India',
+      dialCode: data.phone_country_code || '+91',
+    });
+    if (phoneError) {
+      nextErrors.phone = phoneError;
+    }
+
+    if (data.email && String(data.email).trim() !== '') {
+      const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email).trim());
+      if (!emailOk) {
+        nextErrors.email = 'Please enter a valid email address.';
+      }
+    }
+    if (!String(data.country || 'India').trim()) {
+      nextErrors.country = 'Please select a Country.';
+    }
+    if (!String(data.state || '').trim()) {
+      nextErrors.state = 'Please select a State / Region.';
+    }
+    if (!String(data.district || '').trim()) {
+      nextErrors.district = 'District is required.';
+    }
+    if (!String(data.city || '').trim()) {
+      nextErrors.city = 'City is required.';
+    }
+    if (!String(data.town || '').trim()) {
+      nextErrors.town = 'Town is required.';
+    }
+    if (!/^\d{5,6}$/.test(String(data.pin_code || '').trim())) {
+      nextErrors.pin_code = 'Enter a valid 5 or 6-digit Pin Code.';
+    }
+    if (!String(data.permanent_address || '').trim()) {
+      nextErrors.permanent_address = 'Permanent Address is required.';
+    }
+
+    // Educational Qualifications & College Reference
+    Object.assign(
+      nextErrors,
+      validateEducationDetails(data, {
+        requireAtLeastOne: isExtendedCourse(data.course),
+      })
+    );
+
+    // Mandatory Photo & Supporting Document
     const hasPhoto = Boolean(
       data.photo instanceof File || data.photoUrl || data.photo_url || data.photoLink
     );
@@ -292,7 +385,20 @@ export default function StudentFormScreen({
     await handleSubmit(e);
     setSubmitAttempted(false);
     setErrors({});
-    setFormData((prev) => (!prev.id ? { ...prev, email: '' } : prev));
+    const todayIso = getTodayIsoDate();
+    setFormData((prev) =>
+      !prev.id
+        ? {
+            ...prev,
+            email: '',
+            country: 'India',
+            phone_country_code: '+91',
+            office_application_received: todayIso,
+            office_decision_date: todayIso,
+            office_photograph_received: '',
+          }
+        : prev
+    );
   };
 
   const handleInterestToggle = (interestLabel) => {
@@ -312,7 +418,15 @@ export default function StudentFormScreen({
     setIsEditing(false);
     setSubmitAttempted(false);
     setErrors({});
-    setFormData({ ...EMPTY_RESET_STATE });
+    const todayIso = getTodayIsoDate();
+    setFormData({
+      ...EMPTY_RESET_STATE,
+      country: 'India',
+      phone_country_code: '+91',
+      office_application_received: todayIso,
+      office_decision_date: todayIso,
+      office_photograph_received: '',
+    });
   };
 
   const photoPreviewSrc = resolveMediaUrl(formData.photoUrl || formData.photo_url);
@@ -373,7 +487,7 @@ export default function StudentFormScreen({
         )}
 
         {/* ====================================================================
-            CATEGORY 1: COURSE & BATCH ENROLLMENT
+            1. COURSE & BATCH ENROLLMENT
            ==================================================================== */}
         <section className="sfs-category-card">
           <div className="sfs-category-header">
@@ -425,7 +539,7 @@ export default function StudentFormScreen({
         </section>
 
         {/* ====================================================================
-            CATEGORY 2: PERSONAL & IDENTITY DETAILS
+            2. PERSONAL & IDENTITY DETAILS
            ==================================================================== */}
         <section className="sfs-category-card">
           <div className="sfs-category-header">
@@ -616,234 +730,12 @@ export default function StudentFormScreen({
         </section>
 
         {/* ====================================================================
-            CATEGORY 3: CONTACT & RESIDENTIAL ADDRESS (NATURAL POSTAL ORDER)
-           ==================================================================== */}
-        <section className="sfs-category-card">
-          <div className="sfs-category-header">
-            <h3 className="sfs-category-title">3. Contact &amp; Residential Address</h3>
-            <span className="sfs-category-hint">
-              Contact info &amp; postal address (Local to Country)
-            </span>
-          </div>
-
-          <div className="sfs-grid-2">
-            <div className="sfs-field">
-              <label className="sfs-label">
-                Phone Number (Mob) <span className="sfs-req">*</span>
-              </label>
-              <input
-                type="tel"
-                name="phone"
-                autoComplete="off"
-                value={formData.phone || ''}
-                onChange={handleChange}
-                placeholder="Enter 10-digit phone..."
-                className={`sfs-input ${errors.phone ? 'sfs-input-error' : ''}`}
-              />
-              {errors.phone && <span className="sfs-error-text">{errors.phone}</span>}
-            </div>
-
-            <div className="sfs-field">
-              <label className="sfs-label">Email</label>
-              <input
-                type="email"
-                name="email"
-                autoComplete="new-password"
-                value={formData.email || ''}
-                onChange={handleChange}
-                placeholder="Enter student email (optional)..."
-                className={`sfs-input ${errors.email ? 'sfs-input-error' : ''}`}
-              />
-              {errors.email && <span className="sfs-error-text">{errors.email}</span>}
-            </div>
-          </div>
-
-          {showExtendedCourseFields && (
-            <div className="sfs-field sfs-row-gap">
-              <label className="sfs-label">
-                Permanent Address (House No., Street, Landmark) <span className="sfs-req">*</span>
-              </label>
-              <input
-                type="text"
-                name="permanent_address"
-                value={formData.permanent_address || ''}
-                onChange={handleChange}
-                placeholder="Enter full permanent street/door address..."
-                className={`sfs-input ${errors.permanent_address ? 'sfs-input-error' : ''}`}
-              />
-              {errors.permanent_address && (
-                <span className="sfs-error-text">{errors.permanent_address}</span>
-              )}
-            </div>
-          )}
-
-          <div className="sfs-grid-3">
-            {showExtendedCourseFields && (
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Town <span className="sfs-req">*</span>
-                </label>
-                <input
-                  type="text"
-                  name="town"
-                  value={formData.town || ''}
-                  onChange={handleChange}
-                  placeholder="Enter town / mandal..."
-                  className={`sfs-input ${errors.town ? 'sfs-input-error' : ''}`}
-                />
-                {errors.town && <span className="sfs-error-text">{errors.town}</span>}
-              </div>
-            )}
-
-            {showExtendedCourseFields && (
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  City <span className="sfs-req">*</span>
-                </label>
-                <input
-                  type="text"
-                  name="city"
-                  value={formData.city || ''}
-                  onChange={handleChange}
-                  placeholder="Enter city..."
-                  className={`sfs-input ${errors.city ? 'sfs-input-error' : ''}`}
-                />
-                {errors.city && <span className="sfs-error-text">{errors.city}</span>}
-              </div>
-            )}
-
-            <div className="sfs-field">
-              <label className="sfs-label">
-                District <span className="sfs-req">*</span>
-              </label>
-              <input
-                type="text"
-                name="district"
-                value={formData.district || ''}
-                onChange={handleChange}
-                placeholder="Enter district..."
-                className={`sfs-input ${errors.district ? 'sfs-input-error' : ''}`}
-              />
-              {errors.district && <span className="sfs-error-text">{errors.district}</span>}
-            </div>
-
-            {!showExtendedCourseFields && (
-              <>
-                <div className="sfs-field">
-                  <label className="sfs-label">
-                    {selectedCountryName === 'India' ? 'State (India)' : 'State / Region'}{' '}
-                    <span className="sfs-req">*</span>
-                  </label>
-                  <FilterableSelect
-                    options={stateSelectOptions}
-                    value={formData.state || ''}
-                    onChange={(val) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        state: val,
-                      }))
-                    }
-                    placeholder="Select State / Union Territory..."
-                    searchPlaceholder="Filter state / union territory..."
-                    hasError={Boolean(errors.state)}
-                  />
-                  {errors.state && <span className="sfs-error-text">{errors.state}</span>}
-                </div>
-
-                <div className="sfs-field">
-                  <label className="sfs-label">
-                    Country <span className="sfs-req">*</span>
-                  </label>
-                  <FilterableSelect
-                    options={COUNTRY_SELECT_OPTIONS}
-                    value={selectedCountryName}
-                    onChange={(val) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        country: val || 'India',
-                        state: '',
-                      }))
-                    }
-                    placeholder="Select Country..."
-                    searchPlaceholder="Filter country..."
-                    hasError={Boolean(errors.country)}
-                  />
-                  {errors.country && <span className="sfs-error-text">{errors.country}</span>}
-                </div>
-              </>
-            )}
-          </div>
-
-          {showExtendedCourseFields && (
-            <div className="sfs-grid-3">
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  {selectedCountryName === 'India' ? 'State (India)' : 'State / Region'}{' '}
-                  <span className="sfs-req">*</span>
-                </label>
-                <FilterableSelect
-                  options={stateSelectOptions}
-                  value={formData.state || ''}
-                  onChange={(val) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      state: val,
-                    }))
-                  }
-                  placeholder="Select State / Union Territory..."
-                  searchPlaceholder="Filter state / union territory..."
-                  hasError={Boolean(errors.state)}
-                />
-                {errors.state && <span className="sfs-error-text">{errors.state}</span>}
-              </div>
-
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Country <span className="sfs-req">*</span>
-                </label>
-                <FilterableSelect
-                  options={COUNTRY_SELECT_OPTIONS}
-                  value={selectedCountryName}
-                  onChange={(val) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      country: val || 'India',
-                      state: '',
-                    }))
-                  }
-                  placeholder="Select Country..."
-                  searchPlaceholder="Filter country..."
-                  hasError={Boolean(errors.country)}
-                />
-                {errors.country && <span className="sfs-error-text">{errors.country}</span>}
-              </div>
-
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Pin Code <span className="sfs-req">*</span>
-                </label>
-                <input
-                  type="text"
-                  name="pin_code"
-                  maxLength={6}
-                  value={formData.pin_code || ''}
-                  onChange={handleChange}
-                  placeholder="Enter 6-digit Pin Code..."
-                  className={`sfs-input ${errors.pin_code ? 'sfs-input-error' : ''}`}
-                />
-                {errors.pin_code && <span className="sfs-error-text">{errors.pin_code}</span>}
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* ====================================================================
-            CATEGORY 4: FAMILY & MARITAL DETAILS (NON-BTC COURSES ONLY)
+            3. FAMILY & MARITAL DETAILS (NON-BTC COURSES ONLY)
            ==================================================================== */}
         {showExtendedCourseFields && (
           <section className="sfs-category-card">
             <div className="sfs-category-header">
-              <h3 className="sfs-category-title">4. Family &amp; Marital Details</h3>
+              <h3 className="sfs-category-title">3. Family &amp; Marital Details</h3>
               <span className="sfs-extended-badge">Required for {formData.course}</span>
             </div>
 
@@ -955,13 +847,192 @@ export default function StudentFormScreen({
         )}
 
         {/* ====================================================================
-            CATEGORY 5: MINISTRY INTERESTS & VERIFICATION DOCUMENTS
+            4. CONTACT & RESIDENTIAL ADDRESS (ALL COURSES - REVERSE ORDER)
            ==================================================================== */}
         <section className="sfs-category-card">
           <div className="sfs-category-header">
             <h3 className="sfs-category-title">
-              {showExtendedCourseFields ? '5.' : '4.'} Ministry Interests &amp; Verification
-              Documents
+              {addressSectionNum}. Contact &amp; Residential Address
+            </h3>
+            <span className="sfs-category-hint">
+              Full address for all courses (Reverse order: Country to Street)
+            </span>
+          </div>
+
+          <div className="sfs-grid-2">
+            <StudentPhoneField
+              phone={formData.phone || ''}
+              dialCode={formData.phone_country_code || '+91'}
+              countryName={selectedCountryName}
+              onPhoneChange={(digits) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  phone: digits,
+                }))
+              }
+              onDialCodeChange={(code) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  phone_country_code: code || '+91',
+                }))
+              }
+              error={errors.phone}
+              required
+            />
+
+            <div className="sfs-field">
+              <label className="sfs-label">Email</label>
+              <input
+                type="email"
+                name="email"
+                autoComplete="new-password"
+                value={formData.email || ''}
+                onChange={handleChange}
+                placeholder="Enter student email (optional)..."
+                className={`sfs-input ${errors.email ? 'sfs-input-error' : ''}`}
+              />
+              {errors.email && <span className="sfs-error-text">{errors.email}</span>}
+            </div>
+          </div>
+
+          <div className="sfs-grid-3">
+            <div className="sfs-field">
+              <label className="sfs-label">
+                Country <span className="sfs-req">*</span>
+              </label>
+              <FilterableSelect
+                options={COUNTRY_SELECT_OPTIONS}
+                value={selectedCountryName}
+                onChange={handleCountryChange}
+                placeholder="Select Country..."
+                searchPlaceholder="Filter country..."
+                hasError={Boolean(errors.country)}
+              />
+              {errors.country && <span className="sfs-error-text">{errors.country}</span>}
+            </div>
+
+            <div className="sfs-field">
+              <label className="sfs-label">
+                {selectedCountryName === 'India' ? 'State (India)' : 'State / Region'}{' '}
+                <span className="sfs-req">*</span>
+              </label>
+              <FilterableSelect
+                options={stateSelectOptions}
+                value={formData.state || ''}
+                onChange={(val) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    state: val,
+                  }))
+                }
+                placeholder="Select State / Union Territory..."
+                searchPlaceholder="Filter state / union territory..."
+                hasError={Boolean(errors.state)}
+              />
+              {errors.state && <span className="sfs-error-text">{errors.state}</span>}
+            </div>
+
+            <div className="sfs-field">
+              <label className="sfs-label">
+                District <span className="sfs-req">*</span>
+              </label>
+              <input
+                type="text"
+                name="district"
+                value={formData.district || ''}
+                onChange={handleChange}
+                placeholder="Enter district..."
+                className={`sfs-input ${errors.district ? 'sfs-input-error' : ''}`}
+              />
+              {errors.district && <span className="sfs-error-text">{errors.district}</span>}
+            </div>
+          </div>
+
+          <div className="sfs-grid-3">
+            <div className="sfs-field">
+              <label className="sfs-label">
+                City <span className="sfs-req">*</span>
+              </label>
+              <input
+                type="text"
+                name="city"
+                value={formData.city || ''}
+                onChange={handleChange}
+                placeholder="Enter city..."
+                className={`sfs-input ${errors.city ? 'sfs-input-error' : ''}`}
+              />
+              {errors.city && <span className="sfs-error-text">{errors.city}</span>}
+            </div>
+
+            <div className="sfs-field">
+              <label className="sfs-label">
+                Town <span className="sfs-req">*</span>
+              </label>
+              <input
+                type="text"
+                name="town"
+                value={formData.town || ''}
+                onChange={handleChange}
+                placeholder="Enter town / mandal..."
+                className={`sfs-input ${errors.town ? 'sfs-input-error' : ''}`}
+              />
+              {errors.town && <span className="sfs-error-text">{errors.town}</span>}
+            </div>
+
+            <div className="sfs-field">
+              <label className="sfs-label">
+                Pin Code <span className="sfs-req">*</span>
+              </label>
+              <input
+                type="text"
+                name="pin_code"
+                maxLength={6}
+                value={formData.pin_code || ''}
+                onChange={handleChange}
+                placeholder="Enter 6-digit Pin Code..."
+                className={`sfs-input ${errors.pin_code ? 'sfs-input-error' : ''}`}
+              />
+              {errors.pin_code && <span className="sfs-error-text">{errors.pin_code}</span>}
+            </div>
+          </div>
+
+          <div className="sfs-field sfs-row-gap">
+            <label className="sfs-label">
+              Permanent Address (House No., Street, Landmark){' '}
+              <span className="sfs-req">*</span>
+            </label>
+            <input
+              type="text"
+              name="permanent_address"
+              value={formData.permanent_address || ''}
+              onChange={handleChange}
+              placeholder="Enter full permanent street/door address..."
+              className={`sfs-input ${errors.permanent_address ? 'sfs-input-error' : ''}`}
+            />
+            {errors.permanent_address && (
+              <span className="sfs-error-text">{errors.permanent_address}</span>
+            )}
+          </div>
+        </section>
+
+        {/* ====================================================================
+            5. EDUCATIONAL QUALIFICATION & COLLEGE REFERENCE (DEDICATED COMPONENT)
+           ==================================================================== */}
+        <StudentEducationSection
+          sectionNumber={educationSectionNum}
+          formData={formData}
+          setFormData={setFormData}
+          errors={errors}
+          isExtendedCourse={showExtendedCourseFields}
+        />
+
+        {/* ====================================================================
+            6. MINISTRY INTERESTS & VERIFICATION DOCUMENTS
+           ==================================================================== */}
+        <section className="sfs-category-card">
+          <div className="sfs-category-header">
+            <h3 className="sfs-category-title">
+              {ministrySectionNum}. Ministry Interests &amp; Verification Documents
             </h3>
             <span className="sfs-category-hint">
               Passport photo &amp; 1 supporting document required
@@ -1004,7 +1075,7 @@ export default function StudentFormScreen({
                     <input
                       type="file"
                       accept="image/*"
-                      onChange={(e) => handleFileChange(e)}
+                      onChange={handlePhotoUploadChange}
                       hidden
                     />
                   </label>
@@ -1053,7 +1124,7 @@ export default function StudentFormScreen({
         </section>
 
         {/* ====================================================================
-            CATEGORY 6: FOR OFFICE USE ONLY (ADMIN ONLY)
+            FOR OFFICE USE ONLY (ADMIN ONLY)
            ==================================================================== */}
         {isAdmin && (
           <div className="sfs-office-use-box">
@@ -1066,23 +1137,24 @@ export default function StudentFormScreen({
               <div className="sfs-field">
                 <label className="sfs-label">1. Student application received</label>
                 <input
-                  type="text"
+                  type="date"
                   name="office_application_received"
-                  value={formData.office_application_received || ''}
-                  onChange={handleChange}
-                  placeholder="e.g., Yes / Received on DD-MM-YYYY..."
-                  className="sfs-input"
+                  value={formData.office_application_received || getTodayIsoDate()}
+                  readOnly
+                  className="sfs-input sfs-input-readonly"
                 />
               </div>
 
               <div className="sfs-field">
-                <label className="sfs-label">2. Application Fee received</label>
+                <label className="sfs-label">
+                  2. Application Fee received (Optional / Update Later)
+                </label>
                 <input
                   type="text"
                   name="office_application_fee_received"
                   value={formData.office_application_fee_received || ''}
                   onChange={handleChange}
-                  placeholder="e.g., Yes / Receipt No. / Amount..."
+                  placeholder="Optional — update later (e.g., Yes / Receipt No. / Amount)..."
                   className="sfs-input"
                 />
               </div>
@@ -1096,7 +1168,7 @@ export default function StudentFormScreen({
                   name="office_photograph_received"
                   value={formData.office_photograph_received || ''}
                   onChange={handleChange}
-                  placeholder="e.g., Yes / 2 Passport Photos verified..."
+                  placeholder="Auto-updates when passport photo is uploaded above..."
                   className="sfs-input"
                 />
               </div>
@@ -1138,9 +1210,9 @@ export default function StudentFormScreen({
                 <input
                   type="date"
                   name="office_decision_date"
-                  value={formData.office_decision_date || ''}
-                  onChange={handleChange}
-                  className="sfs-input"
+                  value={formData.office_decision_date || getTodayIsoDate()}
+                  readOnly
+                  className="sfs-input sfs-input-readonly"
                 />
               </div>
             </div>
