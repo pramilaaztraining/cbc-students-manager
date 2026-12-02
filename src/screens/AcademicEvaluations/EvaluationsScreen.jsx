@@ -1,11 +1,11 @@
 import React from 'react';
 import './EvaluationsScreen.css';
 
-export default function EvaluationsScreen({ 
-  selectedStudentId, 
-  evalData, 
-  setEvalData, 
-  handleSubmit 
+export default function EvaluationsScreen({
+  selectedStudentId,
+  evalData,
+  setEvalData,
+  handleSubmit
 }) {
   // Extract morning devotion state or fallback to default values
   const devotion = evalData?.morning_devotion || {
@@ -27,7 +27,7 @@ export default function EvaluationsScreen({
 
   return (
     <div className="evaluations-container">
-      
+
       {/* ── Existing Lecturer Evaluation Cards Go Here ── */}
       {/* (e.g., Life of Christ, Evangelism, etc.) */}
 
@@ -39,11 +39,11 @@ export default function EvaluationsScreen({
         <p className="devotion-practical-subtitle">Record participation in morning devotion duties and attendance scoring.</p>
 
         <div className="devotion-grid">
-          
+
           {/* Duties Checkboxes */}
           <div className="devotion-checkboxes">
             <label className="devotion-checkbox-label">
-              <input 
+              <input
                 type="checkbox"
                 checked={devotion.preaching}
                 onChange={(e) => handleDevotionChange('preaching', e.target.checked)}
@@ -52,7 +52,7 @@ export default function EvaluationsScreen({
             </label>
 
             <label className="devotion-checkbox-label">
-              <input 
+              <input
                 type="checkbox"
                 checked={devotion.hosting}
                 onChange={(e) => handleDevotionChange('hosting', e.target.checked)}
@@ -61,7 +61,7 @@ export default function EvaluationsScreen({
             </label>
 
             <label className="devotion-checkbox-label">
-              <input 
+              <input
                 type="checkbox"
                 checked={devotion.singing}
                 onChange={(e) => handleDevotionChange('singing', e.target.checked)}
@@ -73,7 +73,7 @@ export default function EvaluationsScreen({
           {/* Attendance Marks Input */}
           <div className="devotion-attendance-box">
             <label>Attendance Score / Marks (0-20):</label>
-            <input 
+            <input
               type="number"
               min="0"
               max="20"
@@ -88,8 +88,8 @@ export default function EvaluationsScreen({
 
       {/* Main Save Button */}
       <div style={{ marginTop: '25px' }}>
-        <button 
-          type="button" 
+        <button
+          type="button"
           onClick={handleSubmit}
           className="save-eval-btn"
           style={{ width: '100%', padding: '12px' }}

@@ -1054,3 +1054,7 @@ ON CONFLICT DO NOTHING;
 ALTER TABLE students
   ADD COLUMN IF NOT EXISTS qualifications JSONB DEFAULT '[]'::jsonb,
   ADD COLUMN IF NOT EXISTS how_did_you_know_cbc TEXT;
+
+  UPDATE public.students
+SET course = 'BTC' -- or the appropriate updated course
+WHERE course = 'C.Th';
