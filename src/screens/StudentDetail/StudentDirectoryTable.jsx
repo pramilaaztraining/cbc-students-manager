@@ -2,7 +2,7 @@
  * ============================================================================
  * @file StudentDirectoryTable.jsx
  * @description Renders the student management directory table with search,
- *              batch/course filtering, self-record lookup for students,
+ *              batch/course/status filtering, self-record lookup for students,
  *              single-line batch admission/update controls, row editing/deletion,
  *              and PDF report export.
  * ============================================================================
@@ -22,6 +22,29 @@ import {
 } from './StudentDirectoryPdfExport';
 import './StudentDirectoryTable.css';
 
+// Evaluates whether a student record matches the selected Admission or Office Review status
+const matchesStudentStatus = (row, statusFilter) => {
+  if (!statusFilter || statusFilter === 'ALL') return true;
+
+  const admitted = Boolean(row.is_batch_admitted);
+  const decision = resolveEffectiveOfficeDecision(row).toLowerCase();
+
+  switch (statusFilter) {
+    case 'ADMITTED':
+      return admitted;
+    case 'PENDING_ADMISSION':
+      return !admitted;
+    case 'APPROVED':
+      return decision === 'approved';
+    case 'PENDING_REVIEW':
+      return decision === 'pending';
+    case 'REJECTED':
+      return decision === 'rejected';
+    default:
+      return true;
+  }
+};
+
 export default function StudentDirectoryTable({
   rows = [],
   activeStudentId,
@@ -38,6 +61,7 @@ export default function StudentDirectoryTable({
   const [searchTerm, setSearchTerm] = useState('');
   const [batchFilter, setBatchFilter] = useState('ALL');
   const [courseFilter, setCourseFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
 
   const handleAdmissionDraftChange = (row, field, value) => {
     setAdmissionDrafts((prev) => ({
@@ -50,7 +74,7 @@ export default function StudentDirectoryTable({
     }));
   };
 
-  // Filter student records by batch, course, and free-text search when directory management is enabled
+  // Filter student records by batch, course, status, and free-text search
   const displayedRows = useMemo(() => {
     if (!canManageDirectory) {
       return Array.isArray(rows) ? rows : [];
@@ -61,6 +85,7 @@ export default function StudentDirectoryTable({
     return rows.filter((row) => {
       if (batchFilter !== 'ALL' && (row.batch || '') !== batchFilter) return false;
       if (courseFilter !== 'ALL' && (row.course || '') !== courseFilter) return false;
+      if (!matchesStudentStatus(row, statusFilter)) return false;
 
       if (!term) return true;
       const fullName = [row.title_prefix, row.first_name, row.last_name]
@@ -79,7 +104,7 @@ export default function StudentDirectoryTable({
         String(row.id || '').includes(term)
       );
     });
-  }, [rows, canManageDirectory, searchTerm, batchFilter, courseFilter]);
+  }, [rows, canManageDirectory, searchTerm, batchFilter, courseFilter, statusFilter]);
 
   return (
     <div className="sfs-directory-card">
@@ -113,6 +138,7 @@ export default function StudentDirectoryTable({
               value={batchFilter}
               onChange={(e) => setBatchFilter(e.target.value)}
               className="sfs-input sfs-filter-select"
+              aria-label="Filter by Batch"
             >
               <option value="ALL">All Batches</option>
               {ALL_BATCH_ITEMS.map((b) => (
@@ -126,6 +152,7 @@ export default function StudentDirectoryTable({
               value={courseFilter}
               onChange={(e) => setCourseFilter(e.target.value)}
               className="sfs-input sfs-filter-select"
+              aria-label="Filter by Course"
             >
               <option value="ALL">All Courses</option>
               {COURSE_OPTIONS.map((c) => (
@@ -135,13 +162,33 @@ export default function StudentDirectoryTable({
               ))}
             </select>
 
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="sfs-input sfs-filter-select sfs-filter-status"
+              aria-label="Filter by Status"
+            >
+              <option value="ALL">All Statuses</option>
+              <optgroup label="Admission Status">
+                <option value="ADMITTED">Admitted</option>
+                <option value="PENDING_ADMISSION">Pending Admission</option>
+              </optgroup>
+              {isAdmin && (
+                <optgroup label="Office Review">
+                  <option value="APPROVED">Approved</option>
+                  <option value="PENDING_REVIEW">Pending Review</option>
+                  <option value="REJECTED">Rejected</option>
+                </optgroup>
+              )}
+            </select>
+
             <button
               type="button"
               className="sfs-btn-download-pdf"
               onClick={() =>
                 downloadStudentDirectoryPdf({
                   rows: displayedRows,
-                  filters: { searchTerm, batchFilter, courseFilter },
+                  filters: { searchTerm, batchFilter, courseFilter, statusFilter },
                   isAdmin,
                 })
               }
@@ -178,7 +225,7 @@ export default function StudentDirectoryTable({
         <table className="sfs-table">
           <thead>
             <tr>
-              <th>ID</th>
+              <th className="sfs-col-id">ID</th>
               <th>Photo</th>
               <th>Full Name</th>
               <th>Phone</th>
@@ -229,7 +276,7 @@ export default function StudentDirectoryTable({
                     key={row.id}
                     className={Number(activeStudentId) === Number(row.id) ? 'sfs-active-row' : ''}
                   >
-                    <td>{row.id}</td>
+                    <td className="sfs-col-id">{row.id}</td>
                     <td>
                       {rowPhoto ? (
                         <img src={rowPhoto} alt={fullName} className="sfs-table-avatar" />

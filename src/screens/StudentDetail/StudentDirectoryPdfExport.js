@@ -11,6 +11,15 @@ import {
   resolveMediaUrl,
 } from './StudentFormConstants';
 
+const STATUS_FILTER_LABELS = {
+  ALL: 'All Statuses',
+  ADMITTED: 'Admitted',
+  PENDING_ADMISSION: 'Pending Admission',
+  APPROVED: 'Approved',
+  PENDING_REVIEW: 'Pending Review',
+  REJECTED: 'Rejected',
+};
+
 // Escape dynamic student and filter strings before injecting into print HTML
 const escapeHtml = (value) => {
   return String(value ?? '')
@@ -40,8 +49,12 @@ const getTodayDateSegment = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-// Build a descriptive filename reflecting active batch and course filters
-const buildDirectoryPdfFilename = ({ batchFilter = 'ALL', courseFilter = 'ALL' }) => {
+// Build a descriptive filename reflecting active batch, course, and status filters
+const buildDirectoryPdfFilename = ({
+  batchFilter = 'ALL',
+  courseFilter = 'ALL',
+  statusFilter = 'ALL',
+}) => {
   const batchPart =
     batchFilter && batchFilter !== 'ALL'
       ? sanitizeFileSegment(batchFilter)
@@ -52,9 +65,14 @@ const buildDirectoryPdfFilename = ({ batchFilter = 'ALL', courseFilter = 'ALL' }
       ? sanitizeFileSegment(courseFilter)
       : 'All-Courses';
 
+  const statusPart =
+    statusFilter && statusFilter !== 'ALL'
+      ? `_${sanitizeFileSegment(STATUS_FILTER_LABELS[statusFilter] || statusFilter)}`
+      : '';
+
   const datePart = getTodayDateSegment();
 
-  return `Student_Directory_${batchPart}_${coursePart}_${datePart}`;
+  return `Student_Directory_${batchPart}_${coursePart}${statusPart}_${datePart}`;
 };
 
 // Render HTML into a print window and trigger browser PDF/print dialog reliably
@@ -94,8 +112,17 @@ export function downloadStudentDirectoryPdf({
   filters = {},
   isAdmin = false,
 }) {
-  const { searchTerm = '', batchFilter = 'ALL', courseFilter = 'ALL' } = filters;
-  const pdfFilename = buildDirectoryPdfFilename({ batchFilter, courseFilter });
+  const {
+    searchTerm = '',
+    batchFilter = 'ALL',
+    courseFilter = 'ALL',
+    statusFilter = 'ALL',
+  } = filters;
+  const pdfFilename = buildDirectoryPdfFilename({
+    batchFilter,
+    courseFilter,
+    statusFilter,
+  });
 
   const generatedOn = new Date().toLocaleString('en-IN', {
     dateStyle: 'medium',
@@ -105,6 +132,9 @@ export function downloadStudentDirectoryPdf({
   const activeFilters = [
     batchFilter !== 'ALL' ? `Batch: ${batchFilter}` : 'Batch: All Batches',
     courseFilter !== 'ALL' ? `Course: ${courseFilter}` : 'Course: All Courses',
+    statusFilter !== 'ALL'
+      ? `Status: ${STATUS_FILTER_LABELS[statusFilter] || statusFilter}`
+      : 'Status: All Statuses',
     searchTerm.trim() ? `Search: "${searchTerm.trim()}"` : null,
   ]
     .filter(Boolean)
@@ -114,33 +144,34 @@ export function downloadStudentDirectoryPdf({
     rows.length === 0
       ? `<tr><td colspan="${isAdmin ? 10 : 9}" class="empty">No student records match the current filters.</td></tr>`
       : rows
-        .map((row, idx) => {
-          const fullName = [row.title_prefix, row.first_name, row.last_name]
-            .filter(Boolean)
-            .join(' ')
-            .trim();
-          const location = [row.district, row.city, row.state]
-            .filter(Boolean)
-            .join(', ');
-          const admissionStatus = row.is_batch_admitted
-            ? `Admitted (${row.batch || ''})`
-            : 'Pending Admission';
-          const decision = resolveEffectiveOfficeDecision(row);
+          .map((row, idx) => {
+            const fullName = [row.title_prefix, row.first_name, row.last_name]
+              .filter(Boolean)
+              .join(' ')
+              .trim();
+            const location = [row.district, row.city, row.state]
+              .filter(Boolean)
+              .join(', ');
+            const admissionStatus = row.is_batch_admitted
+              ? `Admitted (${row.batch || ''})`
+              : 'Pending Admission';
+            const decision = resolveEffectiveOfficeDecision(row);
 
-          return `
+            return `
               <tr>
                 <td>${idx + 1}</td>
                 <td>${escapeHtml(row.id)}</td>
                 <td>
                   <strong>${escapeHtml(fullName || '—')}</strong>
-                  ${row.gender || row.age
-              ? `<div class="sub">${escapeHtml(
-                [row.gender, row.age ? `${row.age} yrs` : '']
-                  .filter(Boolean)
-                  .join(' • ')
-              )}</div>`
-              : ''
-            }
+                  ${
+                    row.gender || row.age
+                      ? `<div class="sub">${escapeHtml(
+                          [row.gender, row.age ? `${row.age} yrs` : '']
+                            .filter(Boolean)
+                            .join(' • ')
+                        )}</div>`
+                      : ''
+                  }
                 </td>
                 <td>${escapeHtml(row.phone || '—')}</td>
                 <td>${escapeHtml(row.email || '—')}</td>
@@ -150,20 +181,21 @@ export function downloadStudentDirectoryPdf({
                     ${escapeHtml(admissionStatus)}
                   </span>
                 </td>
-                ${isAdmin
-              ? `<td>
+                ${
+                  isAdmin
+                    ? `<td>
                         <span class="badge badge-${decision.toLowerCase()}">
                           ${escapeHtml(decision)}
                         </span>
                       </td>`
-              : ''
-            }
+                    : ''
+                }
                 <td>${escapeHtml(location || '—')}</td>
                 <td>${escapeHtml(row.country || 'India')}</td>
               </tr>
             `;
-        })
-        .join('');
+          })
+          .join('');
 
   const html = `
     <!DOCTYPE html>
@@ -336,26 +368,26 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
   }
   const qualificationRows = Array.isArray(parsedQualifications)
     ? parsedQualifications.filter(
-      (q) => q && (q.degree || q.institution || q.year)
-    )
+        (q) => q && (q.degree || q.institution || q.year)
+      )
     : [];
 
   const qualificationTableHtml =
     qualificationRows.length > 0
       ? `
-        <table>
+        <table class="qual-table">
           <thead>
             <tr>
-              <th style="width: 10%;">S. No</th>
-              <th style="width: 35%;">Degree / Qualification</th>
-              <th style="width: 40%;">Institution / Board / University</th>
-              <th style="width: 15%;">Year</th>
+              <th class="col-sno">S. No</th>
+              <th class="col-degree">Degree / Qualification</th>
+              <th class="col-inst">Institution / Board / University</th>
+              <th class="col-year">Year</th>
             </tr>
           </thead>
           <tbody>
             ${qualificationRows
-        .map(
-          (q, i) => `
+              .map(
+                (q, i) => `
               <tr>
                 <td>${i + 1}</td>
                 <td>${escapeHtml(q.degree || '—')}</td>
@@ -363,8 +395,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
                 <td>${escapeHtml(q.year || '—')}</td>
               </tr>
             `
-        )
-        .join('')}
+              )
+              .join('')}
           </tbody>
         </table>
       `
@@ -431,6 +463,21 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             padding: 6px 8px;
             border: 1px solid #cbd5e1;
             width: 25%;
+          }
+          .qual-table .col-sno {
+            width: 10%;
+          }
+          .qual-table .col-degree {
+            width: 35%;
+          }
+          .qual-table .col-inst {
+            width: 40%;
+          }
+          .qual-table .col-year {
+            width: 15%;
+          }
+          .qual-table td {
+            width: auto;
           }
           td.lbl {
             font-weight: 700;
@@ -547,8 +594,9 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
     row.how_did_you_know_cbc || '—'
   )}</p>
 
-        ${isAdmin
-      ? `
+        ${
+          isAdmin
+            ? `
           <div class="office-box">
             <h2>FOR OFFICE USE ONLY</h2>
             <table>
@@ -577,8 +625,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             </table>
           </div>
         `
-      : ''
-    }
+            : ''
+        }
       </body>
     </html>
   `;

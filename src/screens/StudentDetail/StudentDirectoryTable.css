@@ -1,6 +1,6 @@
 /* ==========================================================================
  * StudentDirectoryTable.css
- * Styles for the Student Management directory card, search/batch/course
+ * Styles for the Student Management directory card, search/batch/course/status
  * filters, student rows, and single-line admission/edit/delete/PDF actions.
  * ========================================================================== */
 
@@ -56,6 +56,10 @@
   width: 132px;
   min-height: 36px;
   padding: 7px 8px;
+}
+
+.sfs-filter-status {
+  width: 158px;
 }
 
 /* Toolbar button for exporting the filtered student directory to PDF */
@@ -281,4 +285,11 @@
   background: #334155;
   color: #ffffff;
   border-color: #334155;
+}
+
+/* Prevent multi-digit student IDs (e.g., 52, 104, 358) from wrapping across lines */
+.sfs-col-id {
+  white-space: nowrap;
+  word-break: normal;
+  min-width: 34px;
 }
