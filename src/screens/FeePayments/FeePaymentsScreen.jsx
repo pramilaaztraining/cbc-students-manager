@@ -1,6 +1,6 @@
 /**
  * @file src/screens/FeePayments/FeePaymentsScreen.jsx
- * @description 4-Semester Student Course Fee, Installment Schedule & Courseware Portal.
+ * @description 4-Semester Student Course Fee & Installment Schedule Portal.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -27,15 +27,12 @@ export default function FeePaymentsScreen({
     ownStudentRecord?.id ? String(ownStudentRecord.id) : ''
   );
 
-  // Main view: 'payment' | 'courseware'
-  const [activeView, setActiveView] = useState('payment');
   // Semester tab: 0 = All 4 Semesters, 1..4 = Specific Semester
   const [activeSemester, setActiveSemester] = useState(1);
   // Payment history tab: 'Course Fee' | 'Other'
   const [historyTab, setHistoryTab] = useState('Course Fee');
 
   const [feeRecords, setFeeRecords] = useState([]);
-  const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
 
@@ -142,7 +139,7 @@ export default function FeePaymentsScreen({
     }
   }, [courseStudents, selectedStudentId, isStaff]);
 
-  // Fetch fees & 4-semester curriculum
+  // Fetch 4-semester fee records
   const loadPortalData = useCallback(async () => {
     setLoading(true);
     try {
@@ -150,23 +147,16 @@ export default function FeePaymentsScreen({
         ? `/api/fees?studentId=${encodeURIComponent(selectedStudentId)}`
         : `/api/fees?course=${encodeURIComponent(selectedCourse)}`;
 
-      const [feesRes, currRes] = await Promise.all([
-        authorizedApiFetch(feeUrl),
-        authorizedApiFetch(`/api/course-curriculum?course=${encodeURIComponent(selectedCourse)}`),
-      ]);
-
-      if (!feesRes.ok || !currRes.ok) {
-        throw new Error('Failed to load fee or curriculum records');
+      const feesRes = await authorizedApiFetch(feeUrl);
+      if (!feesRes.ok) {
+        throw new Error('Failed to load fee records');
       }
 
       const feesData = await feesRes.json();
-      const currData = await currRes.json();
-
       setFeeRecords(Array.isArray(feesData.records) ? feesData.records : []);
-      setSubjects(Array.isArray(currData.subjects) ? currData.subjects : []);
     } catch (err) {
-      console.error('Error loading 4-semester course records:', err);
-      setStatusMsg({ type: 'error', text: 'Unable to load 4-semester course records.' });
+      console.error('Error loading 4-semester fee records:', err);
+      setStatusMsg({ type: 'error', text: 'Unable to load 4-semester fee records.' });
     } finally {
       setLoading(false);
     }
@@ -208,12 +198,6 @@ export default function FeePaymentsScreen({
     );
     return all.filter((inst) => (inst.fee_category || 'Course Fee') === historyTab);
   }, [activeFeeRecords, historyTab]);
-
-  // Subjects for selected semester (defaults to Semester 1 if All is active)
-  const semesterSubjects = useMemo(() => {
-    const sem = activeSemester === 0 ? 1 : activeSemester;
-    return subjects.filter((s) => Number(s.semester_number) === Number(sem));
-  }, [subjects, activeSemester]);
 
   const handleInitialize4Semesters = async (e) => {
     e.preventDefault();
@@ -405,41 +389,10 @@ export default function FeePaymentsScreen({
         </div>
       </div>
 
-      {/* Unified View & Semester Navigation Card (Payment & Courseware Only) */}
+      {/* Semester Navigation Card */}
       <div className="lms-nav-card">
         <div className="lms-nav-card-top">
-          <div className="lms-section-switcher" role="tablist" aria-label="Portal Section">
-            <button
-              type="button"
-              className={`lms-section-btn ${activeView === 'payment' ? 'active' : ''}`}
-              onClick={() => {
-                setStatusMsg({ type: '', text: '' });
-                setActiveView('payment');
-              }}
-            >
-              Payment
-            </button>
-            <button
-              type="button"
-              className={`lms-section-btn ${activeView === 'courseware' ? 'active' : ''}`}
-              onClick={() => {
-                setStatusMsg({ type: '', text: '' });
-                if (activeSemester === 0) setActiveSemester(1);
-                setActiveView('courseware');
-              }}
-            >
-              Courseware
-            </button>
-          </div>
-
-          <span className="lms-nav-context-badge">
-            {selectedCourse} • {activeSemester === 0 ? 'All 4 Semesters' : `Semester ${activeSemester}`}
-          </span>
-        </div>
-
-        {/* Semester Underline Tabs */}
-        <div className="lms-semester-tabs" role="tablist" aria-label="Select Semester">
-          {activeView === 'payment' && (
+          <div className="lms-semester-tabs" role="tablist" aria-label="Select Semester" style={{ borderTop: 'none', paddingTop: 0 }}>
             <button
               type="button"
               className={`lms-sem-tab ${activeSemester === 0 ? 'active' : ''}`}
@@ -447,17 +400,21 @@ export default function FeePaymentsScreen({
             >
               All 4 Semesters
             </button>
-          )}
-          {SEMESTERS.map((sem) => (
-            <button
-              key={sem}
-              type="button"
-              className={`lms-sem-tab ${activeSemester === sem ? 'active' : ''}`}
-              onClick={() => setActiveSemester(sem)}
-            >
-              Semester {sem}
-            </button>
-          ))}
+            {SEMESTERS.map((sem) => (
+              <button
+                key={sem}
+                type="button"
+                className={`lms-sem-tab ${activeSemester === sem ? 'active' : ''}`}
+                onClick={() => setActiveSemester(sem)}
+              >
+                Semester {sem}
+              </button>
+            ))}
+          </div>
+
+          <span className="lms-nav-context-badge">
+            {selectedCourse} • {activeSemester === 0 ? 'All 4 Semesters' : `Semester ${activeSemester}`}
+          </span>
         </div>
       </div>
 
@@ -465,360 +422,338 @@ export default function FeePaymentsScreen({
         <div className={`lms-alert lms-alert--${statusMsg.type}`}>{statusMsg.text}</div>
       )}
 
-      {/* ==================== VIEW 1: PAYMENT DETAILS & SCHEDULE ==================== */}
-      {activeView === 'payment' && (
-        <div className="lms-payment-view">
-          {isAdmin && selectedStudentId && feeRecords.length === 0 && (
-            <form className="lms-seed-box" onSubmit={handleInitialize4Semesters}>
-              <h4>Initialize 4-Semester Fee Schedule for Selected Student ({selectedCourse})</h4>
-              <div className="lms-seed-row">
-                <label>
-                  Academic Year
-                  <input
-                    type="text"
-                    value={seedForm.academic_year}
-                    onChange={(e) => setSeedForm({ ...seedForm, academic_year: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Fee Per Semester (Rs.)
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={seedForm.per_semester_fee}
-                    onChange={(e) =>
-                      setSeedForm({ ...seedForm, per_semester_fee: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  Installments / Semester
-                  <input
-                    type="number"
-                    min="1"
-                    max="12"
-                    required
-                    value={seedForm.installments_per_sem}
-                    onChange={(e) =>
-                      setSeedForm({ ...seedForm, installments_per_sem: e.target.value })
-                    }
-                  />
-                </label>
-                <button type="submit" className="lms-primary-btn">
-                  Generate 4-Semester Plan
-                </button>
-              </div>
-            </form>
-          )}
+      {/* ==================== PAYMENT DETAILS & SCHEDULE ==================== */}
+      <div className="lms-payment-view">
+        {isAdmin && selectedStudentId && feeRecords.length === 0 && (
+          <form className="lms-seed-box" onSubmit={handleInitialize4Semesters}>
+            <h4>Initialize 4-Semester Fee Schedule for Selected Student ({selectedCourse})</h4>
+            <div className="lms-seed-row">
+              <label>
+                Academic Year
+                <input
+                  type="text"
+                  value={seedForm.academic_year}
+                  onChange={(e) => setSeedForm({ ...seedForm, academic_year: e.target.value })}
+                />
+              </label>
+              <label>
+                Fee Per Semester (Rs.)
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={seedForm.per_semester_fee}
+                  onChange={(e) =>
+                    setSeedForm({ ...seedForm, per_semester_fee: e.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Installments / Semester
+                <input
+                  type="number"
+                  min="1"
+                  max="12"
+                  required
+                  value={seedForm.installments_per_sem}
+                  onChange={(e) =>
+                    setSeedForm({ ...seedForm, installments_per_sem: e.target.value })
+                  }
+                />
+              </label>
+              <button type="submit" className="lms-primary-btn">
+                Generate 4-Semester Plan
+              </button>
+            </div>
+          </form>
+        )}
 
-          <div className="lms-payment-card">
-            <div className="lms-payment-card-header">
-              <h3>Payment Details</h3>
-              <span>
-                Plan type:{' '}
-                <strong>
-                  {activeSemester === 0
-                    ? '4-Semester Course Plan'
-                    : `Semester ${activeSemester} Payment`}
-                </strong>
-              </span>
+        <div className="lms-payment-card">
+          <div className="lms-payment-card-header">
+            <h3>Payment Details</h3>
+            <span>
+              Plan type:{' '}
+              <strong>
+                {activeSemester === 0
+                  ? '4-Semester Course Plan'
+                  : `Semester ${activeSemester} Payment`}
+              </strong>
+            </span>
+          </div>
+
+          <div className="lms-payment-card-body">
+            <div className="lms-ring-wrapper">
+              <svg width="114" height="114" viewBox="0 0 114 114">
+                <circle
+                  cx="57"
+                  cy="57"
+                  r={radius}
+                  fill="none"
+                  stroke="#e2e8f0"
+                  strokeWidth="10"
+                />
+                <circle
+                  cx="57"
+                  cy="57"
+                  r={radius}
+                  fill="none"
+                  stroke="#3b82f6"
+                  strokeWidth="10"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={strokeDashoffset}
+                  transform="rotate(-90 57 57)"
+                />
+              </svg>
+              <div className="lms-ring-label">
+                <span>Course</span>
+                <span>Fees</span>
+                <strong>{paymentSummary.pct}%</strong>
+              </div>
             </div>
 
-            <div className="lms-payment-card-body">
-              <div className="lms-ring-wrapper">
-                <svg width="114" height="114" viewBox="0 0 114 114">
-                  <circle
-                    cx="57"
-                    cy="57"
-                    r={radius}
-                    fill="none"
-                    stroke="#e2e8f0"
-                    strokeWidth="10"
-                  />
-                  <circle
-                    cx="57"
-                    cy="57"
-                    r={radius}
-                    fill="none"
-                    stroke="#3b82f6"
-                    strokeWidth="10"
-                    strokeLinecap="round"
-                    strokeDasharray={circumference}
-                    strokeDashoffset={strokeDashoffset}
-                    transform="rotate(-90 57 57)"
-                  />
-                </svg>
-                <div className="lms-ring-label">
-                  <span>Course</span>
-                  <span>Fees</span>
-                  <strong>{paymentSummary.pct}%</strong>
-                </div>
+            <div className="lms-amount-stack">
+              <div className="lms-amount-box lms-amount-box--muted">
+                <span className="lms-amount-title">Total Course Fees</span>
+                <strong className="lms-amount-val">
+                  Rs. {paymentSummary.total.toLocaleString('en-IN')}/-
+                </strong>
               </div>
 
-              <div className="lms-amount-stack">
-                <div className="lms-amount-box lms-amount-box--muted">
-                  <span className="lms-amount-title">Total Course Fees</span>
-                  <strong className="lms-amount-val">
-                    Rs. {paymentSummary.total.toLocaleString('en-IN')}/-
-                  </strong>
-                </div>
+              <div className="lms-amount-box">
+                <span className="lms-amount-title">
+                  Paid Amount ({paymentSummary.instPaid} Installment(s) Paid)
+                </span>
+                <strong className="lms-amount-val">
+                  Rs. {paymentSummary.paid.toLocaleString('en-IN')}/-
+                </strong>
+              </div>
 
-                <div className="lms-amount-box">
+              <div className="lms-amount-box lms-amount-box--balance">
+                <div>
                   <span className="lms-amount-title">
-                    Paid Amount ({paymentSummary.instPaid} Installment(s) Paid)
+                    Balance Amount ({paymentSummary.instPending} Installment(s) Pending)
                   </span>
                   <strong className="lms-amount-val">
-                    Rs. {paymentSummary.paid.toLocaleString('en-IN')}/-
+                    Rs. {paymentSummary.balance.toLocaleString('en-IN')}/-
                   </strong>
                 </div>
 
-                <div className="lms-amount-box lms-amount-box--balance">
-                  <div>
-                    <span className="lms-amount-title">
-                      Balance Amount ({paymentSummary.instPending} Installment(s) Pending)
-                    </span>
-                    <strong className="lms-amount-val">
-                      Rs. {paymentSummary.balance.toLocaleString('en-IN')}/-
-                    </strong>
-                  </div>
-
-                  <button
-                    type="button"
-                    className={`lms-pay-btn ${paymentSummary.balance > 0 || isAdmin ? 'active' : ''}`}
-                    disabled={paymentSummary.balance === 0 && !isAdmin}
-                    onClick={() => {
-                      setInstallmentForm((prev) => ({
-                        ...prev,
-                        semester_number: String(activeSemester === 0 ? 1 : activeSemester),
-                      }));
-                      setShowPayModal((prev) => !prev);
-                    }}
-                  >
-                    Pay
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className={`lms-pay-btn ${paymentSummary.balance > 0 || isAdmin ? 'active' : ''}`}
+                  disabled={paymentSummary.balance === 0 && !isAdmin}
+                  onClick={() => {
+                    setInstallmentForm((prev) => ({
+                      ...prev,
+                      semester_number: String(activeSemester === 0 ? 1 : activeSemester),
+                    }));
+                    setShowPayModal((prev) => !prev);
+                  }}
+                >
+                  Pay
+                </button>
               </div>
             </div>
           </div>
+        </div>
 
-          {showPayModal && (
-            <div className="lms-pay-drawer">
-              <div className="lms-pay-drawer-top">
-                <h4>
-                  {isAdmin
-                    ? 'Record Student Installment Payment'
-                    : 'Scan PhonePe QR or Transfer via SBI to Pay Semester Fee'}
-                </h4>
-                <button
-                  type="button"
-                  className="lms-close-btn"
-                  onClick={() => setShowPayModal(false)}
-                >
-                  ✕
-                </button>
+        {showPayModal && (
+          <div className="lms-pay-drawer">
+            <div className="lms-pay-drawer-top">
+              <h4>
+                {isAdmin
+                  ? 'Record Student Installment Payment'
+                  : 'Scan PhonePe QR or Transfer via SBI to Pay Semester Fee'}
+              </h4>
+              <button
+                type="button"
+                className="lms-close-btn"
+                onClick={() => setShowPayModal(false)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="lms-pay-drawer-grid">
+              <div className="lms-qr-preview">
+                <img src={ProfStefenSureshPhonepeQr} alt="PhonePe QR Scanner" />
+                <p>
+                  <strong>SBI Account:</strong> 32055012211 (IFSC: SBIN0002765)
+                </p>
               </div>
 
-              <div className="lms-pay-drawer-grid">
-                <div className="lms-qr-preview">
-                  <img src={ProfStefenSureshPhonepeQr} alt="PhonePe QR Scanner" />
+              {isAdmin ? (
+                <form className="lms-inst-form" onSubmit={handleRecordInstallment}>
+                  <label>
+                    Semester
+                    <select
+                      value={installmentForm.semester_number}
+                      onChange={(e) =>
+                        setInstallmentForm({ ...installmentForm, semester_number: e.target.value })
+                      }
+                    >
+                      {SEMESTERS.map((s) => (
+                        <option key={s} value={s}>
+                          Semester {s}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label>
+                    Fee Category
+                    <select
+                      value={installmentForm.fee_category}
+                      onChange={(e) =>
+                        setInstallmentForm({ ...installmentForm, fee_category: e.target.value })
+                      }
+                    >
+                      <option value="Course Fee">Course Fee</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    Amount (Rs.)
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      required
+                      value={installmentForm.amount}
+                      onChange={(e) =>
+                        setInstallmentForm({ ...installmentForm, amount: e.target.value })
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    Status
+                    <select
+                      value={installmentForm.status}
+                      onChange={(e) =>
+                        setInstallmentForm({ ...installmentForm, status: e.target.value })
+                      }
+                    >
+                      <option value="Paid">Paid</option>
+                      <option value="Failed">Failed</option>
+                      <option value="Pending">Pending</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    Payment Date
+                    <input
+                      type="date"
+                      required
+                      value={installmentForm.payment_date}
+                      onChange={(e) =>
+                        setInstallmentForm({ ...installmentForm, payment_date: e.target.value })
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    UPI / UTR Reference
+                    <input
+                      type="text"
+                      placeholder="PhonePe / Bank Ref"
+                      value={installmentForm.transaction_ref}
+                      onChange={(e) =>
+                        setInstallmentForm({
+                          ...installmentForm,
+                          transaction_ref: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+
+                  <button type="submit" className="lms-primary-btn">
+                    Save Installment Entry
+                  </button>
+                </form>
+              ) : (
+                <div className="lms-student-pay-note">
                   <p>
-                    <strong>SBI Account:</strong> 32055012211 (IFSC: SBIN0002765)
+                    Scan the PhonePe QR code or transfer to the SBI account above, then share your
+                    transaction screenshot/UTR with the CBC office to update your installment status.
                   </p>
                 </div>
-
-                {isAdmin ? (
-                  <form className="lms-inst-form" onSubmit={handleRecordInstallment}>
-                    <label>
-                      Semester
-                      <select
-                        value={installmentForm.semester_number}
-                        onChange={(e) =>
-                          setInstallmentForm({ ...installmentForm, semester_number: e.target.value })
-                        }
-                      >
-                        {SEMESTERS.map((s) => (
-                          <option key={s} value={s}>
-                            Semester {s}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label>
-                      Fee Category
-                      <select
-                        value={installmentForm.fee_category}
-                        onChange={(e) =>
-                          setInstallmentForm({ ...installmentForm, fee_category: e.target.value })
-                        }
-                      >
-                        <option value="Course Fee">Course Fee</option>
-                        <option value="Other">Other</option>
-                      </select>
-                    </label>
-
-                    <label>
-                      Amount (Rs.)
-                      <input
-                        type="number"
-                        min="1"
-                        step="0.01"
-                        required
-                        value={installmentForm.amount}
-                        onChange={(e) =>
-                          setInstallmentForm({ ...installmentForm, amount: e.target.value })
-                        }
-                      />
-                    </label>
-
-                    <label>
-                      Status
-                      <select
-                        value={installmentForm.status}
-                        onChange={(e) =>
-                          setInstallmentForm({ ...installmentForm, status: e.target.value })
-                        }
-                      >
-                        <option value="Paid">Paid</option>
-                        <option value="Failed">Failed</option>
-                        <option value="Pending">Pending</option>
-                      </select>
-                    </label>
-
-                    <label>
-                      Payment Date
-                      <input
-                        type="date"
-                        required
-                        value={installmentForm.payment_date}
-                        onChange={(e) =>
-                          setInstallmentForm({ ...installmentForm, payment_date: e.target.value })
-                        }
-                      />
-                    </label>
-
-                    <label>
-                      UPI / UTR Reference
-                      <input
-                        type="text"
-                        placeholder="PhonePe / Bank Ref"
-                        value={installmentForm.transaction_ref}
-                        onChange={(e) =>
-                          setInstallmentForm({
-                            ...installmentForm,
-                            transaction_ref: e.target.value,
-                          })
-                        }
-                      />
-                    </label>
-
-                    <button type="submit" className="lms-primary-btn">
-                      Save Installment Entry
-                    </button>
-                  </form>
-                ) : (
-                  <div className="lms-student-pay-note">
-                    <p>
-                      Scan the PhonePe QR code or transfer to the SBI account above, then share your
-                      transaction screenshot/UTR with the CBC office to update your installment status.
-                    </p>
-                  </div>
-                )}
-              </div>
+              )}
             </div>
-          )}
-
-          <div className="lms-history-section">
-            <h3>Payment history &amp; Schedule</h3>
-            <div className="lms-history-tabs">
-              {['Course Fee', 'Other'].map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  className={`lms-history-tab ${historyTab === tab ? 'active' : ''}`}
-                  onClick={() => setHistoryTab(tab)}
-                >
-                  {tab}
-                </button>
-              ))}
-            </div>
-
-            {loading ? (
-              <p className="lms-empty-note">Loading payment history...</p>
-            ) : visibleInstallments.length === 0 ? (
-              <p className="lms-empty-note">
-                No {historyTab.toLowerCase()} installment entries recorded for this selection yet.
-              </p>
-            ) : (
-              <div className="lms-installment-cards">
-                {visibleInstallments.map((inst) => {
-                  const stLower = String(inst.status || 'Paid').toLowerCase();
-                  return (
-                    <div key={inst.id} className="lms-inst-card">
-                      <div className="lms-inst-card-top">
-                        <span className={`lms-status-dot lms-status-dot--${stLower}`}>
-                          ● {inst.status || 'Paid'}
-                        </span>
-                      </div>
-
-                      <h4 className="lms-inst-title">
-                        {inst.installment_no === 1
-                          ? 'Course fees (Installment,EMI,Downpayment)'
-                          : `Installment ${inst.installment_no}`}{' '}
-                        <span className="lms-sem-chip">Sem {inst.semester_number}</span>
-                      </h4>
-
-                      <div className="lms-inst-card-bottom">
-                        <div>
-                          <p>
-                            Payment Date{' '}
-                            <strong>{String(inst.payment_date).slice(0, 10)}</strong>
-                          </p>
-                          <p>
-                            Payment <strong>Rs. {Number(inst.amount).toLocaleString('en-IN')}/-</strong>
-                          </p>
-                        </div>
-
-                        {stLower === 'paid' && (
-                          <button
-                            type="button"
-                            className="lms-receipt-btn"
-                            title="Download Receipt"
-                            onClick={() => handleDownloadReceipt(inst)}
-                          >
-                            ↓
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* ==================== VIEW 2: COURSEWARE (4 SEMESTERS) ==================== */}
-      {activeView === 'courseware' && (
-        <div className="lms-courseware-view">
-          <p className="lms-subject-count">Total Subjects : {semesterSubjects.length}</p>
-          <div className="lms-subject-cards">
-            {semesterSubjects.map((subj) => (
-              <div key={subj.id} className="lms-courseware-card">
-                <span className="lms-not-started">● Not Started</span>
-                <h4>{subj.subject_name}</h4>
-                <div className="lms-pill-row">
-                  <span className="lms-orange-pill">Chapters {subj.chapters_count}</span>
-                  <span className="lms-orange-pill">Assignments {subj.assignments_count}</span>
-                </div>
-                <div className="lms-progress-bar" />
-              </div>
+        <div className="lms-history-section">
+          <h3>Payment history &amp; Schedule</h3>
+          <div className="lms-history-tabs">
+            {['Course Fee', 'Other'].map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                className={`lms-history-tab ${historyTab === tab ? 'active' : ''}`}
+                onClick={() => setHistoryTab(tab)}
+              >
+                {tab}
+              </button>
             ))}
           </div>
+
+          {loading ? (
+            <p className="lms-empty-note">Loading payment history...</p>
+          ) : visibleInstallments.length === 0 ? (
+            <p className="lms-empty-note">
+              No {historyTab.toLowerCase()} installment entries recorded for this selection yet.
+            </p>
+          ) : (
+            <div className="lms-installment-cards">
+              {visibleInstallments.map((inst) => {
+                const stLower = String(inst.status || 'Paid').toLowerCase();
+                return (
+                  <div key={inst.id} className="lms-inst-card">
+                    <div className="lms-inst-card-top">
+                      <span className={`lms-status-dot lms-status-dot--${stLower}`}>
+                        ● {inst.status || 'Paid'}
+                      </span>
+                    </div>
+
+                    <h4 className="lms-inst-title">
+                      {inst.installment_no === 1
+                        ? 'Course fees (Installment,EMI,Downpayment)'
+                        : `Installment ${inst.installment_no}`}{' '}
+                      <span className="lms-sem-chip">Sem {inst.semester_number}</span>
+                    </h4>
+
+                    <div className="lms-inst-card-bottom">
+                      <div>
+                        <p>
+                          Payment Date{' '}
+                          <strong>{String(inst.payment_date).slice(0, 10)}</strong>
+                        </p>
+                        <p>
+                          Payment <strong>Rs. {Number(inst.amount).toLocaleString('en-IN')}/-</strong>
+                        </p>
+                      </div>
+
+                      {stLower === 'paid' && (
+                        <button
+                          type="button"
+                          className="lms-receipt-btn"
+                          title="Download Receipt"
+                          onClick={() => handleDownloadReceipt(inst)}
+                        >
+                          ↓
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
