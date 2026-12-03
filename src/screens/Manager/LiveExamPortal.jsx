@@ -2,8 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import './LiveExamPortal.css';
 import { apiFetch } from '../utils/api';
 
-const EXAM_SUBJECTS = [
-  'SCIENCE QUIZ',
+const EXAM_SUBJECTS = [  
   'PENTATEUCH',
   'SYNOPTIC GOSPEL',
   'HISTORICAL BOOKS',

@@ -1,0 +1,260 @@
+.summary-section {
+  margin-top: 10px;
+}
+
+.summary-header-wrapper {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 15px;
+  flex-wrap: wrap;
+  gap: 15px;
+}
+
+.summary-section-title {
+  margin: 0;
+  color: #1e293b;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.summary-controls-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.grid-batch-select {
+  padding: 7px 12px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #1e293b;
+  background: #ffffff;
+  outline: none;
+  cursor: pointer;
+}
+
+.grid-batch-select:focus {
+  border-color: #2563eb;
+}
+
+.grid-search-input {
+  padding: 7px 12px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  font-size: 0.85rem;
+  width: 240px;
+  outline: none;
+  background: #fff;
+}
+
+.grid-search-input:focus {
+  border-color: #2563eb;
+}
+
+.records-count-badge {
+  font-size: 0.85rem;
+  color: #64748b;
+  background: #f1f5f9;
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-weight: 500;
+}
+
+.pdf-download-btn {
+  padding: 7px 14px;
+  background: #10b981;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.pdf-download-btn:hover {
+  background: #059669;
+}
+
+.summary-table-container {
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.table-wrapper {
+  overflow-x: auto;
+}
+
+.summary-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.summary-table th {
+  padding: 14px 12px;
+  background: #f8fafc;
+  color: #475569;
+  font-weight: 600;
+  border-bottom: 2px solid #cbd5e1;
+  text-align: center;
+}
+
+.summary-table th:nth-child(1),
+.summary-table th:nth-child(2) {
+  text-align: left;
+}
+
+.summary-table td {
+  padding: 14px 12px;
+  border-bottom: 1px solid #f1f5f9;
+  color: #334155;
+  vertical-align: middle;
+}
+
+.summary-table tr:hover {
+  background: #f8fafc;
+}
+
+.sheet-student-course-tag {
+  font-size: 0.72rem;
+  color: #1e40af;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+/* Batch Group Header Row */
+.batch-group-header-row td {
+  background: #eff6ff !important;
+  border-top: 1px solid #bfdbfe;
+  border-bottom: 1px solid #bfdbfe;
+  padding: 9px 14px !important;
+}
+
+.batch-group-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 800;
+  font-size: 0.88rem;
+  color: #1e3a8a;
+}
+
+.batch-group-count {
+  background: #dbeafe;
+  color: #1e40af;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+.no-data {
+  text-align: center;
+  color: #64748b;
+  padding: 30px;
+  font-style: italic;
+}
+
+.summary-footer-banner {
+  background: #eff6ff;
+  border-top: 1px solid #dbeafe;
+  padding: 16px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.footer-banner-label {
+  font-weight: 600;
+  color: #1e40af;
+  font-size: 0.95rem;
+}
+
+.footer-banner-badge {
+  background: #2563eb;
+  color: #fff;
+  padding: 6px 16px;
+  border-radius: 20px;
+  font-weight: bold;
+  font-size: 0.9rem;
+}
+
+.summary-table .yellow-header {
+  background-color: #fef08a !important;
+  color: #1e293b !important;
+  border-bottom: 2px solid #cbd5e1;
+}
+
+.summary-table.spreadsheet-layout {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.summary-table th,
+.summary-table td {
+  padding: 12px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: break-word;
+}
+
+.summary-table th:nth-child(1),
+.summary-table td:nth-child(1) {
+  width: 50px;
+}
+
+.summary-table th:nth-child(2),
+.summary-table td:nth-child(2) {
+  width: 190px;
+}
+
+.subject-th {
+  width: auto !important;
+  text-align: center;
+  font-size: 0.72rem;
+  line-height: 1.15;
+  padding: 10px 4px;
+}
+
+.subject-th-sem {
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.spreadsheet-readonly-score {
+  width: 100%;
+  max-width: 48px;
+  padding: 5px 4px;
+  text-align: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #94a3b8;
+  background-color: #f8fafc;
+  cursor: not-allowed;
+  user-select: none;
+  margin: 0 auto;
+  display: block;
+}
+
+.spreadsheet-readonly-score--attempted {
+  background-color: #eff6ff;
+  border-color: #93c5fd;
+  color: #0f172a;
+  font-weight: 800;
+}

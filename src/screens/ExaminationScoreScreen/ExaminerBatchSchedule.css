@@ -1,0 +1,338 @@
+.examiner-schedule-filters-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.exam-schedule-batch-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.exam-schedule-batch-picker label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.exam-schedule-batch-picker select {
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.exam-schedule-notice {
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+/* Distinct Outer Course Container Boxes */
+.exam-course-groups-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.exam-course-group-box {
+  border: 2px solid #cbd5e1;
+  border-radius: 16px;
+  background: #f8fafc;
+  padding: 20px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+}
+
+.exam-course-group-box.track-btc {
+  border-color: #93c5fd;
+  background: #f0f7ff;
+}
+
+.exam-course-group-box.track-dth_bth {
+  border-color: #86efac;
+  background: #f2fdf5;
+}
+
+.exam-course-group-box.track-mdiv_mth {
+  border-color: #c4b5fd;
+  background: #f7f4ff;
+}
+
+.exam-course-group-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.exam-course-header-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.exam-course-pill {
+  background: #1e3a8a;
+  color: #ffffff;
+  font-size: 0.9rem;
+  font-weight: 800;
+  padding: 5px 15px;
+  border-radius: 999px;
+}
+
+.track-dth_bth .exam-course-pill {
+  background: #15803d;
+}
+
+.track-mdiv_mth .exam-course-pill {
+  background: #5b21b6;
+}
+
+.exam-course-sub {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.exam-course-total-pill {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+/* Inner Boxes for Year/Semester & BTC Categories */
+.exam-sections-boxes-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.exam-year-sem-box {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-left: 5px solid #2563eb;
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+}
+
+.exam-year-sem-box.sem-y1_s1,
+.exam-year-sem-box.sem-old_testament {
+  border-left-color: #2563eb;
+}
+
+.exam-year-sem-box.sem-y1_s2,
+.exam-year-sem-box.sem-new_testament {
+  border-left-color: #0d9488;
+}
+
+.exam-year-sem-box.sem-y2_s1,
+.exam-year-sem-box.sem-life_of_christ {
+  border-left-color: #d97706;
+}
+
+.exam-year-sem-box.sem-y2_s2 {
+  border-left-color: #7c3aed;
+}
+
+.exam-year-sem-box-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+
+.exam-year-sem-title-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.exam-year-sem-badge {
+  background: #1e293b;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 6px;
+  letter-spacing: 0.4px;
+}
+
+.sem-y1_s1 .exam-year-sem-badge,
+.sem-old_testament .exam-year-sem-badge {
+  background: #1d4ed8;
+}
+
+.sem-y1_s2 .exam-year-sem-badge,
+.sem-new_testament .exam-year-sem-badge {
+  background: #0f766e;
+}
+
+.sem-y2_s1 .exam-year-sem-badge,
+.sem-life_of_christ .exam-year-sem-badge {
+  background: #b45309;
+}
+
+.sem-y2_s2 .exam-year-sem-badge {
+  background: #6d28d9;
+}
+
+.exam-year-sem-box-header h4 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.exam-year-sem-telugu {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+  margin-top: 1px;
+}
+
+.exam-year-sem-count {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.exam-schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.exam-schedule-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #fbfdff;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.exam-schedule-row:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+
+.exam-schedule-row--enabled {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.exam-subject-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.exam-inline-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #1e40af;
+  background: #dbeafe;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.exam-schedule-meta {
+  display: block;
+  font-size: 0.8rem;
+  color: #64748b;
+  margin-top: 3px;
+}
+
+.exam-schedule-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.exam-status-chip {
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.exam-status-chip--open {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.exam-status-chip--locked {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.exam-toggle-btn {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: none;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.exam-toggle-btn--enable {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.exam-toggle-btn--enable:hover:not(:disabled) {
+  background: #15803d;
+}
+
+.exam-toggle-btn--disable {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.exam-toggle-btn--disable:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.exam-toggle-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
