@@ -6,8 +6,9 @@ export default function EvaluationsScreen({
   evalData,
   setEvalData,
   handleSubmit,
+  readOnly = false,
+  submitting = false,
 }) {
-  // Extract morning devotion state or fallback to default values
   const devotion = evalData?.morning_devotion || {
     preaching: false,
     hosting: false,
@@ -16,10 +17,11 @@ export default function EvaluationsScreen({
   };
 
   const handleDevotionChange = (field, value) => {
+    if (readOnly) return;
     setEvalData((prev) => ({
       ...prev,
       morning_devotion: {
-        ...(prev.morning_devotion || {
+        ...(prev?.morning_devotion || {
           preaching: false,
           hosting: false,
           singing: false,
@@ -29,6 +31,8 @@ export default function EvaluationsScreen({
       },
     }));
   };
+
+  const scoreInputId = 'eval-screen-devotion-score';
 
   return (
     <div className="evaluations-container">
@@ -50,42 +54,56 @@ export default function EvaluationsScreen({
             <label className="devotion-checkbox-label">
               <input
                 type="checkbox"
-                checked={devotion.preaching}
+                checked={Boolean(devotion.preaching)}
+                disabled={readOnly}
                 onChange={(e) => handleDevotionChange('preaching', e.target.checked)}
               />
-              Preaching / ప్రసంగం
+              <span>Preaching / ప్రసంగం</span>
             </label>
 
             <label className="devotion-checkbox-label">
               <input
                 type="checkbox"
-                checked={devotion.hosting}
+                checked={Boolean(devotion.hosting)}
+                disabled={readOnly}
                 onChange={(e) => handleDevotionChange('hosting', e.target.checked)}
               />
-              Hosting / నిర్వహణ
+              <span>Hosting / నిర్వహణ</span>
             </label>
 
             <label className="devotion-checkbox-label">
               <input
                 type="checkbox"
-                checked={devotion.singing}
+                checked={Boolean(devotion.singing)}
+                disabled={readOnly}
                 onChange={(e) => handleDevotionChange('singing', e.target.checked)}
               />
-              Singing / పాటలు
+              <span>Singing / పాటలు</span>
             </label>
           </div>
 
           {/* Attendance Marks Input */}
           <div className="devotion-attendance-box">
-            <label>Attendance Score / Marks (0-20):</label>
+            <label htmlFor={scoreInputId}>Attendance Score / Marks (0-20):</label>
             <input
+              id={scoreInputId}
               type="number"
               min="0"
               max="20"
-              value={devotion.attendance_score}
-              onChange={(e) =>
-                handleDevotionChange('attendance_score', Number(e.target.value))
-              }
+              value={devotion.attendance_score ?? 0}
+              disabled={readOnly}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === '') {
+                  handleDevotionChange('attendance_score', 0);
+                  return;
+                }
+                const clamped = Math.min(20, Math.max(0, Number(raw)));
+                handleDevotionChange(
+                  'attendance_score',
+                  Number.isNaN(clamped) ? 0 : clamped
+                );
+              }}
               className="devotion-attendance-input"
             />
           </div>
@@ -93,15 +111,22 @@ export default function EvaluationsScreen({
       </div>
 
       {/* Main Save Button */}
-      <div className="save-eval-footer">
-        <button
-          type="button"
-          onClick={handleSubmit}
-          className="save-eval-btn"
-        >
-          Save Academic Evaluations {selectedStudentId ? `[ID: ${selectedStudentId}]` : ''}
-        </button>
-      </div>
+      {!readOnly && (
+        <div className="save-eval-footer">
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="save-eval-btn"
+          >
+            {submitting
+              ? 'Saving Evaluations...'
+              : `Save Academic Evaluations ${
+                  selectedStudentId ? `[ID: ${selectedStudentId}]` : ''
+                }`}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

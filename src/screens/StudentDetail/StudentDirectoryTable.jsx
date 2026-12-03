@@ -1,14 +1,15 @@
 /**
  * ============================================================================
  * @file StudentDirectoryTable.jsx
- * @description Renders the student management directory table with search,
- *              batch/course/status filtering, self-record lookup for students,
- *              single-line batch admission/update controls, row editing/deletion,
- *              and PDF report export.
+ * @description Renders the student management directory table with searchable
+ *              StudentSearchSelect, batch/course/status filtering, self-record
+ *              lookup for students, single-line batch admission/update controls,
+ *              row editing/deletion, and PDF report export.
  * ============================================================================
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import StudentSearchSelect from '../../components/CommonScreenComponents/StudentSearchSelect';
 import {
   ALL_BATCH_ITEMS,
   COURSE_OPTIONS,
@@ -58,10 +59,15 @@ export default function StudentDirectoryTable({
 }) {
   // Per-student draft batch/course selections used by inline Admit/Update buttons
   const [admissionDrafts, setAdmissionDrafts] = useState({});
-  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState('ALL');
   const [batchFilter, setBatchFilter] = useState('ALL');
   const [courseFilter, setCourseFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+
+  // Reset selected student filter to ALL if batch, course, or status filter changes
+  useEffect(() => {
+    setSelectedStudentId('ALL');
+  }, [batchFilter, courseFilter, statusFilter]);
 
   const handleAdmissionDraftChange = (row, field, value) => {
     setAdmissionDrafts((prev) => ({
@@ -74,37 +80,34 @@ export default function StudentDirectoryTable({
     }));
   };
 
-  // Filter student records by batch, course, status, and free-text search
-  const displayedRows = useMemo(() => {
+  // Records matching batch, course, and status filters (feeds StudentSearchSelect)
+  const filteredByFacetRows = useMemo(() => {
     if (!canManageDirectory) {
       return Array.isArray(rows) ? rows : [];
     }
-
-    const term = searchTerm.trim().toLowerCase();
 
     return rows.filter((row) => {
       if (batchFilter !== 'ALL' && (row.batch || '') !== batchFilter) return false;
       if (courseFilter !== 'ALL' && (row.course || '') !== courseFilter) return false;
       if (!matchesStudentStatus(row, statusFilter)) return false;
-
-      if (!term) return true;
-      const fullName = [row.title_prefix, row.first_name, row.last_name]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-
-      return (
-        fullName.includes(term) ||
-        String(row.phone || '').toLowerCase().includes(term) ||
-        String(row.email || '').toLowerCase().includes(term) ||
-        String(row.district || '').toLowerCase().includes(term) ||
-        String(row.city || '').toLowerCase().includes(term) ||
-        String(row.state || '').toLowerCase().includes(term) ||
-        String(row.country || '').toLowerCase().includes(term) ||
-        String(row.id || '').includes(term)
-      );
+      return true;
     });
-  }, [rows, canManageDirectory, searchTerm, batchFilter, courseFilter, statusFilter]);
+  }, [rows, canManageDirectory, batchFilter, courseFilter, statusFilter]);
+
+  // Final rows displayed in the table (either ALL matching rows or the selected student)
+  const displayedRows = useMemo(() => {
+    if (!canManageDirectory) {
+      return filteredByFacetRows;
+    }
+
+    if (!selectedStudentId || String(selectedStudentId).toUpperCase() === 'ALL') {
+      return filteredByFacetRows;
+    }
+
+    return filteredByFacetRows.filter(
+      (row) => String(row.id) === String(selectedStudentId)
+    );
+  }, [canManageDirectory, filteredByFacetRows, selectedStudentId]);
 
   return (
     <div className="sfs-directory-card">
@@ -126,13 +129,18 @@ export default function StudentDirectoryTable({
 
         {canManageDirectory ? (
           <div className="sfs-filter-group">
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search name, phone, district, state, country..."
-              className="sfs-input sfs-filter-search"
-            />
+            <div className="sfs-filter-search">
+              <StudentSearchSelect
+                inputId="directory-student-search"
+                label=""
+                placeholder="Type ID, name, phone, district, state, or country..."
+                students={filteredByFacetRows}
+                selectedStudentId={selectedStudentId}
+                allowAllOption={true}
+                allOptionLabel={`ALL STUDENTS (${filteredByFacetRows.length})`}
+                onSelectStudent={(id) => setSelectedStudentId(id || 'ALL')}
+              />
+            </div>
 
             <select
               value={batchFilter}
@@ -188,7 +196,13 @@ export default function StudentDirectoryTable({
               onClick={() =>
                 downloadStudentDirectoryPdf({
                   rows: displayedRows,
-                  filters: { searchTerm, batchFilter, courseFilter, statusFilter },
+                  filters: {
+                    searchTerm:
+                      selectedStudentId === 'ALL' ? '' : String(selectedStudentId),
+                    batchFilter,
+                    courseFilter,
+                    statusFilter,
+                  },
                   isAdmin,
                 })
               }

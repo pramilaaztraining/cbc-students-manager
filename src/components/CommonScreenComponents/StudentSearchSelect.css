@@ -1,0 +1,165 @@
+.sss-wrapper {
+  position: relative;
+}
+
+.sss-label {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.sss-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sss-trigger:focus,
+.sss-trigger.is-open {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.sss-display-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.sss-display-text.has-value {
+  color: #0f172a;
+}
+
+.sss-display-text.is-placeholder {
+  color: #64748b;
+}
+
+.sss-trigger-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sss-clear-btn {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.sss-clear-btn:hover {
+  color: #0f172a;
+}
+
+.sss-arrow {
+  color: #475569;
+  font-size: 12px;
+}
+
+.sss-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 4px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+  z-index: 30;
+  overflow: hidden;
+}
+
+.sss-search-wrap {
+  padding: 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.sss-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.sss-search-input:focus {
+  outline: none;
+  border-color: #2563eb;
+}
+
+.sss-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.sss-option {
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.sss-option--all {
+  font-weight: 600;
+}
+
+.sss-option:hover {
+  background: #f8fafc;
+}
+
+.sss-option.is-selected {
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-weight: 600;
+}
+
+.sss-empty {
+  padding: 10px 12px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.student-select-group {
+  position: relative;
+  margin-bottom: 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.student-select-label {
+  font-weight: 600;
+  color: #334155;
+  font-size: 0.95rem;
+}
+
+.student-select-group .telugu-label {
+  color: #64748b;
+  font-weight: 500;
+  font-size: 0.85rem;
+}
+
+.student-select-group .sss-trigger {
+  padding: 10px 12px;
+  border-radius: 6px;
+  border-color: #cbd5e1;
+  font-size: 1rem;
+}

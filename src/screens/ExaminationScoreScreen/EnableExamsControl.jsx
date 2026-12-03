@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   STUDENT_COURSES,
   DTH_BTH_CURRICULUM,
@@ -8,18 +8,46 @@ import {
   resolveSubjectCategory,
   resolveSubjectSemester,
 } from '../AcademicEvaluations/SubjectCategories';
+import {
+  getExamWindowStatus,
+  getTodayDateString,
+  validateCanEnableExam,
+} from './ExaminationHelpers';
 import './EnableExamsControl.css';
 
+const isRedundantSemesterLabel = (semesterLabel, sectionLabel) => {
+  if (!semesterLabel || !sectionLabel) return false;
+  const normSem = semesterLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
+  const normSec = sectionLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
+  return normSem === normSec || normSec.includes(normSem);
+};
+
 export default function EnableExamsControl({
-  examsList = [], // Array of exam/subject items from backend
+  examsList = [],
   batches = ['ALL BATCHES', 'Batch 1', 'Batch 2', 'Batch 3', 'Batch 4', 'Batch 5', 'Batch 6'],
   targetBatch = 'ALL',
   onBatchChange,
   onToggleExam,
-  todayDate = '2026-12-03',
+  todayDate = getTodayDateString(),
 }) {
   const [selectedCourse, setSelectedCourse] = useState('ALL');
   const [selectedSemester, setSelectedSemester] = useState('ALL');
+  const [scheduleAlert, setScheduleAlert] = useState('');
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    setScheduleAlert('');
+  }, [todayDate, targetBatch]);
+
+  const enableValidation = useMemo(
+    () => validateCanEnableExam(todayDate, now),
+    [todayDate, now]
+  );
 
   // Map incoming exams by normalized subject_key / title for fast lookup
   const examLookup = useMemo(() => {
@@ -38,7 +66,6 @@ export default function EnableExamsControl({
     const coursesToRender =
       selectedCourse === 'ALL' ? STUDENT_COURSES : [selectedCourse];
 
-    // Deduplicate D.Th/B.Th and M.Div/M.Th display when viewing ALL, or show per-course
     return coursesToRender.map((courseName) => {
       const track = resolveCourseTrack(courseName);
       const sections = getSectionsForCourse(courseName);
@@ -72,7 +99,6 @@ export default function EnableExamsControl({
           };
         });
       } else {
-        // BTC & General Quiz items
         courseSubjects = examsList
           .filter((item) => {
             const k = String(item.subject_key || '').toLowerCase();
@@ -114,7 +140,6 @@ export default function EnableExamsControl({
     });
   }, [selectedCourse, selectedSemester, examsList, examLookup]);
 
-  // Available semesters for the active Course dropdown
   const availableSemesters = useMemo(() => {
     if (selectedCourse === 'ALL') {
       return [
@@ -137,13 +162,33 @@ export default function EnableExamsControl({
       ];
   }, [selectedCourse]);
 
+  const handleToggleClick = (exam, courseName) => {
+    const nextEnabled = !exam.isEnabled;
+    if (nextEnabled) {
+      const check = validateCanEnableExam(todayDate, new Date());
+      if (!check.allowed) {
+        const alertMsg = `${String(exam.title || '').toUpperCase()}: ${check.message}`;
+        setScheduleAlert(alertMsg);
+        window.alert(alertMsg);
+        return;
+      }
+    }
+    setScheduleAlert('');
+    onToggleExam?.(exam.rawExam || exam, courseName);
+  };
+
   return (
     <div className="examiner-schedule-card">
       {/* Top Header & Course / Year-Sem / Batch Filters */}
       <div className="examiner-header-row">
         <div>
           <span className="examiner-kicker">EXAMINER BATCH SCHEDULE CONTROL</span>
-          <h2>Enable / Disable Exams for Today ({todayDate})</h2>
+          <h2>
+            Enable / Disable Exams for Today ({todayDate}) • {targetBatch}
+          </h2>
+          <p className="exam-window-subnote">
+            Active Student Exam Hours: <strong>7:00 AM – 10:00 PM</strong> (Enabling is locked before 7:00 AM and after 10:00 PM)
+          </p>
         </div>
 
         <div className="examiner-filters-cluster">
@@ -196,6 +241,16 @@ export default function EnableExamsControl({
         </div>
       </div>
 
+      {(scheduleAlert || !enableValidation.allowed) && (
+        <div className="exam-alert-banner" role="alert">
+          <span className="exam-alert-banner-icon">⚠️</span>
+          <div>
+            <strong>Schedule Window Closed:</strong>{' '}
+            {scheduleAlert || enableValidation.message}
+          </div>
+        </div>
+      )}
+
       {/* Grouped Course -> Year & Semester Exam Lists */}
       <div className="course-groups-stack">
         {groupedCourses.map((courseGroup) => (
@@ -215,45 +270,62 @@ export default function EnableExamsControl({
                   <span className="year-sem-badge">{sec.badgeCode}</span>
                   <h4>{sec.label}</h4>
                   <span className="year-sem-count">
-                    {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'}
+                    {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'} •{' '}
+                    {targetBatch} • {todayDate}
                   </span>
                 </div>
 
                 <div className="exam-rows-list">
-                  {sec.items.map((exam) => (
-                    <div key={exam.id} className="exam-schedule-row">
-                      <div className="exam-row-info">
-                        <div className="exam-row-title">
-                          {String(exam.title || '').toUpperCase()}
+                  {sec.items.map((exam) => {
+                    const windowStatus = getExamWindowStatus(
+                      todayDate,
+                      exam.isEnabled,
+                      now
+                    );
+                    const isEnableBlocked =
+                      !exam.isEnabled && !enableValidation.allowed;
+                    const showSemesterPill =
+                      exam.semester &&
+                      !isRedundantSemesterLabel(exam.semester, sec.label);
+
+                    return (
+                      <div key={exam.id} className="exam-schedule-row">
+                        <div className="exam-row-info">
+                          <div className="exam-row-title">
+                            <strong>{String(exam.title || '').toUpperCase()}</strong>
+                            {showSemesterPill && (
+                              <span className="exam-inline-tag">{exam.semester}</span>
+                            )}
+                          </div>
                         </div>
-                        <div className="exam-row-meta">
-                          Course: <strong>{courseGroup.courseName}</strong> •{' '}
-                          <strong>{exam.semester}</strong> • Batch:{' '}
-                          <strong>{targetBatch}</strong> • Date: {todayDate}
+
+                        <div className="exam-row-actions">
+                          <span
+                            className={`exam-status-chip ${windowStatus.isOpen ? 'enabled' : 'disabled'
+                              }`}
+                          >
+                            {windowStatus.badgeText}
+                          </span>
+
+                          <button
+                            type="button"
+                            aria-disabled={isEnableBlocked}
+                            className={`exam-toggle-btn ${exam.isEnabled ? 'disable' : 'enable'
+                              }`}
+                            onClick={() =>
+                              handleToggleClick(exam, courseGroup.courseName)
+                            }
+                          >
+                            {exam.isEnabled
+                              ? 'Disable'
+                              : isEnableBlocked
+                                ? 'Schedule Over'
+                                : 'Enable for Today'}
+                          </button>
                         </div>
                       </div>
-
-                      <div className="exam-row-actions">
-                        <span
-                          className={`exam-status-chip ${exam.isEnabled ? 'enabled' : 'disabled'
-                            }`}
-                        >
-                          {exam.isEnabled ? '✓ Enabled Today' : '🔒 Not Enabled Today'}
-                        </span>
-
-                        <button
-                          type="button"
-                          className={`exam-toggle-btn ${exam.isEnabled ? 'disable' : 'enable'
-                            }`}
-                          onClick={() =>
-                            onToggleExam?.(exam.rawExam || exam, courseGroup.courseName)
-                          }
-                        >
-                          {exam.isEnabled ? 'Disable' : 'Enable for Today'}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ))}

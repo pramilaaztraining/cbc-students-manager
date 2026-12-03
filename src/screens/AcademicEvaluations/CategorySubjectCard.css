@@ -419,3 +419,14 @@
   color: #0f766e;
   font-weight: 600;
 }
+
+.csc-upload-error {
+  width: 100%;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 5px 8px;
+}

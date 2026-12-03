@@ -2,7 +2,7 @@
  * @file MasterScoreSheet.jsx
  * @description Dynamic Master Score Sheet (Staff) & Personal Score Report (Student)
  * organized into clearly separated sections:
- *   1. Filter & Export Toolbar Box
+ *   1. Filter & Export Toolbar Box (with reusable searchable StudentSearchSelect)
  *   2. 4-Column Year & Semester Category Cards
  *   3. Clean Subject Marks Table (zero horizontal scrollbar, zero inline CSS)
  */
@@ -16,6 +16,7 @@ import {
   groupSubjectsByYearSemester,
   resolveCourseTrackKey,
 } from './ExaminationHelpers';
+import StudentSearchSelect from '../../components/CommonScreenComponents/StudentSearchSelect';
 import './MasterScoreSheet.css';
 
 const MasterScoreSheet = ({
@@ -31,7 +32,7 @@ const MasterScoreSheet = ({
   onRefresh,
 }) => {
   const [batchFilter, setBatchFilter] = useState('ALL');
-  const [searchText, setSearchText] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState('ALL');
   const [activeSemHeading, setActiveSemHeading] = useState('');
 
   // Group subjects by Year & Semester
@@ -50,6 +51,11 @@ const MasterScoreSheet = ({
     }
   }, [semesterColumnGroups, activeSemHeading]);
 
+  // Reset selected student to ALL when course or batch changes
+  useEffect(() => {
+    setSelectedStudentId('ALL');
+  }, [activeCourse?.track_key, batchFilter]);
+
   const activeSemIndex = useMemo(() => {
     const idx = semesterColumnGroups.findIndex(
       (g) => g.title === activeSemHeading
@@ -62,13 +68,12 @@ const MasterScoreSheet = ({
     subjects: [],
   };
 
-  // Filter students by selected Course Track + Batch + Search
-  const targetStudents = useMemo(() => {
+  // Students eligible for the selected Course Track & Batch (feeds StudentSearchSelect)
+  const courseBatchStudents = useMemo(() => {
     if (!isStaff) {
       return studentProfile ? [studentProfile] : [];
     }
 
-    const q = searchText.trim().toLowerCase();
     const targetTrack = activeCourse?.track_key;
 
     return students.filter((stu) => {
@@ -79,15 +84,20 @@ const MasterScoreSheet = ({
       if (batchFilter !== 'ALL' && String(stu.batch || '').trim() !== batchFilter) {
         return false;
       }
-      if (q) {
-        const name = formatStudentFullName(stu).toLowerCase();
-        const email = String(stu.email || '').toLowerCase();
-        const idStr = String(stu.id || '');
-        return name.includes(q) || email.includes(q) || idStr.includes(q);
-      }
       return true;
     });
-  }, [isStaff, studentProfile, students, activeCourse, courses, batchFilter, searchText]);
+  }, [isStaff, studentProfile, students, activeCourse, courses, batchFilter]);
+
+  // Final filtered rows for the score table
+  const targetStudents = useMemo(() => {
+    if (!isStaff) return courseBatchStudents;
+    if (!selectedStudentId || String(selectedStudentId).toUpperCase() === 'ALL') {
+      return courseBatchStudents;
+    }
+    return courseBatchStudents.filter(
+      (stu) => String(stu.id) === String(selectedStudentId)
+    );
+  }, [isStaff, courseBatchStudents, selectedStudentId]);
 
   const submissionsByStudentId = useMemo(() => {
     const map = {};
@@ -165,28 +175,18 @@ const MasterScoreSheet = ({
 
           <div className="mss-controls">
             {isStaff && (
-              <>
-                <select
-                  className="mss-select"
-                  value={batchFilter}
-                  onChange={(e) => setBatchFilter(e.target.value)}
-                  aria-label="Filter by Batch"
-                >
-                  {availableBatches.map((b) => (
-                    <option key={b} value={b}>
-                      {b === 'ALL' ? 'All Batches' : b}
-                    </option>
-                  ))}
-                </select>
-
-                <input
-                  type="text"
-                  className="mss-search"
-                  value={searchText}
-                  onChange={(e) => setSearchText(e.target.value)}
-                  placeholder="Search name, email, or ID..."
-                />
-              </>
+              <select
+                className="mss-select"
+                value={batchFilter}
+                onChange={(e) => setBatchFilter(e.target.value)}
+                aria-label="Filter by Batch"
+              >
+                {availableBatches.map((b) => (
+                  <option key={b} value={b}>
+                    {b === 'ALL' ? 'All Batches' : b}
+                  </option>
+                ))}
+              </select>
             )}
 
             <span className="mss-students-badge">
@@ -212,6 +212,19 @@ const MasterScoreSheet = ({
             </button>
           </div>
         </div>
+
+        {isStaff && (
+          <StudentSearchSelect
+            inputId="mss-student-directory-search"
+            label=""
+            placeholder="Type Student ID, Name, District, or Batch to filter score sheet..."
+            students={courseBatchStudents}
+            selectedStudentId={selectedStudentId}
+            allowAllOption={true}
+            allOptionLabel={`ALL STUDENTS (${courseBatchStudents.length})`}
+            onSelectStudent={(id) => setSelectedStudentId(id || 'ALL')}
+          />
+        )}
       </div>
 
       {/* Section B: Separated Year & Semester Category Cards */}
@@ -233,9 +246,8 @@ const MasterScoreSheet = ({
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
-                  className={`mss-sem-category-card mss-sem-tab-theme-${idx % 4} ${
-                    isSelected ? 'is-active' : ''
-                  }`}
+                  className={`mss-sem-category-card mss-sem-tab-theme-${idx % 4} ${isSelected ? 'is-active' : ''
+                    }`}
                   onClick={() => setActiveSemHeading(group.title)}
                 >
                   <div className="mss-sem-card-top">
@@ -289,9 +301,8 @@ const MasterScoreSheet = ({
                 {activeGroup.subjects.map((sub) => (
                   <th
                     key={sub.subject_key}
-                    className={`mss-th-subject mss-sem-subtheme-${
-                      activeSemIndex % 4
-                    }`}
+                    className={`mss-th-subject mss-sem-subtheme-${activeSemIndex % 4
+                      }`}
                   >
                     {sub.subject_name}
                   </th>
@@ -356,9 +367,8 @@ const MasterScoreSheet = ({
                         return (
                           <td key={sub.subject_key} className="mss-td-score">
                             <span
-                              className={`mss-score-pill ${
-                                match ? 'is-scored' : 'is-pending'
-                              }`}
+                              className={`mss-score-pill ${match ? 'is-scored' : 'is-pending'
+                                }`}
                             >
                               {match
                                 ? `${match.score}/${match.total_marks}`
@@ -370,9 +380,8 @@ const MasterScoreSheet = ({
 
                       <td className="mss-td-total">
                         <span
-                          className={`mss-total-pill ${
-                            semMax > 0 ? 'has-total' : ''
-                          }`}
+                          className={`mss-total-pill ${semMax > 0 ? 'has-total' : ''
+                            }`}
                         >
                           {semMax > 0 ? `${semScored}/${semMax}` : '0 / 0'}
                         </span>
@@ -380,15 +389,14 @@ const MasterScoreSheet = ({
 
                       <td className="mss-td-total">
                         <span
-                          className={`mss-total-pill ${
-                            overallMax > 0 ? 'has-total' : ''
-                          }`}
+                          className={`mss-total-pill ${overallMax > 0 ? 'has-total' : ''
+                            }`}
                         >
                           {overallMax > 0
                             ? `${overallScored}/${overallMax} (${calculatePercentage(
-                                overallScored,
-                                overallMax
-                              )}%)`
+                              overallScored,
+                              overallMax
+                            )}%)`
                             : '0 / 0'}
                         </span>
                       </td>

@@ -2,20 +2,28 @@ import React, { useState, useEffect, useCallback } from 'react';
 import './LiveExamPortal.css';
 import { apiFetch } from '../utils/api';
 
-const EXAM_SUBJECTS = [  
+const EXAM_SUBJECTS = [
   'SYNOPTIC GOSPEL',
-    'Life of Christ from History',
-    'Acts & 13 letters of Paul',
-    '8 General Letters & Revelation',
-    'Apologetics',
-    'PENTATEUCH',
-    'HISTORICAL BOOKS',
-    'POETIC BOOKS',
-    'MAJOR PROPHETS',
-    'MINOR PROPHETS',
-    'Missions & Digital Evangelism',
-    'Homiletics'
+  'Life of Christ from History',
+  'Acts & 13 letters of Paul',
+  '8 General Letters & Revelation',
+  'Apologetics',
+  'PENTATEUCH',
+  'HISTORICAL BOOKS',
+  'POETIC BOOKS',
+  'MAJOR PROPHETS',
+  'MINOR PROPHETS',
+  'Missions & Digital Evangelism',
+  'Homiletics',
 ];
+
+function getLocalTodayISO() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
 
 // Client-side Fisher-Yates shuffle so questions randomize on every load/refresh
 function shuffleArray(list) {
@@ -27,13 +35,20 @@ function shuffleArray(list) {
   return arr;
 }
 
-export default function LiveExamPortal({ currentUser, onScoreSaved }) {
-  const todayISO = new Date().toISOString().split('T')[0];
+async function parseResponseSafely(res) {
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    return res.json();
+  }
+  const text = await res.text();
+  return { error: text || `Request failed with status ${res.status}` };
+}
 
+export default function LiveExamPortal({ currentUser, onScoreSaved }) {
   const [studentName, setStudentName] = useState(currentUser?.name || '');
   const [studentId, setStudentId] = useState(currentUser?.studentId || '');
   const [subject, setSubject] = useState(EXAM_SUBJECTS[0]);
-  const [examDate, setExamDate] = useState(todayISO);
+  const [examDate, setExamDate] = useState(getLocalTodayISO);
 
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
@@ -41,6 +56,15 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [resultSummary, setResultSummary] = useState(null);
+
+  useEffect(() => {
+    if (currentUser?.name) {
+      setStudentName((prev) => prev || currentUser.name);
+    }
+    if (currentUser?.studentId) {
+      setStudentId((prev) => prev || String(currentUser.studentId));
+    }
+  }, [currentUser?.name, currentUser?.studentId]);
 
   const loadQuestionsForSubject = useCallback(async (selectedSubject) => {
     setLoadingQuestions(true);
@@ -52,7 +76,7 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
       const res = await apiFetch(
         `/api/exams/questions?subject=${encodeURIComponent(selectedSubject)}`
       );
-      const data = await res.json();
+      const data = await parseResponseSafely(res);
 
       if (!res.ok) {
         throw new Error(data.error || 'Failed to load questions from database.');
@@ -84,7 +108,10 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
     e.preventDefault();
     setErrorMsg('');
 
-    if (!studentName.trim() || !studentId.trim() || !subject || !examDate) {
+    const trimmedName = String(studentName || '').trim();
+    const trimmedId = String(studentId || '').trim();
+
+    if (!trimmedName || !trimmedId || !subject || !examDate) {
       setErrorMsg('Please fill in Student Name, Student ID, Subject, and Exam Date.');
       return;
     }
@@ -95,7 +122,7 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
     }
 
     const unansweredCount = questions.filter((q) => !answers[q.id]).length;
-    if (unansweredCount > 0) {
+    if (unansweredCount > 0 && typeof window !== 'undefined') {
       const confirmSubmit = window.confirm(
         `You still have ${unansweredCount} unanswered question(s). Do you want to submit anyway?`
       );
@@ -108,22 +135,22 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          studentName: studentName.trim(),
-          studentId: studentId.trim(),
+          studentName: trimmedName,
+          studentId: trimmedId,
           subject,
           examDate,
           answers,
         }),
       });
 
-      const response = await res.json();
+      const response = await parseResponseSafely(res);
       if (!res.ok) {
         throw new Error(response.error || 'Failed to submit exam.');
       }
 
       setResultSummary({
-        studentName: studentName.trim(),
-        studentId: studentId.trim(),
+        studentName: trimmedName,
+        studentId: trimmedId,
         subject,
         examDate,
         score: response.score,
@@ -272,9 +299,8 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
                         return (
                           <label
                             key={opt.key}
-                            className={`exam-option-item ${
-                              isSelected ? 'exam-option-item--selected' : ''
-                            }`}
+                            className={`exam-option-item ${isSelected ? 'exam-option-item--selected' : ''
+                              }`}
                           >
                             <input
                               type="radio"

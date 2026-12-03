@@ -6,6 +6,8 @@ export default function MorningDevotionSection({
   onChange,
   readOnly = false,
 }) {
+  const scoreId = 'morning-devotion-attendance-score';
+
   return (
     <div className="devotion-card">
       <h3 className="devotion-title">
@@ -26,46 +28,55 @@ export default function MorningDevotionSection({
           <label className="devotion-checkbox-label">
             <input
               type="checkbox"
-              checked={!!devotion.preaching}
+              checked={!!devotion?.preaching}
               disabled={readOnly}
               onChange={(e) => onChange('preaching', e.target.checked)}
-            />{' '}
-            Preaching / ప్రసంగం
+            />
+            <span>Preaching / ప్రసంగం</span>
           </label>
 
           <label className="devotion-checkbox-label">
             <input
               type="checkbox"
-              checked={!!devotion.hosting}
+              checked={!!devotion?.hosting}
               disabled={readOnly}
               onChange={(e) => onChange('hosting', e.target.checked)}
-            />{' '}
-            Hosting / నిర్వహణ
+            />
+            <span>Hosting / నిర్వహణ</span>
           </label>
 
           <label className="devotion-checkbox-label">
             <input
               type="checkbox"
-              checked={!!devotion.singing}
+              checked={!!devotion?.singing}
               disabled={readOnly}
               onChange={(e) => onChange('singing', e.target.checked)}
-            />{' '}
-            Singing / పాటలు
+            />
+            <span>Singing / పాటలు</span>
           </label>
         </div>
 
         {/* Attendance Score Input (0–20) */}
         <div className="devotion-score-group">
-          <label className="devotion-score-label">
+          <label htmlFor={scoreId} className="devotion-score-label">
             Attendance Score / Marks (0-20):
           </label>
           <input
+            id={scoreId}
             type="number"
             min="0"
             max="20"
-            value={devotion.attendance_score}
+            value={devotion?.attendance_score ?? 0}
             disabled={readOnly}
-            onChange={(e) => onChange('attendance_score', e.target.value)}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === '') {
+                onChange('attendance_score', 0);
+                return;
+              }
+              const clamped = Math.min(20, Math.max(0, Number(raw)));
+              onChange('attendance_score', Number.isNaN(clamped) ? 0 : clamped);
+            }}
             className="devotion-score-input"
           />
         </div>

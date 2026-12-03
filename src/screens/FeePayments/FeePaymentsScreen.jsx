@@ -4,6 +4,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import StudentSearchSelect from '../../components/CommonScreenComponents/StudentSearchSelect';
 import './FeePaymentsScreen.css';
 import { ProfStefenSureshPhonepeQr } from '../../assets/images';
 
@@ -66,16 +67,24 @@ export default function FeePaymentsScreen({
       return;
     }
 
+    let isMounted = true;
     (async () => {
       try {
         const res = await authorizedApiFetch('/api/students');
+        if (!res.ok) return;
         const data = await res.json();
         const list = Array.isArray(data) ? data : data.students || [];
-        setStudents(list);
+        if (isMounted) {
+          setStudents(list);
+        }
       } catch (err) {
         console.error('Failed to load students:', err);
       }
     })();
+
+    return () => {
+      isMounted = false;
+    };
   }, [isStaff, ownStudentRecord, authorizedApiFetch]);
 
   // Filter students by selected course & auto-select first student
@@ -100,19 +109,25 @@ export default function FeePaymentsScreen({
     setLoading(true);
     try {
       const feeUrl = selectedStudentId
-        ? `/api/fees?studentId=${selectedStudentId}`
+        ? `/api/fees?studentId=${encodeURIComponent(selectedStudentId)}`
         : `/api/fees?course=${encodeURIComponent(selectedCourse)}`;
 
       const [feesRes, currRes] = await Promise.all([
         authorizedApiFetch(feeUrl),
         authorizedApiFetch(`/api/course-curriculum?course=${encodeURIComponent(selectedCourse)}`),
       ]);
+
+      if (!feesRes.ok || !currRes.ok) {
+        throw new Error('Failed to load fee or curriculum records');
+      }
+
       const feesData = await feesRes.json();
       const currData = await currRes.json();
 
-      setFeeRecords(feesData.records || []);
-      setSubjects(currData.subjects || []);
+      setFeeRecords(Array.isArray(feesData.records) ? feesData.records : []);
+      setSubjects(Array.isArray(currData.subjects) ? currData.subjects : []);
     } catch (err) {
+      console.error('Error loading 4-semester course records:', err);
       setStatusMsg({ type: 'error', text: 'Unable to load 4-semester course records.' });
     } finally {
       setLoading(false);
@@ -178,7 +193,7 @@ export default function FeePaymentsScreen({
       });
       const data = await res.json();
       if (!data.success) {
-        setStatusMsg({ type: 'error', text: data.message });
+        setStatusMsg({ type: 'error', text: data.message || 'Could not generate fee plan.' });
         return;
       }
       setStatusMsg({
@@ -215,7 +230,7 @@ export default function FeePaymentsScreen({
       });
       const data = await res.json();
       if (!data.success) {
-        setStatusMsg({ type: 'error', text: data.message });
+        setStatusMsg({ type: 'error', text: data.message || 'Could not save installment.' });
         return;
       }
       setStatusMsg({
@@ -275,7 +290,10 @@ export default function FeePaymentsScreen({
               type="button"
               disabled={!isStaff && ownStudentRecord?.course && ownStudentRecord.course !== course}
               className={`lms-course-pill ${selectedCourse === course ? 'active' : ''}`}
-              onClick={() => setSelectedCourse(course)}
+              onClick={() => {
+                setStatusMsg({ type: '', text: '' });
+                setSelectedCourse(course);
+              }}
             >
               {course}
             </button>
@@ -284,22 +302,21 @@ export default function FeePaymentsScreen({
 
         {isStaff && (
           <div className="lms-student-picker">
-            <label htmlFor="lms-student-select">Student:</label>
-            <select
-              id="lms-student-select"
-              value={selectedStudentId}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
-            >
-              {courseStudents.length === 0 ? (
-                <option value="">No students in {selectedCourse}</option>
-              ) : (
-                courseStudents.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.title_prefix} {st.first_name} {st.last_name} (Batch {st.batch || 'N/A'})
-                  </option>
-                ))
-              )}
-            </select>
+            <StudentSearchSelect
+              inputId="lms-student-select"
+              label="Student:"
+              placeholder={
+                courseStudents.length === 0
+                  ? `No students in ${selectedCourse}`
+                  : `Search student in ${selectedCourse}...`
+              }
+              students={courseStudents}
+              selectedStudentId={selectedStudentId}
+              onSelectStudent={(id) => {
+                setStatusMsg({ type: '', text: '' });
+                setSelectedStudentId(id ? String(id) : '');
+              }}
+            />
           </div>
         )}
       </div>
@@ -309,7 +326,10 @@ export default function FeePaymentsScreen({
         <button
           type="button"
           className={`lms-section-btn ${activeView === 'payment' ? 'active' : ''}`}
-          onClick={() => setActiveView('payment')}
+          onClick={() => {
+            setStatusMsg({ type: '', text: '' });
+            setActiveView('payment');
+          }}
         >
           Payment
         </button>
@@ -317,6 +337,7 @@ export default function FeePaymentsScreen({
           type="button"
           className={`lms-section-btn ${activeView === 'courseware' ? 'active' : ''}`}
           onClick={() => {
+            setStatusMsg({ type: '', text: '' });
             if (activeSemester === 0) setActiveSemester(1);
             setActiveView('courseware');
           }}
@@ -327,6 +348,7 @@ export default function FeePaymentsScreen({
           type="button"
           className={`lms-section-btn ${activeView === 'assignments' ? 'active' : ''}`}
           onClick={() => {
+            setStatusMsg({ type: '', text: '' });
             if (activeSemester === 0) setActiveSemester(1);
             setActiveView('assignments');
           }}

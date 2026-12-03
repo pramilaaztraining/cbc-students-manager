@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import StudentSelectDropdown from '../CommonScreenComponents/StudentSelectDropdown';
+import StudentSearchSelect from '../../components/CommonScreenComponents/StudentSearchSelect';
 import { apiFetch } from '../../utils/api';
 import './StayCalendarScreen.css';
 
@@ -615,10 +615,12 @@ export default function StayCalendarScreen({ rows = [] }) {
       <form onSubmit={handleSubmit} className="stay-card">
         <div className="stay-selector-header">
           <div className="stay-selector-box">
-            <StudentSelectDropdown
-              rows={rows}
-              selectedStudentId={selectedStudentId || ''}
-              onStudentChange={handleStudentSelect}
+            <StudentSearchSelect
+              inputId="stay-calendar-student-select"
+              label="Select Student"
+              students={rows}
+              selectedStudentId={selectedStudentId}
+              onSelectStudent={(id) => handleStudentSelect(id)}
             />
           </div>
 
@@ -830,7 +832,7 @@ export default function StayCalendarScreen({ rows = [] }) {
       <div className="stay-card">
         <div className="stay-table-toolbar">
           <div className="stay-table-title-group">
-            <h3 className="stay-table-heading">Campus Accommodation & Guest Roster</h3>
+            <h3 className="stay-table-heading">Campus Accommodation &amp; Guest Roster</h3>
             <span className="stay-count-pill">
               {isLoadingStays ? 'Loading...' : `${searchedGridRows.length} Records`}
             </span>

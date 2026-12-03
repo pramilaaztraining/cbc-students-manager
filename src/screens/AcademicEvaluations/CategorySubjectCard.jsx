@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import './CategorySubjectCard.css';
 import {
   validateSelectedFile,
@@ -16,6 +16,8 @@ export default function CategorySubjectCard({
   onToggle,
   readOnly = false,
 }) {
+  const [uploadErrors, setUploadErrors] = useState({});
+
   const catKey = String(category?.key || category?.section_key || 'section');
   const catBadge = String(
     category?.badge || category?.badge_code || catKey.slice(0, 3) || ''
@@ -94,20 +96,21 @@ export default function CategorySubjectCard({
                 checkedCount === 3
                   ? 'complete'
                   : checkedCount > 0
-                  ? 'progress'
-                  : 'pending';
+                    ? 'progress'
+                    : 'pending';
               const statusText =
                 checkedCount === 3
                   ? 'Completed'
                   : checkedCount > 0
-                  ? `${checkedCount}/3 Done`
-                  : 'Pending';
+                    ? `${checkedCount}/3 Done`
+                    : 'Pending';
 
               const permValue =
                 ev.permissions !== undefined && ev.permissions !== null
                   ? String(ev.permissions)
                   : '0';
               const fileName = String(ev.video_file_name || '');
+              const fileError = uploadErrors[subjectId] || '';
               const inputId = `upload-${safeLower(subjectKey)}-${subjectId}`;
 
               return (
@@ -231,10 +234,18 @@ export default function CategorySubjectCard({
                             MAX_EVAL_MEDIA_SIZE_MB
                           );
                           if (!valid) {
-                            alert(error);
+                            setUploadErrors((prev) => ({
+                              ...prev,
+                              [subjectId]: error || 'Invalid file.',
+                            }));
                             e.target.value = '';
                             return;
                           }
+
+                          setUploadErrors((prev) => ({
+                            ...prev,
+                            [subjectId]: '',
+                          }));
 
                           if (typeof onChange === 'function') {
                             onChange(subjectId, 'video_file_name', file.name);
@@ -248,6 +259,12 @@ export default function CategorySubjectCard({
                         {fileName || 'No file'}
                       </span>
                     </div>
+
+                    {fileError && (
+                      <div className="csc-upload-error" role="alert">
+                        {fileError}
+                      </div>
+                    )}
                   </div>
                 </div>
               );

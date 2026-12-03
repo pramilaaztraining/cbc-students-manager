@@ -2,8 +2,8 @@
  * ============================================================================
  * @file FilterableSelect.jsx
  * @description Filterable select dropdown used in the student registration form
- *              (such as Country and State selection) without allowing free text
- *              entry inside the main trigger button.
+ *              (such as Country and State selection) with searchable filtering,
+ *              clear action, and keyboard support.
  * ============================================================================
  */
 
@@ -17,6 +17,7 @@ export default function FilterableSelect({
   searchPlaceholder = 'Filter options...',
   hasError = false,
   disabled = false,
+  allowClear = true,
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
@@ -64,6 +65,13 @@ export default function FilterableSelect({
     setFilterQuery('');
   };
 
+  const handleClearValue = (e) => {
+    e.stopPropagation();
+    if (disabled) return;
+    onChange('');
+    setFilterQuery('');
+  };
+
   return (
     <div className="sfs-filter-dropdown" ref={wrapperRef}>
       {/* Dropdown Trigger Button */}
@@ -79,6 +87,19 @@ export default function FilterableSelect({
         <span className={value ? 'sfs-filter-value' : 'sfs-filter-placeholder'}>
           {value || placeholder}
         </span>
+
+        {allowClear && value && !disabled && (
+          <span
+            role="button"
+            tabIndex={-1}
+            aria-label="Clear selection"
+            onClick={handleClearValue}
+            className="sfs-filter-clear"
+          >
+            ✕
+          </span>
+        )}
+
         <span className="sfs-filter-arrow" aria-hidden="true">
           ▾
         </span>
