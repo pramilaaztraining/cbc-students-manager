@@ -11,7 +11,7 @@ import { Country } from 'country-state-city';
 import { API_BASE_URL } from '../../utils/api';
 
 // Student honorific prefixes, courses, demographics, and ministry interest options
-export const TITLE_OPTIONS = ['Bro.', 'Sis.', 'Pr.', 'Rev.', 'Mr.', 'Mrs.', 'Ms.'];
+export const TITLE_OPTIONS = ['Bro.', 'Sis.'];
 export const COURSE_OPTIONS = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
 export const GENDER_OPTIONS = ['Male', 'Female'];
 export const MARITAL_STATUS_OPTIONS = ['Single', 'Engaged', 'Married', 'Widowed'];

@@ -73,7 +73,7 @@
   box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
 }
 
-/* Shared Portal Card & Header Shell (used by LiveExamPortal & ExaminerBatchSchedule) */
+/* Shared Card Shell for Sub-Views */
 .live-exam-portal-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;

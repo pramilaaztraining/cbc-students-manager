@@ -130,11 +130,11 @@ export default function EnableExamsControl({
     return track === 'BTC'
       ? ['Semester 1', 'Semester 2']
       : [
-          'First Year - Sem 1',
-          'First Year - Sem 2',
-          'Second Year - Sem 1',
-          'Second Year - Sem 2',
-        ];
+        'First Year - Sem 1',
+        'First Year - Sem 2',
+        'Second Year - Sem 1',
+        'Second Year - Sem 2',
+      ];
   }, [selectedCourse]);
 
   return (
@@ -235,18 +235,16 @@ export default function EnableExamsControl({
 
                       <div className="exam-row-actions">
                         <span
-                          className={`exam-status-chip ${
-                            exam.isEnabled ? 'enabled' : 'disabled'
-                          }`}
+                          className={`exam-status-chip ${exam.isEnabled ? 'enabled' : 'disabled'
+                            }`}
                         >
                           {exam.isEnabled ? '✓ Enabled Today' : '🔒 Not Enabled Today'}
                         </span>
 
                         <button
                           type="button"
-                          className={`exam-toggle-btn ${
-                            exam.isEnabled ? 'disable' : 'enable'
-                          }`}
+                          className={`exam-toggle-btn ${exam.isEnabled ? 'disable' : 'enable'
+                            }`}
                           onClick={() =>
                             onToggleExam?.(exam.rawExam || exam, courseGroup.courseName)
                           }

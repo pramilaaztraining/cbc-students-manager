@@ -1,525 +1,471 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import axios from 'axios';
-import { API_BASE_URL } from '../../utils/api';
-import { getAuthConfig, normalizeSubjectKey, shuffleArray } from './ExaminationHelpers';
+/**
+ * @file LiveExamPortal.jsx
+ * @description Student & Staff Live Exam Portal grouped by Course -> Category/Section -> Subject.
+ * Includes automatic fallback grouping so all active subjects render even if a section_key is unmapped.
+ * Uses `LiveExamPortal.css` and `ExaminerBatchSchedule.css` exclusively (zero inline CSS).
+ */
+
+import React, { useState, useMemo } from 'react';
+import {
+  findScheduleForSubject,
+  findSubmissionForSubject,
+  formatStudentFullName,
+  getTodayDateString,
+} from './ExaminationHelpers';
 import './LiveExamPortal.css';
 
 const LiveExamPortal = ({
-  studentName,
-  studentId,
-  studentBatch,
-  studentCourse,
-  loggedEmail,
-  userRole,
-  isExaminer,
-  todayLocalISO,
-  portalSubjectOptions,
-  examSubject,
-  onSubjectChange,
-  enabledTodayMap,
-  attemptedSubjectsMap,
-  loadingAttempts,
-  loadingSchedule,
-  studentProfileWarning,
+  currentUser,
+  studentProfile,
+  courses = [],
+  sectionsByTrack = {},
+  subjectsByTrack = {},
+  selectedCourseTrack = 'ALL',
+  onCourseTrackChange,
+  schedules = [],
+  submissions = [],
+  authorizedApiFetch,
   onExamSubmitted,
 }) => {
+  const [activeSubject, setActiveSubject] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
+  const [showMissingHighlight, setShowMissingHighlight] = useState(false);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
-  const [submittingExam, setSubmittingExam] = useState(false);
-  const [examError, setExamError] = useState('');
-  const [examResult, setExamResult] = useState(null);
-  const [showUnansweredHighlight, setShowUnansweredHighlight] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [portalMessage, setPortalMessage] = useState('');
+  const [lastResult, setLastResult] = useState(null);
 
-  const unattemptedSubjects = useMemo(() => {
-    return portalSubjectOptions.filter(
-      (subj) => !attemptedSubjectsMap[normalizeSubjectKey(subj)]
-    );
-  }, [portalSubjectOptions, attemptedSubjectsMap]);
+  const studentBatch = studentProfile?.batch || 'ALL';
+  const todayDate = getTodayDateString();
 
-  const enabledUnattemptedSubjects = useMemo(() => {
-    return unattemptedSubjects.filter(
-      (subj) => enabledTodayMap[normalizeSubjectKey(subj)] === true
-    );
-  }, [unattemptedSubjects, enabledTodayMap]);
+  // Group by Course -> Category/Section -> Subject (with fallback for unmapped section_keys)
+  const groupedCourses = useMemo(() => {
+    const coursesToRender =
+      selectedCourseTrack === 'ALL'
+        ? courses
+        : courses.filter((c) => c.track_key === selectedCourseTrack);
 
-  const normSelectedSubject = normalizeSubjectKey(examSubject);
-  const currentSubjectAttempt = attemptedSubjectsMap[normSelectedSubject] || null;
-  const isCurrentSubjectEnabledToday = enabledTodayMap[normSelectedSubject] === true;
+    return coursesToRender
+      .map((course) => {
+        const trackSections = sectionsByTrack[course.track_key] || [];
+        const trackSubjects = subjectsByTrack[course.track_key] || [];
+        const knownSectionKeys = new Set(trackSections.map((s) => s.section_key));
 
-  const fetchExamQuestions = useCallback(
-    async (selectedSubject) => {
-      setExamError('');
-      setAnswers({});
-      setExamResult(null);
-      setShowUnansweredHighlight(false);
+        const groupedSections = trackSections
+          .map((sec) => ({
+            ...sec,
+            items: trackSubjects.filter((sub) => sub.section_key === sec.section_key),
+          }))
+          .filter((sec) => sec.items.length > 0);
 
-      const norm = normalizeSubjectKey(selectedSubject);
-      if (attemptedSubjectsMap[norm] || enabledTodayMap[norm] !== true) {
-        setQuestions([]);
+        const unmappedSubjects = trackSubjects.filter(
+          (sub) => !knownSectionKeys.has(sub.section_key)
+        );
+
+        if (unmappedSubjects.length > 0) {
+          groupedSections.push({
+            section_key: 'general_other',
+            badge_code: 'GEN',
+            label: 'General / Additional Subjects',
+            telugu_label: '',
+            items: unmappedSubjects,
+          });
+        }
+
+        const totalCourseExams = groupedSections.reduce(
+          (sum, sec) => sum + sec.items.length,
+          0
+        );
+
+        return {
+          ...course,
+          sections: groupedSections,
+          totalCourseExams,
+        };
+      })
+      .filter((cg) => cg.sections.length > 0);
+  }, [courses, sectionsByTrack, subjectsByTrack, selectedCourseTrack]);
+
+  const handleStartExam = async (subjectRecord) => {
+    setPortalMessage('');
+    setLastResult(null);
+    setShowMissingHighlight(false);
+    setLoadingQuestions(true);
+
+    try {
+      const params = new URLSearchParams({
+        subject: subjectRecord.subject_name,
+        batch: studentBatch,
+      });
+      if (studentProfile?.id) params.set('studentId', String(studentProfile.id));
+      if (currentUser?.email) params.set('email', currentUser.email);
+
+      const res = await authorizedApiFetch(`/api/exams/questions?${params.toString()}`);
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        setPortalMessage(data.error || 'Unable to load exam questions.');
         return;
       }
 
-      setLoadingQuestions(true);
-      try {
-        const res = await axios.get(`${API_BASE_URL}/api/exams/questions`, {
-          params: {
-            subject: selectedSubject,
-            batch: studentBatch,
-            studentId,
-            email: loggedEmail,
-          },
-          ...getAuthConfig(),
-        });
-        const fetched = res.data?.questions || [];
-        setQuestions(shuffleArray(fetched));
-      } catch (err) {
-        console.error('Error loading exam questions:', err);
-        setExamError(
-          err.response?.data?.error || 'Failed to load questions from database.'
+      if (!Array.isArray(data.questions) || data.questions.length === 0) {
+        setPortalMessage(
+          `No active questions configured in PostgreSQL for "${subjectRecord.subject_name}" yet.`
         );
-        setQuestions([]);
-      } finally {
-        setLoadingQuestions(false);
+        return;
       }
-    },
-    [attemptedSubjectsMap, enabledTodayMap, studentBatch, studentId, loggedEmail]
-  );
 
-  useEffect(() => {
-    if (!loadingAttempts && !loadingSchedule) {
-      fetchExamQuestions(examSubject);
-    }
-  }, [examSubject, loadingAttempts, loadingSchedule, fetchExamQuestions]);
-
-  const handleSelectNextAvailableSubject = () => {
-    const candidateList =
-      enabledUnattemptedSubjects.length > 0 ? enabledUnattemptedSubjects : unattemptedSubjects;
-    const nextSubj =
-      candidateList.find((subj) => normalizeSubjectKey(subj) !== normSelectedSubject) ||
-      candidateList[0];
-
-    if (nextSubj) {
-      setExamResult(null);
-      setExamError('');
-      onSubjectChange(nextSubj);
+      setActiveSubject(subjectRecord);
+      setQuestions(data.questions);
+      setAnswers({});
+    } catch (err) {
+      console.error('Error loading exam questions:', err);
+      setPortalMessage(err.message || 'Error starting exam.');
+    } finally {
+      setLoadingQuestions(false);
     }
   };
 
-  const handleSelectOption = (questionId, optionKey) => {
-    setAnswers((prev) => {
-      const updated = { ...prev, [questionId]: optionKey };
-      if (questions.every((q) => updated[q.id])) {
-        setExamError('');
-        setShowUnansweredHighlight(false);
-      }
-      return updated;
-    });
+  const handleSelectOption = (questionId, optionLetter) => {
+    setAnswers((prev) => ({
+      ...prev,
+      [questionId]: optionLetter,
+    }));
   };
 
   const handleSubmitExam = async (e) => {
     e.preventDefault();
-    setExamError('');
+    if (!activeSubject) return;
 
-    if (!studentName.trim() || !studentId.trim()) {
-      setExamError(
-        'Logged-in student Name and ID could not be loaded from the database. Please check your student record in Section 1.'
+    const unansweredCount = questions.filter((q) => !answers[q.id]).length;
+    if (unansweredCount > 0) {
+      setShowMissingHighlight(true);
+      setPortalMessage(
+        `Please answer all ${questions.length} questions (${unansweredCount} remaining).`
       );
       return;
     }
 
-    if (currentSubjectAttempt) {
-      setExamError(
-        `You have already completed "${examSubject}". Please select an unattempted subject.`
-      );
-      return;
-    }
+    setSubmitting(true);
+    setPortalMessage('');
 
-    if (!isCurrentSubjectEnabledToday) {
-      setExamError(
-        `"${examSubject}" is not enabled for your batch (${studentBatch}) today (${todayLocalISO}).`
-      );
-      return;
-    }
-
-    if (questions.length === 0) {
-      setExamError('No questions available to submit for this subject.');
-      return;
-    }
-
-    const unansweredQuestions = questions
-      .map((q, idx) => ({ id: q.id, number: idx + 1 }))
-      .filter((item) => !answers[item.id]);
-
-    if (unansweredQuestions.length > 0) {
-      setShowUnansweredHighlight(true);
-      const missingNumbers = unansweredQuestions.map((item) => `Q${item.number}`).join(', ');
-      setExamError(
-        `Please answer all ${questions.length} questions before submitting. Unanswered: ${missingNumbers}`
-      );
-
-      const firstMissingEl = document.getElementById(`exam-q-card-${unansweredQuestions[0].id}`);
-      if (firstMissingEl) {
-        firstMissingEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-      return;
-    }
-
-    setSubmittingExam(true);
     try {
-      const res = await axios.post(
-        `${API_BASE_URL}/api/exams/submit`,
-        {
-          studentName: studentName.trim(),
-          studentId: studentId.trim(),
-          email: loggedEmail,
-          subject: examSubject,
-          examDate: todayLocalISO,
+      const res = await authorizedApiFetch('/api/exams/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentName: formatStudentFullName(studentProfile) || currentUser?.full_name || '',
+          studentId: studentProfile?.id || '',
+          email: currentUser?.email || studentProfile?.email || '',
+          subject: activeSubject.subject_name,
           answers,
-        },
-        getAuthConfig()
-      );
-
-      setShowUnansweredHighlight(false);
-
-      const submissionRecord = res.data.submission || {
-        subject: examSubject,
-        score: res.data.score,
-        total_marks: res.data.totalMarks,
-        exam_date: todayLocalISO,
-      };
-
-      setExamResult({
-        studentName: studentName.trim(),
-        studentId: studentId.trim(),
-        subject: examSubject,
-        examDate: todayLocalISO,
-        score: res.data.score,
-        totalMarks: res.data.totalMarks,
+        }),
       });
 
-      onExamSubmitted?.(normSelectedSubject, submissionRecord, false);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPortalMessage(data.error || 'Exam submission failed.');
+        return;
+      }
+
+      setLastResult({
+        subject: activeSubject.subject_name,
+        score: data.score,
+        totalMarks: data.totalMarks,
+      });
+      setActiveSubject(null);
+      setQuestions([]);
+      setAnswers({});
+      setShowMissingHighlight(false);
+      await onExamSubmitted();
     } catch (err) {
       console.error('Error submitting exam:', err);
-      if (err.response?.status === 409 && err.response?.data?.existingSubmission) {
-        onExamSubmitted?.(normSelectedSubject, err.response.data.existingSubmission, true);
-      }
-      setExamError(
-        err.response?.data?.error || 'Failed to submit exam. Please try again.'
-      );
+      setPortalMessage(err.message || 'Error submitting exam.');
     } finally {
-      setSubmittingExam(false);
+      setSubmitting(false);
     }
   };
 
-  const answeredCount = Object.keys(answers).length;
-  const allQuestionsAnswered = questions.length > 0 && answeredCount === questions.length;
-  const remainingEnabledUnattempted = enabledUnattemptedSubjects.filter(
-    (s) => normalizeSubjectKey(s) !== normSelectedSubject
-  );
+  // Active Exam Taking Screen
+  if (activeSubject) {
+    const answeredCount = questions.filter((q) => Boolean(answers[q.id])).length;
+    const remainingCount = questions.length - answeredCount;
 
+    return (
+      <div className="live-exam-portal-card">
+        <div className="live-exam-header">
+          <div>
+            <span className="live-exam-eyebrow">LIVE EXAMINATION IN PROGRESS</span>
+            <h3>{activeSubject.subject_name}</h3>
+          </div>
+
+          <div className="examiner-schedule-filters-row">
+            <span className="live-exam-progress-pill">
+              Answered: <strong>{answeredCount}</strong> / {questions.length}
+            </span>
+
+            <button
+              type="button"
+              className="exam-toggle-btn exam-toggle-btn--disable"
+              onClick={() => {
+                if (window.confirm('Exit this exam without submitting?')) {
+                  setActiveSubject(null);
+                  setQuestions([]);
+                  setAnswers({});
+                  setPortalMessage('');
+                }
+              }}
+            >
+              Cancel &amp; Exit
+            </button>
+          </div>
+        </div>
+
+        <div className="exam-student-meta-grid">
+          <div className="exam-field">
+            <label>Student Name</label>
+            <input
+              type="text"
+              readOnly
+              className="exam-input-locked"
+              value={formatStudentFullName(studentProfile) || currentUser?.full_name || 'Student'}
+            />
+          </div>
+          <div className="exam-field">
+            <label>Batch</label>
+            <input type="text" readOnly className="exam-input-locked" value={studentBatch} />
+          </div>
+          <div className="exam-field">
+            <label>Semester / Term</label>
+            <input
+              type="text"
+              readOnly
+              className="exam-input-locked"
+              value={activeSubject.semester}
+            />
+          </div>
+          <div className="exam-field">
+            <label>Exam Date</label>
+            <input type="text" readOnly className="exam-input-locked" value={todayDate} />
+          </div>
+        </div>
+
+        {portalMessage && <div className="exam-alert-error">{portalMessage}</div>}
+
+        <form onSubmit={handleSubmitExam}>
+          <div className="exam-questions-list">
+            {questions.map((q, index) => {
+              const isUnanswered = showMissingHighlight && !answers[q.id];
+              return (
+                <div
+                  key={q.id}
+                  className={`exam-question-card ${
+                    isUnanswered ? 'exam-question-card--unanswered' : ''
+                  }`}
+                >
+                  <div className="exam-question-top">
+                    <span className="exam-q-number">Q{index + 1}.</span>
+                    <p className="exam-q-text">{q.question_text}</p>
+                    <span className="exam-q-marks">
+                      {q.marks || 1} mark{Number(q.marks) === 1 ? '' : 's'}
+                    </span>
+                  </div>
+
+                  <div className="exam-options-grid">
+                    {['A', 'B', 'C', 'D'].map((optKey) => {
+                      const optionText = q[`option_${optKey.toLowerCase()}`];
+                      if (!optionText) return null;
+                      const isChecked = answers[q.id] === optKey;
+
+                      return (
+                        <label
+                          key={optKey}
+                          className={`exam-option-item ${
+                            isChecked ? 'exam-option-item--selected' : ''
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`question_${q.id}`}
+                            value={optKey}
+                            checked={isChecked}
+                            onChange={() => handleSelectOption(q.id, optKey)}
+                          />
+                          <span className="exam-option-key">{optKey}.</span>
+                          <span>{optionText}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="exam-submit-bar">
+            {remainingCount > 0 && (
+              <span className="exam-remaining-note">
+                {remainingCount} question{remainingCount === 1 ? '' : 's'} remaining
+              </span>
+            )}
+            <button type="submit" disabled={submitting} className="exam-submit-btn">
+              {submitting ? 'Submitting Answers...' : 'Submit Exam & Grade Now'}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  // Subject Selection View grouped by Course -> Category/Section
   return (
     <div className="live-exam-portal-card">
       <div className="live-exam-header">
         <div>
-          <span className="live-exam-eyebrow">ONLINE EXAMINATION PORTAL</span>
-          <h3>Student Examination Sheet</h3>
+          <span className="live-exam-eyebrow">STUDENT LIVE EXAMINATION PORTAL</span>
+          <h3>
+            Available Exams for Today ({todayDate}) • Batch: {studentBatch}
+          </h3>
         </div>
-        <div className="live-exam-progress-pill">
-          Open Today ({studentBatch}): <strong>{enabledUnattemptedSubjects.length}</strong> ·
-          Unattempted: <strong>{unattemptedSubjects.length}</strong> /{' '}
-          {portalSubjectOptions.length}
-          {!currentSubjectAttempt &&
-            isCurrentSubjectEnabledToday &&
-            !examResult &&
-            questions.length > 0 && (
-              <>
-                {' '}
-                &nbsp;|&nbsp; Answered: <strong>{answeredCount}</strong> / {questions.length}
-              </>
-            )}
+
+        <div className="exam-schedule-batch-picker">
+          <label htmlFor="portal-course-filter">Course:</label>
+          <select
+            id="portal-course-filter"
+            value={selectedCourseTrack}
+            onChange={(e) => onCourseTrackChange?.(e.target.value)}
+          >
+            <option value="ALL">ALL COURSES</option>
+            {courses.map((c) => (
+              <option key={c.track_key} value={c.track_key}>
+                {c.course_name}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
-      <form onSubmit={handleSubmitExam}>
-        <div className="exam-student-meta-grid">
-          <div className="exam-field">
-            <label htmlFor="exam-student-name">Student Full Name * (Auto-filled)</label>
-            <input
-              id="exam-student-name"
-              type="text"
-              value={studentName}
-              placeholder="Fetching logged-in user..."
-              readOnly
-              disabled
-              className="exam-input-locked"
-            />
+      {lastResult && (
+        <div className="exam-result-card">
+          <span className="exam-result-badge">✓ EXAM SUBMITTED &amp; GRADED</span>
+          <h4>{lastResult.subject}</h4>
+          <div className="exam-result-score">
+            {lastResult.score} <span>/ {lastResult.totalMarks}</span>
           </div>
-
-          <div className="exam-field">
-            <label htmlFor="exam-student-id">Student ID * (Auto-filled)</label>
-            <input
-              id="exam-student-id"
-              type="text"
-              value={studentId || (isExaminer ? userRole.toUpperCase() : '')}
-              placeholder="Auto ID"
-              readOnly
-              disabled
-              className="exam-input-locked"
-            />
-          </div>
-
-          <div className="exam-field">
-            <label htmlFor="exam-student-batch">Batch No * (Auto-filled)</label>
-            <input
-              id="exam-student-batch"
-              type="text"
-              value={studentBatch || 'ALL'}
-              placeholder="Auto Batch"
-              readOnly
-              disabled
-              className="exam-input-locked"
-            />
-          </div>
-
-          <div className="exam-field">
-            <label htmlFor="exam-student-course">Course * (Auto-filled)</label>
-            <input
-              id="exam-student-course"
-              type="text"
-              value={studentCourse || 'Not Assigned'}
-              placeholder="Auto Course"
-              readOnly
-              disabled
-              className="exam-input-locked"
-            />
-          </div>
-
-          <div className="exam-field">
-            <label htmlFor="exam-subject">Exam Subject *</label>
-            <select
-              id="exam-subject"
-              value={examSubject}
-              onChange={(e) => onSubjectChange(e.target.value)}
-            >
-              {portalSubjectOptions.map((subj) => {
-                const norm = normalizeSubjectKey(subj);
-                const past = attemptedSubjectsMap[norm];
-                const enabledForToday = enabledTodayMap[norm] === true;
-                let label = `${subj} (🔒 Not Enabled Today)`;
-                if (past) {
-                  label = `${subj} (✓ Completed - Score: ${past.score}/${past.total_marks})`;
-                } else if (enabledForToday) {
-                  label = `${subj} (🟢 Open Today)`;
-                }
-                return (
-                  <option key={subj} value={subj}>
-                    {label}
-                  </option>
-                );
-              })}
-            </select>
-          </div>
-
-          <div className="exam-field">
-            <label htmlFor="exam-date">Exam Date * (Today)</label>
-            <input
-              id="exam-date"
-              type="date"
-              value={todayLocalISO}
-              readOnly
-              disabled
-              className="exam-input-locked"
-            />
-          </div>
+          <p className="exam-result-detail">
+            Your score has been recorded on the Master Score Sheet.
+          </p>
         </div>
+      )}
 
-        {studentProfileWarning && (
-          <div className="exam-alert-error">{studentProfileWarning}</div>
-        )}
+      {portalMessage && <div className="exam-alert-error">{portalMessage}</div>}
 
-        {examError && <div className="exam-alert-error">{examError}</div>}
-
-        {examResult ? (
-          <div className="exam-result-card">
-            <span className="exam-result-badge">✅ EXAM SUBMITTED &amp; SCORE SAVED</span>
-            <h4>Your Examination Score</h4>
-            <div className="exam-result-score">
-              {examResult.score} <span>/ {examResult.totalMarks}</span>
-            </div>
-            <p className="exam-result-detail">
-              <strong>Student Name:</strong> {examResult.studentName} &nbsp;|&nbsp;{' '}
-              <strong>Student ID:</strong> {examResult.studentId} &nbsp;|&nbsp;{' '}
-              <strong>Batch No:</strong> {studentBatch} &nbsp;|&nbsp;{' '}
-              <strong>Course:</strong> {studentCourse || 'Not Assigned'}
-            </p>
-            <p className="exam-result-detail">
-              <strong>Subject:</strong> {examResult.subject} &nbsp;|&nbsp;{' '}
-              <strong>Date:</strong> {examResult.examDate}
-            </p>
-
-            {remainingEnabledUnattempted.length > 0 ? (
-              <button
-                type="button"
-                className="exam-retry-btn"
-                onClick={handleSelectNextAvailableSubject}
-              >
-                Take Next Enabled Exam ({remainingEnabledUnattempted[0]})
-              </button>
-            ) : unattemptedSubjects.length > 0 ? (
-              <p className="exam-attempted-subtext">
-                No other unattempted subjects are enabled for batch{' '}
-                <strong>{studentBatch}</strong> today ({todayLocalISO}). Please check back when
-                your examiner enables the next exam.
-              </p>
-            ) : (
-              <p className="exam-all-done-note">
-                🎉 You have completed all available subject examinations!
-              </p>
-            )}
-          </div>
-        ) : currentSubjectAttempt ? (
-          <div className="exam-attempted-card">
-            <span className="exam-attempted-badge">🔒 EXAM ALREADY COMPLETED</span>
-            <h4>You have already attempted {examSubject}</h4>
-            <div className="exam-result-score">
-              {currentSubjectAttempt.score} <span>/ {currentSubjectAttempt.total_marks}</span>
-            </div>
-            <p className="exam-result-detail">
-              <strong>Student Name:</strong> {studentName} &nbsp;|&nbsp;{' '}
-              <strong>Student ID:</strong> {studentId} &nbsp;|&nbsp;{' '}
-              <strong>Batch No:</strong> {studentBatch} &nbsp;|&nbsp;{' '}
-              <strong>Course:</strong> {studentCourse || 'Not Assigned'}
-            </p>
-            <p className="exam-result-detail">
-              <strong>Attempted Date:</strong>{' '}
-              {String(currentSubjectAttempt.exam_date || '').split('T')[0]}
-            </p>
-            <p className="exam-attempted-subtext">
-              Re-taking the same subject exam is not permitted. Please choose an unattempted
-              subject enabled for today.
-            </p>
-
-            {remainingEnabledUnattempted.length > 0 && (
-              <button
-                type="button"
-                className="exam-retry-btn"
-                onClick={handleSelectNextAvailableSubject}
-              >
-                Go to Next Enabled Unattempted Subject ({remainingEnabledUnattempted[0]})
-              </button>
-            )}
-          </div>
-        ) : loadingAttempts || loadingSchedule ? (
-          <p className="loading-text">Checking batch exam schedule for today...</p>
-        ) : !isCurrentSubjectEnabledToday ? (
-          <div className="exam-attempted-card">
-            <span className="exam-attempted-badge">🔒 NOT ENABLED FOR TODAY</span>
-            <h4>
-              {examSubject} is not enabled for batch &ldquo;{studentBatch}&rdquo; today (
-              {todayLocalISO})
-            </h4>
-            <p className="exam-attempted-subtext">
-              An unattempted exam can only be written when the examiner enables it for your batch
-              on that date.
-            </p>
-            {remainingEnabledUnattempted.length > 0 && (
-              <button
-                type="button"
-                className="exam-retry-btn"
-                onClick={handleSelectNextAvailableSubject}
-              >
-                Switch to Enabled Exam ({remainingEnabledUnattempted[0]})
-              </button>
-            )}
-          </div>
-        ) : loadingQuestions ? (
-          <p className="loading-text">Loading shuffled questions from database...</p>
-        ) : questions.length === 0 ? (
-          <div className="exam-empty-box">
-            No questions found in the database for <strong>{examSubject}</strong>.
-          </div>
-        ) : (
-          <>
-            <div className="exam-questions-list">
-              {questions.map((q, idx) => {
-                const isUnanswered = !answers[q.id];
-                const options = [
-                  { key: 'A', text: q.option_a },
-                  { key: 'B', text: q.option_b },
-                  { key: 'C', text: q.option_c },
-                  { key: 'D', text: q.option_d },
-                ].filter(
-                  (opt) =>
-                    opt.text !== null &&
-                    opt.text !== undefined &&
-                    String(opt.text).trim() !== ''
-                );
-
-                return (
-                  <div
-                    key={q.id}
-                    id={`exam-q-card-${q.id}`}
-                    className={`exam-question-card ${
-                      showUnansweredHighlight && isUnanswered
-                        ? 'exam-question-card--unanswered'
-                        : ''
-                    }`}
-                  >
-                    <div className="exam-question-top">
-                      <span className="exam-q-number">Q{idx + 1}.</span>
-                      <p className="exam-q-text">{q.question_text}</p>
-                      <span className="exam-q-marks">
-                        {q.marks || 1} {Number(q.marks) === 1 ? 'Point' : 'Points'}
-                      </span>
-                    </div>
-
-                    <div className="exam-options-grid">
-                      {options.map((opt) => {
-                        const isSelected = answers[q.id] === opt.key;
-                        return (
-                          <label
-                            key={opt.key}
-                            className={`exam-option-item ${
-                              isSelected ? 'exam-option-item--selected' : ''
-                            }`}
-                          >
-                            <input
-                              type="radio"
-                              name={`question-${q.id}`}
-                              value={opt.key}
-                              checked={isSelected}
-                              onChange={() => handleSelectOption(q.id, opt.key)}
-                            />
-                            <span className="exam-option-key">{opt.key}.</span>
-                            <span>{opt.text}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="exam-submit-bar">
-              {!allQuestionsAnswered && (
-                <span className="exam-remaining-note">
-                  Answer all questions to unlock submit ({questions.length - answeredCount}{' '}
-                  remaining)
+      <div className="exam-course-groups-wrapper">
+        {groupedCourses.map((courseGroup) => (
+          <div
+            key={courseGroup.track_key}
+            className={`exam-course-group-box track-${courseGroup.track_key}`}
+          >
+            <div className="exam-course-group-header">
+              <div className="exam-course-header-left">
+                <span className="exam-course-pill">{courseGroup.course_name}</span>
+                <span className="exam-course-sub">
+                  {courseGroup.subtitle || courseGroup.title}
                 </span>
-              )}
-              <button
-                type="submit"
-                className="exam-submit-btn"
-                disabled={submittingExam || !studentId || !allQuestionsAnswered}
-              >
-                {submittingExam ? 'Submitting Exam...' : 'Submit Exam & View Score'}
-              </button>
+              </div>
+              <span className="exam-course-total-pill">
+                {courseGroup.totalCourseExams}{' '}
+                {courseGroup.totalCourseExams === 1 ? 'Subject' : 'Subjects'}
+              </span>
             </div>
-          </>
-        )}
-      </form>
+
+            <div className="exam-sections-boxes-grid">
+              {courseGroup.sections.map((sec) => (
+                <div
+                  key={sec.section_key}
+                  className={`exam-year-sem-box sem-${sec.section_key}`}
+                >
+                  <div className="exam-year-sem-box-header">
+                    <div className="exam-year-sem-title-left">
+                      <span className="exam-year-sem-badge">{sec.badge_code}</span>
+                      <div>
+                        <h4>{sec.label}</h4>
+                        {sec.telugu_label && (
+                          <span className="exam-year-sem-telugu">{sec.telugu_label}</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <span className="exam-year-sem-count">
+                      {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'}
+                    </span>
+                  </div>
+
+                  <div className="exam-schedule-list">
+                    {sec.items.map((sub) => {
+                      const sched = findScheduleForSubject(schedules, sub, studentBatch);
+                      const isEnabledToday = Boolean(sched?.is_enabled);
+                      const priorSubmission = findSubmissionForSubject(submissions, sub);
+
+                      return (
+                        <div
+                          key={sub.subject_key}
+                          className={`exam-schedule-row ${
+                            isEnabledToday && !priorSubmission ? 'exam-schedule-row--enabled' : ''
+                          }`}
+                        >
+                          <div>
+                            <div className="exam-subject-title-line">
+                              <strong>{String(sub.subject_name || '').toUpperCase()}</strong>
+                              <span className="exam-inline-tag">{sub.semester}</span>
+                              {sub.credit_hours && (
+                                <span className="exam-inline-tag">
+                                  {sub.credit_hours} Credits
+                                </span>
+                              )}
+                            </div>
+                            <span className="exam-schedule-meta">
+                              Course: <strong>{courseGroup.course_name}</strong> • Category:{' '}
+                              <strong>{sec.label}</strong> • Batch: <strong>{studentBatch}</strong>
+                            </span>
+                          </div>
+
+                          <div className="exam-schedule-actions">
+                            {priorSubmission ? (
+                              <span className="exam-status-chip exam-status-chip--open">
+                                ✓ Completed: {priorSubmission.score}/{priorSubmission.total_marks}
+                              </span>
+                            ) : isEnabledToday ? (
+                              <>
+                                <span className="exam-status-chip exam-status-chip--open">
+                                  ✓ Enabled Today
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={loadingQuestions}
+                                  className="exam-toggle-btn exam-toggle-btn--enable"
+                                  onClick={() => handleStartExam(sub)}
+                                >
+                                  {loadingQuestions ? 'Loading...' : 'Start Exam'}
+                                </button>
+                              </>
+                            ) : (
+                              <span className="exam-status-chip exam-status-chip--locked">
+                                🔒 Not Enabled Today
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 };

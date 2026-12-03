@@ -6,13 +6,14 @@
  * Serverless Function handler on Vercel via `api/index.js`.
  *
  * Delegates domain routes to modular files in ./backend/:
- *  - ./backend/db.js                  -> PostgreSQL pool, schema & professor-subject seed
+ *  - ./backend/db.js                  -> PostgreSQL pool, schema & seeds
  *  - ./backend/auth.js                -> Auth, OTP, Guest sessions, RBAC & Admin
  *  - ./backend/studentDetails.js      -> Student Creation, Validation & Self-Edit
  *  - ./backend/academicEvaluations.js -> Professors, Subjects, Evaluations & Devotions
  *  - ./backend/campusStay.js          -> Campus Accommodation & Calendar CRUD
  *  - ./backend/examination.js         -> Exam Schedules, Questions & Scores
  *  - ./backend/feePayments.js         -> Semester Fee Plans & Installment Tracking
+ *  - ./backend/curriculum.js          -> Complete Curriculum Hierarchy (`GET /api/curriculum`)
  *  - ./backend/chatbot.js             -> Portal Help Assistant (`POST /api/chatbot`)
  * ============================================================================
  */
@@ -28,11 +29,14 @@ const { handleStudentRoutes } = require('./backend/studentDetails');
 const { handleAcademicEvaluationRoutes } = require('./backend/academicEvaluations');
 const { handleCampusStayRoutes } = require('./backend/campusStay');
 const { handleExaminationRoutes } = require('./backend/examination');
+const { handleCurriculumRoutes } = require('./backend/curriculum');
 const { handleChatbotRoutes } = require('./backend/chatbot');
 const {
   getSemesterFees,
   upsertSemesterFeePlan,
+  seedFourSemesterPlan,
   recordInstallmentPayment,
+  getCourseCurriculum,
 } = require('./backend/feePayments');
 
 const PORT = process.env.PORT || 5000;
@@ -224,32 +228,26 @@ const requestHandler = async (req, res) => {
       return upsertSemesterFeePlan(req, res);
     }
 
+    if (url.pathname === '/api/fees/seed-4-semesters' && req.method === 'POST') {
+      req.body = await parseBody(req);
+      attachResponseHelpers(res);
+      return seedFourSemesterPlan(req, res);
+    }
+
     if (url.pathname === '/api/fees/installment' && req.method === 'POST') {
       req.body = await parseBody(req);
       attachResponseHelpers(res);
       return recordInstallmentPayment(req, res);
     }
 
-    const {
-  getSemesterFees,
-  upsertSemesterFeePlan,
-  seedFourSemesterPlan,
-  recordInstallmentPayment,
-  getCourseCurriculum,
-} = require('./backend/feePayments');
+    if (url.pathname === '/api/course-curriculum' && req.method === 'GET') {
+      req.query = Object.fromEntries(url.searchParams.entries());
+      attachResponseHelpers(res);
+      return getCourseCurriculum(req, res);
+    }
 
-// Inside requestHandler in server.js:
-if (url.pathname === '/api/fees/seed-4-semesters' && req.method === 'POST') {
-  req.body = await parseBody(req);
-  attachResponseHelpers(res);
-  return seedFourSemesterPlan(req, res);
-}
-
-if (url.pathname === '/api/course-curriculum' && req.method === 'GET') {
-  req.query = Object.fromEntries(url.searchParams.entries());
-  attachResponseHelpers(res);
-  return getCourseCurriculum(req, res);
-}
+    // Complete Curriculum Hierarchy endpoint (`GET /api/curriculum`)
+    if (await handleCurriculumRoutes(req, res, url)) return;
 
     // Modular backend route handlers
     if (await handleAuthRoutes(req, res, url, parseBody)) return;

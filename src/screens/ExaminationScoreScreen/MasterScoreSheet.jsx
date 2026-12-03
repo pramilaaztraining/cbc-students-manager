@@ -1,273 +1,261 @@
+/**
+ * @file MasterScoreSheet.jsx
+ * @description Dynamic Master Score Sheet (Staff) & Personal Score Report (Student)
+ * using `MasterScoreSheet.css` exclusively (zero inline CSS).
+ */
+
 import React, { useState, useMemo } from 'react';
 import {
-  STUDENT_COURSES,
-  resolveCourseTrack,
-} from '../AcademicEvaluations/SubjectCategories';
-import {
-  normalizeSubjectKey,
-  normalizeNameKey,
-  getStudentFullName,
-  getStudentBatchLabel,
-  getStudentCourseLabel,
-  getSubjectsForTrack,
+  calculatePercentage,
+  findSubmissionForSubject,
+  formatStudentFullName,
 } from './ExaminationHelpers';
 import './MasterScoreSheet.css';
 
 const MasterScoreSheet = ({
-  students,
-  submittedScoresByStudent,
-  studentBatchOptions,
-  loading,
+  isStaff,
+  activeCourse,
+  subjects = [],
+  students = [],
+  studentProfile,
+  submissions = [],
+  availableBatches = ['ALL'],
+  loadingData,
+  onRefresh,
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedSheetBatch, setSelectedSheetBatch] = useState('ALL_GROUPED');
-  const [selectedSheetCourse, setSelectedSheetCourse] = useState('BTC');
+  const [batchFilter, setBatchFilter] = useState('ALL');
+  const [searchText, setSearchText] = useState('');
 
-  const exportToPDF = () => {
-    window.print();
-  };
+  const targetStudents = useMemo(() => {
+    if (!isStaff) {
+      return studentProfile ? [studentProfile] : [];
+    }
 
-  const activeSheetSubjects = useMemo(() => {
-    const track = resolveCourseTrack(selectedSheetCourse);
-    return getSubjectsForTrack(track);
-  }, [selectedSheetCourse]);
-
-  const filteredStudents = useMemo(() => {
-    return students.filter((student) => {
-      const batchLabel = getStudentBatchLabel(student);
-      if (selectedSheetBatch !== 'ALL_GROUPED' && batchLabel !== selectedSheetBatch) {
+    const q = searchText.trim().toLowerCase();
+    return students.filter((stu) => {
+      if (batchFilter !== 'ALL' && String(stu.batch || '').trim() !== batchFilter) {
         return false;
       }
-
-      const studentCourseLabel = getStudentCourseLabel(student);
-      if (
-        selectedSheetCourse &&
-        studentCourseLabel !== 'Not Assigned' &&
-        resolveCourseTrack(studentCourseLabel) !== resolveCourseTrack(selectedSheetCourse)
-      ) {
-        return false;
+      if (q) {
+        const name = formatStudentFullName(stu).toLowerCase();
+        const email = String(stu.email || '').toLowerCase();
+        const idStr = String(stu.id || '');
+        return name.includes(q) || email.includes(q) || idStr.includes(q);
       }
-
-      const fullName = `${student.first_name || ''} ${student.last_name || ''}`.toLowerCase();
-      const place = (student.district || student.place || '').toLowerCase();
-      const batchLower = batchLabel.toLowerCase();
-      const courseLower = studentCourseLabel.toLowerCase();
-      const query = searchTerm.toLowerCase();
-      return (
-        fullName.includes(query) ||
-        place.includes(query) ||
-        batchLower.includes(query) ||
-        courseLower.includes(query) ||
-        String(student.id).includes(query)
-      );
+      return true;
     });
-  }, [students, selectedSheetBatch, selectedSheetCourse, searchTerm]);
+  }, [isStaff, studentProfile, students, batchFilter, searchText]);
 
-  const groupedStudentsByBatch = useMemo(() => {
-    const groupsMap = {};
-    filteredStudents.forEach((student) => {
-      const batchLabel = getStudentBatchLabel(student);
-      if (!groupsMap[batchLabel]) {
-        groupsMap[batchLabel] = [];
-      }
-      groupsMap[batchLabel].push(student);
+  const submissionsByStudentId = useMemo(() => {
+    const map = {};
+    submissions.forEach((sub) => {
+      const sid = String(sub.student_id || '').trim();
+      if (!map[sid]) map[sid] = [];
+      map[sid].push(sub);
     });
+    return map;
+  }, [submissions]);
 
-    return Object.entries(groupsMap)
-      .sort(([batchA], [batchB]) =>
-        batchA.localeCompare(batchB, undefined, { numeric: true, sensitivity: 'base' })
-      )
-      .map(([batchName, batchStudents]) => {
-        const distinctCourses = Array.from(
-          new Set(
-            batchStudents
-              .map((s) => getStudentCourseLabel(s))
-              .filter((c) => c && c !== 'Not Assigned')
-          )
-        );
-        return {
-          batchName,
-          courseSummary: distinctCourses.join(', '),
-          students: batchStudents,
-        };
+  const handleExportCsv = () => {
+    const headers = [
+      'Student ID',
+      'Student Name',
+      'Batch',
+      'Course',
+      ...subjects.map((s) => s.subject_name),
+      'Total Scored',
+      'Max Possible',
+      'Percentage',
+    ];
+
+    const csvRows = [headers.join(',')];
+
+    targetStudents.forEach((stu) => {
+      const stuSubs = submissionsByStudentId[String(stu.id)] || [];
+      let totalScored = 0;
+      let totalMax = 0;
+
+      const subjectCells = subjects.map((sub) => {
+        const match = findSubmissionForSubject(stuSubs, sub);
+        if (!match) return '"-"';
+        totalScored += Number(match.score) || 0;
+        totalMax += Number(match.total_marks) || 0;
+        return `"${match.score}/${match.total_marks}"`;
       });
-  }, [filteredStudents]);
+
+      const pct = calculatePercentage(totalScored, totalMax);
+      const row = [
+        `"${stu.id}"`,
+        `"${formatStudentFullName(stu).replace(/"/g, '""')}"`,
+        `"${stu.batch || ''}"`,
+        `"${stu.course || ''}"`,
+        ...subjectCells,
+        totalScored,
+        totalMax,
+        `"${pct}%"`,
+      ];
+      csvRows.push(row.join(','));
+    });
+
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${activeCourse?.track_key || 'curriculum'}_master_scores.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="summary-section">
+      {/* Header & Controls */}
       <div className="summary-header-wrapper">
         <h3 className="summary-section-title">
-          Examination Score Sheet (Batch &amp; Course-Wise)
+          {activeCourse?.title || 'Master Score Sheet'} ({subjects.length} Subjects)
         </h3>
 
         <div className="summary-controls-group">
-          <select
-            aria-label="Filter by Course Curriculum"
-            value={selectedSheetCourse}
-            onChange={(e) => setSelectedSheetCourse(e.target.value)}
-            className="grid-batch-select"
-          >
-            {STUDENT_COURSES.map((c) => (
-              <option key={c} value={c}>
-                Course: {c}
-              </option>
-            ))}
-          </select>
+          {isStaff && (
+            <>
+              <select
+                className="grid-batch-select"
+                value={batchFilter}
+                onChange={(e) => setBatchFilter(e.target.value)}
+              >
+                {availableBatches.map((b) => (
+                  <option key={b} value={b}>
+                    {b === 'ALL' ? 'All Batches' : b}
+                  </option>
+                ))}
+              </select>
 
-          <select
-            aria-label="Filter by Batch"
-            value={selectedSheetBatch}
-            onChange={(e) => setSelectedSheetBatch(e.target.value)}
-            className="grid-batch-select"
-          >
-            <option value="ALL_GROUPED">All Batches (Batch-Wise)</option>
-            {studentBatchOptions.map((batchName) => (
-              <option key={batchName} value={batchName}>
-                {batchName}
-              </option>
-            ))}
-          </select>
+              <input
+                type="text"
+                className="grid-search-input"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Search student name, email, or ID..."
+              />
+            </>
+          )}
 
-          <input
-            type="text"
-            placeholder="Search by name, district, batch, course, ID..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="grid-search-input"
-          />
-          <span className="records-count-badge">Records: {filteredStudents.length}</span>
-          <button type="button" onClick={exportToPDF} className="pdf-download-btn">
-            📥 Download PDF
+          <span className="records-count-badge">
+            {targetStudents.length} Student{targetStudents.length === 1 ? '' : 's'}
+          </span>
+
+          <button
+            type="button"
+            className="toggle-tab-btn active"
+            onClick={onRefresh}
+            disabled={loadingData}
+          >
+            {loadingData ? 'Refreshing...' : 'Refresh'}
+          </button>
+
+          <button
+            type="button"
+            className="pdf-download-btn"
+            onClick={handleExportCsv}
+            disabled={targetStudents.length === 0}
+          >
+            Export CSV
           </button>
         </div>
       </div>
 
-      {loading ? (
-        <p className="loading-text">Loading batch-wise examination score sheet...</p>
-      ) : (
-        <div className="summary-table-container">
-          <div className="table-wrapper">
-            <table className="summary-table spreadsheet-layout">
-              <thead>
-                <tr>
-                  <th className="yellow-header" style={{ width: '50px', textAlign: 'center' }}>
-                    Sno
+      {/* Spreadsheet Matrix Table */}
+      <div className="summary-table-container">
+        <div className="table-wrapper">
+          <table className="summary-table spreadsheet-layout">
+            <thead>
+              <tr>
+                <th className="yellow-header">ID</th>
+                <th className="yellow-header">Student Name</th>
+                {subjects.map((sub) => (
+                  <th key={sub.subject_key} className="subject-th yellow-header">
+                    <div>{sub.subject_name}</div>
+                    <div className="subject-th-sem">{sub.semester}</div>
                   </th>
-                  <th className="yellow-header" style={{ width: '190px' }}>
-                    Name / District / Course
-                  </th>
-                  {activeSheetSubjects.map((sub) => (
-                    <th key={sub.id} className="yellow-header subject-th" title={sub.semester}>
-                      <div>{sub.label}</div>
-                      <div className="subject-th-sem">{sub.semester}</div>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {groupedStudentsByBatch.length > 0 ? (
-                  groupedStudentsByBatch.map((group) => (
-                    <React.Fragment key={group.batchName}>
-                      <tr className="batch-group-header-row">
-                        <td colSpan={activeSheetSubjects.length + 2}>
-                          <div className="batch-group-header-inner">
-                            <span>
-                              📚 {group.batchName}
-                              {group.courseSummary ? ` · 🎓 ${group.courseSummary}` : ''}
-                            </span>
-                            <span className="batch-group-count">
-                              {group.students.length}{' '}
-                              {group.students.length === 1 ? 'Student' : 'Students'}
-                            </span>
-                          </div>
-                        </td>
-                      </tr>
-                      {group.students.map((student, index) => {
-                        const idScores =
-                          submittedScoresByStudent[`id:${String(student.id).trim()}`] || {};
-                        const fullName = getStudentFullName(student);
-                        const nameScores =
-                          submittedScoresByStudent[`name:${normalizeNameKey(fullName)}`] || {};
-                        const studentAttemptedScores = { ...nameScores, ...idScores };
+                ))}
+                <th className="subject-th yellow-header">Total</th>
+              </tr>
+            </thead>
 
-                        const displayName = `${student.first_name || ''} ${
-                          student.last_name || ''
-                        }`.toUpperCase();
-                        const placeName = student.district || student.place || 'NELLORE';
-                        const courseName = getStudentCourseLabel(student);
+            <tbody>
+              {targetStudents.length === 0 ? (
+                <tr>
+                  <td colSpan={subjects.length + 3} className="no-data">
+                    No student records found for the selected filter.
+                  </td>
+                </tr>
+              ) : (
+                targetStudents.map((stu) => {
+                  const stuSubs = submissionsByStudentId[String(stu.id)] || [];
+                  let totalScored = 0;
+                  let totalMax = 0;
+
+                  return (
+                    <tr key={stu.id}>
+                      <td>{stu.id}</td>
+                      <td>
+                        <strong>{formatStudentFullName(stu)}</strong>
+                        <div className="sheet-student-course-tag">
+                          {stu.batch || 'No Batch'} • {stu.course || 'BTC'}
+                        </div>
+                      </td>
+
+                      {subjects.map((sub) => {
+                        const match = findSubmissionForSubject(stuSubs, sub);
+                        if (match) {
+                          totalScored += Number(match.score) || 0;
+                          totalMax += Number(match.total_marks) || 0;
+                        }
 
                         return (
-                          <tr key={student.id}>
-                            <td style={{ textAlign: 'center', fontWeight: '600' }}>
-                              {index + 1}
-                            </td>
-                            <td style={{ fontWeight: '600' }}>
-                              <div>
-                                {displayName} ({placeName})
-                              </div>
-                              {courseName !== 'Not Assigned' && (
-                                <div className="sheet-student-course-tag">
-                                  🎓 {courseName}
-                                </div>
-                              )}
-                            </td>
-                            {activeSheetSubjects.map((sub) => {
-                              const normSubj = normalizeSubjectKey(sub.label);
-                              const hasAttempted = Object.prototype.hasOwnProperty.call(
-                                studentAttemptedScores,
-                                normSubj
-                              );
-                              const displayScore = hasAttempted
-                                ? studentAttemptedScores[normSubj]
-                                : '';
-
-                              return (
-                                <td key={sub.id} style={{ textAlign: 'center' }}>
-                                  <input
-                                    type="text"
-                                    value={displayScore}
-                                    readOnly
-                                    disabled
-                                    aria-readonly="true"
-                                    title={
-                                      hasAttempted
-                                        ? `${sub.label} Score: ${displayScore} (Read-only)`
-                                        : `${sub.label} not yet attempted`
-                                    }
-                                    className={`spreadsheet-readonly-score ${
-                                      hasAttempted
-                                        ? 'spreadsheet-readonly-score--attempted'
-                                        : ''
-                                    }`}
-                                  />
-                                </td>
-                              );
-                            })}
-                          </tr>
+                          <td key={sub.subject_key}>
+                            <span
+                              className={`spreadsheet-readonly-score ${
+                                match ? 'spreadsheet-readonly-score--attempted' : ''
+                              }`}
+                            >
+                              {match ? `${match.score}/${match.total_marks}` : '-'}
+                            </span>
+                          </td>
                         );
                       })}
-                    </React.Fragment>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={activeSheetSubjects.length + 2} className="no-data">
-                      No student records found matching your batch, course, or search filter.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
 
-          <div className="summary-footer-banner">
-            <span className="footer-banner-label">
-              👥 Total Students ({groupedStudentsByBatch.length}{' '}
-              {groupedStudentsByBatch.length === 1 ? 'Batch' : 'Batches'}):
-            </span>
-            <span className="footer-banner-badge">✨ {filteredStudents.length} Students</span>
-          </div>
+                      <td>
+                        <span
+                          className={`spreadsheet-readonly-score ${
+                            totalMax > 0 ? 'spreadsheet-readonly-score--attempted' : ''
+                          }`}
+                        >
+                          {totalMax > 0
+                            ? `${totalScored}/${totalMax} (${calculatePercentage(
+                                totalScored,
+                                totalMax
+                              )}%)`
+                            : '0/0'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
-      )}
+
+        {/* Footer Banner */}
+        <div className="summary-footer-banner">
+          <span className="footer-banner-label">
+            Active Track: {activeCourse?.title || 'Curriculum'}
+          </span>
+          <span className="footer-banner-badge">
+            {subjects.length} Subjects • {targetStudents.length} Records
+          </span>
+        </div>
+      </div>
     </div>
   );
 };

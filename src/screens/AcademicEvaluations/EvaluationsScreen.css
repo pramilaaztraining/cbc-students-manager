@@ -23,6 +23,12 @@
   padding-bottom: 10px;
 }
 
+.telugu-subtext {
+  color: #64748b;
+  font-weight: normal;
+  font-size: 0.85rem;
+}
+
 .devotion-practical-subtitle {
   font-size: 0.85rem;
   color: #64748b;
@@ -79,7 +85,13 @@
   border-color: #2563eb;
 }
 
+.save-eval-footer {
+  margin-top: 25px;
+}
+
 .save-eval-btn {
+  width: 100%;
+  padding: 12px;
   background-color: #2563eb;
   color: #fff;
   border: none;

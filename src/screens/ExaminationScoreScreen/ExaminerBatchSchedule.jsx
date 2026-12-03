@@ -1,140 +1,202 @@
+/**
+ * @file ExaminerBatchSchedule.jsx
+ * @description Admin & Faculty schedule controller grouped by Course -> Section/Category -> Subject.
+ * Includes automatic fallback grouping so all active subjects render even if a section_key is unmapped.
+ * Uses `ExaminerBatchSchedule.css` exclusively (zero inline CSS).
+ */
+
 import React, { useState, useMemo } from 'react';
-import {
-  STUDENT_COURSES,
-  resolveCourseTrack,
-  getSectionsForCourse,
-} from '../AcademicEvaluations/SubjectCategories';
-import { normalizeSubjectKey, getSubjectsForTrack } from './ExaminationHelpers';
+import { findScheduleForSubject } from './ExaminationHelpers';
 import './ExaminerBatchSchedule.css';
 
-const COURSE_BUCKETS = [
-  {
-    key: 'BTC',
-    title: 'BTC (Bible Training Certificate)',
-    subtitle: '1-Year Certificate • Semester 1 & Semester 2',
-    track: 'BTC',
-  },
-  {
-    key: 'DTH_BTH',
-    title: 'D.Th & B.Th',
-    subtitle: '2-Year Program • Year 1 & Year 2 (First & Second Semester)',
-    track: 'DTH_BTH',
-  },
-  {
-    key: 'MDIV_MTH',
-    title: 'M.Div \\ M.Min & M.Th',
-    subtitle: '2-Year Master Program • Year 1 & Year 2 (First & Second Semester)',
-    track: 'MDIV_MTH',
-  },
-];
-
 const ExaminerBatchSchedule = ({
-  todayLocalISO,
-  availableBatches,
-  examinerBatch,
-  onBatchChange,
-  examinerScheduleMap,
-  togglingSubject,
-  scheduleMessage,
-  onToggleSubject,
+  currentUser,
+  courses = [],
+  sectionsByTrack = {},
+  subjectsByTrack = {},
+  selectedDate,
+  setSelectedDate,
+  selectedBatch,
+  setSelectedBatch,
+  availableBatches = ['ALL'],
+  schedules = [],
+  loadingData,
+  authorizedApiFetch,
+  onRefreshSchedules,
 }) => {
-  const [examinerCourseFilter, setExaminerCourseFilter] = useState('ALL');
-  const [examinerSemesterFilter, setExaminerSemesterFilter] = useState('ALL');
+  const [selectedCourseTrack, setSelectedCourseTrack] = useState('ALL');
+  const [selectedSemester, setSelectedSemester] = useState('ALL');
+  const [togglingSubjectKey, setTogglingSubjectKey] = useState('');
 
-  const examinerAvailableSemesters = useMemo(() => {
-    if (examinerCourseFilter === 'ALL') {
-      return [
-        'Semester 1',
-        'Semester 2',
-        'First Year - Sem 1',
-        'First Year - Sem 2',
-        'Second Year - Sem 1',
-        'Second Year - Sem 2',
-      ];
-    }
-    const track = resolveCourseTrack(examinerCourseFilter);
-    return track === 'BTC'
-      ? ['Semester 1', 'Semester 2']
-      : [
-          'First Year - Sem 1',
-          'First Year - Sem 2',
-          'Second Year - Sem 1',
-          'Second Year - Sem 2',
-        ];
-  }, [examinerCourseFilter]);
+  // Collect distinct semesters across the selected course(s)
+  const availableSemesters = useMemo(() => {
+    const semSet = new Set();
+    const targetTracks =
+      selectedCourseTrack === 'ALL'
+        ? courses.map((c) => c.track_key)
+        : [selectedCourseTrack];
 
-  const groupedExaminerSchedule = useMemo(() => {
-    const selectedTrack =
-      examinerCourseFilter === 'ALL' ? 'ALL' : resolveCourseTrack(examinerCourseFilter);
+    targetTracks.forEach((trackKey) => {
+      (subjectsByTrack[trackKey] || []).forEach((sub) => {
+        if (sub.semester) semSet.add(sub.semester);
+      });
+    });
 
-    return COURSE_BUCKETS.filter(
-      (bucket) => selectedTrack === 'ALL' || bucket.track === selectedTrack
-    )
-      .map((bucket) => {
-        const sections = getSectionsForCourse(bucket.title);
-        const subjects = getSubjectsForTrack(bucket.track);
+    return Array.from(semSet);
+  }, [courses, subjectsByTrack, selectedCourseTrack]);
 
-        const groupedSections = sections
-          .map((sec) => {
-            const items = subjects.filter((sub) => {
-              if (sub.sectionKey !== sec.key) return false;
-              if (
-                examinerSemesterFilter !== 'ALL' &&
-                sub.semester !== examinerSemesterFilter
-              ) {
-                return false;
-              }
-              return true;
-            });
-            return { ...sec, items };
-          })
+  // Group Course -> Section/Category -> Subjects (with fallback for unmapped section_keys)
+  const groupedCourses = useMemo(() => {
+    const coursesToRender =
+      selectedCourseTrack === 'ALL'
+        ? courses
+        : courses.filter((c) => c.track_key === selectedCourseTrack);
+
+    return coursesToRender
+      .map((course) => {
+        const trackSections = sectionsByTrack[course.track_key] || [];
+        const trackSubjects = subjectsByTrack[course.track_key] || [];
+        const knownSectionKeys = new Set(trackSections.map((s) => s.section_key));
+
+        const filterAndMapSubject = (sub) => {
+          if (selectedSemester !== 'ALL' && sub.semester !== selectedSemester) {
+            return null;
+          }
+          const sched = findScheduleForSubject(schedules, sub, selectedBatch);
+          return {
+            ...sub,
+            isEnabled: Boolean(sched?.is_enabled),
+            scheduleRow: sched,
+          };
+        };
+
+        const groupedSections = trackSections
+          .map((sec) => ({
+            ...sec,
+            items: trackSubjects
+              .filter((sub) => sub.section_key === sec.section_key)
+              .map(filterAndMapSubject)
+              .filter(Boolean),
+          }))
           .filter((sec) => sec.items.length > 0);
 
+        // Fallback bucket so subjects with unmapped/missing section_keys are never dropped
+        const unmappedSubjects = trackSubjects
+          .filter((sub) => !knownSectionKeys.has(sub.section_key))
+          .map(filterAndMapSubject)
+          .filter(Boolean);
+
+        if (unmappedSubjects.length > 0) {
+          groupedSections.push({
+            section_key: 'general_other',
+            badge_code: 'GEN',
+            label: 'General / Additional Subjects',
+            telugu_label: '',
+            items: unmappedSubjects,
+          });
+        }
+
+        const totalCourseExams = groupedSections.reduce(
+          (sum, sec) => sum + sec.items.length,
+          0
+        );
+
         return {
-          ...bucket,
+          ...course,
           sections: groupedSections,
+          totalCourseExams,
         };
       })
-      .filter((bucket) => bucket.sections.length > 0);
-  }, [examinerCourseFilter, examinerSemesterFilter]);
+      .filter((cg) => cg.sections.length > 0);
+  }, [
+    courses,
+    sectionsByTrack,
+    subjectsByTrack,
+    selectedCourseTrack,
+    selectedSemester,
+    schedules,
+    selectedBatch,
+  ]);
+
+  const handleToggleExam = async (subjectRecord) => {
+    const nextEnabled = !subjectRecord.isEnabled;
+    setTogglingSubjectKey(subjectRecord.subject_key);
+
+    try {
+      const response = await authorizedApiFetch('/api/exams/schedule/toggle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          batch: selectedBatch || 'ALL',
+          subject: subjectRecord.subject_name,
+          examDate: selectedDate,
+          isEnabled: nextEnabled,
+          enabledBy: currentUser?.email || currentUser?.full_name || 'Staff',
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to update exam schedule');
+      }
+
+      await onRefreshSchedules();
+    } catch (err) {
+      console.error('Error toggling exam schedule:', err);
+      alert(err.message || 'Unable to update exam schedule.');
+    } finally {
+      setTogglingSubjectKey('');
+    }
+  };
 
   return (
     <div className="live-exam-portal-card">
+      {/* Header & Filter Controls */}
       <div className="live-exam-header">
         <div>
           <span className="live-exam-eyebrow">EXAMINER BATCH SCHEDULE CONTROL</span>
-          <h3>Enable / Disable Exams for Today ({todayLocalISO})</h3>
+          <h3>Enable / Disable Exams for Today ({selectedDate})</h3>
         </div>
 
         <div className="examiner-schedule-filters-row">
           <div className="exam-schedule-batch-picker">
-            <label htmlFor="examiner-course-select">Course:</label>
+            <label htmlFor="exam-sched-date">Date:</label>
+            <input
+              id="exam-sched-date"
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+            />
+          </div>
+
+          <div className="exam-schedule-batch-picker">
+            <label htmlFor="exam-sched-course">Course:</label>
             <select
-              id="examiner-course-select"
-              value={examinerCourseFilter}
+              id="exam-sched-course"
+              value={selectedCourseTrack}
               onChange={(e) => {
-                setExaminerCourseFilter(e.target.value);
-                setExaminerSemesterFilter('ALL');
+                setSelectedCourseTrack(e.target.value);
+                setSelectedSemester('ALL');
               }}
             >
               <option value="ALL">ALL COURSES</option>
-              {STUDENT_COURSES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
+              {courses.map((c) => (
+                <option key={c.track_key} value={c.track_key}>
+                  {c.course_name}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="exam-schedule-batch-picker">
-            <label htmlFor="examiner-sem-select">Year / Sem:</label>
+            <label htmlFor="exam-sched-sem">Year / Sem:</label>
             <select
-              id="examiner-sem-select"
-              value={examinerSemesterFilter}
-              onChange={(e) => setExaminerSemesterFilter(e.target.value)}
+              id="exam-sched-sem"
+              value={selectedSemester}
+              onChange={(e) => setSelectedSemester(e.target.value)}
             >
               <option value="ALL">ALL SEMESTERS</option>
-              {examinerAvailableSemesters.map((sem) => (
+              {availableSemesters.map((sem) => (
                 <option key={sem} value={sem}>
                   {sem}
                 </option>
@@ -143,11 +205,11 @@ const ExaminerBatchSchedule = ({
           </div>
 
           <div className="exam-schedule-batch-picker">
-            <label htmlFor="examiner-batch-select">Target Batch:</label>
+            <label htmlFor="exam-sched-batch">Target Batch:</label>
             <select
-              id="examiner-batch-select"
-              value={examinerBatch}
-              onChange={(e) => onBatchChange(e.target.value)}
+              id="exam-sched-batch"
+              value={selectedBatch}
+              onChange={(e) => setSelectedBatch(e.target.value)}
             >
               {availableBatches.map((b) => (
                 <option key={b} value={b}>
@@ -159,94 +221,118 @@ const ExaminerBatchSchedule = ({
         </div>
       </div>
 
-      {scheduleMessage && <div className="exam-schedule-notice">{scheduleMessage}</div>}
+      {loadingData && (
+        <div className="exam-schedule-notice">
+          Refreshing exam schedule status from PostgreSQL...
+        </div>
+      )}
 
-      <div className="exam-course-groups-wrapper">
-        {groupedExaminerSchedule.map((courseGroup) => {
-          const trackClass = `track-${courseGroup.track.toLowerCase()}`;
-          return (
-            <div key={courseGroup.key} className={`exam-course-group-box ${trackClass}`}>
+      {/* Course -> Category / Year-Sem -> Exam Rows */}
+      {groupedCourses.length === 0 ? (
+        <div className="exam-empty-box">
+          No subjects match the selected Course or Semester filter.
+        </div>
+      ) : (
+        <div className="exam-course-groups-wrapper">
+          {groupedCourses.map((courseGroup) => (
+            <div
+              key={courseGroup.track_key}
+              className={`exam-course-group-box track-${courseGroup.track_key}`}
+            >
+              {/* Outer Course Box Header */}
               <div className="exam-course-group-header">
                 <div className="exam-course-header-left">
-                  <span className="exam-course-pill">{courseGroup.title}</span>
-                  <span className="exam-course-sub">{courseGroup.subtitle}</span>
+                  <span className="exam-course-pill">{courseGroup.course_name}</span>
+                  <span className="exam-course-sub">
+                    {courseGroup.subtitle || courseGroup.title}
+                  </span>
                 </div>
+
                 <span className="exam-course-total-pill">
-                  {courseGroup.sections.reduce((acc, s) => acc + s.items.length, 0)} Subjects
+                  {courseGroup.totalCourseExams}{' '}
+                  {courseGroup.totalCourseExams === 1 ? 'Subject' : 'Subjects'}
                 </span>
               </div>
 
+              {/* Inner Section / Category Boxes */}
               <div className="exam-sections-boxes-grid">
                 {courseGroup.sections.map((sec) => (
                   <div
-                    key={sec.key}
-                    className={`exam-year-sem-box sem-${sec.key.toLowerCase()}`}
+                    key={sec.section_key}
+                    className={`exam-year-sem-box sem-${sec.section_key}`}
                   >
                     <div className="exam-year-sem-box-header">
                       <div className="exam-year-sem-title-left">
-                        <span className="exam-year-sem-badge">{sec.badgeCode}</span>
+                        <span className="exam-year-sem-badge">{sec.badge_code}</span>
                         <div>
                           <h4>{sec.label}</h4>
-                          {sec.teluguLabel && (
-                            <span className="exam-year-sem-telugu">{sec.teluguLabel}</span>
+                          {sec.telugu_label && (
+                            <span className="exam-year-sem-telugu">{sec.telugu_label}</span>
                           )}
                         </div>
                       </div>
+
                       <span className="exam-year-sem-count">
-                        {sec.items.length} {sec.items.length === 1 ? 'Subject' : 'Subjects'}
+                        {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'}
                       </span>
                     </div>
 
                     <div className="exam-schedule-list">
-                      {sec.items.map((item) => {
-                        const subj = item.label;
-                        const isEnabled =
-                          examinerScheduleMap[normalizeSubjectKey(subj)] === true;
-                        const isBusy = togglingSubject === subj;
+                      {sec.items.map((exam) => {
+                        const isBusy = togglingSubjectKey === exam.subject_key;
                         return (
                           <div
-                            key={`${courseGroup.key}-${item.id}`}
+                            key={exam.subject_key}
                             className={`exam-schedule-row ${
-                              isEnabled ? 'exam-schedule-row--enabled' : ''
+                              exam.isEnabled ? 'exam-schedule-row--enabled' : ''
                             }`}
                           >
-                            <div className="exam-schedule-subject-info">
+                            <div>
                               <div className="exam-subject-title-line">
-                                <strong>{subj}</strong>
-                                <span className="exam-inline-tag">{item.semester}</span>
+                                <strong>{String(exam.subject_name || '').toUpperCase()}</strong>
+                                <span className="exam-inline-tag">{exam.semester}</span>
+                                {exam.credit_hours && (
+                                  <span className="exam-inline-tag">
+                                    {exam.credit_hours} Credits
+                                  </span>
+                                )}
                               </div>
                               <span className="exam-schedule-meta">
-                                Course: <strong>{courseGroup.title}</strong> · Category/Term:{' '}
-                                <strong>{sec.label}</strong> · Batch:{' '}
-                                <strong>{examinerBatch}</strong> · Date:{' '}
-                                <strong>{todayLocalISO}</strong>
+                                Course: <strong>{courseGroup.course_name}</strong> • Category:{' '}
+                                <strong>{sec.label}</strong> • Batch:{' '}
+                                <strong>
+                                  {selectedBatch === 'ALL' ? 'ALL BATCHES' : selectedBatch}
+                                </strong>{' '}
+                                • Date: {selectedDate}
                               </span>
                             </div>
+
                             <div className="exam-schedule-actions">
                               <span
                                 className={`exam-status-chip ${
-                                  isEnabled
+                                  exam.isEnabled
                                     ? 'exam-status-chip--open'
                                     : 'exam-status-chip--locked'
                                 }`}
                               >
-                                {isEnabled ? '🟢 Enabled Today' : '🔒 Not Enabled Today'}
+                                {exam.isEnabled ? '✓ Enabled Today' : '🔒 Not Enabled Today'}
                               </span>
+
                               <button
                                 type="button"
                                 disabled={isBusy}
                                 className={`exam-toggle-btn ${
-                                  isEnabled
+                                  exam.isEnabled
                                     ? 'exam-toggle-btn--disable'
                                     : 'exam-toggle-btn--enable'
                                 }`}
-                                onClick={() => onToggleSubject(subj, !isEnabled)}
+                                onClick={() => handleToggleExam(exam)}
                               >
                                 {isBusy
-                                  ? 'Updating...'
-                                  : isEnabled
-                                  ? 'Disable for Today'
-                                  : 'Enable for Today'}
+                                  ? 'Saving...'
+                                  : exam.isEnabled
+                                    ? 'Disable'
+                                    : 'Enable for Today'}
                               </button>
                             </div>
                           </div>
@@ -257,9 +343,9 @@ const ExaminerBatchSchedule = ({
                 ))}
               </div>
             </div>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

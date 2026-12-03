@@ -4,17 +4,6 @@ import autoTable from 'jspdf-autotable';
 import StudentSelectDropdown from '../CommonScreenComponents/StudentSelectDropdown';
 import MorningDevotionSection from './MorningDevotionSection';
 import CategorySubjectCard from './CategorySubjectCard';
-import {
-  STUDENT_COURSES,
-  DTH_BTH_CURRICULUM,
-  MDIV_MTH_CURRICULUM,
-  resolveCourseTrack,
-  getSectionsForCourse,
-  getSemestersForCourse,
-  resolveSubjectCategory,
-  resolveSubjectTeluguName,
-  resolveSubjectSemester,
-} from './SubjectCategories';
 import './AcademicEvaluationsScreen.css';
 import { apiFetch, parseJsonSafely } from '../../utils/api';
 
@@ -23,6 +12,63 @@ const DEFAULT_DEVOTION_STATE = {
   hosting: false,
   singing: false,
   attendance_score: 0,
+};
+
+const TOPIC_GROUPS = [
+  {
+    key: 'ot',
+    badge: 'OT',
+    label: 'Old Testament',
+    teluguLabel: 'పాత నిబంధన',
+  },
+  {
+    key: 'nt',
+    badge: 'NT',
+    label: 'New Testament',
+    teluguLabel: 'కొత్త నిబంధన',
+  },
+  {
+    key: 'life_of_christ',
+    badge: 'LOC',
+    label: 'Life of Christ',
+    teluguLabel: 'క్రీస్తు జీవిత చరిత్ర',
+  },
+];
+
+const normalizeToken = (val) =>
+  String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+
+const classifySubjectGroup = (sub) => {
+  const key = normalizeToken(sub.subject_key || '');
+  const label = normalizeToken(sub.subject_label || sub.subject_name || '');
+  const combined = `${key} ${label}`;
+
+  if (
+    combined.includes('life_of_christ') ||
+    combined.includes('life of christ') ||
+    combined.includes('evangelism') ||
+    key === 'loc'
+  ) {
+    return 'life_of_christ';
+  }
+
+  if (
+    combined.includes('pentateuch') ||
+    combined.includes('historical') ||
+    combined.includes('poetic') ||
+    combined.includes('prophet') ||
+    combined.includes('ot_') ||
+    combined.includes('old testament') ||
+    combined.includes('hebrew') ||
+    combined.includes('psalm')
+  ) {
+    return 'ot';
+  }
+
+  return 'nt';
 };
 
 export default function AcademicEvaluationsScreen({
@@ -40,6 +86,7 @@ export default function AcademicEvaluationsScreen({
   const canEditEvaluations = ['admin', 'faculty', 'student'].includes(userRole);
 
   const formCardRef = useRef(null);
+  const loadedSummaryIdsRef = useRef(new Set());
 
   const fetchWithAuth = useCallback(
     (endpoint, options = {}) => {
@@ -54,7 +101,8 @@ export default function AcademicEvaluationsScreen({
   const [staffStudentsList, setStaffStudentsList] = useState([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
 
-  const [subjectsCatalog, setSubjectsCatalog] = useState([]);
+  const [coursesList, setCoursesList] = useState([]);
+  const [subjectsList, setSubjectsList] = useState([]);
   const [configError, setConfigError] = useState('');
   const [loadingConfig, setLoadingConfig] = useState(true);
 
@@ -62,7 +110,8 @@ export default function AcademicEvaluationsScreen({
   const [studentEvaluations, setStudentEvaluations] = useState({});
   const [morningDevotion, setMorningDevotion] = useState(DEFAULT_DEVOTION_STATE);
 
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('ALL');
+  // Active focus group: 'ot' | 'nt' | 'life_of_christ' (shows one group at a time)
+  const [activeTopicGroup, setActiveTopicGroup] = useState('ot');
   const [selectedSemesterFilter, setSelectedSemesterFilter] = useState('ALL');
   const [subjectStatusFilter, setSubjectStatusFilter] = useState('ALL');
   const [subjectKeywordFilter, setSubjectKeywordFilter] = useState('');
@@ -77,7 +126,6 @@ export default function AcademicEvaluationsScreen({
   const [collapsedCategories, setCollapsedCategories] = useState({});
   const [saving, setSaving] = useState(false);
 
-  // Load ALL students for Admin/Faculty
   useEffect(() => {
     let isMounted = true;
     if (!isStaff) {
@@ -108,6 +156,86 @@ export default function AcademicEvaluationsScreen({
     };
   }, [isStaff, fetchWithAuth]);
 
+  useEffect(() => {
+    let isMounted = true;
+    setLoadingConfig(true);
+    setConfigError('');
+
+    fetchWithAuth('/api/curriculum')
+      .then(async (res) => {
+        if (!isMounted) return;
+        if (!res.ok) {
+          const errBody = await parseJsonSafely(res).catch(() => ({}));
+          setConfigError(
+            errBody.error || `Failed to load curriculum (HTTP ${res.status})`
+          );
+          setCoursesList([]);
+          setSubjectsList([]);
+        } else {
+          const data = await parseJsonSafely(res);
+          setCoursesList(Array.isArray(data?.courses) ? data.courses : []);
+          setSubjectsList(Array.isArray(data?.subjects) ? data.subjects : []);
+        }
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        console.error('Error loading /api/curriculum:', err);
+        setConfigError(err.message || 'Network error loading curriculum.');
+      })
+      .finally(() => {
+        if (isMounted) setLoadingConfig(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [fetchWithAuth]);
+
+  const resolveTrackKeyForCourse = useCallback(
+    (courseName) => {
+      if (!coursesList.length) return 'btc';
+      const norm = normalizeToken(courseName);
+      if (!norm) return coursesList[0].track_key;
+
+      const exact = coursesList.find(
+        (c) =>
+          normalizeToken(c.track_key) === norm ||
+          normalizeToken(c.course_name) === norm ||
+          (Array.isArray(c.course_aliases) &&
+            c.course_aliases.some((alias) => normalizeToken(alias) === norm))
+      );
+      if (exact) return exact.track_key;
+
+      const partial = coursesList.find(
+        (c) =>
+          norm.includes(normalizeToken(c.course_name)) ||
+          (Array.isArray(c.course_aliases) &&
+            c.course_aliases.some((alias) => norm.includes(normalizeToken(alias))))
+      );
+      return partial ? partial.track_key : coursesList[0].track_key;
+    },
+    [coursesList]
+  );
+
+  const getSubjectsForCourseName = useCallback(
+    (courseName) => {
+      const trackKey = resolveTrackKeyForCourse(courseName);
+      return subjectsList
+        .filter((sub) => sub.track_key === trackKey)
+        .sort((a, b) => (a.display_order || 0) - (b.display_order || 0))
+        .map((sub) => ({
+          subject_id: sub.id,
+          subject_key: sub.subject_key,
+          subject_label: sub.subject_name,
+          teluguName: sub.telugu_name || '',
+          sectionKey: sub.section_key || 'general_other',
+          assignedSemester: sub.semester || 'Semester 1',
+          creditHours: sub.credit_hours || null,
+        }));
+    },
+    [subjectsList, resolveTrackKeyForCourse]
+  );
+
   const effectiveStudents = useMemo(() => {
     if (isStaff) {
       if (staffStudentsList.length > 0) return staffStudentsList;
@@ -124,142 +252,31 @@ export default function AcademicEvaluationsScreen({
   }, [effectiveStudents, selectedStudentId]);
 
   const activeCourseName = activeStudent?.course || formData?.course || 'BTC';
-  const activeSections = useMemo(
-    () => getSectionsForCourse(activeCourseName),
-    [activeCourseName]
-  );
-  const availableSemestersForActiveCourse = useMemo(
-    () => getSemestersForCourse(activeCourseName),
-    [activeCourseName]
+
+  const activeCourseSubjects = useMemo(
+    () => getSubjectsForCourseName(activeCourseName),
+    [getSubjectsForCourseName, activeCourseName]
   );
 
-  // Reset section & semester filters when switching between BTC, D.Th/B.Th, and M.Div/M.Th students
+  const availableSemestersForActiveCourse = useMemo(() => {
+    const semSet = new Set();
+    activeCourseSubjects.forEach((s) => {
+      if (s.assignedSemester) semSet.add(s.assignedSemester);
+    });
+    return Array.from(semSet);
+  }, [activeCourseSubjects]);
+
   useEffect(() => {
-    setSelectedCategoryFilter('ALL');
     setSelectedSemesterFilter('ALL');
-  }, [activeCourseName]);
+  }, [activeCourseName, activeTopicGroup]);
 
-  const toggleCategoryCollapse = (sectionKey) => {
+  const toggleCategoryCollapse = (groupKey) => {
     setCollapsedCategories((prev) => ({
       ...prev,
-      [sectionKey]: !prev[sectionKey],
+      [groupKey]: !prev[groupKey],
     }));
   };
 
-  const setAllCategoriesCollapsed = (collapsedState) => {
-    const next = {};
-    activeSections.forEach((sec) => {
-      next[sec.key] = collapsedState;
-    });
-    setCollapsedCategories(next);
-  };
-
-  // Load subjects catalog from PostgreSQL
-  useEffect(() => {
-    let isMounted = true;
-    setLoadingConfig(true);
-    setConfigError('');
-
-    fetchWithAuth('/api/professor-subjects')
-      .then(async (subRes) => {
-        if (!isMounted) return;
-        if (!subRes.ok) {
-          const errBody = await parseJsonSafely(subRes).catch(() => ({}));
-          setConfigError(
-            errBody.error || `Failed to load subjects (HTTP ${subRes.status})`
-          );
-          setSubjectsCatalog([]);
-        } else {
-          const subData = await parseJsonSafely(subRes);
-          const uniqueMap = new Map();
-          if (Array.isArray(subData)) {
-            subData.forEach((item) => {
-              if (
-                item?.subject_id !== undefined &&
-                !uniqueMap.has(Number(item.subject_id))
-              ) {
-                uniqueMap.set(Number(item.subject_id), item);
-              }
-            });
-          }
-          setSubjectsCatalog(Array.from(uniqueMap.values()));
-        }
-      })
-      .catch((err) => {
-        if (!isMounted) return;
-        console.error('Error loading subjects:', err);
-        setConfigError(err.message || 'Network error loading subjects.');
-      })
-      .finally(() => {
-        if (isMounted) setLoadingConfig(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [fetchWithAuth]);
-
-  // Build the exact subjects list for a given course (BTC vs D.Th/B.Th vs M.Div/M.Th)
-  const getSubjectsForCourse = useCallback(
-    (courseName) => {
-      const track = resolveCourseTrack(courseName);
-      const catalogByKey = new Map();
-      subjectsCatalog.forEach((item) => {
-        if (item?.subject_key) {
-          catalogByKey.set(String(item.subject_key).toLowerCase().trim(), item);
-        }
-      });
-
-      if (track === 'DTH_BTH') {
-        return DTH_BTH_CURRICULUM.map((def, idx) => {
-          const dbRow = catalogByKey.get(def.key);
-          return {
-            subject_id: dbRow ? dbRow.subject_id : `dth_${idx + 1}`,
-            subject_key: def.key,
-            subject_label: def.label,
-            teluguName: '',
-            sectionKey: def.section,
-            assignedSemester: def.semester,
-            isMissingInDb: !dbRow,
-          };
-        });
-      }
-
-      if (track === 'MDIV_MTH') {
-        return MDIV_MTH_CURRICULUM.map((def, idx) => {
-          const dbRow = catalogByKey.get(def.key);
-          return {
-            subject_id: dbRow ? dbRow.subject_id : `mdiv_${idx + 1}`,
-            subject_key: def.key,
-            subject_label: def.label,
-            teluguName: '',
-            sectionKey: def.section,
-            assignedSemester: def.semester,
-            isMissingInDb: !dbRow,
-          };
-        });
-      }
-
-      // BTC track: exclude dth_* and mdiv_* rows so BTC shows its 12 Bible subjects
-      return subjectsCatalog
-        .filter((sub) => {
-          const k = String(sub.subject_key || '').toLowerCase();
-          return !k.startsWith('dth_') && !k.startsWith('mdiv_');
-        })
-        .map((sub) => {
-          const category = resolveSubjectCategory(sub);
-          return {
-            ...sub,
-            teluguName: resolveSubjectTeluguName(sub),
-            sectionKey: category.key,
-            assignedSemester: resolveSubjectSemester(sub),
-          };
-        });
-    },
-    [subjectsCatalog]
-  );
-
-  // Merge saved student evaluations with all catalog subjects
   const buildEvaluationsMap = useCallback(
     (savedItems) => {
       const mapById = {};
@@ -271,23 +288,22 @@ export default function AcademicEvaluationsScreen({
             mapById[Number(item.subject_id)] = item;
           }
           if (item?.subject_key) {
-            mapByKey[String(item.subject_key).toLowerCase().trim()] = item;
+            mapByKey[normalizeToken(item.subject_key)] = item;
           }
         });
       }
 
       const hydratedMap = {};
-      subjectsCatalog.forEach((sub) => {
-        const subKeyLower = String(sub.subject_key || '').toLowerCase().trim();
+      subjectsList.forEach((sub) => {
+        const subId = Number(sub.id);
+        const subKeyNorm = normalizeToken(sub.subject_key);
         const matched =
-          mapById[Number(sub.subject_id)] ||
-          (subKeyLower ? mapByKey[subKeyLower] : null) ||
-          {};
+          mapById[subId] || (subKeyNorm ? mapByKey[subKeyNorm] : null) || {};
 
-        hydratedMap[sub.subject_id] = {
-          subject_id: sub.subject_id,
+        hydratedMap[subId] = {
+          subject_id: subId,
           subject_key: sub.subject_key,
-          subject_label: sub.subject_label,
+          subject_label: sub.subject_name,
           exam: Boolean(matched.exam),
           notes: Boolean(matched.notes),
           classes: Boolean(matched.classes),
@@ -301,7 +317,7 @@ export default function AcademicEvaluationsScreen({
 
       return hydratedMap;
     },
-    [subjectsCatalog]
+    [subjectsList]
   );
 
   const handleStudentSelect = useCallback(
@@ -361,18 +377,22 @@ export default function AcademicEvaluationsScreen({
   ]);
 
   useEffect(() => {
-    if (selectedStudentId && subjectsCatalog.length > 0) {
-      setStudentEvaluations((prev) => {
-        const existingArray = Object.values(prev);
-        return buildEvaluationsMap(existingArray);
-      });
+    if (selectedStudentId && subjectsList.length > 0) {
+      setStudentEvaluations((prev) => buildEvaluationsMap(Object.values(prev)));
     }
-  }, [selectedStudentId, subjectsCatalog, buildEvaluationsMap]);
+  }, [selectedStudentId, subjectsList, buildEvaluationsMap]);
 
   useEffect(() => {
     if (!effectiveStudents || effectiveStudents.length === 0) return;
 
-    effectiveStudents.forEach(async (row) => {
+    const pendingRows = effectiveStudents.filter(
+      (row) => !loadedSummaryIdsRef.current.has(Number(row.id))
+    );
+    if (pendingRows.length === 0) return;
+
+    pendingRows.forEach((row) => loadedSummaryIdsRef.current.add(Number(row.id)));
+
+    pendingRows.forEach(async (row) => {
       try {
         const res = await fetchWithAuth(`/api/evaluations/${row.id}`);
         if (res.ok) {
@@ -443,10 +463,13 @@ export default function AcademicEvaluationsScreen({
     }
     if (!selectedStudentId) return;
 
-    // Only submit evaluations whose subject_id exists in PostgreSQL (numeric ID)
-    const evaluationsArray = Object.values(studentEvaluations).filter(
-      (item) => typeof item.subject_id === 'number' || /^\d+$/.test(String(item.subject_id))
+    const activeCourseSubjectIds = new Set(
+      activeCourseSubjects.map((s) => Number(s.subject_id))
     );
+    const evaluationsArray = Object.values(studentEvaluations).filter((item) =>
+      activeCourseSubjectIds.has(Number(item.subject_id))
+    );
+
     setSaving(true);
 
     try {
@@ -504,72 +527,62 @@ export default function AcademicEvaluationsScreen({
     }
   };
 
-  // Filtered Sections & Subjects for the active student's enrolled course
-  const filteredSections = useMemo(() => {
+  // Counts per group (OT, NT, Life of Christ) for the active student's course
+  const groupCounts = useMemo(() => {
+    const counts = { ot: 0, nt: 0, life_of_christ: 0 };
+    activeCourseSubjects.forEach((sub) => {
+      const grp = classifySubjectGroup(sub);
+      counts[grp] = (counts[grp] || 0) + 1;
+    });
+    return counts;
+  }, [activeCourseSubjects]);
+
+  // Only the selected topic group (OT, NT, or Life of Christ) is rendered at a time
+  const activeGroupCard = useMemo(() => {
+    const meta =
+      TOPIC_GROUPS.find((g) => g.key === activeTopicGroup) || TOPIC_GROUPS[0];
     const keyword = subjectKeywordFilter.trim().toLowerCase();
-    const courseSubjects = getSubjectsForCourse(activeCourseName);
 
-    return activeSections
-      .filter(
-        (sec) =>
-          selectedCategoryFilter === 'ALL' || sec.key === selectedCategoryFilter
-      )
-      .map((sec) => {
-        const sectionSubs = courseSubjects.filter(
-          (sub) => sub.sectionKey === sec.key
-        );
+    const filteredSubs = activeCourseSubjects
+      .filter((sub) => classifySubjectGroup(sub) === meta.key)
+      .filter((sub) => {
+        const ev = studentEvaluations[sub.subject_id] || {};
 
-        const filteredSubs = sectionSubs.filter((sub) => {
-          const ev = studentEvaluations[sub.subject_id] || {};
-
-          if (
-            selectedSemesterFilter !== 'ALL' &&
-            sub.assignedSemester !== selectedSemesterFilter
-          ) {
-            return false;
-          }
-
-          if (keyword) {
-            const labelMatch = (sub.subject_label || '').toLowerCase().includes(keyword);
-            const teluguMatch = (sub.teluguName || '').toLowerCase().includes(keyword);
-            const keyMatch = (sub.subject_key || '').toLowerCase().includes(keyword);
-            const semMatch = (sub.assignedSemester || '').toLowerCase().includes(keyword);
-            if (!labelMatch && !teluguMatch && !keyMatch && !semMatch) return false;
-          }
-
-          if (subjectStatusFilter === 'EXAM_YES' && !ev.exam) return false;
-          if (subjectStatusFilter === 'EXAM_NO' && ev.exam) return false;
-          if (subjectStatusFilter === 'NOTES_YES' && !ev.notes) return false;
-          if (subjectStatusFilter === 'NOTES_NO' && ev.notes) return false;
-          if (subjectStatusFilter === 'VIDEO_YES' && !ev.video_file_name) return false;
-
-          return true;
-        });
-
-        return {
-          category: sec,
-          subjects: filteredSubs,
-        };
-      })
-      .filter((group) => {
         if (
-          subjectKeywordFilter.trim() ||
-          subjectStatusFilter !== 'ALL' ||
-          selectedSemesterFilter !== 'ALL'
+          selectedSemesterFilter !== 'ALL' &&
+          sub.assignedSemester !== selectedSemesterFilter
         ) {
-          return group.subjects.length > 0;
+          return false;
         }
+
+        if (keyword) {
+          const labelMatch = (sub.subject_label || '').toLowerCase().includes(keyword);
+          const teluguMatch = (sub.teluguName || '').toLowerCase().includes(keyword);
+          const keyMatch = (sub.subject_key || '').toLowerCase().includes(keyword);
+          const semMatch = (sub.assignedSemester || '').toLowerCase().includes(keyword);
+          if (!labelMatch && !teluguMatch && !keyMatch && !semMatch) return false;
+        }
+
+        if (subjectStatusFilter === 'EXAM_YES' && !ev.exam) return false;
+        if (subjectStatusFilter === 'EXAM_NO' && ev.exam) return false;
+        if (subjectStatusFilter === 'NOTES_YES' && !ev.notes) return false;
+        if (subjectStatusFilter === 'NOTES_NO' && ev.notes) return false;
+        if (subjectStatusFilter === 'VIDEO_YES' && !ev.video_file_name) return false;
+
         return true;
       });
+
+    return {
+      category: meta,
+      subjects: filteredSubs,
+    };
   }, [
-    getSubjectsForCourse,
-    activeCourseName,
-    activeSections,
-    selectedCategoryFilter,
-    selectedSemesterFilter,
+    activeTopicGroup,
+    activeCourseSubjects,
     subjectKeywordFilter,
-    subjectStatusFilter,
     studentEvaluations,
+    selectedSemesterFilter,
+    subjectStatusFilter,
   ]);
 
   const availableBatches = useMemo(() => {
@@ -580,7 +593,12 @@ export default function AcademicEvaluationsScreen({
     return Array.from(set).sort();
   }, [effectiveStudents]);
 
-  const availableCourses = STUDENT_COURSES;
+  const availableCourses = useMemo(() => {
+    if (coursesList.length > 0) {
+      return coursesList.map((c) => c.course_name);
+    }
+    return ['BTC', 'D.Th & B.Th', 'M.Div & M.Th'];
+  }, [coursesList]);
 
   const searchedGridRows = useMemo(() => {
     const query = gridSearchTerm.trim().toLowerCase();
@@ -606,7 +624,7 @@ export default function AcademicEvaluationsScreen({
 
       if (
         gridCourseFilter !== 'ALL' &&
-        String(row.course || '').trim() !== gridCourseFilter
+        resolveTrackKeyForCourse(row.course) !== resolveTrackKeyForCourse(gridCourseFilter)
       ) {
         return false;
       }
@@ -635,6 +653,7 @@ export default function AcademicEvaluationsScreen({
     gridBatchFilter,
     gridCourseFilter,
     gridEvalStatusFilter,
+    resolveTrackKeyForCourse,
     allStudentsEvalsMap,
     allStudentsDevotionsMap,
   ]);
@@ -646,21 +665,20 @@ export default function AcademicEvaluationsScreen({
     setGridEvalStatusFilter('ALL');
   };
 
-  // Renders course-specific subjects grouped by Year/Semester in the summary table
   const renderCourseYearSummaryJSX = (row, yearIndex) => {
     const studentEvals = allStudentsEvalsMap[row.id] || {};
-    const courseSubjects = getSubjectsForCourse(row.course);
-    const track = resolveCourseTrack(row.course);
+    const courseSubjects = getSubjectsForCourseName(row.course);
+    const trackKey = resolveTrackKeyForCourse(row.course);
 
     const filteredSubjects = courseSubjects.filter((sub) => {
-      if (track === 'BTC') {
+      if (trackKey === 'btc') {
         return yearIndex === 1
           ? sub.assignedSemester === 'Semester 1'
           : sub.assignedSemester === 'Semester 2';
       }
       return yearIndex === 1
-        ? sub.sectionKey.startsWith('Y1_')
-        : sub.sectionKey.startsWith('Y2_');
+        ? String(sub.sectionKey).toLowerCase().startsWith('y1_')
+        : String(sub.sectionKey).toLowerCase().startsWith('y2_');
     });
 
     if (filteredSubjects.length === 0) {
@@ -733,8 +751,8 @@ export default function AcademicEvaluationsScreen({
         dev.hosting ? 'Yes' : 'No'
       }\nSing: ${dev.singing ? 'Yes' : 'No'}\nAttend: ${dev.attendance_score ?? 0}/20`;
 
-      const courseSubjects = getSubjectsForCourse(row.course);
-      const track = resolveCourseTrack(row.course);
+      const courseSubjects = getSubjectsForCourseName(row.course);
+      const trackKey = resolveTrackKeyForCourse(row.course);
       const studentEvals = allStudentsEvalsMap[row.id] || {};
 
       const formatList = (subs) =>
@@ -750,10 +768,14 @@ export default function AcademicEvaluationsScreen({
           .join('\n');
 
       const part1 = courseSubjects.filter((s) =>
-        track === 'BTC' ? s.assignedSemester === 'Semester 1' : s.sectionKey.startsWith('Y1_')
+        trackKey === 'btc'
+          ? s.assignedSemester === 'Semester 1'
+          : String(s.sectionKey).toLowerCase().startsWith('y1_')
       );
       const part2 = courseSubjects.filter((s) =>
-        track === 'BTC' ? s.assignedSemester === 'Semester 2' : s.sectionKey.startsWith('Y2_')
+        trackKey === 'btc'
+          ? s.assignedSemester === 'Semester 2'
+          : String(s.sectionKey).toLowerCase().startsWith('y2_')
       );
 
       return [
@@ -785,7 +807,7 @@ export default function AcademicEvaluationsScreen({
           <h2>Section 2: Academic Evaluations</h2>
           <p className="subtitle">
             {isStaff
-              ? 'Manage evaluations across all students tailored to each enrolled course (BTC, D.Th, B.Th, M.Div \\ M.Min, M.Th) and semester.'
+              ? 'View and evaluate one focus group at a time (OT, NT, or Life of Christ) across enrolled courses.'
               : 'Update and submit your exam written status, notes submitted, class attendance, permissions (0-20), PDF/video submissions, and morning devotion records.'}
           </p>
         </div>
@@ -809,7 +831,6 @@ export default function AcademicEvaluationsScreen({
         </div>
       </div>
 
-      {/* Per-Student Evaluation & Devotion Form */}
       <form ref={formCardRef} onSubmit={handleSubmit} className="form-card">
         {isStaff && (
           <div className="input-group">
@@ -868,24 +889,31 @@ export default function AcademicEvaluationsScreen({
               </div>
             )}
 
-            {/* Filter Toolbar tailored to Active Student's Course */}
-            <div className="eval-filter-toolbar">
-              <select
-                className="filter-select"
-                value={selectedCategoryFilter}
-                onChange={(e) => setSelectedCategoryFilter(e.target.value)}
-                aria-label="Filter by Section"
-              >
-                <option value="ALL">
-                  All Sections ({activeSections.length})
-                </option>
-                {activeSections.map((sec) => (
-                  <option key={sec.key} value={sec.key}>
-                    {sec.label}
-                  </option>
-                ))}
-              </select>
+            {/* Single-Group Switcher: OT | NT | Life of Christ */}
+            <div className="topic-group-tabs" role="tablist" aria-label="Subject Focus Groups">
+              {TOPIC_GROUPS.map((grp) => {
+                const isSelected = activeTopicGroup === grp.key;
+                return (
+                  <button
+                    key={grp.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    className={`topic-group-tab ${isSelected ? 'active' : ''}`}
+                    onClick={() => setActiveTopicGroup(grp.key)}
+                  >
+                    <span className="topic-tab-badge">{grp.badge}</span>
+                    <span>{grp.label}</span>
+                    <span className="topic-tab-count">
+                      ({groupCounts[grp.key] || 0})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
+            {/* Filter Toolbar for the Selected Group */}
+            <div className="eval-filter-toolbar">
               <select
                 className="filter-select"
                 value={selectedSemesterFilter}
@@ -917,27 +945,10 @@ export default function AcademicEvaluationsScreen({
               <input
                 type="text"
                 className="filter-search-input"
-                placeholder={`Filter ${activeCourseName} subjects...`}
+                placeholder={`Filter ${activeGroupCard.category.label} subjects...`}
                 value={subjectKeywordFilter}
                 onChange={(e) => setSubjectKeywordFilter(e.target.value)}
               />
-
-              <div className="toolbar-collapse-actions">
-                <button
-                  type="button"
-                  className="secondary-mini-btn"
-                  onClick={() => setAllCategoriesCollapsed(false)}
-                >
-                  Expand All
-                </button>
-                <button
-                  type="button"
-                  className="secondary-mini-btn"
-                  onClick={() => setAllCategoriesCollapsed(true)}
-                >
-                  Collapse All
-                </button>
-              </div>
             </div>
 
             {configError && (
@@ -946,26 +957,25 @@ export default function AcademicEvaluationsScreen({
               </div>
             )}
 
-            {!loadingConfig &&
-              filteredSections.length === 0 && (
-                <div className="locked-card">
-                  <strong>No Matching Subjects</strong>
-                  <p>No subjects match your active filter criteria.</p>
-                </div>
-              )}
+            {!loadingConfig && activeGroupCard.subjects.length === 0 && (
+              <div className="locked-card">
+                <strong>No Subjects in {activeGroupCard.category.label}</strong>
+                <p>No subjects match your active filter in this group.</p>
+              </div>
+            )}
 
-            {filteredSections.map(({ category, subjects }) => (
+            {!loadingConfig && (
               <CategorySubjectCard
-                key={category.key}
-                category={category}
-                subjects={subjects}
+                key={activeGroupCard.category.key}
+                category={activeGroupCard.category}
+                subjects={activeGroupCard.subjects}
                 evaluationsMap={studentEvaluations}
                 onChange={handleFieldChange}
-                isCollapsed={!!collapsedCategories[category.key]}
+                isCollapsed={!!collapsedCategories[activeGroupCard.category.key]}
                 onToggle={toggleCategoryCollapse}
                 readOnly={!canEditEvaluations}
               />
-            ))}
+            )}
 
             <MorningDevotionSection
               devotion={morningDevotion}
@@ -1106,7 +1116,7 @@ export default function AcademicEvaluationsScreen({
                     <div>Second Year / Sem 2</div>
                     <div className="th-subtext">(Course Curriculum)</div>
                   </th>
-                  <th style={{ textAlign: 'center' }}>Action</th>
+                  <th className="text-center-cell">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -1161,7 +1171,7 @@ export default function AcademicEvaluationsScreen({
                         </td>
                         <td>{renderCourseYearSummaryJSX(row, 1)}</td>
                         <td>{renderCourseYearSummaryJSX(row, 2)}</td>
-                        <td style={{ textAlign: 'center' }}>
+                        <td className="text-center-cell">
                           <button
                             type="button"
                             onClick={() => handleSelectStudentFromTable(row)}

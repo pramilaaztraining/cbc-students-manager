@@ -1,5 +1,6 @@
 const { pool } = require('./db');
 const { authorizeRoles } = require('./auth');
+const { resolveCanonicalSubjectName } = require('./curriculum');
 
 const getTodayServerDate = () => {
   const now = new Date();
@@ -33,18 +34,23 @@ const getStudentBatch = async ({ studentId, email }) => {
 
 const isSubjectEnabledForBatchAndDate = async (batch, subject, dateStr) => {
   const normalizedBatch = (batch || 'ALL').trim();
+  const canonicalSubject = await resolveCanonicalSubjectName(subject);
+
   const res = await pool.query(
     `SELECT is_enabled
      FROM exam_schedules
-     WHERE LOWER(TRIM(subject)) = LOWER(TRIM($1))
-       AND exam_date = $2
+     WHERE (
+       LOWER(TRIM(subject)) = LOWER(TRIM($1))
+       OR LOWER(TRIM(subject)) = LOWER(TRIM($2))
+     )
+       AND exam_date = $3
        AND (
-         LOWER(TRIM(batch)) = LOWER(TRIM($3))
+         LOWER(TRIM(batch)) = LOWER(TRIM($4))
          OR LOWER(TRIM(batch)) = 'all'
        )
-     ORDER BY CASE WHEN LOWER(TRIM(batch)) = LOWER(TRIM($3)) THEN 0 ELSE 1 END
+     ORDER BY CASE WHEN LOWER(TRIM(batch)) = LOWER(TRIM($4)) THEN 0 ELSE 1 END
      LIMIT 1`,
-    [subject, dateStr, normalizedBatch]
+    [subject, canonicalSubject, dateStr, normalizedBatch]
   );
   return res.rows.length > 0 && res.rows[0].is_enabled === true;
 };
@@ -92,6 +98,8 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
+    const canonicalSubject = await resolveCanonicalSubjectName(subject);
+
     const upsertRes = await pool.query(
       `INSERT INTO exam_schedules (batch, subject, exam_date, is_enabled, enabled_by, updated_at)
        VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
@@ -101,7 +109,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
          enabled_by = EXCLUDED.enabled_by,
          updated_at = CURRENT_TIMESTAMP
        RETURNING id, batch, subject, exam_date, is_enabled, enabled_by, updated_at`,
-      [targetBatch, subject.trim(), targetDate, isEnabled, enabledBy || authorized.email]
+      [targetBatch, canonicalSubject, targetDate, isEnabled, enabledBy || authorized.email]
     );
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -118,6 +126,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
+    const canonicalSubject = await resolveCanonicalSubjectName(subject);
     const todayDate = getTodayServerDate();
     const studentIdParam = url.searchParams.get('studentId');
     const emailParam = url.searchParams.get('email');
@@ -129,14 +138,14 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
 
     const enabledToday = await isSubjectEnabledForBatchAndDate(
       resolvedBatch,
-      subject,
+      canonicalSubject,
       todayDate
     );
     if (!enabledToday) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          error: `"${subject.trim()}" has not been enabled for batch "${resolvedBatch}" today (${todayDate}).`,
+          error: `"${canonicalSubject}" has not been enabled for batch "${resolvedBatch}" today (${todayDate}).`,
           notEnabledToday: true,
         })
       );
@@ -146,8 +155,9 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
     const result = await pool.query(
       `SELECT id, subject, question_text, option_a, option_b, option_c, option_d, marks
        FROM exam_questions
-       WHERE LOWER(subject) = LOWER($1) AND is_active = TRUE`,
-      [subject.trim()]
+       WHERE (LOWER(TRIM(subject)) = LOWER(TRIM($1)) OR LOWER(TRIM(subject)) = LOWER(TRIM($2)))
+         AND is_active = TRUE`,
+      [subject.trim(), canonicalSubject]
     );
 
     const questions = [...result.rows];
@@ -173,6 +183,8 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       res.end(JSON.stringify({ error: 'Subject and answers are required' }));
       return true;
     }
+
+    const canonicalSubject = await resolveCanonicalSubjectName(subject);
 
     let verifiedStudentId = studentId ? String(studentId).trim() : '';
     let verifiedStudentName = studentName ? String(studentName).trim() : '';
@@ -222,7 +234,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
     const studentBatch = await getStudentBatch({ studentId: verifiedStudentId, email });
     const enabledToday = await isSubjectEnabledForBatchAndDate(
       studentBatch,
-      subject,
+      canonicalSubject,
       lockedExamDate
     );
 
@@ -230,7 +242,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          error: `"${subject.trim()}" is not enabled for your batch (${studentBatch}) today (${lockedExamDate}).`,
+          error: `"${canonicalSubject}" is not enabled for your batch (${studentBatch}) today (${lockedExamDate}).`,
           notEnabledToday: true,
         })
       );
@@ -240,9 +252,10 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
     const existingAttempt = await pool.query(
       `SELECT id, score, total_marks, exam_date
        FROM exam_submissions
-       WHERE TRIM(student_id) = $1 AND LOWER(TRIM(subject)) = LOWER($2)
+       WHERE TRIM(student_id) = $1
+         AND (LOWER(TRIM(subject)) = LOWER(TRIM($2)) OR LOWER(TRIM(subject)) = LOWER(TRIM($3)))
        LIMIT 1`,
-      [verifiedStudentId, subject.trim()]
+      [verifiedStudentId, subject.trim(), canonicalSubject]
     );
 
     if (existingAttempt.rows.length > 0) {
@@ -250,7 +263,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       res.writeHead(409, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          error: `You have already completed "${subject.trim()}" (Score: ${prev.score}/${prev.total_marks}).`,
+          error: `You have already completed "${canonicalSubject}" (Score: ${prev.score}/${prev.total_marks}).`,
           alreadyAttempted: true,
           existingSubmission: prev,
         })
@@ -261,8 +274,9 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
     const keyResult = await pool.query(
       `SELECT id, correct_option, marks
        FROM exam_questions
-       WHERE LOWER(subject) = LOWER($1) AND is_active = TRUE`,
-      [subject.trim()]
+       WHERE (LOWER(TRIM(subject)) = LOWER(TRIM($1)) OR LOWER(TRIM(subject)) = LOWER(TRIM($2)))
+         AND is_active = TRUE`,
+      [subject.trim(), canonicalSubject]
     );
 
     const unansweredIds = keyResult.rows
@@ -302,7 +316,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       [
         verifiedStudentName,
         verifiedStudentId,
-        subject.trim(),
+        canonicalSubject,
         lockedExamDate,
         score,
         totalMarks,
@@ -345,8 +359,12 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
     const params = [];
 
     if (subject && subject.trim() !== '') {
+      const canonicalSubject = await resolveCanonicalSubjectName(subject);
       params.push(subject.trim());
-      conditions.push(`LOWER(TRIM(subject)) = LOWER($${params.length})`);
+      params.push(canonicalSubject);
+      conditions.push(
+        `(LOWER(TRIM(subject)) = LOWER($${params.length - 1}) OR LOWER(TRIM(subject)) = LOWER($${params.length}))`
+      );
     }
     if (studentId && studentId.trim() !== '') {
       params.push(studentId.trim());

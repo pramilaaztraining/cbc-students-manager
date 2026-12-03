@@ -1,3 +1,9 @@
+/**
+ * @file backend/academicEvaluations.js
+ * @description Handles student academic evaluations (`students.evaluations` JSONB)
+ * and Morning Devotion records (`public.student_devotions`).
+ */
+
 const { pool } = require('./db');
 const { authorizeRoles } = require('./auth');
 
@@ -40,56 +46,11 @@ const canAccessStudentAcademics = async (authorizedUser, studentId) => {
 
 /**
  * Handles routes for:
- * - GET /api/professors (from public.professors)
- * - GET /api/professor-subjects (joined from public.professor_subjects + public.subjects + public.professors)
  * - GET & PUT /api/evaluations/:studentId
  * - GET & PUT /api/student-devotions/:studentId
  */
 const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
-  // 1. Return all professors from public.professors
-  if (url.pathname === '/api/professors' && req.method === 'GET') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
-    if (!authorized) return true;
-
-    const result = await pool.query(`
-      SELECT professor_id, lecturer_key, lecturer_name
-      FROM public.professors
-      ORDER BY professor_id ASC;
-    `);
-
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(result.rows));
-    return true;
-  }
-
-  // 2. Return professor-to-subject mappings joined with subject_key and subject_label
-  if (url.pathname === '/api/professor-subjects' && req.method === 'GET') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
-    if (!authorized) return true;
-
-    const result = await pool.query(`
-      SELECT
-        ps.id,
-        ps.professor_id,
-        ps.subject_id,
-        s.subject_key,
-        s.subject_label,
-        p.lecturer_key,
-        p.lecturer_name
-      FROM public.professor_subjects ps
-      INNER JOIN public.subjects s
-        ON s.subject_id = ps.subject_id
-      INNER JOIN public.professors p
-        ON p.professor_id = ps.professor_id
-      ORDER BY ps.professor_id ASC, ps.subject_id ASC;
-    `);
-
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(result.rows));
-    return true;
-  }
-
-  // 3. Fetch evaluations for a specific student ID
+  // 1. Fetch evaluations for a specific student ID
   const evalMatch = url.pathname.match(/^\/api\/evaluations\/(\d+)$/);
   if (evalMatch && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
@@ -131,7 +92,7 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 4. Save/update evaluations for a specific student ID (Admin, Faculty, or Student Owner)
+  // 2. Save/update evaluations for a specific student ID (Admin, Faculty, or Student Owner)
   if (evalMatch && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
     if (!authorized) return true;
@@ -170,7 +131,7 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 5. Fetch Morning Devotion record for a specific student ID
+  // 3. Fetch Morning Devotion record for a specific student ID
   const devMatch = url.pathname.match(/^\/api\/student-devotions\/(\d+)$/);
   if (devMatch && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
@@ -207,7 +168,7 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 6. Save/update Morning Devotion record for a specific student ID (Admin, Faculty, or Student Owner)
+  // 4. Save/update Morning Devotion record for a specific student ID (Admin, Faculty, or Student Owner)
   if (devMatch && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
     if (!authorized) return true;

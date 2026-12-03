@@ -1,174 +1,169 @@
-import {
-    DTH_BTH_CURRICULUM,
-    MDIV_MTH_CURRICULUM,
-    resolveSubjectCategory,
-    resolveSubjectSemester,
-} from '../AcademicEvaluations/SubjectCategories';
+/**
+ * @file ExaminationHelpers.js
+ * @description Curriculum hierarchy normalizers, alias matchers, and score/date helpers
+ * powered by PostgreSQL (`GET /api/curriculum`).
+ */
 
-export const BTC_EXAM_SUBJECTS = [
-    'PENTATEUCH',
-    'SYNOPTIC GOSPEL',
-    'HISTORICAL BOOKS',
-    'LIFE OF CHRIST',
-    'ACTS & LETTERS',
-    'POETIC BOOKS',
-    'GENERAL EPISTLES & REVELATION',
-    'EVANGELISM MINISTRY AND MISSION',
-    'HOMILETICS',
-    'MAJOR PROPHETS',
-];
+export const getTodayDateString = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
-// Local date in YYYY-MM-DD format (avoids UTC timezone shift)
-export function getTodayLocalDate() {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-}
+export const normalizeToken = (val) =>
+  String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
 
-// Read logged-in user object from prop or localStorage
-export function getLoggedInUser(currentUser) {
-    if (currentUser && (currentUser.email || currentUser.role)) {
-        return currentUser;
+/**
+ * Normalizes raw `/api/curriculum` response into lookup maps and sorted arrays.
+ */
+export const buildCurriculumIndex = (rawData = {}) => {
+  const courses = Array.isArray(rawData.courses)
+    ? [...rawData.courses].sort((a, b) => (a.display_order || 0) - (b.display_order || 0))
+    : [];
+
+  const sections = Array.isArray(rawData.sections)
+    ? [...rawData.sections].sort((a, b) => (a.display_order || 0) - (b.display_order || 0))
+    : [];
+
+  const subjects = Array.isArray(rawData.subjects)
+    ? [...rawData.subjects].sort((a, b) => (a.display_order || 0) - (b.display_order || 0))
+    : [];
+
+  const sectionsByTrack = {};
+  const sectionByKey = {};
+  sections.forEach((sec) => {
+    if (!sectionsByTrack[sec.track_key]) {
+      sectionsByTrack[sec.track_key] = [];
     }
-    try {
-        const stored = JSON.parse(
-            localStorage.getItem('user') || localStorage.getItem('cbc_user') || 'null'
-        );
-        if (stored) return stored;
-    } catch (e) {
-        // ignore storage parse errors
-    }
-    const fallbackEmail = localStorage.getItem('userEmail') || localStorage.getItem('email') || '';
-    const fallbackRole = localStorage.getItem('userRole') || localStorage.getItem('role') || '';
-    return { email: fallbackEmail, role: fallbackRole };
-}
+    sectionsByTrack[sec.track_key].push(sec);
+    sectionByKey[`${sec.track_key}::${sec.section_key}`] = sec;
+  });
 
-// Build Axios config with Bearer token from storage and credentials enabled
-export function getAuthConfig() {
-    const rawToken =
-        localStorage.getItem('token') ||
-        localStorage.getItem('authToken') ||
-        localStorage.getItem('accessToken') ||
-        localStorage.getItem('jwt') ||
-        sessionStorage.getItem('token') ||
-        sessionStorage.getItem('authToken') ||
-        sessionStorage.getItem('accessToken') ||
-        '';
+  const subjectsByTrack = {};
+  const subjectLookup = new Map();
 
-    let parsedToken = rawToken;
-    if (!parsedToken) {
-        for (const key of ['user', 'cbc_user']) {
-            try {
-                const obj = JSON.parse(
-                    localStorage.getItem(key) || sessionStorage.getItem(key) || 'null'
-                );
-                if (obj?.token || obj?.accessToken || obj?.authToken) {
-                    parsedToken = obj.token || obj.accessToken || obj.authToken;
-                    break;
-                }
-            } catch (e) {
-                // ignore parse errors
-            }
-        }
-    }
-
-    const cleanToken = String(parsedToken || '')
-        .replace(/^Bearer\s+/i, '')
-        .trim();
-
-    return {
-        withCredentials: true,
-        headers: cleanToken ? { Authorization: `Bearer ${cleanToken}` } : {},
-    };
-}
-
-// Normalize subject labels so slight spelling variants map to the same key
-export function normalizeSubjectKey(name) {
-    const cleaned = String(name || '')
-        .trim()
-        .toUpperCase()
-        .replace(/\s+/g, ' ');
-
-    const aliases = {
-        PENTATECH: 'PENTATEUCH',
-        PENTATEUCH: 'PENTATEUCH',
-        'LIFFE OF CHRIST': 'LIFE OF CHRIST',
-        'LIFE OF CHRIST': 'LIFE OF CHRIST',
-        'ACTS & LETTERS': 'ACTS & LETTERS',
-        'EVANGELISM MINISTRY AND MISSIOON': 'EVANGELISM MINISTRY AND MISSION',
-        'EVANGELISM MINISTRY AND MISSION': 'EVANGELISM MINISTRY AND MISSION',
+  subjects.forEach((sub) => {
+    const sectionMeta = sectionByKey[`${sub.track_key}::${sub.section_key}`] || null;
+    const enriched = {
+      ...sub,
+      section_label: sectionMeta?.label || sub.section_key,
+      section_badge: sectionMeta?.badge_code || '',
+      telugu_label: sectionMeta?.telugu_label || '',
     };
 
-    return aliases[cleaned] || cleaned;
-}
-
-export function normalizeNameKey(name) {
-    return String(name || '')
-        .trim()
-        .toLowerCase()
-        .replace(/\s+/g, ' ');
-}
-
-export function getStudentFullName(student) {
-    return [student.title_prefix, student.first_name, student.last_name]
-        .filter(Boolean)
-        .join(' ')
-        .trim();
-}
-
-export function getStudentBatchLabel(student) {
-    const b = student?.batch ? String(student.batch).trim() : '';
-    return b || 'Unassigned Batch';
-}
-
-export function getStudentCourseLabel(record) {
-    const raw =
-        record?.course ||
-        record?.course_name ||
-        record?.program ||
-        record?.course_title ||
-        '';
-    const trimmed = String(raw).trim();
-    return trimmed || 'Not Assigned';
-}
-
-// Fisher-Yates shuffle so questions randomize on every page load / subject switch
-export function shuffleArray(list) {
-    const arr = [...list];
-    for (let i = arr.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [arr[i], arr[j]] = [arr[j], arr[i]];
+    if (!subjectsByTrack[sub.track_key]) {
+      subjectsByTrack[sub.track_key] = [];
     }
-    return arr;
-}
+    subjectsByTrack[sub.track_key].push(enriched);
 
-export function getSubjectsForTrack(track) {
-    if (track === 'DTH_BTH') {
-        return DTH_BTH_CURRICULUM.map((item) => ({
-            id: item.key,
-            label: item.label,
-            sectionKey: item.section,
-            semester: item.semester,
-        }));
-    }
-    if (track === 'MDIV_MTH') {
-        return MDIV_MTH_CURRICULUM.map((item) => ({
-            id: item.key,
-            label: item.label,
-            sectionKey: item.section,
-            semester: item.semester,
-        }));
-    }
-    return BTC_EXAM_SUBJECTS.map((title) => {
-        const cat = resolveSubjectCategory({ subject_key: title, subject_label: title });
-        const sem = resolveSubjectSemester({ subject_key: title, subject_label: title });
-        return {
-            id: title.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
-            label: title,
-            sectionKey: cat.key,
-            semester: sem,
-        };
+    const keysToRegister = [
+      sub.subject_name,
+      sub.subject_key,
+      ...(Array.isArray(sub.aliases) ? sub.aliases : []),
+    ];
+    keysToRegister.forEach((k) => {
+      const norm = normalizeToken(k);
+      if (norm && !subjectLookup.has(norm)) {
+        subjectLookup.set(norm, enriched);
+      }
     });
-}
+  });
+
+  return {
+    courses,
+    sections,
+    subjects,
+    sectionsByTrack,
+    subjectsByTrack,
+    subjectLookup,
+  };
+};
+
+/**
+ * Resolves a student's enrolled `course` string (e.g., "BTC", "D.Th", "B.Th", "M.Div", "M.Th")
+ * to the matching `track_key` in `courses`. Defaults to the first course (`btc`) if unmatched.
+ */
+export const resolveCourseTrackKey = (studentCourse, courses = []) => {
+  if (!courses.length) return '';
+  const normCourse = normalizeToken(studentCourse);
+  if (!normCourse) return courses[0].track_key;
+
+  const exact = courses.find(
+    (c) =>
+      normalizeToken(c.track_key) === normCourse ||
+      normalizeToken(c.course_name) === normCourse ||
+      (Array.isArray(c.course_aliases) &&
+        c.course_aliases.some((alias) => normalizeToken(alias) === normCourse))
+  );
+  if (exact) return exact.track_key;
+
+  const partial = courses.find(
+    (c) =>
+      normCourse.includes(normalizeToken(c.course_name)) ||
+      (Array.isArray(c.course_aliases) &&
+        c.course_aliases.some((alias) => normCourse.includes(normalizeToken(alias))))
+  );
+  return partial ? partial.track_key : courses[0].track_key;
+};
+
+/**
+ * Matches an exam schedule or submission `subject` string to a subject object
+ * (using canonical subject_name, subject_key, and aliases).
+ */
+export const matchesSubjectRecord = (rawSubjectName, subjectRecord) => {
+  const target = normalizeToken(rawSubjectName);
+  if (!target || !subjectRecord) return false;
+
+  if (normalizeToken(subjectRecord.subject_name) === target) return true;
+  if (normalizeToken(subjectRecord.subject_key) === target) return true;
+  if (
+    Array.isArray(subjectRecord.aliases) &&
+    subjectRecord.aliases.some((a) => normalizeToken(a) === target)
+  ) {
+    return true;
+  }
+  return false;
+};
+
+/**
+ * Finds the active schedule row for a subject & batch (preferring exact batch over 'ALL').
+ */
+export const findScheduleForSubject = (schedules = [], subjectRecord, batch = 'ALL') => {
+  const normBatch = normalizeToken(batch || 'ALL');
+  const matching = schedules.filter((row) =>
+    matchesSubjectRecord(row.subject, subjectRecord)
+  );
+  if (!matching.length) return null;
+
+  const exactBatch = matching.find((row) => normalizeToken(row.batch) === normBatch);
+  if (exactBatch) return exactBatch;
+
+  return matching.find((row) => normalizeToken(row.batch) === 'all') || matching[0];
+};
+
+/**
+ * Finds a student's submission for a given subject record (matching canonical name or aliases).
+ */
+export const findSubmissionForSubject = (submissions = [], subjectRecord) =>
+  submissions.find((sub) => matchesSubjectRecord(sub.subject, subjectRecord)) || null;
+
+export const formatStudentFullName = (student) => {
+  if (!student) return '';
+  if (student.full_name) return student.full_name;
+  return [student.title_prefix, student.first_name, student.last_name]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+};
+
+export const calculatePercentage = (score, totalMarks) => {
+  const s = Number(score) || 0;
+  const t = Number(totalMarks) || 0;
+  if (t <= 0) return 0;
+  return Math.round((s / t) * 100);
+};

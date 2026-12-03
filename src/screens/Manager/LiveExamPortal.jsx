@@ -3,16 +3,18 @@ import './LiveExamPortal.css';
 import { apiFetch } from '../utils/api';
 
 const EXAM_SUBJECTS = [  
-  'PENTATEUCH',
   'SYNOPTIC GOSPEL',
-  'HISTORICAL BOOKS',
-  'LIFE OF CHRIST',
-  'ACTS & LETTERS',
-  'POETIC BOOKS',
-  'GENERAL EPISTLES & REVELATION',
-  'EVANGELISM MINISTRY AND MISSION',
-  'HOMILETICS',
-  'MAJOR PROPHETS',
+    'Life of Christ from History',
+    'Acts & 13 letters of Paul',
+    '8 General Letters & Revelation',
+    'Apologetics',
+    'PENTATEUCH',
+    'HISTORICAL BOOKS',
+    'POETIC BOOKS',
+    'MAJOR PROPHETS',
+    'MINOR PROPHETS',
+    'Missions & Digital Evangelism',
+    'Homiletics'
 ];
 
 // Client-side Fisher-Yates shuffle so questions randomize on every load/refresh
