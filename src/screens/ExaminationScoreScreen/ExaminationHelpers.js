@@ -1,7 +1,7 @@
 /**
  * @file ExaminationHelpers.js
- * @description Curriculum hierarchy normalizers, alias matchers, and score/date helpers
- * powered by PostgreSQL (`GET /api/curriculum`).
+ * @description Curriculum hierarchy normalizers, Year & Semester column groupers,
+ * alias matchers, and score/date helpers powered by PostgreSQL (`GET /api/curriculum`).
  */
 
 export const getTodayDateString = () => {
@@ -17,6 +17,70 @@ export const normalizeToken = (val) =>
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ');
+
+/**
+ * Resolves a subject's semester / section_key into a standardized Year & Semester heading.
+ */
+export const getYearSemesterHeading = (sub = {}) => {
+  const sem = normalizeToken(sub.semester || sub.assignedSemester);
+  const sec = normalizeToken(sub.section_key || sub.sectionKey);
+
+  if (
+    sec === 'y1_s1' ||
+    sem === 'semester 1' ||
+    sem.includes('first year — first') ||
+    sem.includes('first year • first') ||
+    sem.includes('first year - sem 1')
+  ) {
+    return 'First Year — First Semester';
+  }
+  if (
+    sec === 'y1_s2' ||
+    sem === 'semester 2' ||
+    sem.includes('first year — second') ||
+    sem.includes('first year • second') ||
+    sem.includes('first year - sem 2')
+  ) {
+    return 'First Year — Second Semester';
+  }
+  if (
+    sec === 'y2_s1' ||
+    sem === 'semester 3' ||
+    sem.includes('second year — first') ||
+    sem.includes('second year • first') ||
+    sem.includes('second year - sem 1')
+  ) {
+    return 'Second Year — First Semester';
+  }
+  if (
+    sec === 'y2_s2' ||
+    sem === 'semester 4' ||
+    sem.includes('second year — second') ||
+    sem.includes('second year • second') ||
+    sem.includes('second year - sem 2')
+  ) {
+    return 'Second Year — Second Semester';
+  }
+  return sub.semester || 'Subjects';
+};
+
+/**
+ * Groups an ordered list of subjects into contiguous Year & Semester column groups
+ * for two-tier spreadsheet headers.
+ */
+export const groupSubjectsByYearSemester = (subjects = []) => {
+  const groups = [];
+  subjects.forEach((sub) => {
+    const title = getYearSemesterHeading(sub);
+    const lastGroup = groups[groups.length - 1];
+    if (lastGroup && lastGroup.title === title) {
+      lastGroup.subjects.push(sub);
+    } else {
+      groups.push({ title, subjects: [sub] });
+    }
+  });
+  return groups;
+};
 
 /**
  * Normalizes raw `/api/curriculum` response into lookup maps and sorted arrays.

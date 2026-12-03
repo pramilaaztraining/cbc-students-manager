@@ -1,8 +1,7 @@
 /**
  * @file ExaminationScoreScreen.jsx
- * @description Main Examination Portal & Score Management container.
- * Uses `ExaminationScoreScreen.css` exclusively (zero inline CSS) and loads
- * the PostgreSQL curriculum hierarchy from `GET /api/curriculum`.
+ * @description Main Examination Portal & Score Management container with separated
+ * visual zones and zero inline CSS (`ExaminationScoreScreen.css`).
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
@@ -203,8 +202,8 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
 
   return (
     <div className="exam-score-container">
-      {/* Section Intro & User Batch Pill */}
-      <div className="section-intro">
+      {/* Zone 1: Page Header & Mode Navigation */}
+      <div className="exam-header-panel">
         <div className="section-intro-row">
           <div>
             <h2>3. Examination Portal &amp; Score Management</h2>
@@ -223,57 +222,72 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
             </span>
           </div>
         </div>
-      </div>
 
-      {/* Mode Switcher Tabs */}
-      <div className="exam-view-toggle">
-        <button
-          type="button"
-          className={`toggle-tab-btn ${activeTab === 'portal' ? 'active' : ''}`}
-          onClick={() => setActiveTab('portal')}
-        >
-          📝 Live Exam Portal
-        </button>
-
-        {isStaff && (
+        <div className="exam-mode-nav-bar" role="tablist">
           <button
             type="button"
-            className={`toggle-tab-btn ${activeTab === 'schedule' ? 'active' : ''}`}
-            onClick={() => setActiveTab('schedule')}
+            role="tab"
+            aria-selected={activeTab === 'portal'}
+            className={`exam-mode-tab ${activeTab === 'portal' ? 'active' : ''}`}
+            onClick={() => setActiveTab('portal')}
           >
-            🗓️ Examiner Batch Schedule ({selectedDate})
+            📝 Live Exam Portal
           </button>
-        )}
 
-        <button
-          type="button"
-          className={`toggle-tab-btn ${activeTab === 'scores' ? 'active' : ''}`}
-          onClick={() => setActiveTab('scores')}
-        >
-          📊 {isStaff ? 'Master Score Sheet' : 'My Exam Scores'}
-        </button>
+          {isStaff && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'schedule'}
+              className={`exam-mode-tab ${activeTab === 'schedule' ? 'active' : ''}`}
+              onClick={() => setActiveTab('schedule')}
+            >
+              🗓️ Examiner Batch Schedule ({selectedDate})
+            </button>
+          )}
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'scores'}
+            className={`exam-mode-tab ${activeTab === 'scores' ? 'active' : ''}`}
+            onClick={() => setActiveTab('scores')}
+          >
+            📊 {isStaff ? 'Master Score Sheet' : 'My Exam Scores'}
+          </button>
+        </div>
       </div>
 
-      {/* Course Filter Buttons for Master Score Sheet */}
+      {/* Zone 2: Distinct Course Category Selector Cards (for Master Score Sheet) */}
       {activeTab === 'scores' && (
-        <div className="exam-view-toggle">
-          {curriculumIndex.courses.map((course) => {
-            const isSelected = activeCourseForScores?.track_key === course.track_key;
-            return (
-              <button
-                key={course.track_key}
-                type="button"
-                className={`toggle-tab-btn ${isSelected ? 'active' : ''}`}
-                onClick={() => setSelectedTrackKey(course.track_key)}
-              >
-                {course.course_name} ({(curriculumIndex.subjectsByTrack[course.track_key] || []).length})
-              </button>
-            );
-          })}
+        <div className="exam-course-selector-panel">
+          <span className="exam-zone-kicker">Step 1 • Select Academic Program</span>
+          <div className="exam-course-cards-grid">
+            {curriculumIndex.courses.map((course) => {
+              const isSelected = activeCourseForScores?.track_key === course.track_key;
+              const subCount = (curriculumIndex.subjectsByTrack[course.track_key] || []).length;
+              return (
+                <button
+                  key={course.track_key}
+                  type="button"
+                  className={`exam-course-select-card ${isSelected ? 'active' : ''}`}
+                  onClick={() => setSelectedTrackKey(course.track_key)}
+                >
+                  <div className="exam-course-card-top">
+                    <span className="exam-course-card-name">{course.course_name}</span>
+                    <span className="exam-course-card-badge">{subCount} Subjects</span>
+                  </div>
+                  <span className="exam-course-card-sub">
+                    {course.subtitle || 'View Year & Semester Score Breakdown'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* Sub-Views */}
+      {/* Zone 3 & 4: Active View Content */}
       {activeTab === 'portal' && (
         <LiveExamPortal
           currentUser={currentUser}
@@ -311,6 +325,7 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
       {activeTab === 'scores' && (
         <MasterScoreSheet
           isStaff={isStaff}
+          courses={curriculumIndex.courses}
           activeCourse={activeCourseForScores}
           subjects={activeSubjectsForScores}
           students={students}

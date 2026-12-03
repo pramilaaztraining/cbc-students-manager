@@ -277,13 +277,26 @@ const initDatabase = async () => {
     );
   `);
 
-  // Keep only the exact 40 syllabus subjects in course_semester_subjects
   await pool.query(`DELETE FROM course_semester_subjects;`);
 
   await pool.query(`
     INSERT INTO course_semester_subjects (course, semester_number, subject_name, chapters_count, assignments_count)
     VALUES
-      -- D.Th (First Year = Sem 1 & 2, Second Year = Sem 3 & 4)
+      -- BTC
+      ('BTC', 1, 'Pentateuch (Genesis - Deuteronomy)', 8, 2),
+      ('BTC', 1, 'Synoptic Gospels', 8, 2),
+      ('BTC', 1, 'Basic Christian Doctrines', 6, 2),
+      ('BTC', 2, 'Historical Books', 8, 2),
+      ('BTC', 2, 'Acts & Early Church History', 8, 2),
+      ('BTC', 2, 'Personal Evangelism', 6, 2),
+      ('BTC', 3, 'Poetic & Wisdom Literature', 8, 2),
+      ('BTC', 3, 'General Epistles', 8, 2),
+      ('BTC', 3, 'Homiletics & Preaching', 6, 2),
+      ('BTC', 4, 'Major & Minor Prophets', 8, 2),
+      ('BTC', 4, 'Pastoral Ministry & Leadership', 8, 2),
+      ('BTC', 4, 'Biblical Hermeneutics', 6, 2),
+
+      -- D.Th
       ('D.Th', 1, 'O.T Survey', 8, 2),
       ('D.Th', 1, 'Basic Spirituality', 8, 2),
       ('D.Th', 1, 'Church History – I', 8, 2),
@@ -305,7 +318,7 @@ const initDatabase = async () => {
       ('D.Th', 4, 'Church Administration & Leadership', 8, 2),
       ('D.Th', 4, 'Apologetics', 8, 2),
 
-      -- B.Th (First Year = Sem 1 & 2, Second Year = Sem 3 & 4)
+      -- B.Th
       ('B.Th', 1, 'O.T Survey', 8, 2),
       ('B.Th', 1, 'Basic Spirituality', 8, 2),
       ('B.Th', 1, 'Church History – I', 8, 2),
@@ -327,7 +340,7 @@ const initDatabase = async () => {
       ('B.Th', 4, 'Church Administration & Leadership', 8, 2),
       ('B.Th', 4, 'Apologetics', 8, 2),
 
-      -- M.Min / M.Div (First Year = Sem 1 & 2, Second Year = Sem 3 & 4)
+      -- M.Min / M.Div
       ('M.Min / M.Div', 1, 'Advan. O.T Survey', 8, 2),
       ('M.Min / M.Div', 1, 'Christian Leadership', 8, 2),
       ('M.Min / M.Div', 1, 'Indian Christian Theology', 8, 2),
@@ -349,7 +362,7 @@ const initDatabase = async () => {
       ('M.Min / M.Div', 4, 'Practical Preaching', 8, 2),
       ('M.Min / M.Div', 4, 'Thesis Writing', 8, 2),
 
-      -- M.Th (First Year = Sem 1 & 2, Second Year = Sem 3 & 4)
+      -- M.Th
       ('M.Th', 1, 'Advan. O.T Survey', 8, 2),
       ('M.Th', 1, 'Christian Leadership', 8, 2),
       ('M.Th', 1, 'Indian Christian Theology', 8, 2),
@@ -443,23 +456,31 @@ const initDatabase = async () => {
     );
   `);
 
-  // Remove any courses other than D.Th & B.Th and M.DIV & M.Th
+  // Keep BTC (for existing BTC students) + D.Th & B.Th + M.DIV & M.Th
   await pool.query(`
     DELETE FROM public.courses
-    WHERE track_key NOT IN ('dth_bth', 'mdiv_mth');
+    WHERE track_key NOT IN ('btc', 'dth_bth', 'mdiv_mth');
   `);
 
-  // Seed Only the 2 Exact Courses (D.Th & B.Th, M.DIV & M.Th)
   await pool.query(`
     INSERT INTO public.courses (track_key, course_name, title, subtitle, course_aliases, display_order, is_active)
     VALUES
+      (
+        'btc',
+        'BTC',
+        'BTC (Bible Training Course)',
+        '12 Core Foundation Subjects',
+        ARRAY['btc', 'bible training course'],
+        1,
+        TRUE
+      ),
       (
         'dth_bth',
         'D.Th & B.Th',
         'D.Th & B.Th Subjects',
         'First Year & Second Year (First & Second Semester) — 20 Subjects (53 Credits)',
         ARRAY['d.th', 'dth', 'b.th', 'bth', 'd.th & b.th', 'd.th / b.th'],
-        1,
+        2,
         TRUE
       ),
       (
@@ -468,7 +489,7 @@ const initDatabase = async () => {
         'M.DIV & M.Th SUBJECTS',
         'First Year & Second Year (First & Second Semester) — 20 Subjects',
         ARRAY['m.div', 'mdiv', 'm.th', 'mth', 'm.min', 'm.min / m.div', 'm.div & m.th', 'm.div / m.th'],
-        2,
+        3,
         TRUE
       )
     ON CONFLICT (track_key) DO UPDATE SET
@@ -480,23 +501,23 @@ const initDatabase = async () => {
       is_active = TRUE;
   `);
 
-  // Remove any sections other than the 4 Year & Semester categories
+  // Remove any sections other than the valid ones
   await pool.query(`
     DELETE FROM public.course_sections
-    WHERE section_key NOT IN ('y1_s1', 'y1_s2', 'y2_s1', 'y2_s2');
+    WHERE (track_key = 'btc' AND section_key <> 'core')
+       OR (track_key IN ('dth_bth', 'mdiv_mth') AND section_key NOT IN ('y1_s1', 'y1_s2', 'y2_s1', 'y2_s2'));
   `);
 
-  // Seed Only the 4 Exact Year & Semester Categories
   await pool.query(`
     INSERT INTO public.course_sections (track_key, section_key, badge_code, label, telugu_label, display_order)
     VALUES
-      -- D.Th & B.Th Year & Semester Categories
+      ('btc', 'core', 'BTC', 'Core Bible Training Subjects', 'ప్రాథమిక బైబిల్ శిక్షణ అంశాలు', 1),
+
       ('dth_bth', 'y1_s1', 'Y1-S1', 'First Year — First Semester', 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్', 1),
       ('dth_bth', 'y1_s2', 'Y1-S2', 'First Year — Second Semester', 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్', 2),
       ('dth_bth', 'y2_s1', 'Y2-S1', 'Second Year — First Semester', 'రెండవ సంవత్సరం • మొదటి సెమిస్టర్', 3),
       ('dth_bth', 'y2_s2', 'Y2-S2', 'Second Year — Second Semester', 'రెండవ సంవత్సరం • రెండవ సెమిస్టర్', 4),
 
-      -- M.DIV & M.Th Year & Semester Categories
       ('mdiv_mth', 'y1_s1', 'Y1-S1', 'First Year — First Semester', 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్', 1),
       ('mdiv_mth', 'y1_s2', 'Y1-S2', 'First Year — Second Semester', 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్', 2),
       ('mdiv_mth', 'y2_s1', 'Y2-S1', 'Second Year — First Semester', 'రెండవ సంవత్సరం • మొదటి సెమిస్టర్', 3),
@@ -508,10 +529,13 @@ const initDatabase = async () => {
       display_order = EXCLUDED.display_order;
   `);
 
-  // Remove any subjects outside the exact 40 subjects
+  // Delete any subjects outside BTC (12) + D.Th & B.Th (20) + M.DIV & M.Th (20)
   await pool.query(`
     DELETE FROM public.course_subjects
     WHERE subject_key NOT IN (
+      'btc_pentateuch','btc_synoptic_gospels','btc_historical_books','btc_life_of_christ',
+      'btc_acts_letters','btc_poetic_books','btc_general_epistles','btc_evangelism',
+      'btc_homiletics','btc_major_prophets','btc_minor_prophets','btc_revelation',
       'dth_y1_s1_1','dth_y1_s1_2','dth_y1_s1_3','dth_y1_s1_4','dth_y1_s1_5',
       'dth_y1_s2_1','dth_y1_s2_2','dth_y1_s2_3','dth_y1_s2_4','dth_y1_s2_5',
       'dth_y2_s1_1','dth_y2_s1_2','dth_y2_s1_3','dth_y2_s1_4','dth_y2_s1_5',
@@ -523,11 +547,25 @@ const initDatabase = async () => {
     );
   `);
 
-  // Upsert Only the 40 Exact Subjects from the Syllabus Image
+  // Upsert exact subjects
   await pool.query(`
     INSERT INTO public.course_subjects
       (track_key, section_key, subject_key, subject_name, semester, credit_hours, aliases, display_order, is_active)
     VALUES
+      -- ==================== BTC (12 Core Subjects) ====================
+      ('btc', 'core', 'btc_pentateuch', 'Pentateuch', 'Semester 1', NULL, ARRAY['pentateuch'], 1, TRUE),
+      ('btc', 'core', 'btc_synoptic_gospels', 'Synoptic Gospels', 'Semester 1', NULL, ARRAY['synoptic', 'synoptic gospels'], 2, TRUE),
+      ('btc', 'core', 'btc_historical_books', 'Historical Books', 'Semester 1', NULL, ARRAY['historical_books', 'historical books'], 3, TRUE),
+      ('btc', 'core', 'btc_life_of_christ', 'Life of Christ', 'Semester 2', NULL, ARRAY['loc', 'life of christ'], 4, TRUE),
+      ('btc', 'core', 'btc_acts_letters', 'Acts & Letters', 'Semester 2', NULL, ARRAY['acts_letters', 'acts & letters'], 5, TRUE),
+      ('btc', 'core', 'btc_poetic_books', 'Poetic Books', 'Semester 2', NULL, ARRAY['poetic', 'poetic books'], 6, TRUE),
+      ('btc', 'core', 'btc_general_epistles', 'General Epistles', 'Semester 3', NULL, ARRAY['general_epistles', 'general epistles'], 7, TRUE),
+      ('btc', 'core', 'btc_evangelism', 'Evangelism', 'Semester 3', NULL, ARRAY['evangelism'], 8, TRUE),
+      ('btc', 'core', 'btc_homiletics', 'Homiletics', 'Semester 3', NULL, ARRAY['homiletics'], 9, TRUE),
+      ('btc', 'core', 'btc_major_prophets', 'Major Prophets', 'Semester 4', NULL, ARRAY['major_prophets', 'major prophets'], 10, TRUE),
+      ('btc', 'core', 'btc_minor_prophets', 'Minor Prophets', 'Semester 4', NULL, ARRAY['minor_prophets', 'minor prophets'], 11, TRUE),
+      ('btc', 'core', 'btc_revelation', 'Revelation', 'Semester 4', NULL, ARRAY['revelation', 'book of revelation'], 12, TRUE),
+
       -- ==================== D.Th & B.Th (20 Exact Subjects) ====================
       -- First Year -> First Semester
       ('dth_bth', 'y1_s1', 'dth_y1_s1_1', 'O.T Survey', 'First Year • First Semester', 3, ARRAY['o.t survey', 'ot survey'], 1, TRUE),

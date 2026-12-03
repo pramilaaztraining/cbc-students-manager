@@ -684,3 +684,58 @@
   font-size: 12px;
   opacity: 0.9;
 }
+
+/* Single-line Year & Semester Selector Bar */
+.single-line-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.single-line-tab-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Year & Semester Grouped Cards in Summary Table */
+.year-sem-groups-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sem-summary-card {
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background-color: #f8fafc;
+  padding: 8px 10px;
+}
+
+.sem-summary-header {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #1d4ed8;
+  background-color: #eff6ff;
+  border-bottom: 1px solid #dbeafe;
+  padding: 4px 8px;
+  border-radius: 5px;
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.sem-summary-card .sub-summary-item {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+}
+
+.sem-summary-card .sub-summary-item.is-last {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}

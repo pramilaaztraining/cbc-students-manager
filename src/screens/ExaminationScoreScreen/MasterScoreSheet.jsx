@@ -1,19 +1,26 @@
 /**
  * @file MasterScoreSheet.jsx
  * @description Dynamic Master Score Sheet (Staff) & Personal Score Report (Student)
- * using `MasterScoreSheet.css` exclusively (zero inline CSS).
+ * organized into clearly separated sections:
+ *   1. Filter & Export Toolbar Box
+ *   2. 4-Column Year & Semester Category Cards
+ *   3. Clean Subject Marks Table (zero horizontal scrollbar, zero inline CSS)
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   calculatePercentage,
   findSubmissionForSubject,
   formatStudentFullName,
+  getYearSemesterHeading,
+  groupSubjectsByYearSemester,
+  resolveCourseTrackKey,
 } from './ExaminationHelpers';
 import './MasterScoreSheet.css';
 
 const MasterScoreSheet = ({
   isStaff,
+  courses = [],
   activeCourse,
   subjects = [],
   students = [],
@@ -25,14 +32,50 @@ const MasterScoreSheet = ({
 }) => {
   const [batchFilter, setBatchFilter] = useState('ALL');
   const [searchText, setSearchText] = useState('');
+  const [activeSemHeading, setActiveSemHeading] = useState('');
 
+  // Group subjects by Year & Semester
+  const semesterColumnGroups = useMemo(
+    () => groupSubjectsByYearSemester(subjects),
+    [subjects]
+  );
+
+  // Sync active semester card whenever course changes
+  useEffect(() => {
+    if (
+      semesterColumnGroups.length > 0 &&
+      !semesterColumnGroups.some((g) => g.title === activeSemHeading)
+    ) {
+      setActiveSemHeading(semesterColumnGroups[0].title);
+    }
+  }, [semesterColumnGroups, activeSemHeading]);
+
+  const activeSemIndex = useMemo(() => {
+    const idx = semesterColumnGroups.findIndex(
+      (g) => g.title === activeSemHeading
+    );
+    return idx >= 0 ? idx : 0;
+  }, [semesterColumnGroups, activeSemHeading]);
+
+  const activeGroup = semesterColumnGroups[activeSemIndex] || {
+    title: 'Subjects',
+    subjects: [],
+  };
+
+  // Filter students by selected Course Track + Batch + Search
   const targetStudents = useMemo(() => {
     if (!isStaff) {
       return studentProfile ? [studentProfile] : [];
     }
 
     const q = searchText.trim().toLowerCase();
+    const targetTrack = activeCourse?.track_key;
+
     return students.filter((stu) => {
+      if (targetTrack && courses.length > 0) {
+        const stuTrack = resolveCourseTrackKey(stu.course, courses);
+        if (stuTrack !== targetTrack) return false;
+      }
       if (batchFilter !== 'ALL' && String(stu.batch || '').trim() !== batchFilter) {
         return false;
       }
@@ -44,7 +87,7 @@ const MasterScoreSheet = ({
       }
       return true;
     });
-  }, [isStaff, studentProfile, students, batchFilter, searchText]);
+  }, [isStaff, studentProfile, students, activeCourse, courses, batchFilter, searchText]);
 
   const submissionsByStudentId = useMemo(() => {
     const map = {};
@@ -62,7 +105,9 @@ const MasterScoreSheet = ({
       'Student Name',
       'Batch',
       'Course',
-      ...subjects.map((s) => s.subject_name),
+      ...subjects.map(
+        (s) => `${getYearSemesterHeading(s)} - ${s.subject_name}`
+      ),
       'Total Scored',
       'Max Possible',
       'Percentage',
@@ -107,135 +152,244 @@ const MasterScoreSheet = ({
   };
 
   return (
-    <div className="summary-section">
-      {/* Header & Controls */}
-      <div className="summary-header-wrapper">
-        <h3 className="summary-section-title">
-          {activeCourse?.title || 'Master Score Sheet'} ({subjects.length} Subjects)
-        </h3>
+    <div className="mss-sections-stack">
+      {/* Section A: Separated Filter & Export Control Bar */}
+      <div className="mss-filter-card">
+        <div className="mss-filter-header">
+          <div>
+            <span className="mss-step-kicker">Step 2 • Filter Student Records</span>
+            <h3 className="mss-title">
+              {activeCourse?.title || activeCourse?.course_name || 'Master Score Sheet'}
+            </h3>
+          </div>
 
-        <div className="summary-controls-group">
-          {isStaff && (
-            <>
-              <select
-                className="grid-batch-select"
-                value={batchFilter}
-                onChange={(e) => setBatchFilter(e.target.value)}
-              >
-                {availableBatches.map((b) => (
-                  <option key={b} value={b}>
-                    {b === 'ALL' ? 'All Batches' : b}
-                  </option>
-                ))}
-              </select>
+          <div className="mss-controls">
+            {isStaff && (
+              <>
+                <select
+                  className="mss-select"
+                  value={batchFilter}
+                  onChange={(e) => setBatchFilter(e.target.value)}
+                  aria-label="Filter by Batch"
+                >
+                  {availableBatches.map((b) => (
+                    <option key={b} value={b}>
+                      {b === 'ALL' ? 'All Batches' : b}
+                    </option>
+                  ))}
+                </select>
 
-              <input
-                type="text"
-                className="grid-search-input"
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder="Search student name, email, or ID..."
-              />
-            </>
-          )}
+                <input
+                  type="text"
+                  className="mss-search"
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  placeholder="Search name, email, or ID..."
+                />
+              </>
+            )}
 
-          <span className="records-count-badge">
-            {targetStudents.length} Student{targetStudents.length === 1 ? '' : 's'}
-          </span>
+            <span className="mss-students-badge">
+              {targetStudents.length} Student{targetStudents.length === 1 ? '' : 's'}
+            </span>
 
-          <button
-            type="button"
-            className="toggle-tab-btn active"
-            onClick={onRefresh}
-            disabled={loadingData}
-          >
-            {loadingData ? 'Refreshing...' : 'Refresh'}
-          </button>
+            <button
+              type="button"
+              className="mss-btn mss-btn-primary"
+              onClick={onRefresh}
+              disabled={loadingData}
+            >
+              {loadingData ? 'Refreshing...' : 'Refresh'}
+            </button>
 
-          <button
-            type="button"
-            className="pdf-download-btn"
-            onClick={handleExportCsv}
-            disabled={targetStudents.length === 0}
-          >
-            Export CSV
-          </button>
+            <button
+              type="button"
+              className="mss-btn mss-btn-export"
+              onClick={handleExportCsv}
+              disabled={targetStudents.length === 0}
+            >
+              Export CSV
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Spreadsheet Matrix Table */}
-      <div className="summary-table-container">
-        <div className="table-wrapper">
-          <table className="summary-table spreadsheet-layout">
+      {/* Section B: Separated Year & Semester Category Cards */}
+      {semesterColumnGroups.length > 0 && (
+        <div className="mss-semester-card-panel">
+          <span className="mss-step-kicker">
+            Step 3 • Select Academic Year &amp; Semester Category
+          </span>
+          <div className="mss-sem-grid" role="tablist">
+            {semesterColumnGroups.map((group, idx) => {
+              const isSelected = group.title === activeGroup.title;
+              const parts = group.title.split('—').map((s) => s.trim());
+              const yearLine = parts[0] || group.title;
+              const semLine = parts[1] || '';
+
+              return (
+                <button
+                  key={group.title}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  className={`mss-sem-category-card mss-sem-tab-theme-${idx % 4} ${
+                    isSelected ? 'is-active' : ''
+                  }`}
+                  onClick={() => setActiveSemHeading(group.title)}
+                >
+                  <div className="mss-sem-card-top">
+                    <span className="mss-sem-year-label">{yearLine}</span>
+                    <span className="mss-sem-tab-badge">
+                      {group.subjects.length} Subjects
+                    </span>
+                  </div>
+                  {semLine && (
+                    <span className="mss-sem-sub-label">{semLine}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Section C: Separated Score Matrix Table */}
+      <div className="mss-table-card">
+        <div className="mss-table-shell">
+          <table className="mss-table">
             <thead>
-              <tr>
-                <th className="yellow-header">ID</th>
-                <th className="yellow-header">Student Name</th>
-                {subjects.map((sub) => (
-                  <th key={sub.subject_key} className="subject-th yellow-header">
-                    <div>{sub.subject_name}</div>
-                    <div className="subject-th-sem">{sub.semester}</div>
+              {/* Tier 1: Active Year & Semester Banner */}
+              <tr className="mss-tier1-row">
+                <th rowSpan={2} className="mss-th-corner mss-col-id">
+                  ID
+                </th>
+                <th rowSpan={2} className="mss-th-corner mss-col-student">
+                  Student Name
+                </th>
+                <th
+                  colSpan={Math.max(activeGroup.subjects.length, 1)}
+                  className={`mss-th-sem-group mss-sem-theme-${activeSemIndex % 4}`}
+                >
+                  <span className="mss-sem-group-label">{activeGroup.title}</span>
+                  <span className="mss-sem-group-count">
+                    {activeGroup.subjects.length} Subjects
+                  </span>
+                </th>
+                <th rowSpan={2} className="mss-th-corner mss-col-total">
+                  Sem Total
+                </th>
+                <th rowSpan={2} className="mss-th-corner mss-col-total">
+                  Overall
+                </th>
+              </tr>
+
+              {/* Tier 2: Individual Subject Headings */}
+              <tr className="mss-tier2-row">
+                {activeGroup.subjects.map((sub) => (
+                  <th
+                    key={sub.subject_key}
+                    className={`mss-th-subject mss-sem-subtheme-${
+                      activeSemIndex % 4
+                    }`}
+                  >
+                    {sub.subject_name}
                   </th>
                 ))}
-                <th className="subject-th yellow-header">Total</th>
               </tr>
             </thead>
 
             <tbody>
               {targetStudents.length === 0 ? (
                 <tr>
-                  <td colSpan={subjects.length + 3} className="no-data">
-                    No student records found for the selected filter.
+                  <td
+                    colSpan={activeGroup.subjects.length + 4}
+                    className="mss-empty-cell"
+                  >
+                    No enrolled students found for{' '}
+                    <strong>{activeCourse?.course_name || 'this course'}</strong>{' '}
+                    with the selected batch/search filter.
                   </td>
                 </tr>
               ) : (
                 targetStudents.map((stu) => {
                   const stuSubs = submissionsByStudentId[String(stu.id)] || [];
-                  let totalScored = 0;
-                  let totalMax = 0;
+
+                  let semScored = 0;
+                  let semMax = 0;
+
+                  let overallScored = 0;
+                  let overallMax = 0;
+                  subjects.forEach((sub) => {
+                    const m = findSubmissionForSubject(stuSubs, sub);
+                    if (m) {
+                      overallScored += Number(m.score) || 0;
+                      overallMax += Number(m.total_marks) || 0;
+                    }
+                  });
 
                   return (
-                    <tr key={stu.id}>
-                      <td>{stu.id}</td>
-                      <td>
-                        <strong>{formatStudentFullName(stu)}</strong>
-                        <div className="sheet-student-course-tag">
-                          {stu.batch || 'No Batch'} • {stu.course || 'BTC'}
+                    <tr key={stu.id} className="mss-body-row">
+                      <td className="mss-td-id">#{stu.id}</td>
+
+                      <td className="mss-td-student">
+                        <div className="mss-student-name">
+                          {formatStudentFullName(stu)}
+                        </div>
+                        <div className="mss-student-meta">
+                          <span className="mss-batch-tag">
+                            {stu.batch || 'No Batch'}
+                          </span>
+                          <span className="mss-course-tag">
+                            {stu.course || 'BTC'}
+                          </span>
                         </div>
                       </td>
 
-                      {subjects.map((sub) => {
+                      {activeGroup.subjects.map((sub) => {
                         const match = findSubmissionForSubject(stuSubs, sub);
                         if (match) {
-                          totalScored += Number(match.score) || 0;
-                          totalMax += Number(match.total_marks) || 0;
+                          semScored += Number(match.score) || 0;
+                          semMax += Number(match.total_marks) || 0;
                         }
 
                         return (
-                          <td key={sub.subject_key}>
+                          <td key={sub.subject_key} className="mss-td-score">
                             <span
-                              className={`spreadsheet-readonly-score ${
-                                match ? 'spreadsheet-readonly-score--attempted' : ''
+                              className={`mss-score-pill ${
+                                match ? 'is-scored' : 'is-pending'
                               }`}
                             >
-                              {match ? `${match.score}/${match.total_marks}` : '-'}
+                              {match
+                                ? `${match.score}/${match.total_marks}`
+                                : '—'}
                             </span>
                           </td>
                         );
                       })}
 
-                      <td>
+                      <td className="mss-td-total">
                         <span
-                          className={`spreadsheet-readonly-score ${
-                            totalMax > 0 ? 'spreadsheet-readonly-score--attempted' : ''
+                          className={`mss-total-pill ${
+                            semMax > 0 ? 'has-total' : ''
                           }`}
                         >
-                          {totalMax > 0
-                            ? `${totalScored}/${totalMax} (${calculatePercentage(
-                                totalScored,
-                                totalMax
+                          {semMax > 0 ? `${semScored}/${semMax}` : '0 / 0'}
+                        </span>
+                      </td>
+
+                      <td className="mss-td-total">
+                        <span
+                          className={`mss-total-pill ${
+                            overallMax > 0 ? 'has-total' : ''
+                          }`}
+                        >
+                          {overallMax > 0
+                            ? `${overallScored}/${overallMax} (${calculatePercentage(
+                                overallScored,
+                                overallMax
                               )}%)`
-                            : '0/0'}
+                            : '0 / 0'}
                         </span>
                       </td>
                     </tr>
@@ -244,16 +398,20 @@ const MasterScoreSheet = ({
               )}
             </tbody>
           </table>
-        </div>
 
-        {/* Footer Banner */}
-        <div className="summary-footer-banner">
-          <span className="footer-banner-label">
-            Active Track: {activeCourse?.title || 'Curriculum'}
-          </span>
-          <span className="footer-banner-badge">
-            {subjects.length} Subjects • {targetStudents.length} Records
-          </span>
+          {/* Footer Bar */}
+          <div className="mss-footer">
+            <span className="mss-footer-track">
+              Program:{' '}
+              <strong>
+                {activeCourse?.title || activeCourse?.course_name || 'Curriculum'}
+              </strong>{' '}
+              • Category: <strong>{activeGroup.title}</strong>
+            </span>
+            <span className="mss-footer-summary">
+              {subjects.length} Subjects • {targetStudents.length} Students
+            </span>
+          </div>
         </div>
       </div>
     </div>

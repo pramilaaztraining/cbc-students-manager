@@ -13,25 +13,36 @@
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
-.csc-theme-ot {
+.csc-theme-ot,
+.csc-theme-y1_s1,
+.csc-theme-core {
   --cat-accent: #1d4ed8;
   --cat-accent-soft: #dbeafe;
   --cat-accent-border: #93c5fd;
   --cat-header-bg: linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%);
 }
 
-.csc-theme-nt {
+.csc-theme-nt,
+.csc-theme-y1_s2 {
   --cat-accent: #0f766e;
   --cat-accent-soft: #ccfbf1;
   --cat-accent-border: #5eead4;
   --cat-header-bg: linear-gradient(90deg, #f0fdfa 0%, #f8fafc 100%);
 }
 
-.csc-theme-life_of_christ {
+.csc-theme-life_of_christ,
+.csc-theme-y2_s1 {
   --cat-accent: #b45309;
   --cat-accent-soft: #fef3c7;
   --cat-accent-border: #fcd34d;
   --cat-header-bg: linear-gradient(90deg, #fffbeb 0%, #f8fafc 100%);
+}
+
+.csc-theme-y2_s2 {
+  --cat-accent: #6d28d9;
+  --cat-accent-soft: #ede9fe;
+  --cat-accent-border: #c4b5fd;
+  --cat-header-bg: linear-gradient(90deg, #f5f3ff 0%, #f8fafc 100%);
 }
 
 /* Section Accordion Header */
