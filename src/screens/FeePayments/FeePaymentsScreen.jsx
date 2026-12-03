@@ -1,6 +1,6 @@
 /**
  * @file src/screens/FeePayments/FeePaymentsScreen.jsx
- * @description 4-Semester Student Course Fee, Installment Schedule, Courseware & Assignments Portal.
+ * @description 4-Semester Student Course Fee, Installment Schedule & Courseware Portal.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -21,12 +21,13 @@ export default function FeePaymentsScreen({
   const isStaff = ['admin', 'faculty'].includes(String(userRole).toLowerCase());
 
   const [students, setStudents] = useState([]);
-  const [selectedCourse, setSelectedCourse] = useState(ownStudentRecord?.course || 'B.Th');
+  const [selectedCourse, setSelectedCourse] = useState(ownStudentRecord?.course || 'BTC');
+  const [selectedBatch, setSelectedBatch] = useState('ALL');
   const [selectedStudentId, setSelectedStudentId] = useState(
     ownStudentRecord?.id ? String(ownStudentRecord.id) : ''
   );
 
-  // Main view: 'payment' | 'courseware' | 'assignments'
+  // Main view: 'payment' | 'courseware'
   const [activeView, setActiveView] = useState('payment');
   // Semester tab: 0 = All 4 Semesters, 1..4 = Specific Semester
   const [activeSemester, setActiveSemester] = useState(1);
@@ -87,12 +88,49 @@ export default function FeePaymentsScreen({
     };
   }, [isStaff, ownStudentRecord, authorizedApiFetch]);
 
-  // Filter students by selected course & auto-select first student
-  const courseStudents = useMemo(() => {
+  const availableCourses = useMemo(() => {
+    const set = new Set(COURSES);
+    students.forEach((s) => {
+      if (s.course && String(s.course).trim()) {
+        set.add(String(s.course).trim());
+      }
+    });
+    return Array.from(set);
+  }, [students]);
+
+  const courseMatchedStudents = useMemo(() => {
     return students.filter(
-      (s) => String(s.course || '').toUpperCase() === String(selectedCourse).toUpperCase()
+      (s) => String(s.course || '').trim().toUpperCase() === String(selectedCourse).trim().toUpperCase()
     );
   }, [students, selectedCourse]);
+
+  const availableBatches = useMemo(() => {
+    const set = new Set();
+    courseMatchedStudents.forEach((s) => {
+      if (s.batch && String(s.batch).trim()) {
+        set.add(String(s.batch).trim());
+      }
+    });
+    return Array.from(set).sort();
+  }, [courseMatchedStudents]);
+
+  // Reset batch filter if it no longer exists under the chosen course
+  useEffect(() => {
+    if (selectedBatch === 'ALL') return;
+    if (!availableBatches.includes(selectedBatch)) {
+      setSelectedBatch('ALL');
+    }
+  }, [availableBatches, selectedBatch]);
+
+  // Filter students by selected course & batch
+  const courseStudents = useMemo(() => {
+    return courseMatchedStudents.filter((s) => {
+      if (selectedBatch !== 'ALL' && String(s.batch || '').trim() !== selectedBatch) {
+        return false;
+      }
+      return true;
+    });
+  }, [courseMatchedStudents, selectedBatch]);
 
   useEffect(() => {
     if (!isStaff) return;
@@ -281,103 +319,146 @@ export default function FeePaymentsScreen({
 
   return (
     <div className="lms-portal-wrapper">
-      {/* Course Pills & Student Selector Bar */}
-      <div className="lms-top-controls">
-        <div className="lms-course-pills" role="tablist" aria-label="Select Course">
-          {COURSES.map((course) => (
+      {/* Single-Line Course + Batch + Student Selector Bar */}
+      <div className="lms-picker-card">
+        <div className="lms-picker-single-row">
+          <div className="lms-picker-col lms-picker-col--course">
+            <label htmlFor="lms-course-select" className="lms-picker-label">
+              Course
+            </label>
+            <select
+              id="lms-course-select"
+              value={selectedCourse}
+              disabled={!isStaff && Boolean(ownStudentRecord?.course)}
+              onChange={(e) => {
+                setStatusMsg({ type: '', text: '' });
+                setSelectedCourse(e.target.value);
+              }}
+              className="lms-picker-select"
+            >
+              {availableCourses.map((course) => (
+                <option key={course} value={course}>
+                  {course}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lms-picker-col lms-picker-col--batch">
+            <label htmlFor="lms-batch-select" className="lms-picker-label">
+              Batch
+            </label>
+            <select
+              id="lms-batch-select"
+              value={selectedBatch}
+              disabled={!isStaff}
+              onChange={(e) => {
+                setStatusMsg({ type: '', text: '' });
+                setSelectedBatch(e.target.value);
+              }}
+              className="lms-picker-select"
+            >
+              <option value="ALL">All Batches</option>
+              {availableBatches.map((batch) => (
+                <option key={batch} value={batch}>
+                  {batch}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lms-picker-col lms-picker-col--student">
+            {isStaff ? (
+              <StudentSearchSelect
+                inputId="lms-student-select"
+                label={<span className="lms-picker-label">Student Name</span>}
+                placeholder={
+                  courseStudents.length === 0
+                    ? `No students in ${selectedCourse}`
+                    : `Search student in ${selectedCourse}...`
+                }
+                searchPlaceholder="Search student name, ID, or district..."
+                students={courseStudents}
+                selectedStudentId={selectedStudentId}
+                onSelectStudent={(id) => {
+                  setStatusMsg({ type: '', text: '' });
+                  setSelectedStudentId(id ? String(id) : '');
+                }}
+              />
+            ) : (
+              <>
+                <span className="lms-picker-label">Student Name</span>
+                <div className="lms-readonly-student-box">
+                  {ownStudentRecord
+                    ? `ID: ${ownStudentRecord.id} - ${[
+                      ownStudentRecord.title_prefix,
+                      ownStudentRecord.first_name,
+                      ownStudentRecord.last_name,
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}`
+                    : 'Student Record'}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Unified View & Semester Navigation Card (Payment & Courseware Only) */}
+      <div className="lms-nav-card">
+        <div className="lms-nav-card-top">
+          <div className="lms-section-switcher" role="tablist" aria-label="Portal Section">
             <button
-              key={course}
               type="button"
-              disabled={!isStaff && ownStudentRecord?.course && ownStudentRecord.course !== course}
-              className={`lms-course-pill ${selectedCourse === course ? 'active' : ''}`}
+              className={`lms-section-btn ${activeView === 'payment' ? 'active' : ''}`}
               onClick={() => {
                 setStatusMsg({ type: '', text: '' });
-                setSelectedCourse(course);
+                setActiveView('payment');
               }}
             >
-              {course}
+              Payment
+            </button>
+            <button
+              type="button"
+              className={`lms-section-btn ${activeView === 'courseware' ? 'active' : ''}`}
+              onClick={() => {
+                setStatusMsg({ type: '', text: '' });
+                if (activeSemester === 0) setActiveSemester(1);
+                setActiveView('courseware');
+              }}
+            >
+              Courseware
+            </button>
+          </div>
+
+          <span className="lms-nav-context-badge">
+            {selectedCourse} • {activeSemester === 0 ? 'All 4 Semesters' : `Semester ${activeSemester}`}
+          </span>
+        </div>
+
+        {/* Semester Underline Tabs */}
+        <div className="lms-semester-tabs" role="tablist" aria-label="Select Semester">
+          {activeView === 'payment' && (
+            <button
+              type="button"
+              className={`lms-sem-tab ${activeSemester === 0 ? 'active' : ''}`}
+              onClick={() => setActiveSemester(0)}
+            >
+              All 4 Semesters
+            </button>
+          )}
+          {SEMESTERS.map((sem) => (
+            <button
+              key={sem}
+              type="button"
+              className={`lms-sem-tab ${activeSemester === sem ? 'active' : ''}`}
+              onClick={() => setActiveSemester(sem)}
+            >
+              Semester {sem}
             </button>
           ))}
         </div>
-
-        {isStaff && (
-          <div className="lms-student-picker">
-            <StudentSearchSelect
-              inputId="lms-student-select"
-              label="Student:"
-              placeholder={
-                courseStudents.length === 0
-                  ? `No students in ${selectedCourse}`
-                  : `Search student in ${selectedCourse}...`
-              }
-              students={courseStudents}
-              selectedStudentId={selectedStudentId}
-              onSelectStudent={(id) => {
-                setStatusMsg({ type: '', text: '' });
-                setSelectedStudentId(id ? String(id) : '');
-              }}
-            />
-          </div>
-        )}
-      </div>
-
-      {/* Section Switcher: Payment | Courseware | Assignments */}
-      <div className="lms-section-switcher">
-        <button
-          type="button"
-          className={`lms-section-btn ${activeView === 'payment' ? 'active' : ''}`}
-          onClick={() => {
-            setStatusMsg({ type: '', text: '' });
-            setActiveView('payment');
-          }}
-        >
-          Payment
-        </button>
-        <button
-          type="button"
-          className={`lms-section-btn ${activeView === 'courseware' ? 'active' : ''}`}
-          onClick={() => {
-            setStatusMsg({ type: '', text: '' });
-            if (activeSemester === 0) setActiveSemester(1);
-            setActiveView('courseware');
-          }}
-        >
-          Courseware
-        </button>
-        <button
-          type="button"
-          className={`lms-section-btn ${activeView === 'assignments' ? 'active' : ''}`}
-          onClick={() => {
-            setStatusMsg({ type: '', text: '' });
-            if (activeSemester === 0) setActiveSemester(1);
-            setActiveView('assignments');
-          }}
-        >
-          Assignments
-        </button>
-      </div>
-
-      {/* Semester Underline Tabs (matching mobile LMS reference) */}
-      <div className="lms-semester-tabs" role="tablist">
-        {activeView === 'payment' && (
-          <button
-            type="button"
-            className={`lms-sem-tab ${activeSemester === 0 ? 'active' : ''}`}
-            onClick={() => setActiveSemester(0)}
-          >
-            All 4 Semesters
-          </button>
-        )}
-        {SEMESTERS.map((sem) => (
-          <button
-            key={sem}
-            type="button"
-            className={`lms-sem-tab ${activeSemester === sem ? 'active' : ''}`}
-            onClick={() => setActiveSemester(sem)}
-          >
-            Semester {sem}
-          </button>
-        ))}
       </div>
 
       {statusMsg.text && (
@@ -387,7 +468,6 @@ export default function FeePaymentsScreen({
       {/* ==================== VIEW 1: PAYMENT DETAILS & SCHEDULE ==================== */}
       {activeView === 'payment' && (
         <div className="lms-payment-view">
-          {/* Admin Quick 4-Semester Fee Generator when student has no fee plan yet */}
           {isAdmin && selectedStudentId && feeRecords.length === 0 && (
             <form className="lms-seed-box" onSubmit={handleInitialize4Semesters}>
               <h4>Initialize 4-Semester Fee Schedule for Selected Student ({selectedCourse})</h4>
@@ -432,7 +512,6 @@ export default function FeePaymentsScreen({
             </form>
           )}
 
-          {/* Main Payment Details Card (Circular Ring + 3 Stacked Boxes + Pay Button) */}
           <div className="lms-payment-card">
             <div className="lms-payment-card-header">
               <h3>Payment Details</h3>
@@ -447,7 +526,6 @@ export default function FeePaymentsScreen({
             </div>
 
             <div className="lms-payment-card-body">
-              {/* Circular Progress Ring */}
               <div className="lms-ring-wrapper">
                 <svg width="114" height="114" viewBox="0 0 114 114">
                   <circle
@@ -478,7 +556,6 @@ export default function FeePaymentsScreen({
                 </div>
               </div>
 
-              {/* Stacked Amount Boxes */}
               <div className="lms-amount-stack">
                 <div className="lms-amount-box lms-amount-box--muted">
                   <span className="lms-amount-title">Total Course Fees</span>
@@ -525,7 +602,6 @@ export default function FeePaymentsScreen({
             </div>
           </div>
 
-          {/* Pay / Record Installment Drawer */}
           {showPayModal && (
             <div className="lms-pay-drawer">
               <div className="lms-pay-drawer-top">
@@ -653,7 +729,6 @@ export default function FeePaymentsScreen({
             </div>
           )}
 
-          {/* Payment History & Schedule Section */}
           <div className="lms-history-section">
             <h3>Payment history &amp; Schedule</h3>
             <div className="lms-history-tabs">
@@ -742,42 +817,6 @@ export default function FeePaymentsScreen({
               </div>
             ))}
           </div>
-        </div>
-      )}
-
-      {/* ==================== VIEW 3: ASSIGNMENTS (4 SEMESTERS) ==================== */}
-      {activeView === 'assignments' && (
-        <div className="lms-assignments-view">
-          <p className="lms-subject-count">Total Subjects : {semesterSubjects.length}</p>
-          {semesterSubjects.map((subj) => (
-            <div key={subj.id} className="lms-assignment-group">
-              <h3>{subj.subject_name}</h3>
-              <div className="lms-assignment-grid">
-                {[1, 2].map((num) => (
-                  <div key={num} className="lms-assignment-card">
-                    <div className="lms-assign-top">
-                      <span className="lms-blue-badge">Objective</span>
-                      <span className="lms-not-started">● Not Started</span>
-                    </div>
-                    <h4>Assignment {num}</h4>
-                    <span className="lms-graded-label">Graded</span>
-                    <div className="lms-meta-pills">
-                      <span>📄 {subj.question_count} Questions</span>
-                      <span>🕒 {subj.duration_mins} Mins</span>
-                    </div>
-                    <div className="lms-assign-footer">
-                      <span>
-                        Last Attempt- <strong>N/A</strong>
-                      </span>
-                      <span>
-                        Due- <strong>{String(subj.due_date).slice(0, 10)}</strong>
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
         </div>
       )}
     </div>

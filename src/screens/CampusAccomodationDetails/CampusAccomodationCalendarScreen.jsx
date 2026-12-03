@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import StudentSearchSelect from '../../components/CommonScreenComponents/StudentSearchSelect';
 import { apiFetch } from '../../utils/api';
-import './StayCalendarScreen.css';
+import './CampusAccomodationCalendarScreen.css';
 
 const PARENT_OPTIONS = [
   { value: 'Mother / తల్లి', label: 'Mother', telugu: 'తల్లి' },
@@ -33,6 +33,9 @@ const INITIAL_STAY_STATE = {
 };
 
 export default function StayCalendarScreen({ rows = [] }) {
+  const [pickerCourseFilter, setPickerCourseFilter] = useState('ALL');
+  const [pickerBatchFilter, setPickerBatchFilter] = useState('ALL');
+
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [allStaysMap, setAllStaysMap] = useState({});
   const [isLoadingStays, setIsLoadingStays] = useState(false);
@@ -44,6 +47,69 @@ export default function StayCalendarScreen({ rows = [] }) {
   const [sortBy, setSortBy] = useState('id');
   const [expandedNotesIds, setExpandedNotesIds] = useState({});
   const [stayData, setStayData] = useState(INITIAL_STAY_STATE);
+
+  const normalizeCourseGroup = useCallback((courseName) => {
+    const norm = String(courseName || '').trim().toLowerCase();
+    if (!norm) return '';
+    if (norm.includes('btc')) return 'BTC';
+    if (
+      norm.includes('m.div') ||
+      norm.includes('mdiv') ||
+      norm.includes('m.th') ||
+      norm.includes('mth')
+    ) {
+      return 'M.DIV & M.Th';
+    }
+    if (
+      norm.includes('d.th') ||
+      norm.includes('dth') ||
+      norm.includes('b.th') ||
+      norm.includes('bth')
+    ) {
+      return 'D.Th & B.Th';
+    }
+    return String(courseName).trim();
+  }, []);
+
+  const pickerAvailableCourses = useMemo(() => {
+    const set = new Set(['BTC', 'D.Th & B.Th', 'M.DIV & M.Th']);
+    (Array.isArray(rows) ? rows : []).forEach((s) => {
+      const grp = normalizeCourseGroup(s.course);
+      if (grp) set.add(grp);
+    });
+    return Array.from(set);
+  }, [rows, normalizeCourseGroup]);
+
+  const pickerAvailableBatches = useMemo(() => {
+    const set = new Set();
+    (Array.isArray(rows) ? rows : []).forEach((s) => {
+      const matchesCourse =
+        pickerCourseFilter === 'ALL' ||
+        normalizeCourseGroup(s.course) === pickerCourseFilter;
+      if (matchesCourse && s.batch && String(s.batch).trim()) {
+        set.add(String(s.batch).trim());
+      }
+    });
+    return Array.from(set).sort();
+  }, [rows, pickerCourseFilter, normalizeCourseGroup]);
+
+  const pickerFilteredStudents = useMemo(() => {
+    return (Array.isArray(rows) ? rows : []).filter((s) => {
+      if (
+        pickerCourseFilter !== 'ALL' &&
+        normalizeCourseGroup(s.course) !== pickerCourseFilter
+      ) {
+        return false;
+      }
+      if (
+        pickerBatchFilter !== 'ALL' &&
+        String(s.batch || '').trim() !== pickerBatchFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [rows, pickerCourseFilter, pickerBatchFilter, normalizeCourseGroup]);
 
   const toggleNoteExpand = (id) => {
     setExpandedNotesIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -166,7 +232,7 @@ export default function StayCalendarScreen({ rows = [] }) {
     };
   }, [rows]);
 
-  const populateFormFromData = (data) => {
+  const populateFormFromData = useCallback((data) => {
     if (!data) {
       setStayData(INITIAL_STAY_STATE);
       return;
@@ -185,33 +251,55 @@ export default function StayCalendarScreen({ rows = [] }) {
       sisters_count: data.sisters_count || 0,
       stay_notes: data.stay_notes || '',
     });
-  };
+  }, []);
 
-  const handleStudentSelect = async (studentId) => {
-    setStatusBanner(null);
-    if (!studentId) {
-      setSelectedStudentId('');
-      setStayData(INITIAL_STAY_STATE);
-      return;
-    }
-
-    setSelectedStudentId(studentId);
-    if (allStaysMap[studentId]) {
-      populateFormFromData(allStaysMap[studentId]);
-    }
-
-    try {
-      const res = await apiFetch(`/api/student-stays/${studentId}`);
-      if (res.ok) {
-        const data = await res.json();
-        populateFormFromData(data);
+  const handleStudentSelect = useCallback(
+    async (studentId) => {
+      setStatusBanner(null);
+      if (!studentId) {
+        setSelectedStudentId('');
+        setStayData(INITIAL_STAY_STATE);
+        return;
       }
-    } catch (err) {
-      console.error('Error fetching student stay details:', err);
+
+      setSelectedStudentId(studentId);
+      if (allStaysMap[studentId]) {
+        populateFormFromData(allStaysMap[studentId]);
+      }
+
+      try {
+        const res = await apiFetch(`/api/student-stays/${studentId}`);
+        if (res.ok) {
+          const data = await res.json();
+          populateFormFromData(data);
+        }
+      } catch (err) {
+        console.error('Error fetching student stay details:', err);
+      }
+    },
+    [allStaysMap, populateFormFromData]
+  );
+
+  useEffect(() => {
+    if (!pickerBatchFilter || pickerBatchFilter === 'ALL') return;
+    if (!pickerAvailableBatches.includes(pickerBatchFilter)) {
+      setPickerBatchFilter('ALL');
     }
-  };
+  }, [pickerAvailableBatches, pickerBatchFilter]);
+
+  useEffect(() => {
+    if (!selectedStudentId) return;
+    const stillInFilteredList = pickerFilteredStudents.some(
+      (s) => String(s.id) === String(selectedStudentId)
+    );
+    if (!stillInFilteredList) {
+      handleStudentSelect('');
+    }
+  }, [pickerFilteredStudents, selectedStudentId, handleStudentSelect]);
 
   const handleEvaluateClick = (row) => {
+    setPickerCourseFilter('ALL');
+    setPickerBatchFilter('ALL');
     handleStudentSelect(row.id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -614,36 +702,84 @@ export default function StayCalendarScreen({ rows = [] }) {
       {/* Configuration Form Card */}
       <form onSubmit={handleSubmit} className="stay-card">
         <div className="stay-selector-header">
-          <div className="stay-selector-box">
-            <StudentSearchSelect
-              inputId="stay-calendar-student-select"
-              label="Select Student"
-              students={rows}
-              selectedStudentId={selectedStudentId}
-              onSelectStudent={(id) => handleStudentSelect(id)}
-            />
-          </div>
-
-          {selectedStudentObj ? (
-            <div className="stay-active-pill">
-              <span className="stay-active-dot" />
-              <span>
-                Editing: <strong>#{selectedStudentObj.id} {selectedStudentObj.first_name} {selectedStudentObj.last_name}</strong>
-                {selectedStudentObj.district ? ` (${formatDistrict(selectedStudentObj.district)})` : ''}
-              </span>
-              <button
-                type="button"
-                className="stay-clear-btn"
-                onClick={() => handleStudentSelect('')}
+          <div className="stay-picker-single-row">
+            <div className="stay-picker-col stay-picker-col--course">
+              <label htmlFor="stay-course-filter" className="stay-picker-label">
+                Course
+              </label>
+              <select
+                id="stay-course-filter"
+                value={pickerCourseFilter}
+                onChange={(e) => setPickerCourseFilter(e.target.value)}
+                className="stay-picker-select"
               >
-                Clear
-              </button>
+                <option value="ALL">All Courses</option>
+                {pickerAvailableCourses.map((course) => (
+                  <option key={course} value={course}>
+                    {course}
+                  </option>
+                ))}
+              </select>
             </div>
-          ) : (
-            <div className="stay-idle-pill">
-              Select a student from the dropdown or click <strong>Edit</strong> in the table below
+
+            <div className="stay-picker-col stay-picker-col--batch">
+              <label htmlFor="stay-batch-filter" className="stay-picker-label">
+                Batch
+              </label>
+              <select
+                id="stay-batch-filter"
+                value={pickerBatchFilter}
+                onChange={(e) => setPickerBatchFilter(e.target.value)}
+                className="stay-picker-select"
+              >
+                <option value="ALL">All Batches</option>
+                {pickerAvailableBatches.map((batch) => (
+                  <option key={batch} value={batch}>
+                    {batch}
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
+
+            <div className="stay-picker-col stay-picker-col--student">
+              <StudentSearchSelect
+                inputId="stay-calendar-student-select"
+                label={<span className="stay-picker-label">Select Student</span>}
+                placeholder="-- Choose student or search name --"
+                searchPlaceholder="Search student name, ID, or district..."
+                students={pickerFilteredStudents}
+                selectedStudentId={selectedStudentId}
+                onSelectStudent={(id) => handleStudentSelect(id)}
+              />
+            </div>
+
+            {selectedStudentObj ? (
+              <div className="stay-active-pill">
+                <span className="stay-active-dot" />
+                <span>
+                  Editing:{' '}
+                  <strong>
+                    #{selectedStudentObj.id} {selectedStudentObj.first_name}{' '}
+                    {selectedStudentObj.last_name}
+                  </strong>
+                  {selectedStudentObj.district
+                    ? ` (${formatDistrict(selectedStudentObj.district)})`
+                    : ''}
+                </span>
+                <button
+                  type="button"
+                  className="stay-clear-btn"
+                  onClick={() => handleStudentSelect('')}
+                >
+                  Clear
+                </button>
+              </div>
+            ) : (
+              <div className="stay-idle-pill">
+                Select a student or click <strong>Edit</strong> below
+              </div>
+            )}
+          </div>
         </div>
 
         {!selectedStudentId ? (

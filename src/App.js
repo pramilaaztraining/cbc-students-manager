@@ -42,7 +42,7 @@ import CoursesScreen from './screens/Courses/CoursesScreen';
 import ContactScreen from './screens/Contact/ContactScreen';
 import LeadershipScreen from './screens/Leadership/LeadershipScreen';
 import DonateScreen from './screens/Donate/DonateScreen';
-import StayCalendarScreen from './screens/PostGraduationStayDetails/StayCalendarScreen';
+import StayCalendarScreen from './screens/CampusAccomodationDetails/CampusAccomodationCalendarScreen';
 import FeePaymentsScreen from './screens/FeePayments/FeePaymentsScreen';
 
 // Shell chrome, authentication, chatbot, and public info components
