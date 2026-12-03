@@ -1,100 +1,61 @@
-/* Course Group Wrapper */
-.course-group-block {
-  margin-top: 20px;
-  padding: 16px;
-  background: #f1f5f9;
-  border: 1px solid #cbd5e1;
-  border-radius: 14px;
-}
-
-.course-group-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px 16px;
-  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
-  color: #ffffff;
-  border-radius: 10px;
-}
-
-.course-group-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.course-group-badge {
-  padding: 5px 11px;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  color: #1e3a8a;
-  background: #eff6ff;
-  border-radius: 7px;
-  white-space: nowrap;
-}
-
-.course-group-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: #ffffff;
-}
-
-.course-group-subtitle {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  color: #dbeafe;
-}
-
-.course-group-meta {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #eff6ff;
-  background: rgba(255, 255, 255, 0.16);
-  padding: 5px 12px;
-  border-radius: 999px;
-}
-
-.course-group-categories {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 12px;
-}
-
-/* Category Section Accordion */
+/* Category Theme Variables */
 .csc-section-wrapper {
+  --cat-accent: #2563eb;
+  --cat-accent-soft: #eff6ff;
+  --cat-accent-border: #bfdbfe;
+  --cat-header-bg: linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%);
+
   background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 11px;
+  border: 1px solid #cbd5e1;
+  border-top: 4px solid var(--cat-accent);
+  border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
+.csc-theme-ot {
+  --cat-accent: #1d4ed8;
+  --cat-accent-soft: #dbeafe;
+  --cat-accent-border: #93c5fd;
+  --cat-header-bg: linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%);
+}
+
+.csc-theme-nt {
+  --cat-accent: #0f766e;
+  --cat-accent-soft: #ccfbf1;
+  --cat-accent-border: #5eead4;
+  --cat-header-bg: linear-gradient(90deg, #f0fdfa 0%, #f8fafc 100%);
+}
+
+.csc-theme-life_of_christ {
+  --cat-accent: #b45309;
+  --cat-accent-soft: #fef3c7;
+  --cat-accent-border: #fcd34d;
+  --cat-header-bg: linear-gradient(90deg, #fffbeb 0%, #f8fafc 100%);
+}
+
+/* Section Accordion Header */
 .csc-section-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
-  background: #f8fafc;
+  padding: 14px 18px;
+  background: var(--cat-header-bg);
   border-bottom: 1px solid #e2e8f0;
   cursor: pointer;
   user-select: none;
-  transition: background-color 0.15s ease;
+  transition: filter 0.15s ease;
 }
 
 .csc-section-header:hover {
-  background: #eef2f6;
+  filter: brightness(0.98);
 }
 
 .csc-header-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -102,13 +63,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 9px;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: #1d4ed8;
-  background: #dbeafe;
-  border: 1px solid #bfdbfe;
-  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--cat-accent);
+  background: var(--cat-accent-soft);
+  border: 1px solid var(--cat-accent-border);
+  border-radius: 7px;
   flex-shrink: 0;
 }
 
@@ -121,15 +83,15 @@
 
 .csc-section-title {
   margin: 0;
-  font-size: 14.5px;
-  font-weight: 700;
+  font-size: 15.5px;
+  font-weight: 800;
   color: #0f172a;
 }
 
 .csc-section-telugu {
-  font-size: 12.5px;
+  font-size: 13px;
   color: #475569;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .csc-header-right {
@@ -140,12 +102,12 @@
 }
 
 .csc-count-pill {
-  padding: 3px 10px;
+  padding: 4px 11px;
   font-size: 12px;
-  font-weight: 600;
-  color: #334155;
+  font-weight: 700;
+  color: var(--cat-accent);
   background: #ffffff;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--cat-accent-border);
   border-radius: 999px;
 }
 
@@ -159,63 +121,122 @@
 /* Subject Cards Grid */
 .csc-subjects-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 14px;
-  padding: 16px;
-  background: #ffffff;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+  padding: 18px;
+  background: #f8fafc;
 }
 
 .csc-empty-state {
   grid-column: 1 / -1;
-  padding: 18px;
+  padding: 20px;
   text-align: center;
   color: #64748b;
   font-size: 13.5px;
 }
 
+/* Subject Card with Completion Left Accent */
 .csc-subject-card {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 11px;
-  padding: 14px 16px;
-  background: #f8fafc;
+  gap: 12px;
+  padding: 15px 16px;
+  background: #ffffff;
   border: 1px solid #e2e8f0;
+  border-left: 4px solid #cbd5e1;
   border-radius: 10px;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
 .csc-subject-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
   border-color: #93c5fd;
-  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.08);
 }
 
+.csc-subject-card.csc-status-progress {
+  border-left-color: #f59e0b;
+}
+
+.csc-subject-card.csc-status-complete {
+  border-left-color: #16a34a;
+  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 36%);
+}
+
+/* Zone 1: Header */
 .csc-card-top {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+}
+
+.csc-title-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .csc-subject-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.csc-subject-telugu {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.csc-top-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.csc-progress-badge {
+  font-size: 10.5px;
   font-weight: 700;
-  color: #1e293b;
-  line-height: 1.35;
+  padding: 2px 7px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.csc-progress-badge.is-pending {
+  color: #64748b;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+}
+
+.csc-progress-badge.is-progress {
+  color: #b45309;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+}
+
+.csc-progress-badge.is-complete {
+  color: #15803d;
+  background: #dcfce7;
+  border: 1px solid #86efac;
 }
 
 .csc-id-chip {
   font-size: 11px;
   font-weight: 700;
-  color: #2563eb;
-  background: #eff6ff;
-  border: 1px solid #dbeafe;
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
   padding: 2px 7px;
   border-radius: 6px;
-  flex-shrink: 0;
 }
 
+/* Zone 2: Metadata Strip */
 .csc-meta-row {
   display: flex;
   align-items: center;
@@ -225,29 +246,39 @@
 
 .csc-semester-pill {
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: #0369a1;
   background: #e0f2fe;
-  padding: 2px 8px;
-  border-radius: 5px;
-}
-
-.csc-credit-pill {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #047857;
-  background: #d1fae5;
-  padding: 2px 7px;
+  border: 1px solid #bae6fd;
+  padding: 2px 9px;
   border-radius: 5px;
 }
 
 .csc-key-code {
   font-size: 11px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+
+/* Zone 3: Checklist Box */
+.csc-checklist-box {
+  padding: 9px 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.csc-box-caption {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
   color: #64748b;
-  background: #e2e8f0;
-  padding: 2px 6px;
-  border-radius: 4px;
+  margin-bottom: 7px;
 }
 
 .csc-checks-grid {
@@ -271,25 +302,31 @@
   transition: all 0.15s ease;
 }
 
+.csc-check-pill:hover {
+  border-color: #94a3b8;
+}
+
 .csc-check-pill.is-checked {
-  color: #1d4ed8;
-  background: #eff6ff;
-  border-color: #60a5fa;
+  color: #15803d;
+  background: #dcfce7;
+  border-color: #4ade80;
+  font-weight: 700;
 }
 
 .csc-check-pill input[type='checkbox'] {
-  accent-color: #2563eb;
+  accent-color: #16a34a;
   margin: 0;
   cursor: pointer;
 }
 
+/* Zone 4: Footer Controls */
 .csc-card-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding-top: 10px;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px dashed #cbd5e1;
   flex-wrap: wrap;
 }
 
@@ -297,31 +334,41 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  background: #f8fafc;
+  padding: 4px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
 }
 
 .csc-perm-group label {
   font-size: 12px;
-  font-weight: 600;
-  color: #475569;
+  font-weight: 700;
+  color: #334155;
   white-space: nowrap;
 }
 
+.csc-perm-range {
+  font-weight: 500;
+  color: #64748b;
+  font-size: 11px;
+}
+
 .csc-perm-group input[type='number'] {
-  width: 54px;
-  padding: 4px 6px;
+  width: 48px;
+  padding: 3px 5px;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: #0f172a;
   background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
+  border: 1px solid #94a3b8;
+  border-radius: 5px;
   text-align: center;
 }
 
 .csc-upload-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
   flex: 1;
   justify-content: flex-end;
@@ -334,9 +381,9 @@
 .csc-upload-btn {
   padding: 5px 10px;
   font-size: 11.5px;
-  font-weight: 600;
-  color: #1e40af;
-  background: #dbeafe;
+  font-weight: 700;
+  color: #1d4ed8;
+  background: #eff6ff;
   border: 1px solid #93c5fd;
   border-radius: 6px;
   cursor: pointer;
@@ -345,14 +392,19 @@
 }
 
 .csc-upload-btn:hover {
-  background: #bfdbfe;
+  background: #dbeafe;
 }
 
 .csc-file-name {
   font-size: 11.5px;
-  color: #64748b;
-  max-width: 110px;
+  color: #94a3b8;
+  max-width: 95px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.csc-file-name.has-file {
+  color: #0f766e;
+  font-weight: 600;
 }

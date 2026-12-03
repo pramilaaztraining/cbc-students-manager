@@ -110,7 +110,6 @@ export default function AcademicEvaluationsScreen({
   const [studentEvaluations, setStudentEvaluations] = useState({});
   const [morningDevotion, setMorningDevotion] = useState(DEFAULT_DEVOTION_STATE);
 
-  // Active focus group: 'ot' | 'nt' | 'life_of_christ' (shows one group at a time)
   const [activeTopicGroup, setActiveTopicGroup] = useState('ot');
   const [selectedSemesterFilter, setSelectedSemesterFilter] = useState('ALL');
   const [subjectStatusFilter, setSubjectStatusFilter] = useState('ALL');
@@ -527,7 +526,6 @@ export default function AcademicEvaluationsScreen({
     }
   };
 
-  // Counts per group (OT, NT, Life of Christ) for the active student's course
   const groupCounts = useMemo(() => {
     const counts = { ot: 0, nt: 0, life_of_christ: 0 };
     activeCourseSubjects.forEach((sub) => {
@@ -537,7 +535,6 @@ export default function AcademicEvaluationsScreen({
     return counts;
   }, [activeCourseSubjects]);
 
-  // Only the selected topic group (OT, NT, or Life of Christ) is rendered at a time
   const activeGroupCard = useMemo(() => {
     const meta =
       TOPIC_GROUPS.find((g) => g.key === activeTopicGroup) || TOPIC_GROUPS[0];
@@ -890,7 +887,11 @@ export default function AcademicEvaluationsScreen({
             )}
 
             {/* Single-Group Switcher: OT | NT | Life of Christ */}
-            <div className="topic-group-tabs" role="tablist" aria-label="Subject Focus Groups">
+            <div
+              className="topic-group-tabs"
+              role="tablist"
+              aria-label="Subject Focus Groups"
+            >
               {TOPIC_GROUPS.map((grp) => {
                 const isSelected = activeTopicGroup === grp.key;
                 return (
@@ -899,7 +900,9 @@ export default function AcademicEvaluationsScreen({
                     type="button"
                     role="tab"
                     aria-selected={isSelected}
-                    className={`topic-group-tab ${isSelected ? 'active' : ''}`}
+                    className={`topic-group-tab tab-${grp.key} ${
+                      isSelected ? 'active' : ''
+                    }`}
                     onClick={() => setActiveTopicGroup(grp.key)}
                   >
                     <span className="topic-tab-badge">{grp.badge}</span>

@@ -40,7 +40,7 @@ const {
 } = require('./backend/feePayments');
 
 const PORT = process.env.PORT || 5000;
-const MAX_BODY_BYTES = 15 * 1024 * 1024; // 15 MB limit for JSON payloads (including base64 uploads)
+const MAX_BODY_BYTES = 25 * 1024 * 1024; // 25 MB limit for JSON payloads (including base64 uploads)
 
 /**
  * Ensures database tables, columns, and seed mappings are initialized once
@@ -82,8 +82,11 @@ const parseBody = (req) =>
     req.on('data', (chunk) => {
       raw += chunk;
       if (raw.length > MAX_BODY_BYTES) {
+        const err = new Error('Request payload exceeds the 25 MB maximum size limit.');
+        err.code = 'LIMIT_FILE_SIZE';
+        err.statusCode = 413;
         req.destroy();
-        reject(new Error('Request payload too large'));
+        reject(err);
       }
     });
 
@@ -94,7 +97,9 @@ const parseBody = (req) =>
       try {
         resolve(JSON.parse(raw));
       } catch {
-        reject(new Error('Invalid JSON payload'));
+        const err = new Error('Invalid JSON payload');
+        err.statusCode = 400;
+        reject(err);
       }
     });
 
@@ -158,6 +163,45 @@ const serveStaticUpload = (req, res, pathname) => {
   });
   fs.createReadStream(filePath).pipe(res);
   return true;
+};
+
+/**
+ * Normalizes Multer / upload / payload errors into clean HTTP status codes
+ * so oversized uploads return JSON instead of crashing the Node server.
+ */
+const sendFormattedError = (res, err) => {
+  if (err?.code === 'LIMIT_FILE_SIZE') {
+    const limitLabel = err.field === 'aadhar_card' ? '5 MB' : '25 MB';
+    if (!res.headersSent) {
+      res.writeHead(413, { 'Content-Type': 'application/json' });
+    }
+    res.end(
+      JSON.stringify({
+        error: `Uploaded file exceeds the ${limitLabel} maximum size limit.`,
+        field: err.field || null,
+      })
+    );
+    return;
+  }
+
+  if (err?.name === 'MulterError') {
+    if (!res.headersSent) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+    }
+    res.end(
+      JSON.stringify({
+        error: `File upload error: ${err.message}`,
+        field: err.field || null,
+      })
+    );
+    return;
+  }
+
+  const statusCode = err?.statusCode || 500;
+  if (!res.headersSent) {
+    res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+  }
+  res.end(JSON.stringify({ error: err?.message || 'Internal server error' }));
 };
 
 /**
@@ -262,12 +306,18 @@ const requestHandler = async (req, res) => {
     res.end(JSON.stringify({ error: `API route not found: ${req.method} ${url.pathname}` }));
   } catch (err) {
     console.error('Server request error:', err);
-    if (!res.headersSent) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-    }
-    res.end(JSON.stringify({ error: err.message || 'Internal server error' }));
+    sendFormattedError(res, err);
   }
 };
+
+// Prevent unhandled stream/Multer errors from crashing the local server process
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception in server:', err);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled rejection in server:', reason);
+});
 
 // Start local HTTP server only when executed directly (`node server.js`)
 if (require.main === module) {
@@ -279,3 +329,17 @@ if (require.main === module) {
 
 // Export request handler for Vercel Serverless Functions (`api/index.js`)
 module.exports = requestHandler;
+
+{/*
+```[cite: 20]
+
+### Verification
+1. Save `server.js` and start your backend (`node server.js` or `npm run dev`).
+2. Confirm the server boots cleanly with `CBC Manager API server running on http://localhost:5000` 
+(no `app is not defined` crash).
+3. Also check `./backend/studentDetails.js` where Multer is configured for `aadhar_card` to ensure 
+its `limits.fileSize` matches your desired limit (e.g., `5 * 1024 * 1024` or `10 * 1024 * 1024`)
+ and that the Multer callback passes any `err` back through a Promise rejection so `sendFormattedError` 
+ returns HTTP `413`.
+
+*/}

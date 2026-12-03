@@ -1,5 +1,9 @@
 import React from 'react';
 import './CategorySubjectCard.css';
+import {
+  validateSelectedFile,
+  MAX_EVAL_MEDIA_SIZE_MB,
+} from '../../utils/fileValidation';
 
 const safeLower = (val) => String(val ?? '').toLowerCase();
 
@@ -27,7 +31,10 @@ export default function CategorySubjectCard({
   };
 
   return (
-    <div className="csc-section-wrapper" data-section={safeLower(catKey)}>
+    <div
+      className={`csc-section-wrapper csc-theme-${safeLower(catKey)}`}
+      data-section={safeLower(catKey)}
+    >
       <div
         className="csc-section-header"
         onClick={handleToggle}
@@ -72,15 +79,30 @@ export default function CategorySubjectCard({
                 sub?.subject_key || safeLower(subjectTitle).replace(/[^a-z0-9]+/g, '_')
               );
               const semesterLabel = String(sub?.assignedSemester || sub?.semester || '');
-              const creditHours =
-                sub?.credit_hours !== undefined && sub?.credit_hours !== null
-                  ? `${sub.credit_hours} Cr`
-                  : '';
+              const teluguSub = String(sub?.teluguName || sub?.telugu_name || '');
 
               const ev = evaluationsMap?.[subjectId] || {};
               const examChecked = Boolean(ev.exam);
               const notesChecked = Boolean(ev.notes);
               const classesChecked = Boolean(ev.classes);
+              const checkedCount =
+                (examChecked ? 1 : 0) +
+                (notesChecked ? 1 : 0) +
+                (classesChecked ? 1 : 0);
+
+              const statusState =
+                checkedCount === 3
+                  ? 'complete'
+                  : checkedCount > 0
+                  ? 'progress'
+                  : 'pending';
+              const statusText =
+                checkedCount === 3
+                  ? 'Completed'
+                  : checkedCount > 0
+                  ? `${checkedCount}/3 Done`
+                  : 'Pending';
+
               const permValue =
                 ev.permissions !== undefined && ev.permissions !== null
                   ? String(ev.permissions)
@@ -89,69 +111,88 @@ export default function CategorySubjectCard({
               const inputId = `upload-${safeLower(subjectKey)}-${subjectId}`;
 
               return (
-                <div key={subjectId} className="csc-subject-card">
+                <div
+                  key={subjectId}
+                  className={`csc-subject-card csc-status-${statusState}`}
+                >
+                  {/* Zone 1: Subject Title & Status */}
                   <div className="csc-card-top">
-                    <h5 className="csc-subject-title">{subjectTitle}</h5>
-                    <span className="csc-id-chip">#{subjectId}</span>
+                    <div className="csc-title-stack">
+                      <h5 className="csc-subject-title">{subjectTitle}</h5>
+                      {teluguSub && (
+                        <span className="csc-subject-telugu">{teluguSub}</span>
+                      )}
+                    </div>
+                    <div className="csc-top-badges">
+                      <span className={`csc-progress-badge is-${statusState}`}>
+                        {statusText}
+                      </span>
+                      <span className="csc-id-chip">#{subjectId}</span>
+                    </div>
                   </div>
 
+                  {/* Zone 2: Semester & Subject Code */}
                   <div className="csc-meta-row">
                     {semesterLabel && (
                       <span className="csc-semester-pill">{semesterLabel}</span>
                     )}
-                    {creditHours && (
-                      <span className="csc-credit-pill">{creditHours}</span>
-                    )}
                     <span className="csc-key-code">{safeLower(subjectKey)}</span>
                   </div>
 
-                  <div className="csc-checks-grid">
-                    <label
-                      className={`csc-check-pill ${examChecked ? 'is-checked' : ''}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={examChecked}
-                        disabled={readOnly}
-                        onChange={(e) =>
-                          onChange && onChange(subjectId, 'exam', e.target.checked)
-                        }
-                      />
-                      <span>Exam Written</span>
-                    </label>
+                  {/* Zone 3: Evaluation Checklist Panel */}
+                  <div className="csc-checklist-box">
+                    <div className="csc-box-caption">Evaluation Milestones</div>
+                    <div className="csc-checks-grid">
+                      <label
+                        className={`csc-check-pill ${examChecked ? 'is-checked' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={examChecked}
+                          disabled={readOnly}
+                          onChange={(e) =>
+                            onChange && onChange(subjectId, 'exam', e.target.checked)
+                          }
+                        />
+                        <span>Exam Written</span>
+                      </label>
 
-                    <label
-                      className={`csc-check-pill ${notesChecked ? 'is-checked' : ''}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={notesChecked}
-                        disabled={readOnly}
-                        onChange={(e) =>
-                          onChange && onChange(subjectId, 'notes', e.target.checked)
-                        }
-                      />
-                      <span>Notes Submitted</span>
-                    </label>
+                      <label
+                        className={`csc-check-pill ${notesChecked ? 'is-checked' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={notesChecked}
+                          disabled={readOnly}
+                          onChange={(e) =>
+                            onChange && onChange(subjectId, 'notes', e.target.checked)
+                          }
+                        />
+                        <span>Notes Submitted</span>
+                      </label>
 
-                    <label
-                      className={`csc-check-pill ${classesChecked ? 'is-checked' : ''}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={classesChecked}
-                        disabled={readOnly}
-                        onChange={(e) =>
-                          onChange && onChange(subjectId, 'classes', e.target.checked)
-                        }
-                      />
-                      <span>Classes</span>
-                    </label>
+                      <label
+                        className={`csc-check-pill ${classesChecked ? 'is-checked' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={classesChecked}
+                          disabled={readOnly}
+                          onChange={(e) =>
+                            onChange && onChange(subjectId, 'classes', e.target.checked)
+                          }
+                        />
+                        <span>Classes</span>
+                      </label>
+                    </div>
                   </div>
 
+                  {/* Zone 4: Permissions Score & File Attachment */}
                   <div className="csc-card-footer">
                     <div className="csc-perm-group">
-                      <label htmlFor={`perm-${subjectId}`}>Perm (0–20)</label>
+                      <label htmlFor={`perm-${subjectId}`}>
+                        Perm <span className="csc-perm-range">(0–20)</span>
+                      </label>
                       <input
                         id={`perm-${subjectId}`}
                         type="number"
@@ -166,8 +207,14 @@ export default function CategorySubjectCard({
                     </div>
 
                     <div className="csc-upload-group">
-                      <label htmlFor={inputId} className="csc-upload-btn">
-                        Upload PDF / Video
+                      <label
+                        htmlFor={inputId}
+                        className="csc-upload-btn"
+                        title={`Max file size: ${MAX_EVAL_MEDIA_SIZE_MB} MB`}
+                      >
+                        {fileName
+                          ? 'Replace File'
+                          : `Upload (Max ${MAX_EVAL_MEDIA_SIZE_MB}MB)`}
                       </label>
                       <input
                         id={inputId}
@@ -177,16 +224,28 @@ export default function CategorySubjectCard({
                         className="csc-hidden-input"
                         onChange={(e) => {
                           const file = e.target.files && e.target.files[0];
-                          if (file && typeof onChange === 'function') {
+                          if (!file) return;
+
+                          const { valid, error } = validateSelectedFile(
+                            file,
+                            MAX_EVAL_MEDIA_SIZE_MB
+                          );
+                          if (!valid) {
+                            alert(error);
+                            e.target.value = '';
+                            return;
+                          }
+
+                          if (typeof onChange === 'function') {
                             onChange(subjectId, 'video_file_name', file.name);
                           }
                         }}
                       />
                       <span
-                        className="csc-file-name"
+                        className={`csc-file-name ${fileName ? 'has-file' : ''}`}
                         title={fileName || 'No file selected'}
                       >
-                        {fileName || 'No file selected'}
+                        {fileName || 'No file'}
                       </span>
                     </div>
                   </div>
