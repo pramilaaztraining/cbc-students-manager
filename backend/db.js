@@ -295,57 +295,89 @@ const initDatabase = async () => {
         ('BTC', 4, 'Pastoral Ministry & Leadership', 8, 2),
         ('BTC', 4, 'Biblical Hermeneutics', 6, 2),
 
-        ('D.Th', 1, 'Old Testament Survey I', 8, 2),
-        ('D.Th', 1, 'New Testament Survey I', 8, 2),
-        ('D.Th', 1, 'Systematic Theology I', 8, 2),
-        ('D.Th', 2, 'Old Testament Survey II', 8, 2),
-        ('D.Th', 2, 'New Testament Survey II', 8, 2),
-        ('D.Th', 2, 'Church History I', 8, 2),
-        ('D.Th', 3, 'Biblical Hermeneutics', 8, 2),
-        ('D.Th', 3, 'Homiletics & Expository Preaching', 8, 2),
+        ('D.Th', 1, 'O.T Survey', 8, 2),
+        ('D.Th', 1, 'Basic Spirituality', 8, 2),
+        ('D.Th', 1, 'Church History – I', 8, 2),
+        ('D.Th', 1, 'Systematic Theology – I', 8, 2),
+        ('D.Th', 1, 'Outreach Program', 8, 2),
+        ('D.Th', 2, 'N.T Survey', 8, 2),
+        ('D.Th', 2, 'Major Religions in India', 8, 2),
+        ('D.Th', 2, 'Church History – II (Indian)', 8, 2),
+        ('D.Th', 2, 'Systematic Theology – II', 8, 2),
+        ('D.Th', 2, 'Introduction to Mission', 8, 2),
+        ('D.Th', 3, 'Life of Christ', 8, 2),
+        ('D.Th', 3, 'Pastoral Care & Counseling', 8, 2),
+        ('D.Th', 3, 'Research Methodology', 8, 2),
         ('D.Th', 3, 'Christian Ethics', 8, 2),
-        ('D.Th', 4, 'Pastoral Care & Counseling', 8, 2),
-        ('D.Th', 4, 'Missiology & Evangelism', 8, 2),
-        ('D.Th', 4, 'Eschatology & Apologetics', 8, 2),
+        ('D.Th', 3, 'Personal Evangelism', 8, 2),
+        ('D.Th', 4, 'Praise & Worship', 8, 2),
+        ('D.Th', 4, 'Christian Education', 8, 2),
+        ('D.Th', 4, 'Hermeneutics & Homiletics', 8, 2),
+        ('D.Th', 4, 'Church Administration & Leadership', 8, 2),
+        ('D.Th', 4, 'Apologetics', 8, 2),
 
-        ('B.Th', 1, 'Introduction to Biblical Studies', 8, 2),
-        ('B.Th', 1, 'Pentateuch & Historical Books', 8, 2),
-        ('B.Th', 1, 'New Testament Greek I', 8, 2),
-        ('B.Th', 2, 'Prophetic Literature', 8, 2),
-        ('B.Th', 2, 'Pauline Epistles', 8, 2),
-        ('B.Th', 2, 'Systematic Theology II', 8, 2),
-        ('B.Th', 3, 'Biblical Hebrew Foundations', 8, 2),
-        ('B.Th', 3, 'Church Administration & Leadership', 8, 2),
-        ('B.Th', 3, 'Comparative Religions', 8, 2),
-        ('B.Th', 4, 'Advanced Homiletics', 8, 2),
-        ('B.Th', 4, 'Contemporary Theology', 8, 2),
-        ('B.Th', 4, 'Capstone Ministry Practicum', 8, 2),
+        ('B.Th', 1, 'O.T Survey', 8, 2),
+        ('B.Th', 1, 'Basic Spirituality', 8, 2),
+        ('B.Th', 1, 'Church History – I', 8, 2),
+        ('B.Th', 1, 'Systematic Theology – I', 8, 2),
+        ('B.Th', 1, 'Outreach Program', 8, 2),
+        ('B.Th', 2, 'N.T Survey', 8, 2),
+        ('B.Th', 2, 'Major Religions in India', 8, 2),
+        ('B.Th', 2, 'Church History – II (Indian)', 8, 2),
+        ('B.Th', 2, 'Systematic Theology – II', 8, 2),
+        ('B.Th', 2, 'Introduction to Mission', 8, 2),
+        ('B.Th', 3, 'Life of Christ', 8, 2),
+        ('B.Th', 3, 'Pastoral Care & Counseling', 8, 2),
+        ('B.Th', 3, 'Research Methodology', 8, 2),
+        ('B.Th', 3, 'Christian Ethics', 8, 2),
+        ('B.Th', 3, 'Personal Evangelism', 8, 2),
+        ('B.Th', 4, 'Praise & Worship', 8, 2),
+        ('B.Th', 4, 'Christian Education', 8, 2),
+        ('B.Th', 4, 'Hermeneutics & Homiletics', 8, 2),
+        ('B.Th', 4, 'Church Administration & Leadership', 8, 2),
+        ('B.Th', 4, 'Apologetics', 8, 2),
 
-        ('M.Min / M.Div', 1, 'Advanced Old Testament Exegesis', 8, 2),
-        ('M.Min / M.Div', 1, 'Advanced New Testament Exegesis', 8, 2),
-        ('M.Min / M.Div', 1, 'Biblical Theology & Hermeneutics', 8, 2),
-        ('M.Min / M.Div', 2, 'Historical & Systematic Theology', 8, 2),
-        ('M.Min / M.Div', 2, 'Transformational Church Leadership', 8, 2),
-        ('M.Min / M.Div', 2, 'Cross-Cultural Missions', 8, 2),
-        ('M.Min / M.Div', 3, 'Pastoral Counseling & Family Ministry', 8, 2),
-        ('M.Min / M.Div', 3, 'Expository Preaching Lab', 8, 2),
+        ('M.Min / M.Div', 1, 'Advan. O.T Survey', 8, 2),
+        ('M.Min / M.Div', 1, 'Christian Leadership', 8, 2),
+        ('M.Min / M.Div', 1, 'Indian Christian Theology', 8, 2),
+        ('M.Min / M.Div', 1, 'Personal Discipleship', 8, 2),
+        ('M.Min / M.Div', 1, 'Church Planting & Missions', 8, 2),
+        ('M.Min / M.Div', 2, 'Hermeneutics & Homiletics', 8, 2),
+        ('M.Min / M.Div', 2, 'Advanced N.T', 8, 2),
+        ('M.Min / M.Div', 2, 'History of Israel & India', 8, 2),
+        ('M.Min / M.Div', 2, 'Systematic Theology', 8, 2),
+        ('M.Min / M.Div', 2, 'Pastoral Theology', 8, 2),
+        ('M.Min / M.Div', 3, 'Adv. Christian Education', 8, 2),
+        ('M.Min / M.Div', 3, 'World Religions', 8, 2),
         ('M.Min / M.Div', 3, 'Christian Apologetics', 8, 2),
-        ('M.Min / M.Div', 4, 'Ministry Research Methodology', 8, 2),
-        ('M.Min / M.Div', 4, 'Church Planting Strategy', 8, 2),
-        ('M.Min / M.Div', 4, 'Master Thesis / Field Project', 8, 2),
+        ('M.Min / M.Div', 3, 'Research Methodology', 8, 2),
+        ('M.Min / M.Div', 3, 'Christian Counseling', 8, 2),
+        ('M.Min / M.Div', 4, 'Modern Church History', 8, 2),
+        ('M.Min / M.Div', 4, 'Children & Youth Ministry', 8, 2),
+        ('M.Min / M.Div', 4, 'Biblical Theology', 8, 2),
+        ('M.Min / M.Div', 4, 'Practical Preaching', 8, 2),
+        ('M.Min / M.Div', 4, 'Thesis Writing', 8, 2),
 
-        ('M.Th', 1, 'Seminar in Old Testament Theology', 8, 2),
-        ('M.Th', 1, 'Seminar in New Testament Theology', 8, 2),
-        ('M.Th', 1, 'Research Methods in Theology', 8, 2),
-        ('M.Th', 2, 'Advanced Systematic Theology', 8, 2),
-        ('M.Th', 2, 'History of Christian Thought', 8, 2),
-        ('M.Th', 2, 'Biblical Languages Exegesis', 8, 2),
-        ('M.Th', 3, 'Contextual & Indian Christian Theology', 8, 2),
-        ('M.Th', 3, 'Theological Education & Pedagogy', 8, 2),
-        ('M.Th', 3, 'Dissertation Proposal Seminar', 8, 2),
-        ('M.Th', 4, 'M.Th Thesis Research I', 8, 2),
-        ('M.Th', 4, 'M.Th Thesis Research II', 8, 2),
-        ('M.Th', 4, 'Thesis Defense & Colloquium', 8, 2)
+        ('M.Th', 1, 'Advan. O.T Survey', 8, 2),
+        ('M.Th', 1, 'Christian Leadership', 8, 2),
+        ('M.Th', 1, 'Indian Christian Theology', 8, 2),
+        ('M.Th', 1, 'Personal Discipleship', 8, 2),
+        ('M.Th', 1, 'Church Planting & Missions', 8, 2),
+        ('M.Th', 2, 'Hermeneutics & Homiletics', 8, 2),
+        ('M.Th', 2, 'Advanced N.T', 8, 2),
+        ('M.Th', 2, 'History of Israel & India', 8, 2),
+        ('M.Th', 2, 'Systematic Theology', 8, 2),
+        ('M.Th', 2, 'Pastoral Theology', 8, 2),
+        ('M.Th', 3, 'Adv. Christian Education', 8, 2),
+        ('M.Th', 3, 'World Religions', 8, 2),
+        ('M.Th', 3, 'Christian Apologetics', 8, 2),
+        ('M.Th', 3, 'Research Methodology', 8, 2),
+        ('M.Th', 3, 'Christian Counseling', 8, 2),
+        ('M.Th', 4, 'Modern Church History', 8, 2),
+        ('M.Th', 4, 'Children & Youth Ministry', 8, 2),
+        ('M.Th', 4, 'Biblical Theology', 8, 2),
+        ('M.Th', 4, 'Practical Preaching', 8, 2),
+        ('M.Th', 4, 'Thesis Writing', 8, 2)
       ON CONFLICT DO NOTHING;
     `);
   }
@@ -420,7 +452,7 @@ const initDatabase = async () => {
     );
   `);
 
-  // Seed Courses (BTC, D.Th & B.Th, M.Div & M.Th)
+  // Seed Courses (BTC, D.Th & B.Th, M.DIV & M.Th)
   await pool.query(`
     INSERT INTO public.courses (track_key, course_name, title, subtitle, course_aliases, display_order)
     VALUES
@@ -435,44 +467,60 @@ const initDatabase = async () => {
       (
         'dth_bth',
         'D.Th & B.Th',
-        'D.Th & B.Th Curriculum',
-        'Diploma in Theology & Bachelor of Theology — 20 Subjects (60 Credits)',
+        'D.Th & B.Th Subjects',
+        'First Year & Second Year (First & Second Semester) — 20 Subjects (53 Credits)',
         ARRAY['d.th', 'dth', 'b.th', 'bth', 'd.th & b.th', 'd.th / b.th'],
         2
       ),
       (
         'mdiv_mth',
-        'M.Div & M.Th',
-        'M.Div & M.Th Curriculum',
-        'Master of Divinity & Master of Theology — 20 Subjects',
+        'M.DIV & M.Th',
+        'M.DIV & M.Th SUBJECTS',
+        'First Year & Second Year (First & Second Semester) — 20 Subjects',
         ARRAY['m.div', 'mdiv', 'm.th', 'mth', 'm.min', 'm.min / m.div', 'm.div & m.th', 'm.div / m.th'],
         3
       )
-    ON CONFLICT (track_key) DO NOTHING;
+    ON CONFLICT (track_key) DO UPDATE SET
+      course_name = EXCLUDED.course_name,
+      title = EXCLUDED.title,
+      subtitle = EXCLUDED.subtitle,
+      course_aliases = EXCLUDED.course_aliases,
+      display_order = EXCLUDED.display_order;
   `);
 
-  // Seed Course Sections
+  // Replace outdated thematic sections on dth_bth and mdiv_mth with exact Year & Semester sections
+  await pool.query(`
+    DELETE FROM public.course_sections
+    WHERE track_key IN ('dth_bth', 'mdiv_mth')
+      AND section_key NOT IN ('y1_s1', 'y1_s2', 'y2_s1', 'y2_s2');
+  `);
+
+  // Seed Course Sections (Strictly Year & Semester-wise)
   await pool.query(`
     INSERT INTO public.course_sections (track_key, section_key, badge_code, label, telugu_label, display_order)
     VALUES
       -- BTC Sections
       ('btc', 'core', 'BTC', 'Core Bible Training Subjects', 'ప్రాథమిక బైబిల్ శిక్షణ అంశాలు', 1),
 
-      -- D.Th & B.Th Sections
-      ('dth_bth', 'biblical_studies', 'BS', 'Biblical Studies', 'బైబిల్ అధ్యయనాలు', 1),
-      ('dth_bth', 'theology_doctrine', 'TD', 'Theology & Doctrine', 'దైవశాస్త్రం & సిద్ధాంతం', 2),
-      ('dth_bth', 'ministry_practical', 'MP', 'Ministry & Practical', 'పరిచర్య & ఆచరణాత్మక', 3),
-      ('dth_bth', 'history_context', 'HC', 'History & Context', 'చరిత్ర & సందర్భం', 4),
+      -- D.Th & B.Th Year & Semester Sections
+      ('dth_bth', 'y1_s1', 'Y1-S1', 'First Year — First Semester', 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్', 1),
+      ('dth_bth', 'y1_s2', 'Y1-S2', 'First Year — Second Semester', 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్', 2),
+      ('dth_bth', 'y2_s1', 'Y2-S1', 'Second Year — First Semester', 'రెండవ సంవత్సరం • మొదటి సెమిస్టర్', 3),
+      ('dth_bth', 'y2_s2', 'Y2-S2', 'Second Year — Second Semester', 'రెండవ సంవత్సరం • రెండవ సెమిస్టర్', 4),
 
-      -- M.Div & M.Th Sections
-      ('mdiv_mth', 'advanced_biblical', 'AB', 'Advanced Biblical Studies', 'ఉన్నత బైబిల్ అధ్యయనాలు', 1),
-      ('mdiv_mth', 'systematic_historical', 'SH', 'Systematic & Historical Theology', 'క్రమబద్ధ & చారిత్రక దైవశాస్త్రం', 2),
-      ('mdiv_mth', 'leadership_missions', 'LM', 'Leadership, Counseling & Missions', 'నాయకత్వం, కౌన్సెలింగ్ & మిషన్లు', 3),
-      ('mdiv_mth', 'research_thesis', 'RT', 'Research & Thesis', 'పరిశోధన & థీసిస్', 4)
-    ON CONFLICT (track_key, section_key) DO NOTHING;
+      -- M.DIV & M.Th Year & Semester Sections
+      ('mdiv_mth', 'y1_s1', 'Y1-S1', 'First Year — First Semester', 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్', 1),
+      ('mdiv_mth', 'y1_s2', 'Y1-S2', 'First Year — Second Semester', 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్', 2),
+      ('mdiv_mth', 'y2_s1', 'Y2-S1', 'Second Year — First Semester', 'రెండవ సంవత్సరం • మొదటి సెమిస్టర్', 3),
+      ('mdiv_mth', 'y2_s2', 'Y2-S2', 'Second Year — Second Semester', 'రెండవ సంవత్సరం • రెండవ సెమిస్టర్', 4)
+    ON CONFLICT (track_key, section_key) DO UPDATE SET
+      badge_code = EXCLUDED.badge_code,
+      label = EXCLUDED.label,
+      telugu_label = EXCLUDED.telugu_label,
+      display_order = EXCLUDED.display_order;
   `);
 
-  // Seed Course Subjects (12 BTC + 20 D.Th & B.Th + 20 M.Div & M.Th = 52 Subjects)
+  // Seed Course Subjects (12 BTC + 20 D.Th & B.Th + 20 M.DIV & M.Th = 52 Subjects)
   await pool.query(`
     INSERT INTO public.course_subjects
       (track_key, section_key, subject_key, subject_name, semester, credit_hours, aliases, display_order)
@@ -491,56 +539,70 @@ const initDatabase = async () => {
       ('btc', 'core', 'btc_minor_prophets', 'Minor Prophets', 'Semester 4', NULL, ARRAY['minor_prophets', 'minor prophets'], 11),
       ('btc', 'core', 'btc_revelation', 'Revelation', 'Semester 4', NULL, ARRAY['revelation', 'book of revelation'], 12),
 
-      -- ==================== D.Th & B.Th (20 Subjects, 60 Credits) ====================
-      ('dth_bth', 'biblical_studies', 'dth_ot_survey_1', 'Old Testament Survey I (Pentateuch & History)', 'Year 1 · Sem 1', 3, ARRAY['old testament survey i'], 1),
-      ('dth_bth', 'biblical_studies', 'dth_ot_survey_2', 'Old Testament Survey II (Poetry & Prophets)', 'Year 1 · Sem 2', 3, ARRAY['old testament survey ii'], 2),
-      ('dth_bth', 'biblical_studies', 'dth_nt_survey_1', 'New Testament Survey I (Gospels & Acts)', 'Year 1 · Sem 1', 3, ARRAY['new testament survey i'], 3),
-      ('dth_bth', 'biblical_studies', 'dth_nt_survey_2', 'New Testament Survey II (Epistles & Revelation)', 'Year 1 · Sem 2', 3, ARRAY['new testament survey ii'], 4),
-      ('dth_bth', 'biblical_studies', 'dth_hermeneutics', 'Biblical Hermeneutics & Exegesis', 'Year 2 · Sem 3', 3, ARRAY['biblical hermeneutics', 'hermeneutics'], 5),
-      ('dth_bth', 'biblical_studies', 'dth_greek_1', 'New Testament Greek I', 'Year 2 · Sem 3', 3, ARRAY['new testament greek i', 'greek i'], 6),
-      ('dth_bth', 'biblical_studies', 'dth_hebrew_1', 'Biblical Hebrew I', 'Year 2 · Sem 4', 3, ARRAY['biblical hebrew i', 'hebrew i'], 7),
+      -- ==================== D.Th & B.Th (20 Exact Subjects) ====================
+      -- First Year -> First Semester
+      ('dth_bth', 'y1_s1', 'dth_y1_s1_1', 'O.T Survey', 'First Year • First Semester', 3, ARRAY['o.t survey', 'ot survey'], 1),
+      ('dth_bth', 'y1_s1', 'dth_y1_s1_2', 'Basic Spirituality', 'First Year • First Semester', 2, ARRAY['basic spirituality'], 2),
+      ('dth_bth', 'y1_s1', 'dth_y1_s1_3', 'Church History – I', 'First Year • First Semester', 3, ARRAY['church history - i', 'church history i'], 3),
+      ('dth_bth', 'y1_s1', 'dth_y1_s1_4', 'Systematic Theology – I', 'First Year • First Semester', 3, ARRAY['systematic theology - i', 'systematic theology i'], 4),
+      ('dth_bth', 'y1_s1', 'dth_y1_s1_5', 'Outreach Program', 'First Year • First Semester', 2, ARRAY['outreach program'], 5),
 
-      ('dth_bth', 'theology_doctrine', 'dth_sys_theo_1', 'Systematic Theology I (Bibliology & Theology Proper)', 'Year 1 · Sem 1', 3, ARRAY['systematic theology i'], 8),
-      ('dth_bth', 'theology_doctrine', 'dth_sys_theo_2', 'Systematic Theology II (Christology & Soteriology)', 'Year 1 · Sem 2', 3, ARRAY['systematic theology ii'], 9),
-      ('dth_bth', 'theology_doctrine', 'dth_sys_theo_3', 'Systematic Theology III (Pneumatology & Ecclesiology)', 'Year 2 · Sem 3', 3, ARRAY['systematic theology iii'], 10),
-      ('dth_bth', 'theology_doctrine', 'dth_eschatology', 'Biblical Eschatology & Apologetics', 'Year 3 · Sem 5', 3, ARRAY['eschatology', 'apologetics'], 11),
-      ('dth_bth', 'theology_doctrine', 'dth_christian_ethics', 'Christian Ethics & Moral Theology', 'Year 2 · Sem 4', 3, ARRAY['christian ethics'], 12),
+      -- First Year -> Second Semester
+      ('dth_bth', 'y1_s2', 'dth_y1_s2_1', 'N.T Survey', 'First Year • Second Semester', 3, ARRAY['n.t survey', 'nt survey'], 6),
+      ('dth_bth', 'y1_s2', 'dth_y1_s2_2', 'Major Religions in India', 'First Year • Second Semester', 3, ARRAY['major religions in india'], 7),
+      ('dth_bth', 'y1_s2', 'dth_y1_s2_3', 'Church History – II (Indian)', 'First Year • Second Semester', 3, ARRAY['church history - ii (indian)', 'church history ii'], 8),
+      ('dth_bth', 'y1_s2', 'dth_y1_s2_4', 'Systematic Theology – II', 'First Year • Second Semester', 3, ARRAY['systematic theology - ii', 'systematic theology ii'], 9),
+      ('dth_bth', 'y1_s2', 'dth_y1_s2_5', 'Introduction to Mission', 'First Year • Second Semester', 2, ARRAY['introduction to mission'], 10),
 
-      ('dth_bth', 'ministry_practical', 'dth_homiletics_1', 'Homiletics & Expository Preaching', 'Year 2 · Sem 3', 3, ARRAY['expository preaching'], 13),
-      ('dth_bth', 'ministry_practical', 'dth_pastoral_care', 'Pastoral Care & Christian Counseling', 'Year 2 · Sem 4', 3, ARRAY['pastoral care', 'christian counseling'], 14),
-      ('dth_bth', 'ministry_practical', 'dth_church_admin', 'Church Administration & Leadership', 'Year 3 · Sem 5', 3, ARRAY['church administration'], 15),
-      ('dth_bth', 'ministry_practical', 'dth_missiology', 'Missiology & Cross-Cultural Evangelism', 'Year 3 · Sem 6', 3, ARRAY['missiology'], 16),
+      -- Second Year -> First Semester
+      ('dth_bth', 'y2_s1', 'dth_y2_s1_1', 'Life of Christ', 'Second Year • First Semester', 2, ARRAY['life of christ'], 11),
+      ('dth_bth', 'y2_s1', 'dth_y2_s1_2', 'Pastoral Care & Counseling', 'Second Year • First Semester', 3, ARRAY['pastoral care & counseling'], 12),
+      ('dth_bth', 'y2_s1', 'dth_y2_s1_3', 'Research Methodology', 'Second Year • First Semester', 3, ARRAY['research methodology'], 13),
+      ('dth_bth', 'y2_s1', 'dth_y2_s1_4', 'Christian Ethics', 'Second Year • First Semester', 3, ARRAY['christian ethics'], 14),
+      ('dth_bth', 'y2_s1', 'dth_y2_s1_5', 'Personal Evangelism', 'Second Year • First Semester', 2, ARRAY['personal evangelism'], 15),
 
-      ('dth_bth', 'history_context', 'dth_church_hist_1', 'Church History I (Early & Medieval Church)', 'Year 1 · Sem 2', 3, ARRAY['church history i'], 17),
-      ('dth_bth', 'history_context', 'dth_church_hist_2', 'Church History II (Reformation & Modern Era)', 'Year 2 · Sem 4', 3, ARRAY['church history ii'], 18),
-      ('dth_bth', 'history_context', 'dth_indian_church_hist', 'History of Christianity in India', 'Year 3 · Sem 5', 3, ARRAY['history of christianity in india'], 19),
-      ('dth_bth', 'history_context', 'dth_comparative_religions', 'World & Comparative Religions', 'Year 3 · Sem 6', 3, ARRAY['comparative religions'], 20),
+      -- Second Year -> Second Semester
+      ('dth_bth', 'y2_s2', 'dth_y2_s2_1', 'Praise & Worship', 'Second Year • Second Semester', 2, ARRAY['praise & worship'], 16),
+      ('dth_bth', 'y2_s2', 'dth_y2_s2_2', 'Christian Education', 'Second Year • Second Semester', 3, ARRAY['christian education'], 17),
+      ('dth_bth', 'y2_s2', 'dth_y2_s2_3', 'Hermeneutics & Homiletics', 'Second Year • Second Semester', 3, ARRAY['hermeneutics & homiletics'], 18),
+      ('dth_bth', 'y2_s2', 'dth_y2_s2_4', 'Church Administration & Leadership', 'Second Year • Second Semester', 3, ARRAY['church administration & leadership'], 19),
+      ('dth_bth', 'y2_s2', 'dth_y2_s2_5', 'Apologetics', 'Second Year • Second Semester', 2, ARRAY['apologetics'], 20),
 
-      -- ==================== M.Div & M.Th (20 Subjects) ====================
-      ('mdiv_mth', 'advanced_biblical', 'mdiv_ot_exegesis', 'Advanced Old Testament Exegesis', 'Semester 1', 3, ARRAY['advanced old testament exegesis'], 1),
-      ('mdiv_mth', 'advanced_biblical', 'mdiv_nt_exegesis', 'Advanced New Testament Exegesis', 'Semester 1', 3, ARRAY['advanced new testament exegesis'], 2),
-      ('mdiv_mth', 'advanced_biblical', 'mdiv_adv_hermeneutics', 'Advanced Biblical Hermeneutics', 'Semester 1', 3, ARRAY['advanced biblical hermeneutics'], 3),
-      ('mdiv_mth', 'advanced_biblical', 'mdiv_greek_exegesis', 'Greek Exegesis of Pauline Epistles', 'Semester 2', 3, ARRAY['greek exegesis'], 4),
-      ('mdiv_mth', 'advanced_biblical', 'mdiv_hebrew_exegesis', 'Hebrew Exegesis of Psalms & Prophets', 'Semester 2', 3, ARRAY['hebrew exegesis'], 5),
-      ('mdiv_mth', 'advanced_biblical', 'mdiv_biblical_theology', 'Biblical Theology of OT & NT', 'Semester 2', 3, ARRAY['biblical theology'], 6),
+      -- ==================== M.DIV & M.Th (20 Exact Subjects) ====================
+      -- First Year -> First Semester
+      ('mdiv_mth', 'y1_s1', 'mdiv_y1_s1_1', 'Advan. O.T Survey', 'First Year • First Semester', NULL, ARRAY['advan. o.t survey', 'advanced ot survey'], 1),
+      ('mdiv_mth', 'y1_s1', 'mdiv_y1_s1_2', 'Christian Leadership', 'First Year • First Semester', NULL, ARRAY['christian leadership'], 2),
+      ('mdiv_mth', 'y1_s1', 'mdiv_y1_s1_3', 'Indian Christian Theology', 'First Year • First Semester', NULL, ARRAY['indian christian theology'], 3),
+      ('mdiv_mth', 'y1_s1', 'mdiv_y1_s1_4', 'Personal Discipleship', 'First Year • First Semester', NULL, ARRAY['personal discipleship'], 4),
+      ('mdiv_mth', 'y1_s1', 'mdiv_y1_s1_5', 'Church Planting & Missions', 'First Year • First Semester', NULL, ARRAY['church planting & missions'], 5),
 
-      ('mdiv_mth', 'systematic_historical', 'mdiv_adv_sys_theo_1', 'Advanced Systematic Theology I', 'Semester 1', 3, ARRAY['advanced systematic theology i'], 7),
-      ('mdiv_mth', 'systematic_historical', 'mdiv_adv_sys_theo_2', 'Advanced Systematic Theology II', 'Semester 2', 3, ARRAY['advanced systematic theology ii'], 8),
-      ('mdiv_mth', 'systematic_historical', 'mdiv_hist_christian_thought', 'History of Christian Thought & Dogma', 'Semester 2', 3, ARRAY['history of christian thought'], 9),
-      ('mdiv_mth', 'systematic_historical', 'mdiv_indian_christian_theo', 'Contextual & Indian Christian Theology', 'Semester 3', 3, ARRAY['indian christian theology'], 10),
-      ('mdiv_mth', 'systematic_historical', 'mdiv_contemporary_theo', 'Contemporary Theological Movements', 'Semester 3', 3, ARRAY['contemporary theology'], 11),
+      -- First Year -> Second Semester
+      ('mdiv_mth', 'y1_s2', 'mdiv_y1_s2_1', 'Hermeneutics & Homiletics', 'First Year • Second Semester', NULL, ARRAY['hermeneutics & homiletics'], 6),
+      ('mdiv_mth', 'y1_s2', 'mdiv_y1_s2_2', 'Advanced N.T', 'First Year • Second Semester', NULL, ARRAY['advanced n.t', 'advanced nt'], 7),
+      ('mdiv_mth', 'y1_s2', 'mdiv_y1_s2_3', 'History of Israel & India', 'First Year • Second Semester', NULL, ARRAY['history of israel & india'], 8),
+      ('mdiv_mth', 'y1_s2', 'mdiv_y1_s2_4', 'Systematic Theology', 'First Year • Second Semester', NULL, ARRAY['systematic theology'], 9),
+      ('mdiv_mth', 'y1_s2', 'mdiv_y1_s2_5', 'Pastoral Theology', 'First Year • Second Semester', NULL, ARRAY['pastoral theology'], 10),
 
-      ('mdiv_mth', 'leadership_missions', 'mdiv_transform_leadership', 'Transformational Church Leadership', 'Semester 3', 3, ARRAY['transformational church leadership'], 12),
-      ('mdiv_mth', 'leadership_missions', 'mdiv_pastoral_counseling', 'Advanced Pastoral & Family Counseling', 'Semester 3', 3, ARRAY['family counseling'], 13),
-      ('mdiv_mth', 'leadership_missions', 'mdiv_expository_preaching_lab', 'Advanced Expository Preaching Lab', 'Semester 3', 3, ARRAY['expository preaching lab'], 14),
-      ('mdiv_mth', 'leadership_missions', 'mdiv_global_missiology', 'Global Missiology & Church Planting', 'Semester 4', 3, ARRAY['church planting'], 15),
-      ('mdiv_mth', 'leadership_missions', 'mdiv_christian_apologetics', 'Philosophical & Cultural Apologetics', 'Semester 4', 3, ARRAY['christian apologetics'], 16),
+      -- Second Year -> First Semester
+      ('mdiv_mth', 'y2_s1', 'mdiv_y2_s1_1', 'Adv. Christian Education', 'Second Year • First Semester', NULL, ARRAY['adv. christian education', 'advanced christian education'], 11),
+      ('mdiv_mth', 'y2_s1', 'mdiv_y2_s1_2', 'World Religions', 'Second Year • First Semester', NULL, ARRAY['world religions'], 12),
+      ('mdiv_mth', 'y2_s1', 'mdiv_y2_s1_3', 'Christian Apologetics', 'Second Year • First Semester', NULL, ARRAY['christian apologetics'], 13),
+      ('mdiv_mth', 'y2_s1', 'mdiv_y2_s1_4', 'Research Methodology', 'Second Year • First Semester', NULL, ARRAY['research methodology'], 14),
+      ('mdiv_mth', 'y2_s1', 'mdiv_y2_s1_5', 'Christian Counseling', 'Second Year • First Semester', NULL, ARRAY['christian counseling'], 15),
 
-      ('mdiv_mth', 'research_thesis', 'mdiv_research_methods', 'Theological Research Methodology', 'Semester 3', 3, ARRAY['research methodology'], 17),
-      ('mdiv_mth', 'research_thesis', 'mdiv_theological_pedagogy', 'Theological Education & Pedagogy', 'Semester 4', 3, ARRAY['theological pedagogy'], 18),
-      ('mdiv_mth', 'research_thesis', 'mdiv_thesis_seminar', 'Dissertation Proposal & Seminar', 'Semester 4', 3, ARRAY['dissertation proposal'], 19),
-      ('mdiv_mth', 'research_thesis', 'mdiv_master_thesis', 'Master Thesis / Field Ministry Project', 'Semester 4', 6, ARRAY['master thesis'], 20)
-    ON CONFLICT (track_key, subject_key) DO NOTHING;
+      -- Second Year -> Second Semester
+      ('mdiv_mth', 'y2_s2', 'mdiv_y2_s2_1', 'Modern Church History', 'Second Year • Second Semester', NULL, ARRAY['modern church history'], 16),
+      ('mdiv_mth', 'y2_s2', 'mdiv_y2_s2_2', 'Children & Youth Ministry', 'Second Year • Second Semester', NULL, ARRAY['children & youth ministry'], 17),
+      ('mdiv_mth', 'y2_s2', 'mdiv_y2_s2_3', 'Biblical Theology', 'Second Year • Second Semester', NULL, ARRAY['biblical theology'], 18),
+      ('mdiv_mth', 'y2_s2', 'mdiv_y2_s2_4', 'Practical Preaching', 'Second Year • Second Semester', NULL, ARRAY['practical preaching'], 19),
+      ('mdiv_mth', 'y2_s2', 'mdiv_y2_s2_5', 'Thesis Writing', 'Second Year • Second Semester', NULL, ARRAY['thesis writing'], 20)
+    ON CONFLICT (track_key, subject_key) DO UPDATE SET
+      section_key = EXCLUDED.section_key,
+      subject_name = EXCLUDED.subject_name,
+      semester = EXCLUDED.semester,
+      credit_hours = EXCLUDED.credit_hours,
+      aliases = EXCLUDED.aliases,
+      display_order = EXCLUDED.display_order;
   `);
 };
 
