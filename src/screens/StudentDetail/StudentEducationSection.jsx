@@ -187,7 +187,7 @@ export default function StudentEducationSection({
                           : index === 1
                             ? 'e.g., Intermediate / +2'
                             : index === 2
-                              ? 'e.g., B.A. / B.Com / B.Sc'
+                              ? 'e.g., B.A. / B.Com / B.Sc / B.Tech / M.Tech'
                               : 'e.g., B.Th / M.Div / Other'
                       }
                       className="sfs-edu-cell-input"

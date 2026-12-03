@@ -144,34 +144,33 @@ export function downloadStudentDirectoryPdf({
     rows.length === 0
       ? `<tr><td colspan="${isAdmin ? 10 : 9}" class="empty">No student records match the current filters.</td></tr>`
       : rows
-          .map((row, idx) => {
-            const fullName = [row.title_prefix, row.first_name, row.last_name]
-              .filter(Boolean)
-              .join(' ')
-              .trim();
-            const location = [row.district, row.city, row.state]
-              .filter(Boolean)
-              .join(', ');
-            const admissionStatus = row.is_batch_admitted
-              ? `Admitted (${row.batch || ''})`
-              : 'Pending Admission';
-            const decision = resolveEffectiveOfficeDecision(row);
+        .map((row, idx) => {
+          const fullName = [row.title_prefix, row.first_name, row.last_name]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+          const location = [row.district, row.city, row.state]
+            .filter(Boolean)
+            .join(', ');
+          const admissionStatus = row.is_batch_admitted
+            ? `Admitted (${row.batch || ''})`
+            : 'Pending Admission';
+          const decision = resolveEffectiveOfficeDecision(row);
 
-            return `
+          return `
               <tr>
                 <td>${idx + 1}</td>
                 <td>${escapeHtml(row.id)}</td>
                 <td>
                   <strong>${escapeHtml(fullName || '—')}</strong>
-                  ${
-                    row.gender || row.age
-                      ? `<div class="sub">${escapeHtml(
-                          [row.gender, row.age ? `${row.age} yrs` : '']
-                            .filter(Boolean)
-                            .join(' • ')
-                        )}</div>`
-                      : ''
-                  }
+                  ${row.gender || row.age
+              ? `<div class="sub">${escapeHtml(
+                [row.gender, row.age ? `${row.age} yrs` : '']
+                  .filter(Boolean)
+                  .join(' • ')
+              )}</div>`
+              : ''
+            }
                 </td>
                 <td>${escapeHtml(row.phone || '—')}</td>
                 <td>${escapeHtml(row.email || '—')}</td>
@@ -181,21 +180,20 @@ export function downloadStudentDirectoryPdf({
                     ${escapeHtml(admissionStatus)}
                   </span>
                 </td>
-                ${
-                  isAdmin
-                    ? `<td>
+                ${isAdmin
+              ? `<td>
                         <span class="badge badge-${decision.toLowerCase()}">
                           ${escapeHtml(decision)}
                         </span>
                       </td>`
-                    : ''
-                }
+              : ''
+            }
                 <td>${escapeHtml(location || '—')}</td>
                 <td>${escapeHtml(row.country || 'India')}</td>
               </tr>
             `;
-          })
-          .join('');
+        })
+        .join('');
 
   const html = `
     <!DOCTYPE html>
@@ -368,8 +366,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
   }
   const qualificationRows = Array.isArray(parsedQualifications)
     ? parsedQualifications.filter(
-        (q) => q && (q.degree || q.institution || q.year)
-      )
+      (q) => q && (q.degree || q.institution || q.year)
+    )
     : [];
 
   const qualificationTableHtml =
@@ -386,8 +384,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
           </thead>
           <tbody>
             ${qualificationRows
-              .map(
-                (q, i) => `
+        .map(
+          (q, i) => `
               <tr>
                 <td>${i + 1}</td>
                 <td>${escapeHtml(q.degree || '—')}</td>
@@ -395,8 +393,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
                 <td>${escapeHtml(q.year || '—')}</td>
               </tr>
             `
-              )
-              .join('')}
+        )
+        .join('')}
           </tbody>
         </table>
       `
@@ -594,9 +592,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
     row.how_did_you_know_cbc || '—'
   )}</p>
 
-        ${
-          isAdmin
-            ? `
+        ${isAdmin
+      ? `
           <div class="office-box">
             <h2>FOR OFFICE USE ONLY</h2>
             <table>
@@ -625,8 +622,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             </table>
           </div>
         `
-            : ''
-        }
+      : ''
+    }
       </body>
     </html>
   `;

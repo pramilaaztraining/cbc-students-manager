@@ -1,7 +1,8 @@
 /**
  * @file ExaminationScoreScreen.jsx
  * @description Main Examination Portal & Score Management container with separated
- * visual zones and zero inline CSS (`ExaminationScoreScreen.css`).
+ * visual zones, Examiner Batch Schedule first followed by Live Exam Portal,
+ * and zero inline CSS (`ExaminationScoreScreen.css`).
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
@@ -208,7 +209,7 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
           <div>
             <h2>3. Examination Portal &amp; Score Management</h2>
             <p className="subtitle">
-              Manage batch exam schedules, take live online assessments, and review master scores.
+              Manage batch exam schedules (7:00 AM – 10:00 PM), take live online assessments, and review master scores.
             </p>
           </div>
 
@@ -224,16 +225,6 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
         </div>
 
         <div className="exam-mode-nav-bar" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'portal'}
-            className={`exam-mode-tab ${activeTab === 'portal' ? 'active' : ''}`}
-            onClick={() => setActiveTab('portal')}
-          >
-            📝 Live Exam Portal
-          </button>
-
           {isStaff && (
             <button
               type="button"
@@ -245,6 +236,16 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
               🗓️ Examiner Batch Schedule ({selectedDate})
             </button>
           )}
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'portal'}
+            className={`exam-mode-tab ${activeTab === 'portal' ? 'active' : ''}`}
+            onClick={() => setActiveTab('portal')}
+          >
+            📝 Live Exam Portal
+          </button>
 
           <button
             type="button"
@@ -288,22 +289,6 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
       )}
 
       {/* Zone 3 & 4: Active View Content */}
-      {activeTab === 'portal' && (
-        <LiveExamPortal
-          currentUser={currentUser}
-          studentProfile={studentProfile}
-          courses={curriculumIndex.courses}
-          sectionsByTrack={curriculumIndex.sectionsByTrack}
-          subjectsByTrack={curriculumIndex.subjectsByTrack}
-          selectedCourseTrack={selectedTrackKey}
-          onCourseTrackChange={setSelectedTrackKey}
-          schedules={schedules}
-          submissions={submissions}
-          authorizedApiFetch={authorizedApiFetch}
-          onExamSubmitted={fetchSchedulesAndSubmissions}
-        />
-      )}
-
       {activeTab === 'schedule' && isStaff && (
         <ExaminerBatchSchedule
           currentUser={currentUser}
@@ -319,6 +304,22 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
           loadingData={loadingData}
           authorizedApiFetch={authorizedApiFetch}
           onRefreshSchedules={fetchSchedulesAndSubmissions}
+        />
+      )}
+
+      {activeTab === 'portal' && (
+        <LiveExamPortal
+          currentUser={currentUser}
+          studentProfile={studentProfile}
+          courses={curriculumIndex.courses}
+          sectionsByTrack={curriculumIndex.sectionsByTrack}
+          subjectsByTrack={curriculumIndex.subjectsByTrack}
+          selectedCourseTrack={selectedTrackKey}
+          onCourseTrackChange={setSelectedTrackKey}
+          schedules={schedules}
+          submissions={submissions}
+          authorizedApiFetch={authorizedApiFetch}
+          onExamSubmitted={fetchSchedulesAndSubmissions}
         />
       )}
 

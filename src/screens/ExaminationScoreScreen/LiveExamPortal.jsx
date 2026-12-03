@@ -1,18 +1,27 @@
 /**
  * @file LiveExamPortal.jsx
  * @description Student & Staff Live Exam Portal grouped by Course -> Category/Section -> Subject.
- * Includes automatic fallback grouping so all active subjects render even if a section_key is unmapped.
+ * Displays Course, Category, Batch, Date, and 7:00 AM – 10:00 PM exam hours once in the top headers,
+ * omits redundant semester pills on rows, and shows explicit auto-disable timing on action pills/buttons.
  * Uses `LiveExamPortal.css` and `ExaminerBatchSchedule.css` exclusively (zero inline CSS).
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   findScheduleForSubject,
   findSubmissionForSubject,
   formatStudentFullName,
+  getExamWindowStatus,
   getTodayDateString,
 } from './ExaminationHelpers';
 import './LiveExamPortal.css';
+
+const isRedundantSemesterLabel = (semesterLabel, sectionLabel) => {
+  if (!semesterLabel || !sectionLabel) return false;
+  const normSem = semesterLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
+  const normSec = sectionLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
+  return normSem === normSec || normSec.includes(normSem);
+};
 
 const LiveExamPortal = ({
   currentUser,
@@ -35,11 +44,19 @@ const LiveExamPortal = ({
   const [submitting, setSubmitting] = useState(false);
   const [portalMessage, setPortalMessage] = useState('');
   const [lastResult, setLastResult] = useState(null);
+  const [now, setNow] = useState(() => new Date());
+
+  // Tick every 30s so exam links automatically disable at 10:00 PM without page reload
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   const studentBatch = studentProfile?.batch || 'ALL';
+  const batchDisplayLabel =
+    studentBatch === 'ALL' ? 'ALL BATCHES' : studentBatch;
   const todayDate = getTodayDateString();
 
-  // Group by Course -> Category/Section -> Subject (with fallback for unmapped section_keys)
   const groupedCourses = useMemo(() => {
     const coursesToRender =
       selectedCourseTrack === 'ALL'
@@ -87,7 +104,14 @@ const LiveExamPortal = ({
       .filter((cg) => cg.sections.length > 0);
   }, [courses, sectionsByTrack, subjectsByTrack, selectedCourseTrack]);
 
-  const handleStartExam = async (subjectRecord) => {
+  const handleStartExam = async (subjectRecord, windowStatus) => {
+    if (!windowStatus?.isOpen) {
+      setPortalMessage(
+        'Exams are only open between 7:00 AM and 10:00 PM on the scheduled date.'
+      );
+      return;
+    }
+
     setPortalMessage('');
     setLastResult(null);
     setShowMissingHighlight(false);
@@ -138,6 +162,14 @@ const LiveExamPortal = ({
     e.preventDefault();
     if (!activeSubject) return;
 
+    const currentWindow = getExamWindowStatus(todayDate, true, new Date());
+    if (!currentWindow.isOpen) {
+      setPortalMessage(
+        'The 7:00 AM – 10:00 PM exam window has closed. Submissions are no longer accepted.'
+      );
+      return;
+    }
+
     const unansweredCount = questions.filter((q) => !answers[q.id]).length;
     if (unansweredCount > 0) {
       setShowMissingHighlight(true);
@@ -187,10 +219,10 @@ const LiveExamPortal = ({
     }
   };
 
-  // Active Exam Taking Screen
   if (activeSubject) {
     const answeredCount = questions.filter((q) => Boolean(answers[q.id])).length;
     const remainingCount = questions.length - answeredCount;
+    const activeWindow = getExamWindowStatus(todayDate, true, now);
 
     return (
       <div className="live-exam-portal-card">
@@ -201,6 +233,10 @@ const LiveExamPortal = ({
           </div>
 
           <div className="examiner-schedule-filters-row">
+            <span className="live-exam-progress-pill">
+              Window: <strong>7:00 AM – 10:00 PM</strong>
+            </span>
+
             <span className="live-exam-progress-pill">
               Answered: <strong>{answeredCount}</strong> / {questions.length}
             </span>
@@ -234,7 +270,7 @@ const LiveExamPortal = ({
           </div>
           <div className="exam-field">
             <label>Batch</label>
-            <input type="text" readOnly className="exam-input-locked" value={studentBatch} />
+            <input type="text" readOnly className="exam-input-locked" value={batchDisplayLabel} />
           </div>
           <div className="exam-field">
             <label>Semester / Term</label>
@@ -246,10 +282,21 @@ const LiveExamPortal = ({
             />
           </div>
           <div className="exam-field">
-            <label>Exam Date</label>
-            <input type="text" readOnly className="exam-input-locked" value={todayDate} />
+            <label>Exam Date &amp; Hours</label>
+            <input
+              type="text"
+              readOnly
+              className="exam-input-locked"
+              value={`${todayDate} (7:00 AM – 10:00 PM)`}
+            />
           </div>
         </div>
+
+        {!activeWindow.isOpen && (
+          <div className="exam-alert-error">
+            The 7:00 AM – 10:00 PM exam window has ended. This exam link is now closed.
+          </div>
+        )}
 
         {portalMessage && <div className="exam-alert-error">{portalMessage}</div>}
 
@@ -260,9 +307,8 @@ const LiveExamPortal = ({
               return (
                 <div
                   key={q.id}
-                  className={`exam-question-card ${
-                    isUnanswered ? 'exam-question-card--unanswered' : ''
-                  }`}
+                  className={`exam-question-card ${isUnanswered ? 'exam-question-card--unanswered' : ''
+                    }`}
                 >
                   <div className="exam-question-top">
                     <span className="exam-q-number">Q{index + 1}.</span>
@@ -281,15 +327,15 @@ const LiveExamPortal = ({
                       return (
                         <label
                           key={optKey}
-                          className={`exam-option-item ${
-                            isChecked ? 'exam-option-item--selected' : ''
-                          }`}
+                          className={`exam-option-item ${isChecked ? 'exam-option-item--selected' : ''
+                            }`}
                         >
                           <input
                             type="radio"
                             name={`question_${q.id}`}
                             value={optKey}
                             checked={isChecked}
+                            disabled={!activeWindow.isOpen}
                             onChange={() => handleSelectOption(q.id, optKey)}
                           />
                           <span className="exam-option-key">{optKey}.</span>
@@ -309,7 +355,11 @@ const LiveExamPortal = ({
                 {remainingCount} question{remainingCount === 1 ? '' : 's'} remaining
               </span>
             )}
-            <button type="submit" disabled={submitting} className="exam-submit-btn">
+            <button
+              type="submit"
+              disabled={submitting || !activeWindow.isOpen}
+              className="exam-submit-btn"
+            >
               {submitting ? 'Submitting Answers...' : 'Submit Exam & Grade Now'}
             </button>
           </div>
@@ -318,15 +368,17 @@ const LiveExamPortal = ({
     );
   }
 
-  // Subject Selection View grouped by Course -> Category/Section
   return (
     <div className="live-exam-portal-card">
       <div className="live-exam-header">
         <div>
           <span className="live-exam-eyebrow">STUDENT LIVE EXAMINATION PORTAL</span>
           <h3>
-            Available Exams for Today ({todayDate}) • Batch: {studentBatch}
+            Available Exams for Today ({todayDate}) • {batchDisplayLabel}
           </h3>
+          <p className="exam-window-subnote">
+            Exam links are active daily from <strong>7:00 AM to 10:00 PM</strong> (automatically disabled from 10:00 PM to 7:00 AM).
+          </p>
         </div>
 
         <div className="exam-schedule-batch-picker">
@@ -398,37 +450,43 @@ const LiveExamPortal = ({
                     </div>
 
                     <span className="exam-year-sem-count">
-                      {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'}
+                      {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'} •{' '}
+                      {batchDisplayLabel} • {todayDate}
                     </span>
                   </div>
 
                   <div className="exam-schedule-list">
                     {sec.items.map((sub) => {
                       const sched = findScheduleForSubject(schedules, sub, studentBatch);
-                      const isEnabledToday = Boolean(sched?.is_enabled);
+                      const isEnabledSchedule = Boolean(sched?.is_enabled);
+                      const windowStatus = getExamWindowStatus(
+                        sched?.exam_date || todayDate,
+                        isEnabledSchedule,
+                        now
+                      );
                       const priorSubmission = findSubmissionForSubject(submissions, sub);
+                      const showSemesterPill =
+                        sub.semester &&
+                        !isRedundantSemesterLabel(sub.semester, sec.label);
 
                       return (
                         <div
                           key={sub.subject_key}
-                          className={`exam-schedule-row ${
-                            isEnabledToday && !priorSubmission ? 'exam-schedule-row--enabled' : ''
-                          }`}
+                          className={`exam-schedule-row ${windowStatus.isOpen && !priorSubmission
+                              ? 'exam-schedule-row--enabled'
+                              : ''
+                            }`}
                         >
-                          <div>
-                            <div className="exam-subject-title-line">
-                              <strong>{String(sub.subject_name || '').toUpperCase()}</strong>
+                          <div className="exam-subject-title-line">
+                            <strong>{String(sub.subject_name || '').toUpperCase()}</strong>
+                            {showSemesterPill && (
                               <span className="exam-inline-tag">{sub.semester}</span>
-                              {sub.credit_hours && (
-                                <span className="exam-inline-tag">
-                                  {sub.credit_hours} Credits
-                                </span>
-                              )}
-                            </div>
-                            <span className="exam-schedule-meta">
-                              Course: <strong>{courseGroup.course_name}</strong> • Category:{' '}
-                              <strong>{sec.label}</strong> • Batch: <strong>{studentBatch}</strong>
-                            </span>
+                            )}
+                            {sub.credit_hours && (
+                              <span className="exam-inline-tag">
+                                {sub.credit_hours} Credits
+                              </span>
+                            )}
                           </div>
 
                           <div className="exam-schedule-actions">
@@ -436,18 +494,31 @@ const LiveExamPortal = ({
                               <span className="exam-status-chip exam-status-chip--open">
                                 ✓ Completed: {priorSubmission.score}/{priorSubmission.total_marks}
                               </span>
-                            ) : isEnabledToday ? (
+                            ) : windowStatus.isOpen ? (
                               <>
                                 <span className="exam-status-chip exam-status-chip--open">
-                                  ✓ Enabled Today
+                                  {windowStatus.badgeText}
                                 </span>
                                 <button
                                   type="button"
                                   disabled={loadingQuestions}
                                   className="exam-toggle-btn exam-toggle-btn--enable"
-                                  onClick={() => handleStartExam(sub)}
+                                  onClick={() => handleStartExam(sub, windowStatus)}
                                 >
-                                  {loadingQuestions ? 'Loading...' : 'Start Exam'}
+                                  {loadingQuestions ? 'Loading...' : windowStatus.buttonText}
+                                </button>
+                              </>
+                            ) : isEnabledSchedule ? (
+                              <>
+                                <span className="exam-status-chip exam-status-chip--expired">
+                                  {windowStatus.badgeText}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="exam-toggle-btn exam-toggle-btn--closed-link"
+                                >
+                                  {windowStatus.buttonText}
                                 </button>
                               </>
                             ) : (

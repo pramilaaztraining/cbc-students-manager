@@ -1,15 +1,205 @@
 /**
  * @file ExaminationHelpers.js
  * @description Curriculum hierarchy normalizers, Year & Semester column groupers,
- * alias matchers, and score/date helpers powered by PostgreSQL (`GET /api/curriculum`).
+ * alias matchers, 7:00 AM – 10:00 PM IST exam availability & scheduling validation checks,
+ * and score/date helpers.
  */
 
+export const EXAM_WINDOW_START_HOUR = 7;  // 7:00 AM (07:00)
+export const EXAM_WINDOW_END_HOUR = 22;   // 10:00 PM (22:00)
+export const COLLEGE_TIMEZONE = 'Asia/Kolkata';
+
+/**
+ * Extracts exact YYYY-MM-DD, 24-hour (0-23), and minute (0-59) in IST (Asia/Kolkata)
+ * with fallback to local device clock if Intl timeZone is unavailable.
+ */
+export const getIstDateTimeParts = (now = new Date()) => {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: COLLEGE_TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+
+    const parts = formatter.formatToParts(now);
+    const getPart = (type) => parts.find((p) => p.type === type)?.value || '';
+
+    const year = getPart('year');
+    const month = getPart('month');
+    const day = getPart('day');
+    let hour = Number(getPart('hour'));
+    if (hour === 24) hour = 0;
+    const minute = Number(getPart('minute'));
+
+    return {
+      isoDate: `${year}-${month}-${day}`,
+      hour,
+      minute,
+    };
+  } catch {
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    return {
+      isoDate: `${yyyy}-${mm}-${dd}`,
+      hour: now.getHours(),
+      minute: now.getMinutes(),
+    };
+  }
+};
+
 export const getTodayDateString = () => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return getIstDateTimeParts(new Date()).isoDate;
+};
+
+/**
+ * Normalizes any scheduledDate input (YYYY-MM-DD string, ISO timestamp, or Date instance)
+ * into a clean YYYY-MM-DD string in IST.
+ */
+export const normalizeScheduleDateIso = (scheduledDate, fallbackIso) => {
+  if (!scheduledDate) return fallbackIso;
+
+  if (scheduledDate instanceof Date && !Number.isNaN(scheduledDate.getTime())) {
+    return getIstDateTimeParts(scheduledDate).isoDate;
+  }
+
+  const raw = String(scheduledDate).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return raw;
+  }
+
+  const parsed = new Date(raw);
+  if (!Number.isNaN(parsed.getTime())) {
+    return getIstDateTimeParts(parsed).isoDate;
+  }
+
+  return fallbackIso;
+};
+
+/**
+ * Validates whether an examiner (Admin/Faculty) is allowed to ENABLE an exam
+ * for `scheduledDate` at the current IST time.
+ * Disallows enabling before 7:00 AM, at/after 10:00 PM on today's date, or on past dates.
+ */
+export const validateCanEnableExam = (scheduledDate, now = new Date()) => {
+  const { isoDate: todayIso, hour, minute } = getIstDateTimeParts(now);
+  const dateStr = normalizeScheduleDateIso(scheduledDate, todayIso);
+
+  if (dateStr < todayIso) {
+    return {
+      allowed: false,
+      reason: 'PAST_DATE',
+      message: `Cannot enable exam for ${dateStr}. The scheduled date has already passed.`,
+    };
+  }
+
+  // Future date scheduling is allowed; student link will automatically open at 7:00 AM on that date
+  if (dateStr > todayIso) {
+    return {
+      allowed: true,
+      reason: 'FUTURE_DATE',
+      message: '',
+    };
+  }
+
+  // 7:00 AM = 420 mins | 10:00 PM = 1320 mins
+  const currentTotalMinutes = hour * 60 + minute;
+  const startTotalMinutes = EXAM_WINDOW_START_HOUR * 60;
+  const endTotalMinutes = EXAM_WINDOW_END_HOUR * 60;
+
+  if (currentTotalMinutes < startTotalMinutes) {
+    return {
+      allowed: false,
+      reason: 'BEFORE_7AM',
+      message:
+        'Cannot enable exam before 7:00 AM. Exams can only be enabled during active exam hours (7:00 AM – 10:00 PM IST).',
+    };
+  }
+
+  if (currentTotalMinutes >= endTotalMinutes) {
+    return {
+      allowed: false,
+      reason: 'AFTER_10PM',
+      message:
+        'Cannot enable exam after 10:00 PM. Today’s exam schedule window (7:00 AM – 10:00 PM IST) is over.',
+    };
+  }
+
+  return {
+    allowed: true,
+    reason: 'OPEN',
+    message: '',
+  };
+};
+
+/**
+ * Evaluates whether an enabled exam schedule is currently open for students.
+ * Active only on `scheduledDate` between 7:00 AM (07:00) and 9:59:59 PM (before 22:00) IST.
+ */
+export const getExamWindowStatus = (scheduledDate, isEnabled, now = new Date()) => {
+  if (!isEnabled) {
+    return {
+      isOpen: false,
+      reason: 'DISABLED',
+      badgeText: '🔒 Not Enabled Today',
+      buttonText: 'Link Disabled',
+    };
+  }
+
+  const { isoDate: todayIso, hour, minute } = getIstDateTimeParts(now);
+  const dateStr = normalizeScheduleDateIso(scheduledDate, todayIso);
+
+  if (dateStr < todayIso) {
+    return {
+      isOpen: false,
+      reason: 'PAST_DATE',
+      badgeText: '🔒 Disabled (Past Date)',
+      buttonText: 'Link Disabled',
+    };
+  }
+
+  if (dateStr > todayIso) {
+    return {
+      isOpen: false,
+      reason: 'FUTURE_DATE',
+      badgeText: `🕒 Scheduled (${dateStr} • 7:00 AM – 10:00 PM)`,
+      buttonText: 'Opens 7:00 AM',
+    };
+  }
+
+  // 7:00 AM = 420 mins | 10:00 PM = 1320 mins
+  const currentTotalMinutes = hour * 60 + minute;
+  const startTotalMinutes = EXAM_WINDOW_START_HOUR * 60;
+  const endTotalMinutes = EXAM_WINDOW_END_HOUR * 60;
+
+  if (currentTotalMinutes < startTotalMinutes) {
+    return {
+      isOpen: false,
+      reason: 'BEFORE_7AM',
+      badgeText: '🕒 Disabled until 7:00 AM (Active 7:00 AM – 10:00 PM)',
+      buttonText: 'Disabled until 7:00 AM',
+    };
+  }
+
+  if (currentTotalMinutes >= endTotalMinutes) {
+    return {
+      isOpen: false,
+      reason: 'AFTER_10PM',
+      badgeText: '🔒 Disabled (10:00 PM – 7:00 AM)',
+      buttonText: 'Disabled (10:00 PM – 7:00 AM)',
+    };
+  }
+
+  return {
+    isOpen: true,
+    reason: 'OPEN',
+    badgeText: '✓ Enabled Today (Auto-disables at 10:00 PM)',
+    buttonText: 'Start Exam (Closes 10:00 PM)',
+  };
 };
 
 export const normalizeToken = (val) =>
