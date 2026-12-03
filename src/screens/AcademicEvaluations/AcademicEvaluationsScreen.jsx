@@ -63,6 +63,9 @@ export default function AcademicEvaluationsScreen({
   const [staffStudentsList, setStaffStudentsList] = useState([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
 
+  const [pickerCourseFilter, setPickerCourseFilter] = useState('ALL');
+  const [pickerBatchFilter, setPickerBatchFilter] = useState('ALL');
+
   const [selectedStudentId, setSelectedStudentId] = useState(null);
   const [studentEvaluations, setStudentEvaluations] = useState({});
   const [morningDevotion, setMorningDevotion] = useState(DEFAULT_DEVOTION_STATE);
@@ -226,6 +229,37 @@ export default function AcademicEvaluationsScreen({
     [coursesList]
   );
 
+  const pickerAvailableBatches = useMemo(() => {
+    const set = new Set();
+    effectiveStudents.forEach((s) => {
+      const matchesCourse =
+        pickerCourseFilter === 'ALL' ||
+        resolveCourse(s.course).track_key === resolveCourse(pickerCourseFilter).track_key;
+      if (matchesCourse && s.batch && String(s.batch).trim()) {
+        set.add(String(s.batch).trim());
+      }
+    });
+    return Array.from(set).sort();
+  }, [effectiveStudents, pickerCourseFilter, resolveCourse]);
+
+  const pickerFilteredStudents = useMemo(() => {
+    return effectiveStudents.filter((s) => {
+      if (
+        pickerCourseFilter !== 'ALL' &&
+        resolveCourse(s.course).track_key !== resolveCourse(pickerCourseFilter).track_key
+      ) {
+        return false;
+      }
+      if (
+        pickerBatchFilter !== 'ALL' &&
+        String(s.batch || '').trim() !== pickerBatchFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [effectiveStudents, pickerCourseFilter, pickerBatchFilter, resolveCourse]);
+
   const activeCourseName = activeStudent?.course || formData?.course || 'BTC';
   const resolvedCourse = useMemo(
     () => resolveCourse(activeCourseName),
@@ -357,6 +391,23 @@ export default function AcademicEvaluationsScreen({
     },
     [buildEvaluationsMap, fetchWithAuth, indexEvaluationsByIdAndKey, normalizeDevotionPayload]
   );
+
+  useEffect(() => {
+    if (!pickerBatchFilter || pickerBatchFilter === 'ALL') return;
+    if (!pickerAvailableBatches.includes(pickerBatchFilter)) {
+      setPickerBatchFilter('ALL');
+    }
+  }, [pickerAvailableBatches, pickerBatchFilter]);
+
+  useEffect(() => {
+    if (!selectedStudentId) return;
+    const stillInFilteredList = pickerFilteredStudents.some(
+      (s) => Number(s.id) === Number(selectedStudentId)
+    );
+    if (!stillInFilteredList) {
+      handleStudentSelect(null);
+    }
+  }, [pickerFilteredStudents, selectedStudentId, handleStudentSelect]);
 
   useEffect(() => {
     if (formData?.id && Number(formData.id) !== Number(selectedStudentId)) {
@@ -840,22 +891,66 @@ export default function AcademicEvaluationsScreen({
       <form ref={formCardRef} onSubmit={handleSubmit} className="form-card">
         {isStaff && (
           <div className="input-group student-select-group">
-            <StudentSearchSelect
-              inputId="academic-student-select"
-              label={
-                <span className="student-select-label">
-                  Select Student from Directory{' '}
-                  <span className="telugu-label">
-                    జాబితా నుండి విద్యార్థిని ఎంచుకోండి
-                  </span>
-                </span>
-              }
-              placeholder="-- Choose student from directory --"
-              searchPlaceholder="Search by name, ID, or district..."
-              students={effectiveStudents}
-              selectedStudentId={selectedStudentId || ''}
-              onSelectStudent={(id) => handleStudentSelect(id)}
-            />
+            <div className="student-picker-card">
+              <div className="student-picker-single-row">
+                <div className="student-picker-col student-picker-col--course">
+                  <label htmlFor="picker-course-filter" className="student-select-label">
+                    Course
+                  </label>
+                  <select
+                    id="picker-course-filter"
+                    value={pickerCourseFilter}
+                    onChange={(e) => setPickerCourseFilter(e.target.value)}
+                    className="student-picker-select"
+                  >
+                    <option value="ALL">All Courses</option>
+                    {coursesList.map((c) => (
+                      <option key={c.track_key} value={c.course_name}>
+                        {c.course_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="student-picker-col student-picker-col--batch">
+                  <label htmlFor="picker-batch-filter" className="student-select-label">
+                    Batch
+                  </label>
+                  <select
+                    id="picker-batch-filter"
+                    value={pickerBatchFilter}
+                    onChange={(e) => setPickerBatchFilter(e.target.value)}
+                    className="student-picker-select"
+                  >
+                    <option value="ALL">All Batches</option>
+                    {pickerAvailableBatches.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="student-picker-col student-picker-col--student">
+                  <StudentSearchSelect
+                    inputId="academic-student-select"
+                    label={
+                      <span className="student-select-label">
+                        Select Student{' '}
+                        <span className="telugu-label">
+                          జాబితా నుండి విద్యార్థిని ఎంచుకోండి
+                        </span>
+                      </span>
+                    }
+                    placeholder="-- Choose student or search name --"
+                    searchPlaceholder="Search student name, ID, or district..."
+                    students={pickerFilteredStudents}
+                    selectedStudentId={selectedStudentId || ''}
+                    onSelectStudent={(id) => handleStudentSelect(id)}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
