@@ -1,0 +1,212 @@
+/**
+ * @file src/screens/FeePayments/feePdfExports.js
+ * @description Printable PDF report and receipt generators for FeePaymentsScreen.
+ */
+
+const escapeHtml = (value) =>
+    String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId, selectedCourse }) {
+    const studentName = studentObj
+        ? `${studentObj.title_prefix || ''} ${studentObj.first_name || ''} ${studentObj.last_name || ''}`.trim()
+        : 'Student';
+
+    const printWin = window.open('', '_blank', 'width=820,height=680');
+    if (!printWin) {
+        return {
+            ok: false,
+            message: 'Pop-up blocked by browser. Please allow pop-ups to export PDF.',
+        };
+    }
+
+    const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>CBC Fee Receipt - Sem ${escapeHtml(inst.semester_number)} Inst ${escapeHtml(inst.installment_no)}</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; padding: 32px; margin: 0; }
+    .receipt-box { max-width: 680px; margin: 0 auto; border: 2px solid #1e3a8a; border-radius: 10px; padding: 28px; }
+    .header { text-align: center; border-bottom: 1px solid #cbd5e1; padding-bottom: 16px; margin-bottom: 20px; }
+    .header h1 { margin: 0 0 4px; font-size: 20px; color: #1e3a8a; }
+    .header p { margin: 0; font-size: 13px; color: #475569; }
+    .badge { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: 999px; background: #dcfce7; color: #15803d; font-size: 12px; font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+    td { padding: 10px 8px; border-bottom: 1px solid #e2e8f0; }
+    td.label { font-weight: 700; color: #475569; width: 38%; }
+    td.val { font-weight: 600; color: #0f172a; }
+    .amount-row td { background: #eff6ff; font-size: 16px; font-weight: 800; color: #1e3a8a; }
+    .footer { margin-top: 28px; display: flex; justify-content: space-between; font-size: 12px; color: #64748b; }
+    @media print { body { padding: 0; } .receipt-box { border-width: 1px; } }
+  </style>
+</head>
+<body>
+  <div class="receipt-box">
+    <div class="header">
+      <h1>CHRIST BIBLE COLLEGE (CBC)</h1>
+      <p>Official Fee Payment Receipt</p>
+      <span class="badge">${escapeHtml(inst.status || 'Paid')}</span>
+    </div>
+    <table>
+      <tr><td class="label">Student Name</td><td class="val">${escapeHtml(studentName)}</td></tr>
+      <tr><td class="label">Student ID</td><td class="val">${escapeHtml(studentObj?.id || selectedStudentId || '—')}</td></tr>
+      <tr><td class="label">Course &amp; Batch</td><td class="val">${escapeHtml(studentObj?.course || selectedCourse)} (${escapeHtml(studentObj?.batch || '—')})</td></tr>
+      <tr><td class="label">Semester</td><td class="val">Semester ${escapeHtml(inst.semester_number)}</td></tr>
+      <tr><td class="label">Installment</td><td class="val">Installment #${escapeHtml(inst.installment_no)} (${escapeHtml(inst.fee_category || 'Course Fee')})</td></tr>
+      <tr><td class="label">Payment Date</td><td class="val">${escapeHtml(String(inst.payment_date).slice(0, 10))}</td></tr>
+      <tr><td class="label">Payment Mode</td><td class="val">${escapeHtml(inst.payment_mode || '—')}</td></tr>
+      <tr><td class="label">Transaction / UTR Ref</td><td class="val">${escapeHtml(inst.transaction_ref || 'N/A')}</td></tr>
+      <tr class="amount-row"><td class="label">Amount Paid</td><td class="val">Rs. ${Number(inst.amount || 0).toLocaleString('en-IN')}/-</td></tr>
+    </table>
+    <div class="footer">
+      <span>Generated on ${new Date().toLocaleDateString('en-IN')}</span>
+      <span>Authorized Signatory — CBC Office</span>
+    </div>
+  </div>
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`;
+
+    printWin.document.open();
+    printWin.document.write(html);
+    printWin.document.close();
+    return { ok: true };
+}
+
+export function openFeeOverviewPdf({
+    rows,
+    activeSemester,
+    selectedCourse,
+    selectedBatch,
+    overviewStatusFilter,
+}) {
+    if (!Array.isArray(rows) || rows.length === 0) {
+        return { ok: false, message: 'No student records available to export.' };
+    }
+
+    const printWin = window.open('', '_blank', 'width=1020,height=740');
+    if (!printWin) {
+        return {
+            ok: false,
+            message: 'Pop-up blocked by browser. Please allow pop-ups to export PDF.',
+        };
+    }
+
+    const scopeLabel = activeSemester === 0 ? 'All 4 Semesters' : `Semester ${activeSemester}`;
+    const courseLabel = selectedCourse === 'ALL' ? 'All Fee-Applicable Courses' : selectedCourse;
+    const batchLabel = selectedBatch === 'ALL' ? 'All Batches' : selectedBatch;
+    const filterLabel =
+        overviewStatusFilter === 'all'
+            ? 'All Statuses'
+            : overviewStatusFilter === 'pending'
+                ? 'Pending Only'
+                : overviewStatusFilter === 'paid'
+                    ? 'Fully Paid Only'
+                    : 'Plan Not Set';
+
+    const grandTotals = rows.reduce(
+        (acc, r) => {
+            acc.total += r.total;
+            acc.paid += r.paid;
+            acc.balance += r.balance;
+            return acc;
+        },
+        { total: 0, paid: 0, balance: 0 }
+    );
+
+    const rowsHtml = rows
+        .map((row, idx) => {
+            const statusText =
+                row.paymentState === 'paid'
+                    ? 'Fully Paid'
+                    : row.paymentState === 'pending'
+                        ? 'Pending'
+                        : 'Plan Not Set';
+            return `<tr>
+        <td>${idx + 1}</td>
+        <td>${escapeHtml(row.id)}</td>
+        <td>${escapeHtml(row.fullName)}</td>
+        <td>${escapeHtml(row.course)}</td>
+        <td>${escapeHtml(row.batch)}</td>
+        <td>${escapeHtml(row.phone)}</td>
+        <td class="num">Rs. ${row.total.toLocaleString('en-IN')}</td>
+        <td class="num">Rs. ${row.paid.toLocaleString('en-IN')}</td>
+        <td class="num">Rs. ${row.balance.toLocaleString('en-IN')}</td>
+        <td>${statusText}</td>
+      </tr>`;
+        })
+        .join('');
+
+    const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>CBC Student Fee Status Report - ${escapeHtml(scopeLabel)}</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; padding: 24px; margin: 0; font-size: 12px; }
+    .report-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #1e3a8a; padding-bottom: 12px; margin-bottom: 16px; }
+    .report-header h1 { margin: 0 0 4px; font-size: 18px; color: #1e3a8a; }
+    .report-header p { margin: 0; color: #475569; font-size: 12px; }
+    .meta-bar { display: flex; flex-wrap: wrap; gap: 16px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; }
+    th { background: #1e3a8a; color: #ffffff; text-align: left; padding: 8px 10px; font-size: 11px; text-transform: uppercase; }
+    td { padding: 7px 10px; border-bottom: 1px solid #e2e8f0; }
+    tr:nth-child(even) td { background: #f8fafc; }
+    th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tfoot td { background: #eff6ff !important; font-weight: 800; border-top: 2px solid #1e3a8a; color: #1e3a8a; }
+    @media print { body { padding: 0; } @page { size: landscape; margin: 12mm; } }
+  </style>
+</head>
+<body>
+  <div class="report-header">
+    <div>
+      <h1>CHRIST BIBLE COLLEGE (CBC) — STUDENT FEE STATUS REPORT</h1>
+      <p>Scope: ${escapeHtml(scopeLabel)} | Course: ${escapeHtml(courseLabel)} | Batch: ${escapeHtml(batchLabel)} | Filter: ${escapeHtml(filterLabel)}</p>
+    </div>
+    <p>Printed: ${new Date().toLocaleDateString('en-IN')}</p>
+  </div>
+  <div class="meta-bar">
+    <span>Students Listed: ${rows.length}</span>
+    <span>Total Fees: Rs. ${grandTotals.total.toLocaleString('en-IN')}/-</span>
+    <span>Total Paid: Rs. ${grandTotals.paid.toLocaleString('en-IN')}/-</span>
+    <span>Total Pending: Rs. ${grandTotals.balance.toLocaleString('en-IN')}/-</span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>ID</th>
+        <th>Student Name</th>
+        <th>Course</th>
+        <th>Batch</th>
+        <th>Phone</th>
+        <th class="num">Total Fee</th>
+        <th class="num">Paid</th>
+        <th class="num">Pending</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="6">GRAND TOTAL (${rows.length} Students)</td>
+        <td class="num">Rs. ${grandTotals.total.toLocaleString('en-IN')}</td>
+        <td class="num">Rs. ${grandTotals.paid.toLocaleString('en-IN')}</td>
+        <td class="num">Rs. ${grandTotals.balance.toLocaleString('en-IN')}</td>
+        <td>—</td>
+      </tr>
+    </tfoot>
+  </table>
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`;
+
+    printWin.document.open();
+    printWin.document.write(html);
+    printWin.document.close();
+    return { ok: true };
+}

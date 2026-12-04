@@ -1,17 +1,55 @@
 /**
  * @file backend/feePayments.js
  * @description 4-Semester Course Fee, Installment History & Courseware Curriculum APIs.
+ *              Applies uniform CBC fee structure across all fee-applicable courses:
+ *              - Application & Admission Fee: Rs. 1,000
+ *              - Tuition Fee (Monthly): Rs. 500/mo x 24 months = Rs. 12,000
+ *              - Graduation, Certificate & Marks Memo Fee: Rs. 5,000
+ *              - Total Course Fee (D.Th, B.Th, M.Min / M.Div, M.Th): Rs. 18,000 (Rs. 4,500/sem)
+ *              - BTC & C.Th: Free (Rs. 0)
  */
 
 const { pool } = require('./db');
 
+const APPLICATION_ADMISSION_FEE = 1000;
+const MONTHLY_TUITION_FEE = 500;
+const COURSE_MONTHS = 24;
+const UNIFORM_GRAD_CERT_MEMO_FEE = 5000;
+const UNIFORM_TOTAL_COURSE_FEE =
+  APPLICATION_ADMISSION_FEE + MONTHLY_TUITION_FEE * COURSE_MONTHS + UNIFORM_GRAD_CERT_MEMO_FEE;
+
+const GRADUATION_CERT_MEMO_FEE = {
+  BTC: 0,
+  'C.Th': 0,
+  'D.Th': UNIFORM_GRAD_CERT_MEMO_FEE,
+  'B.Th': UNIFORM_GRAD_CERT_MEMO_FEE,
+  'M.Min / M.Div': UNIFORM_GRAD_CERT_MEMO_FEE,
+  'M.Div': UNIFORM_GRAD_CERT_MEMO_FEE,
+  'M.Min': UNIFORM_GRAD_CERT_MEMO_FEE,
+  'M.Th': UNIFORM_GRAD_CERT_MEMO_FEE,
+};
+
 const DEFAULT_4_SEM_FEES = {
   BTC: { totalCourseFee: 0, installmentsPerSem: 1 },
-  'D.Th': { totalCourseFee: 10000, installmentsPerSem: 4 },
-  'B.Th': { totalCourseFee: 15300, installmentsPerSem: 4 },
-  'M.Min / M.Div': { totalCourseFee: 18000, installmentsPerSem: 4 },
-  'M.Th': { totalCourseFee: 20000, installmentsPerSem: 4 },
+  'C.Th': { totalCourseFee: 0, installmentsPerSem: 1 },
+  'D.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
+  'B.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
+  'M.Min / M.Div': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
+  'M.Div': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
+  'M.Min': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
+  'M.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
 };
+
+function getCourseFeePreset(course) {
+  const raw = String(course || '').trim();
+  if (DEFAULT_4_SEM_FEES[raw]) return DEFAULT_4_SEM_FEES[raw];
+
+  const compact = raw.toUpperCase().replace(/\s+/g, '');
+  if (compact === 'BTC' || compact === 'C.TH') {
+    return { totalCourseFee: 0, installmentsPerSem: 1 };
+  }
+  return { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 };
+}
 
 function splitTotalAcrossSemesters(totalCourseFee, semesterCount = 4) {
   const total = Math.max(0, Math.round(Number(totalCourseFee) || 0));
@@ -179,7 +217,7 @@ async function upsertSemesterFeePlan(req, res) {
 
 /**
  * POST /api/fees/seed-4-semesters
- * Generates a 4-semester fee schedule by splitting total_course_fee across 4 semesters.
+ * Generates or updates a 4-semester fee schedule by splitting total_course_fee across 4 semesters.
  */
 async function seedFourSemesterPlan(req, res) {
   const client = await pool.connect();
@@ -204,8 +242,16 @@ async function seedFourSemesterPlan(req, res) {
       return res.status(404).json({ success: false, message: 'Student not found.' });
     }
 
-    const courseKey = stRes.rows[0].course || 'B.Th';
-    const preset = DEFAULT_4_SEM_FEES[courseKey] || { totalCourseFee: 15300, installmentsPerSem: 4 };
+    const courseKey = stRes.rows[0].course || 'D.Th';
+    const preset = getCourseFeePreset(courseKey);
+
+    if (preset.totalCourseFee === 0 && !(Number(total_course_fee) > 0)) {
+      return res.status(400).json({
+        success: false,
+        message: `${courseKey} is a tuition-free course and does not require a semester fee schedule.`,
+      });
+    }
+
     const instCount =
       Number(installments_per_sem) >= 1 ? Number(installments_per_sem) : preset.installmentsPerSem;
 
@@ -244,11 +290,11 @@ async function seedFourSemesterPlan(req, res) {
     }
     await client.query('COMMIT');
 
-    return res.json({ success: true, message: '4-Semester fee plan initialized.' });
+    return res.json({ success: true, message: '4-Semester fee plan saved.' });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('seedFourSemesterPlan error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to initialize 4-semester plan.' });
+    return res.status(500).json({ success: false, message: 'Failed to save 4-semester plan.' });
   } finally {
     client.release();
   }
@@ -354,6 +400,9 @@ async function getCourseCurriculum(req, res) {
 }
 
 module.exports = {
+  APPLICATION_ADMISSION_FEE,
+  MONTHLY_TUITION_FEE,
+  GRADUATION_CERT_MEMO_FEE,
   getSemesterFees,
   upsertSemesterFeePlan,
   seedFourSemesterPlan,
