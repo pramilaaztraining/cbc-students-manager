@@ -16,22 +16,31 @@ import './ExaminerBatchSchedule.css';
 
 const isRedundantSemesterLabel = (semesterLabel, sectionLabel) => {
   if (!semesterLabel || !sectionLabel) return false;
-  const normSem = semesterLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
-  const normSec = sectionLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
+  const normSem = semesterLabel
+    .toLowerCase()
+    .replace(/[•—–-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const normSec = sectionLabel
+    .toLowerCase()
+    .replace(/[•—–-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   return normSem === normSec || normSec.includes(normSem);
 };
 
 const expandIndividualCourses = (courses = []) => {
   const expanded = [];
   courses.forEach((c) => {
+    const trackKey = String(c.track_key || '').toLowerCase();
     const upperName = String(c.course_name || '').toUpperCase();
-    if (c.track_key === 'DTH_BTH' || upperName.includes('D.TH & B.TH')) {
+    if (trackKey === 'dth_bth' || upperName.includes('D.TH & B.TH')) {
       expanded.push(
         { ...c, ui_key: 'D.Th', course_name: 'D.Th' },
         { ...c, ui_key: 'B.Th', course_name: 'B.Th' }
       );
     } else if (
-      c.track_key === 'MDIV_MTH' ||
+      trackKey === 'mdiv_mth' ||
       upperName.includes('M.DIV & M.TH') ||
       upperName.includes('M.MIN & M.TH')
     ) {
@@ -67,13 +76,11 @@ const ExaminerBatchSchedule = ({
   const [scheduleAlert, setScheduleAlert] = useState('');
   const [now, setNow] = useState(() => new Date());
 
-  // Refresh clock every 30s so status chips and schedule lock update automatically
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(timer);
   }, []);
 
-  // Clear stale alert banner when date or batch changes
   useEffect(() => {
     setScheduleAlert('');
   }, [selectedDate, selectedBatch]);
@@ -83,6 +90,22 @@ const ExaminerBatchSchedule = ({
     [courses]
   );
 
+  const normalizedSectionsByTrack = useMemo(() => {
+    const map = {};
+    Object.entries(sectionsByTrack || {}).forEach(([tk, val]) => {
+      map[String(tk || '').toLowerCase()] = Array.isArray(val) ? val : [];
+    });
+    return map;
+  }, [sectionsByTrack]);
+
+  const normalizedSubjectsByTrack = useMemo(() => {
+    const map = {};
+    Object.entries(subjectsByTrack || {}).forEach(([tk, val]) => {
+      map[String(tk || '').toLowerCase()] = Array.isArray(val) ? val : [];
+    });
+    return map;
+  }, [subjectsByTrack]);
+
   const availableSemesters = useMemo(() => {
     const semSet = new Set();
     const targetCourses =
@@ -91,13 +114,14 @@ const ExaminerBatchSchedule = ({
         : individualCourses.filter((c) => c.ui_key === selectedCourseUiKey);
 
     targetCourses.forEach((course) => {
-      (subjectsByTrack[course.track_key] || []).forEach((sub) => {
+      const tk = String(course.track_key || '').toLowerCase();
+      (normalizedSubjectsByTrack[tk] || []).forEach((sub) => {
         if (sub.semester) semSet.add(sub.semester);
       });
     });
 
     return Array.from(semSet);
-  }, [individualCourses, subjectsByTrack, selectedCourseUiKey]);
+  }, [individualCourses, normalizedSubjectsByTrack, selectedCourseUiKey]);
 
   const groupedCourses = useMemo(() => {
     const coursesToRender =
@@ -107,8 +131,9 @@ const ExaminerBatchSchedule = ({
 
     return coursesToRender
       .map((course) => {
-        const trackSections = sectionsByTrack[course.track_key] || [];
-        const trackSubjects = subjectsByTrack[course.track_key] || [];
+        const tk = String(course.track_key || '').toLowerCase();
+        const trackSections = normalizedSectionsByTrack[tk] || [];
+        const trackSubjects = normalizedSubjectsByTrack[tk] || [];
         const knownSectionKeys = new Set(trackSections.map((s) => s.section_key));
 
         const filterAndMapSubject = (sub) => {
@@ -162,8 +187,8 @@ const ExaminerBatchSchedule = ({
       .filter((cg) => cg.sections.length > 0);
   }, [
     individualCourses,
-    sectionsByTrack,
-    subjectsByTrack,
+    normalizedSectionsByTrack,
+    normalizedSubjectsByTrack,
     selectedCourseUiKey,
     selectedSemester,
     schedules,
@@ -178,13 +203,11 @@ const ExaminerBatchSchedule = ({
   const handleToggleExam = async (subjectRecord) => {
     const nextEnabled = !subjectRecord.isEnabled;
 
-    // Block enabling before 7:00 AM or after 10:00 PM (or on past dates)
     if (nextEnabled) {
       const check = validateCanEnableExam(selectedDate, new Date());
       if (!check.allowed) {
         const alertMsg = `${subjectRecord.subject_name}: ${check.message}`;
         setScheduleAlert(alertMsg);
-        window.alert(alertMsg);
         return;
       }
     }
@@ -215,7 +238,6 @@ const ExaminerBatchSchedule = ({
       console.error('Error toggling exam schedule:', err);
       const errMsg = err.message || 'Unable to update exam schedule.';
       setScheduleAlert(errMsg);
-      window.alert(errMsg);
     } finally {
       setTogglingSubjectKey('');
     }
@@ -226,7 +248,6 @@ const ExaminerBatchSchedule = ({
 
   return (
     <div className="live-exam-portal-card">
-      {/* Header & Filter Controls */}
       <div className="live-exam-header">
         <div>
           <span className="live-exam-eyebrow">EXAMINER BATCH SCHEDULE CONTROL</span>
@@ -301,7 +322,6 @@ const ExaminerBatchSchedule = ({
         </div>
       </div>
 
-      {/* Inline Alert Banner when schedule window is closed or user clicks Enable outside hours */}
       {(scheduleAlert || !enableValidation.allowed) && (
         <div className="exam-alert-banner" role="alert">
           <span className="exam-alert-banner-icon">⚠️</span>
@@ -318,7 +338,6 @@ const ExaminerBatchSchedule = ({
         </div>
       )}
 
-      {/* Course -> Category / Year-Sem -> Clean Subject Rows */}
       {groupedCourses.length === 0 ? (
         <div className="exam-empty-box">
           No subjects match the selected Course or Semester filter.
@@ -328,7 +347,7 @@ const ExaminerBatchSchedule = ({
           {groupedCourses.map((courseGroup) => (
             <div
               key={courseGroup.ui_key}
-              className={`exam-course-group-box track-${courseGroup.track_key}`}
+              className={`exam-course-group-box track-${String(courseGroup.track_key || '').toLowerCase()}`}
             >
               <div className="exam-course-group-header">
                 <div className="exam-course-header-left">

@@ -1,10 +1,11 @@
 /**
  * @file LiveExamPortal.jsx
- * @description Student Live Examination Portal matching the Examiner Batch Schedule layout:
- * 5 standalone courses (BTC, D.Th, B.Th, M.Min / M.Div, M.Th) in the dropdown and cards,
- * Year & Semester segregation (Y1-S1, Y1-S2, Y2-S1, Y2-S2) with bilingual English & Telugu headings,
- * all subjects visible (enabled or disabled), "✓ Submitted" button after submission,
- * PDF Answer Sheet export, and test reset.
+ * @description Student Live Examination Portal supporting 5 courses
+ * (BTC, D.Th, B.Th, M.Min / M.Div, M.Th).
+ * - BTC segregates subjects into OT, LIFE OF CHRIST, and NT subsections,
+ *   and displays the OT / LIFE OF CHRIST / NT chips & SECTION filter only for BTC.
+ * - D.Th, B.Th, M.Min / M.Div, and M.Th segregate subjects into Year & Semester
+ *   blocks (First Year / Second Year -> First Semester / Second Semester).
  */
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
@@ -26,8 +27,9 @@ const FIVE_COURSE_DEFINITIONS = [
     courseId: 'btc',
     trackKey: 'btc',
     badge: 'BTC',
-    defaultSubtitle: '12 Core Foundation Subjects',
+    defaultSubtitle: '12 Core Foundation Subjects (OT / Life of Christ / NT)',
     borderTone: 'blue',
+    usesBtcSubsections: true,
   },
   {
     courseId: 'dth',
@@ -35,6 +37,7 @@ const FIVE_COURSE_DEFINITIONS = [
     badge: 'D.Th',
     defaultSubtitle: 'First Year & Second Year (First & Second Semester) — 20 Subjects (53 Credits)',
     borderTone: 'teal',
+    usesBtcSubsections: false,
   },
   {
     courseId: 'bth',
@@ -42,6 +45,7 @@ const FIVE_COURSE_DEFINITIONS = [
     badge: 'B.Th',
     defaultSubtitle: 'First Year & Second Year (First & Second Semester) — 20 Subjects (53 Credits)',
     borderTone: 'teal',
+    usesBtcSubsections: false,
   },
   {
     courseId: 'mdiv',
@@ -49,6 +53,7 @@ const FIVE_COURSE_DEFINITIONS = [
     badge: 'M.Min / M.Div',
     defaultSubtitle: 'First Year & Second Year (First & Second Semester) — 20 Subjects',
     borderTone: 'indigo',
+    usesBtcSubsections: false,
   },
   {
     courseId: 'mth',
@@ -56,50 +61,136 @@ const FIVE_COURSE_DEFINITIONS = [
     badge: 'M.Th',
     defaultSubtitle: 'First Year & Second Year (First & Second Semester) — 20 Subjects',
     borderTone: 'indigo',
+    usesBtcSubsections: false,
   },
 ];
 
 const YEAR_SEM_PRESETS = [
   {
     code: 'Y1-S1',
+    yearLabel: 'First Year',
+    semLabel: 'First Semester',
     title: 'First Year — First Semester',
     subtitle: 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్',
     badgeTone: 'blue',
   },
   {
     code: 'Y1-S2',
+    yearLabel: 'First Year',
+    semLabel: 'Second Semester',
     title: 'First Year — Second Semester',
     subtitle: 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్',
     badgeTone: 'teal',
   },
   {
     code: 'Y2-S1',
+    yearLabel: 'Second Year',
+    semLabel: 'First Semester',
     title: 'Second Year — First Semester',
     subtitle: 'రెండవ సంవత్సరం • మొదటి సెమిస్టర్',
     badgeTone: 'amber',
   },
   {
     code: 'Y2-S2',
+    yearLabel: 'Second Year',
+    semLabel: 'Second Semester',
     title: 'Second Year — Second Semester',
     subtitle: 'రెండవ సంవత్సరం • రెండవ సెమిస్టర్',
     badgeTone: 'purple',
   },
 ];
 
-/**
- * Formats a section's code, English Year-Semester title, Telugu subtitle, and badge tone
- * so Semester 1..4 always segregate into Y1-S1, Y1-S2, Y2-S1, Y2-S2 with bilingual labels.
- */
+const BTC_SECTIONS = [
+  {
+    key: 'OT',
+    code: 'OT',
+    title: 'Old Testament',
+    subtitle: 'పాత నిబంధన',
+    tone: 'amber',
+  },
+  {
+    key: 'LIFE_OF_CHRIST',
+    code: 'LIFE OF CHRIST',
+    title: 'Life of Christ',
+    subtitle: 'క్రీస్తు జీవిత చరిత్ర',
+    tone: 'teal',
+  },
+  {
+    key: 'NT',
+    code: 'NT',
+    title: 'New Testament',
+    subtitle: 'కొత్త నిబంధన',
+    tone: 'blue',
+  },
+];
+
+const toCompactToken = (val) =>
+  String(val || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+
+const resolveBtcSectionKey = (sub) => {
+  const raw = `${sub?.subject_key || ''} ${sub?.subject_name || ''}`.toLowerCase();
+  const compact = toCompactToken(raw);
+
+  if (
+    compact.includes('lifeofchrist') ||
+    compact.includes('christlife') ||
+    compact.includes('evangelism') ||
+    (raw.includes('life') && raw.includes('christ'))
+  ) {
+    return 'LIFE_OF_CHRIST';
+  }
+
+  const otKeywords = [
+    'pentateuch',
+    'torah',
+    'historical',
+    'poetic',
+    'poetry',
+    'psalm',
+    'proverb',
+    'ecclesiastes',
+    'songofsolomon',
+    'majorprophet',
+    'minorprophet',
+    'isaiah',
+    'jeremiah',
+    'lamentation',
+    'ezekiel',
+    'daniel',
+    'hosea',
+    'joel',
+    'amos',
+    'obadiah',
+    'jonah',
+    'micah',
+    'nahum',
+    'habakkuk',
+    'zephaniah',
+    'haggai',
+    'zechariah',
+    'malachi',
+  ];
+
+  if (otKeywords.some((kw) => compact.includes(kw))) {
+    return 'OT';
+  }
+
+  return 'NT';
+};
+
 const formatYearSemSectionMeta = (sec, secIdx, totalSections, courseBadge) => {
   const rawCode = String(sec.section_code || sec.code || '').trim();
   const rawTitle = String(sec.section_title || sec.title || '').trim();
   const rawSub = String(sec.section_subtitle || sec.subtitle || '').trim();
   const combined = `${rawCode} ${rawTitle}`.toLowerCase();
 
-  // Single-section BTC foundation block
   if (totalSections === 1 && courseBadge === 'BTC') {
     return {
       code: rawCode || 'BTC',
+      yearLabel: '',
+      semLabel: '',
       title: rawTitle || 'Core Bible Training Subjects',
       subtitle: rawSub || 'ప్రాథమిక బైబిల్ శిక్షణ అంశాలు',
       badgeTone: 'dark',
@@ -134,6 +225,8 @@ const formatYearSemSectionMeta = (sec, secIdx, totalSections, courseBadge) => {
     const preset = YEAR_SEM_PRESETS[presetIndex];
     return {
       code: preset.code,
+      yearLabel: preset.yearLabel,
+      semLabel: preset.semLabel,
       title: preset.title,
       subtitle: rawSub || preset.subtitle,
       badgeTone: preset.badgeTone,
@@ -142,6 +235,8 @@ const formatYearSemSectionMeta = (sec, secIdx, totalSections, courseBadge) => {
 
   return {
     code: rawCode || `S${secIdx + 1}`,
+    yearLabel: '',
+    semLabel: '',
     title: rawTitle || `Semester ${secIdx + 1}`,
     subtitle: rawSub,
     badgeTone: secIdx % 2 === 1 ? 'teal' : 'blue',
@@ -181,7 +276,6 @@ const LiveExamPortal = ({
   courses = [],
   sectionsByTrack = {},
   subjectsByTrack = {},
-  selectedCourseTrack = 'ALL',
   onCourseTrackChange,
   schedules = [],
   submissions = [],
@@ -189,6 +283,7 @@ const LiveExamPortal = ({
   onExamSubmitted,
 }) => {
   const [selectedCourseId, setSelectedCourseId] = useState('ALL');
+  const [selectedSectionKey, setSelectedSectionKey] = useState('ALL');
   const [selectedSemFilter, setSelectedSemFilter] = useState('ALL');
   const [onlyEnabledFilter, setOnlyEnabledFilter] = useState(false);
   const [activeSubjectKey, setActiveSubjectKey] = useState(null);
@@ -213,7 +308,24 @@ const LiveExamPortal = ({
   ).toLowerCase();
   const isStaff = ['admin', 'faculty'].includes(userRole);
 
-  // Build the 5 standalone course items (BTC, D.Th, B.Th, M.Min / M.Div, M.Th)
+  const normalizedSectionsByTrack = useMemo(() => {
+    const map = {};
+    Object.entries(sectionsByTrack || {}).forEach(([tk, val]) => {
+      const k = String(tk || '').toLowerCase();
+      map[k] = Array.isArray(val) ? val : [];
+    });
+    return map;
+  }, [sectionsByTrack]);
+
+  const normalizedSubjectsByTrack = useMemo(() => {
+    const map = {};
+    Object.entries(subjectsByTrack || {}).forEach(([tk, val]) => {
+      const k = String(tk || '').toLowerCase();
+      map[k] = Array.isArray(val) ? val : [];
+    });
+    return map;
+  }, [subjectsByTrack]);
+
   const expandedCourses = useMemo(() => {
     const courseByTrack = new Map(
       courses.map((c) => [String(c.track_key || '').toLowerCase(), c])
@@ -230,10 +342,10 @@ const LiveExamPortal = ({
         badge: def.badge,
         subtitle: dbCourse.subtitle || def.defaultSubtitle,
         borderTone: def.borderTone,
+        usesBtcSubsections: def.usesBtcSubsections,
       };
     });
 
-    // Include any extra custom track keys if present
     const coveredTracks = new Set(FIVE_COURSE_DEFINITIONS.map((d) => d.trackKey));
     courses.forEach((c) => {
       const tk = String(c.track_key || '').toLowerCase();
@@ -243,6 +355,7 @@ const LiveExamPortal = ({
           courseId: tk,
           badge: c.course_name || tk.toUpperCase(),
           borderTone: 'teal',
+          usesBtcSubsections: tk === 'btc',
         });
       }
     });
@@ -256,12 +369,16 @@ const LiveExamPortal = ({
           badge: def.badge,
           subtitle: def.defaultSubtitle,
           borderTone: def.borderTone,
+          usesBtcSubsections: def.usesBtcSubsections,
         }));
   }, [courses]);
+
+  const showBtcSectionControls = selectedCourseId === 'btc';
 
   const handleCourseDropdownChange = (val) => {
     setSelectedCourseId(val);
     setSelectedSemFilter('ALL');
+    setSelectedSectionKey('ALL');
     if (onCourseTrackChange) {
       if (val === 'ALL') {
         onCourseTrackChange('ALL');
@@ -281,7 +398,7 @@ const LiveExamPortal = ({
 
   const studentCourseTrackKey = useMemo(() => {
     if (!studentProfile?.course) return null;
-    return resolveCourseTrackKey(studentProfile.course, courses);
+    return String(resolveCourseTrackKey(studentProfile.course, courses) || '').toLowerCase();
   }, [studentProfile, courses]);
 
   const isSubjectEnabledForStudent = useCallback(
@@ -528,28 +645,6 @@ const LiveExamPortal = ({
     }
   };
 
-  const handleToggleStartExam = async (subjectObj) => {
-    const key = subjectObj.subject_key;
-    setSubmitError('');
-
-    if (activeSubjectKey === key) {
-      setActiveSubjectKey(null);
-      return;
-    }
-
-    setActiveSubjectKey(key);
-    if (!resultsBySubject[key] && remainingSecondsBySubject[key] === undefined) {
-      setRemainingSecondsBySubject((prev) => ({
-        ...prev,
-        [key]: SUBJECT_EXAM_MINUTES * 60,
-      }));
-    }
-
-    if (!questionsBySubject[key]) {
-      await loadQuestionsForSubject(subjectObj);
-    }
-  };
-
   const visibleCourses = useMemo(() => {
     if (selectedCourseId !== 'ALL') {
       return expandedCourses.filter((c) => c.courseId === selectedCourseId);
@@ -559,16 +654,21 @@ const LiveExamPortal = ({
 
   const buildCourseYearSemSections = useCallback(
     (course) => {
-      const trackKey = course.track_key;
-      const rawSections = Array.isArray(sectionsByTrack[trackKey])
-        ? sectionsByTrack[trackKey]
-        : [];
-      const flatSubjects = Array.isArray(subjectsByTrack[trackKey])
-        ? subjectsByTrack[trackKey]
-        : [];
+      const trackKey = String(course.track_key || '').toLowerCase();
+      const rawSections = normalizedSectionsByTrack[trackKey] || [];
+      const flatSubjects = normalizedSubjectsByTrack[trackKey] || [];
+      const isBtc = Boolean(course.usesBtcSubsections || trackKey === 'btc');
 
       const applySubjectFilters = (list) =>
         list.filter((sub) => {
+          if (
+            isBtc &&
+            showBtcSectionControls &&
+            selectedSectionKey !== 'ALL' &&
+            resolveBtcSectionKey(sub) !== selectedSectionKey
+          ) {
+            return false;
+          }
           if (!onlyEnabledFilter) return true;
           return isSubjectEnabledForStudent(sub.subject_name, sub.subject_key);
         });
@@ -636,6 +736,8 @@ const LiveExamPortal = ({
         results.push({
           id: `${course.courseId}-${secIdStr || `sec-${secIdx}`}`,
           code: formatted.code,
+          yearLabel: formatted.yearLabel,
+          semLabel: formatted.semLabel,
           title: formatted.title,
           subtitle: formatted.subtitle,
           badgeTone: formatted.badgeTone,
@@ -668,6 +770,8 @@ const LiveExamPortal = ({
           results.push({
             id: `${course.courseId}-extra-${idx}`,
             code: entries.length >= 2 ? formatted.code : course.badge,
+            yearLabel: formatted.yearLabel,
+            semLabel: formatted.semLabel,
             title: entries.length >= 2 ? formatted.title : lbl,
             subtitle: entries.length >= 2 ? formatted.subtitle : '',
             badgeTone: formatted.badgeTone,
@@ -678,7 +782,14 @@ const LiveExamPortal = ({
 
       return results.filter((sec) => sec.subjects.length > 0);
     },
-    [sectionsByTrack, subjectsByTrack, onlyEnabledFilter, isSubjectEnabledForStudent]
+    [
+      normalizedSectionsByTrack,
+      normalizedSubjectsByTrack,
+      showBtcSectionControls,
+      selectedSectionKey,
+      onlyEnabledFilter,
+      isSubjectEnabledForStudent,
+    ]
   );
 
   const availableSemOptions = useMemo(() => {
@@ -700,9 +811,15 @@ const LiveExamPortal = ({
     currentUser?.email ||
     'Student';
 
-  const renderSubjectRow = (sub, course, trackKey) => {
+  const renderSubjectRow = (sub, course) => {
     const rowUniqueKey = `${course.courseId}::${sub.subject_key || sub.subject_name}`;
     const key = sub.subject_key || sub.subject_name;
+    const isBtc = Boolean(
+      course.usesBtcSubsections || String(course.track_key || '').toLowerCase() === 'btc'
+    );
+    const sectionMeta = isBtc
+      ? BTC_SECTIONS.find((s) => s.key === resolveBtcSectionKey(sub))
+      : null;
     const enabledToday = isSubjectEnabledForStudent(sub.subject_name, sub.subject_key);
     const existingSub = findExistingSubmission(sub.subject_name);
     const result = resultsBySubject[key];
@@ -761,6 +878,11 @@ const LiveExamPortal = ({
         <div className="live-exam-subject-main-line">
           <div className="live-exam-subject-info">
             <span className="live-exam-subject-name">{sub.subject_name}</span>
+            {sectionMeta && (
+              <span className={`live-exam-section-pill tone-${sectionMeta.tone}`}>
+                {sectionMeta.code}
+              </span>
+            )}
             {creditsVal && (
               <span className="live-exam-credits-chip">{creditsVal} Credits</span>
             )}
@@ -953,6 +1075,11 @@ const LiveExamPortal = ({
     );
   };
 
+  const btcSectionsToRender =
+    selectedSectionKey === 'ALL'
+      ? BTC_SECTIONS
+      : BTC_SECTIONS.filter((s) => s.key === selectedSectionKey);
+
   return (
     <div className="live-exam-portal-wrapper">
       <div className="live-exam-top-bar">
@@ -993,6 +1120,24 @@ const LiveExamPortal = ({
             </select>
           </div>
 
+          {showBtcSectionControls && (
+            <div className="live-exam-course-select-wrap">
+              <label htmlFor="liveExamSectionSelect">SECTION:</label>
+              <select
+                id="liveExamSectionSelect"
+                value={selectedSectionKey}
+                onChange={(e) => setSelectedSectionKey(e.target.value)}
+              >
+                <option value="ALL">ALL SECTIONS (OT / LIFE OF CHRIST / NT)</option>
+                {BTC_SECTIONS.map((sec) => (
+                  <option key={sec.key} value={sec.key}>
+                    {sec.code} — {sec.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {availableSemOptions.length > 0 && (
             <div className="live-exam-course-select-wrap">
               <label htmlFor="liveExamSemSelect">YEAR / SEM:</label>
@@ -1013,6 +1158,29 @@ const LiveExamPortal = ({
         </div>
       </div>
 
+      {showBtcSectionControls && (
+        <div className="live-exam-section-overview-strip">
+          {BTC_SECTIONS.map((sec) => {
+            const isSelected = selectedSectionKey === sec.key;
+            return (
+              <button
+                key={sec.key}
+                type="button"
+                className={`live-exam-section-chip-btn tone-${sec.tone} ${
+                  isSelected ? 'active' : ''
+                }`}
+                onClick={() =>
+                  setSelectedSectionKey((prev) => (prev === sec.key ? 'ALL' : sec.key))
+                }
+              >
+                <span className="live-exam-section-chip-code">{sec.code}</span>
+                <span className="live-exam-section-chip-sub">{sec.title}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {!inExamWindow && (
         <div className="live-exam-window-closed-banner">
           🔒 Student exam links are currently closed. Active exam hours are{' '}
@@ -1022,9 +1190,8 @@ const LiveExamPortal = ({
 
       {submitError && <div className="exam-alert-error">{submitError}</div>}
 
-      {/* Graded Showcase Card for Recently Submitted Exams */}
       {Object.entries(resultsBySubject).map(([resKey, result]) => {
-        const allSubs = Object.values(subjectsByTrack).flat();
+        const allSubs = Object.values(normalizedSubjectsByTrack).flat();
         const matchedSub = allSubs.find(
           (s) => (s.subject_key || s.subject_name) === resKey
         );
@@ -1148,10 +1315,10 @@ const LiveExamPortal = ({
         );
       })}
 
-      {/* All 5 Courses Categorized by Year & Semester */}
       <div className="live-exam-courses-stack">
         {visibleCourses.map((course) => {
-          const trackKey = course.track_key;
+          const trackKey = String(course.track_key || '').toLowerCase();
+          const isBtc = Boolean(course.usesBtcSubsections || trackKey === 'btc');
           const allCourseSections = buildCourseYearSemSections(course);
 
           const visibleSections =
@@ -1161,7 +1328,12 @@ const LiveExamPortal = ({
                   (sec) => `${sec.code}::${sec.title}` === selectedSemFilter
                 );
 
-          if ((onlyEnabledFilter || selectedSemFilter !== 'ALL') && visibleSections.length === 0) {
+          if (
+            (onlyEnabledFilter ||
+              selectedSemFilter !== 'ALL' ||
+              (isBtc && showBtcSectionControls && selectedSectionKey !== 'ALL')) &&
+            visibleSections.length === 0
+          ) {
             return null;
           }
 
@@ -1197,40 +1369,92 @@ const LiveExamPortal = ({
                 </span>
               </div>
 
-              {visibleSections.map((sec) => (
-                <div key={sec.id} className="live-exam-section-block">
-                  <div className="live-exam-section-heading-row">
-                    <div className="live-exam-section-title-group">
-                      <span
-                        className={`live-exam-sec-code-tag tone-${sec.badgeTone}`}
-                      >
-                        {sec.code}
-                      </span>
-                      <div>
-                        <strong className="live-exam-sec-title">{sec.title}</strong>
-                        {sec.subtitle && (
-                          <div className="live-exam-sec-subtitle">{sec.subtitle}</div>
-                        )}
+              {visibleSections.map((sec) => {
+                const btcSubsections = isBtc
+                  ? btcSectionsToRender
+                      .map((examSec) => ({
+                        ...examSec,
+                        subjects: sec.subjects.filter(
+                          (sub) => resolveBtcSectionKey(sub) === examSec.key
+                        ),
+                      }))
+                      .filter((group) => group.subjects.length > 0)
+                  : [];
+
+                return (
+                  <div key={sec.id} className="live-exam-section-block">
+                    <div className="live-exam-section-heading-row">
+                      <div className="live-exam-section-title-group">
+                        <span
+                          className={`live-exam-sec-code-tag tone-${sec.badgeTone}`}
+                        >
+                          {sec.code}
+                        </span>
+                        <div>
+                          <strong className="live-exam-sec-title">
+                            {sec.yearLabel && sec.semLabel
+                              ? `${sec.yearLabel} • ${sec.semLabel}`
+                              : sec.title}
+                          </strong>
+                          {sec.subtitle && (
+                            <div className="live-exam-sec-subtitle">{sec.subtitle}</div>
+                          )}
+                        </div>
                       </div>
+
+                      <span className="live-exam-sec-meta-pill">
+                        {sec.subjects.length} Exams • {batchHeaderLabel} • {today}
+                      </span>
                     </div>
 
-                    <span className="live-exam-sec-meta-pill">
-                      {sec.subjects.length} Exams • {batchHeaderLabel} • {today}
-                    </span>
-                  </div>
+                    {isBtc ? (
+                      <div className="live-exam-subsections-list">
+                        {btcSubsections.map((subsec) => (
+                          <div
+                            key={`${sec.id}-${subsec.key}`}
+                            className={`live-exam-subsection tone-${subsec.tone}`}
+                          >
+                            <div className="live-exam-subsection-header">
+                              <div className="live-exam-subsection-label">
+                                <span
+                                  className={`live-exam-section-pill tone-${subsec.tone}`}
+                                >
+                                  {subsec.code}
+                                </span>
+                                <span className="live-exam-subsection-title">
+                                  {subsec.title}
+                                </span>
+                                <span className="live-exam-subsection-te">
+                                  • {subsec.subtitle}
+                                </span>
+                              </div>
+                              <span className="live-exam-subsection-count">
+                                {subsec.subjects.length}{' '}
+                                {subsec.subjects.length === 1 ? 'Exam' : 'Exams'}
+                              </span>
+                            </div>
 
-                  <div className="live-exam-subjects-list">
-                    {sec.subjects.map((sub) =>
-                      renderSubjectRow(sub, course, trackKey)
+                            <div className="live-exam-subjects-list">
+                              {subsec.subjects.map((sub) =>
+                                renderSubjectRow(sub, course)
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="live-exam-subjects-list">
+                        {sec.subjects.map((sub) => renderSubjectRow(sub, course))}
+                      </div>
                     )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
 
               {visibleSections.length === 0 && (
                 <div className="live-exam-section-block">
                   <div className="live-exam-no-questions">
-                    No subjects found for {course.badge}.
+                    No matching subjects found for {course.badge}.
                   </div>
                 </div>
               )}
