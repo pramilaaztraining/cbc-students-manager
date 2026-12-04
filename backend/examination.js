@@ -1,393 +1,612 @@
+/**
+ * @file backend/examination.js
+ * @description Native Node HTTP route handler for Examiner Batch Schedules,
+ * Question Bank CRUD (with Correct Answer keys), Student Exam Submissions
+ * with per-question DB verification & stored answer sheets, and Test Reset.
+ */
+
 const { pool } = require('./db');
-const { authorizeRoles } = require('./auth');
-const { resolveCanonicalSubjectName } = require('./curriculum');
 
-const getTodayServerDate = () => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+const sendJson = (res, statusCode, payload) => {
+  if (!res.headersSent) {
+    res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+  }
+  res.end(JSON.stringify(payload));
 };
 
-const getStudentBatch = async ({ studentId, email }) => {
-  if (studentId && /^\d+$/.test(String(studentId).trim())) {
-    const res = await pool.query(
-      `SELECT batch FROM students WHERE id = $1 LIMIT 1`,
-      [Number(String(studentId).trim())]
+let examTablesReady = false;
+const ensureExamTables = async () => {
+  if (examTablesReady) return;
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS exam_questions (
+      id SERIAL PRIMARY KEY,
+      subject VARCHAR(150) NOT NULL,
+      question_text TEXT NOT NULL,
+      option_a TEXT NOT NULL,
+      option_b TEXT NOT NULL,
+      option_c TEXT,
+      option_d TEXT,
+      correct_option VARCHAR(5) NOT NULL,
+      marks INTEGER NOT NULL DEFAULT 1,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
-    if (res.rows.length > 0 && res.rows[0].batch) {
-      return String(res.rows[0].batch).trim();
-    }
-  }
-  if (email && String(email).trim() !== '') {
-    const res = await pool.query(
-      `SELECT batch FROM students WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) ORDER BY id DESC LIMIT 1`,
-      [String(email).trim()]
+  `);
+
+  await pool.query(`
+    ALTER TABLE exam_questions
+      ADD COLUMN IF NOT EXISTS option_c TEXT,
+      ADD COLUMN IF NOT EXISTS option_d TEXT,
+      ADD COLUMN IF NOT EXISTS correct_option VARCHAR(5) DEFAULT 'A',
+      ADD COLUMN IF NOT EXISTS marks INTEGER NOT NULL DEFAULT 1,
+      ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS exam_schedules (
+      id SERIAL PRIMARY KEY,
+      subject VARCHAR(150) NOT NULL,
+      subject_key VARCHAR(150),
+      course VARCHAR(100),
+      batch VARCHAR(50) NOT NULL DEFAULT 'ALL',
+      exam_date DATE NOT NULL,
+      is_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      updated_by VARCHAR(150),
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (subject, batch, exam_date)
     );
-    if (res.rows.length > 0 && res.rows[0].batch) {
-      return String(res.rows[0].batch).trim();
-    }
-  }
-  return 'ALL';
+  `);
+
+  await pool.query(`
+    ALTER TABLE exam_schedules
+      ADD COLUMN IF NOT EXISTS subject_key VARCHAR(150),
+      ADD COLUMN IF NOT EXISTS course VARCHAR(100),
+      ADD COLUMN IF NOT EXISTS updated_by VARCHAR(150),
+      ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+  `);
+
+  // Clean up any pre-existing case/whitespace duplicate rows before ensuring unique constraints
+  await pool.query(`
+    DELETE FROM exam_schedules a
+    USING exam_schedules b
+    WHERE a.id < b.id
+      AND UPPER(TRIM(a.batch)) = UPPER(TRIM(b.batch))
+      AND UPPER(TRIM(a.subject)) = UPPER(TRIM(b.subject))
+      AND a.exam_date::date = b.exam_date::date;
+  `);
+
+  await pool.query(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'uq_exam_schedule_batch_subject_date'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'exam_schedules_subject_batch_exam_date_key'
+      ) THEN
+        ALTER TABLE exam_schedules
+          ADD CONSTRAINT uq_exam_schedule_batch_subject_date
+          UNIQUE (batch, subject, exam_date);
+      END IF;
+    EXCEPTION WHEN duplicate_table OR others THEN
+      NULL;
+    END $$;
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS exam_submissions (
+      id SERIAL PRIMARY KEY,
+      student_id INTEGER,
+      student_name VARCHAR(200),
+      email VARCHAR(255),
+      subject VARCHAR(150) NOT NULL,
+      exam_date DATE NOT NULL DEFAULT CURRENT_DATE,
+      score NUMERIC(6, 2) NOT NULL DEFAULT 0,
+      total_marks NUMERIC(6, 2) NOT NULL DEFAULT 0,
+      answers_breakdown JSONB,
+      submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
+  await pool.query(`
+    ALTER TABLE exam_submissions
+      ADD COLUMN IF NOT EXISTS student_id INTEGER,
+      ADD COLUMN IF NOT EXISTS student_name VARCHAR(200),
+      ADD COLUMN IF NOT EXISTS email VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS exam_date DATE NOT NULL DEFAULT CURRENT_DATE,
+      ADD COLUMN IF NOT EXISTS total_marks NUMERIC(6, 2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS answers_breakdown JSONB,
+      ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+  `);
+
+  await pool.query(`
+    ALTER TABLE exam_submissions
+      ALTER COLUMN student_id DROP NOT NULL,
+      ALTER COLUMN exam_date SET DEFAULT CURRENT_DATE;
+  `);
+
+  examTablesReady = true;
 };
 
-const isSubjectEnabledForBatchAndDate = async (batch, subject, dateStr) => {
-  const normalizedBatch = (batch || 'ALL').trim();
-  const canonicalSubject = await resolveCanonicalSubjectName(subject);
+/**
+ * Safely upserts an exam schedule row without violating either
+ * `uq_exam_schedule_batch_subject_date` or `(subject, batch, exam_date)`.
+ */
+const upsertExamScheduleRow = async ({
+  subject,
+  subjectKey,
+  course,
+  batch,
+  examDate,
+  isEnabled,
+  updatedBy,
+}) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
 
-  const res = await pool.query(
-    `SELECT is_enabled
-     FROM exam_schedules
-     WHERE (
-       LOWER(TRIM(subject)) = LOWER(TRIM($1))
-       OR LOWER(TRIM(subject)) = LOWER(TRIM($2))
-     )
-       AND exam_date = $3
-       AND (
-         LOWER(TRIM(batch)) = LOWER(TRIM($4))
-         OR LOWER(TRIM(batch)) = 'all'
-       )
-     ORDER BY CASE WHEN LOWER(TRIM(batch)) = LOWER(TRIM($4)) THEN 0 ELSE 1 END
-     LIMIT 1`,
-    [subject, canonicalSubject, dateStr, normalizedBatch]
-  );
-  return res.rows.length > 0 && res.rows[0].is_enabled === true;
+    // 1. Update existing row case-insensitively across batch, subject, and exam_date
+    const updateRes = await client.query(
+      `UPDATE exam_schedules
+       SET is_enabled = $1,
+           batch = $2,
+           subject = $3,
+           subject_key = COALESCE(NULLIF($4, ''), subject_key),
+           course = COALESCE(NULLIF($5, ''), course),
+           updated_by = $6,
+           updated_at = NOW()
+       WHERE UPPER(TRIM(batch)) = UPPER(TRIM($2))
+         AND UPPER(TRIM(subject)) = UPPER(TRIM($3))
+         AND exam_date::date = $7::date
+       RETURNING id, subject, subject_key, course, batch,
+                 TO_CHAR(exam_date, 'YYYY-MM-DD') AS exam_date,
+                 is_enabled`,
+      [isEnabled, batch, subject, subjectKey || '', course || '', updatedBy, examDate]
+    );
+
+    if (updateRes.rows.length > 0) {
+      await client.query('COMMIT');
+      return updateRes.rows[0];
+    }
+
+    // 2. Insert new schedule row with savepoint fallback for any unique constraint name
+    await client.query('SAVEPOINT insert_schedule_sp');
+    try {
+      const insertRes = await client.query(
+        `INSERT INTO exam_schedules (
+          subject, subject_key, course, batch, exam_date, is_enabled, updated_by, updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5::date, $6, $7, NOW())
+        RETURNING id, subject, subject_key, course, batch,
+                  TO_CHAR(exam_date, 'YYYY-MM-DD') AS exam_date,
+                  is_enabled`,
+        [subject, subjectKey, course, batch, examDate, isEnabled, updatedBy]
+      );
+      await client.query('RELEASE SAVEPOINT insert_schedule_sp');
+      await client.query('COMMIT');
+      return insertRes.rows[0];
+    } catch (insertErr) {
+      await client.query('ROLLBACK TO SAVEPOINT insert_schedule_sp');
+      if (insertErr && insertErr.code === '23505') {
+        const retryUpdate = await client.query(
+          `UPDATE exam_schedules
+           SET is_enabled = $1,
+               batch = $2,
+               subject = $3,
+               subject_key = COALESCE(NULLIF($4, ''), subject_key),
+               course = COALESCE(NULLIF($5, ''), course),
+               updated_by = $6,
+               updated_at = NOW()
+           WHERE UPPER(TRIM(batch)) = UPPER(TRIM($2))
+             AND UPPER(TRIM(subject)) = UPPER(TRIM($3))
+             AND exam_date::date = $7::date
+           RETURNING id, subject, subject_key, course, batch,
+                     TO_CHAR(exam_date, 'YYYY-MM-DD') AS exam_date,
+                     is_enabled`,
+          [isEnabled, batch, subject, subjectKey || '', course || '', updatedBy, examDate]
+        );
+        await client.query('COMMIT');
+        return retryUpdate.rows[0];
+      }
+      throw insertErr;
+    }
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 };
 
 const handleExaminationRoutes = async (req, res, url, parseBody) => {
-  // 1. Get exam schedules for date/batch
-  if (url.pathname === '/api/exams/schedule' && req.method === 'GET') {
-    const targetDate = url.searchParams.get('date') || getTodayServerDate();
-    const batchParam = url.searchParams.get('batch');
-
-    let queryText = `
-      SELECT id, batch, subject, exam_date, is_enabled, enabled_by, updated_at
-      FROM exam_schedules
-      WHERE exam_date = $1
-    `;
-    const params = [targetDate];
-
-    if (batchParam && batchParam.trim() !== '') {
-      params.push(batchParam.trim());
-      queryText += ` AND (LOWER(TRIM(batch)) = LOWER(TRIM($2)) OR LOWER(TRIM(batch)) = 'all')`;
-    }
-
-    queryText += ` ORDER BY subject ASC`;
-    const result = await pool.query(queryText, params);
-
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(
-      JSON.stringify({ date: targetDate, batch: batchParam || null, schedules: result.rows })
-    );
-    return true;
+  const pathname = url.pathname;
+  if (!pathname.startsWith('/api/exams')) {
+    return false;
   }
 
-  // 2. Toggle exam schedule enable/disable (Admin & Faculty)
-  if (url.pathname === '/api/exams/schedule/toggle' && req.method === 'POST') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty');
-    if (!authorized) return true;
+  try {
+    await ensureExamTables();
 
-    const { batch, subject, examDate, isEnabled, enabledBy } = await parseBody(req);
-    const targetDate = examDate || getTodayServerDate();
-    const targetBatch = (batch || 'ALL').trim();
+    // 1. GET /api/exams/questions
+    if (pathname === '/api/exams/questions' && req.method === 'GET') {
+      const subject = url.searchParams.get('subject');
+      const includeInactive = url.searchParams.get('includeInactive') === 'true';
 
-    if (!subject || typeof isEnabled !== 'boolean') {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Subject and boolean isEnabled are required' }));
-      return true;
-    }
-
-    const canonicalSubject = await resolveCanonicalSubjectName(subject);
-
-    const upsertRes = await pool.query(
-      `INSERT INTO exam_schedules (batch, subject, exam_date, is_enabled, enabled_by, updated_at)
-       VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
-       ON CONFLICT (LOWER(TRIM(batch)), LOWER(TRIM(subject)), exam_date)
-       DO UPDATE SET
-         is_enabled = EXCLUDED.is_enabled,
-         enabled_by = EXCLUDED.enabled_by,
-         updated_at = CURRENT_TIMESTAMP
-       RETURNING id, batch, subject, exam_date, is_enabled, enabled_by, updated_at`,
-      [targetBatch, canonicalSubject, targetDate, isEnabled, enabledBy || authorized.email]
-    );
-
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, schedule: upsertRes.rows[0] }));
-    return true;
-  }
-
-  // 3. Get randomized exam questions for batch-enabled subject
-  if (url.pathname === '/api/exams/questions' && req.method === 'GET') {
-    const subject = url.searchParams.get('subject');
-    if (!subject || subject.trim() === '') {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Subject query parameter is required' }));
-      return true;
-    }
-
-    const canonicalSubject = await resolveCanonicalSubjectName(subject);
-    const todayDate = getTodayServerDate();
-    const studentIdParam = url.searchParams.get('studentId');
-    const emailParam = url.searchParams.get('email');
-    const batchParam = url.searchParams.get('batch');
-    const resolvedBatch =
-      batchParam && batchParam.trim() !== ''
-        ? batchParam.trim()
-        : await getStudentBatch({ studentId: studentIdParam, email: emailParam });
-
-    const enabledToday = await isSubjectEnabledForBatchAndDate(
-      resolvedBatch,
-      canonicalSubject,
-      todayDate
-    );
-    if (!enabledToday) {
-      res.writeHead(403, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          error: `"${canonicalSubject}" has not been enabled for batch "${resolvedBatch}" today (${todayDate}).`,
-          notEnabledToday: true,
-        })
-      );
-      return true;
-    }
-
-    const result = await pool.query(
-      `SELECT id, subject, question_text, option_a, option_b, option_c, option_d, marks
-       FROM exam_questions
-       WHERE (LOWER(TRIM(subject)) = LOWER(TRIM($1)) OR LOWER(TRIM(subject)) = LOWER(TRIM($2)))
-         AND is_active = TRUE`,
-      [subject.trim(), canonicalSubject]
-    );
-
-    const questions = [...result.rows];
-    for (let i = questions.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [questions[i], questions[j]] = [questions[j], questions[i]];
-    }
-
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ questions, serverDate: todayDate, batch: resolvedBatch }));
-    return true;
-  }
-
-  // 4. Submit exam answers & auto-grade
-  if (url.pathname === '/api/exams/submit' && req.method === 'POST') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
-    if (!authorized) return true;
-
-    const { studentName, studentId, email, subject, answers } = await parseBody(req);
-
-    if (!subject || !answers) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Subject and answers are required' }));
-      return true;
-    }
-
-    const canonicalSubject = await resolveCanonicalSubjectName(subject);
-
-    let verifiedStudentId = studentId ? String(studentId).trim() : '';
-    let verifiedStudentName = studentName ? String(studentName).trim() : '';
-
-    if (verifiedStudentId && /^\d+$/.test(verifiedStudentId)) {
-      const stuRes = await pool.query(
-        `SELECT id, title_prefix, first_name, last_name
-         FROM students WHERE id = $1 LIMIT 1`,
-        [Number(verifiedStudentId)]
-      );
-      if (stuRes.rows.length > 0) {
-        const s = stuRes.rows[0];
-        verifiedStudentId = String(s.id);
-        verifiedStudentName = [s.title_prefix, s.first_name, s.last_name]
-          .filter(Boolean)
-          .join(' ')
-          .trim();
+      if (!subject) {
+        sendJson(res, 400, { error: 'Subject parameter is required.' });
+        return true;
       }
-    } else if (email && email.trim() !== '') {
-      const stuRes = await pool.query(
-        `SELECT id, title_prefix, first_name, last_name
-         FROM students WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1`,
-        [email]
+
+      const cleanSubject = String(subject).trim().toUpperCase();
+      const activeFilter = includeInactive ? '' : 'AND is_active = TRUE';
+
+      const result = await pool.query(
+        `SELECT id, subject, question_text, option_a, option_b, option_c, option_d,
+                correct_option, marks, is_active
+         FROM exam_questions
+         WHERE UPPER(TRIM(subject)) = $1 ${activeFilter}
+         ORDER BY id ASC`,
+        [cleanSubject]
       );
-      if (stuRes.rows.length > 0) {
-        const s = stuRes.rows[0];
-        verifiedStudentId = String(s.id);
-        verifiedStudentName = [s.title_prefix, s.first_name, s.last_name]
-          .filter(Boolean)
-          .join(' ')
-          .trim();
+
+      sendJson(res, 200, { success: true, questions: result.rows });
+      return true;
+    }
+
+    // 2. POST /api/exams/questions
+    if (pathname === '/api/exams/questions' && req.method === 'POST') {
+      const body = await parseBody(req);
+      const {
+        subject,
+        question_text,
+        option_a,
+        option_b,
+        option_c,
+        option_d,
+        correct_option,
+        marks = 1,
+      } = body;
+
+      if (!subject || !question_text || !option_a || !option_b || !correct_option) {
+        sendJson(res, 400, {
+          error: 'Subject, Question Text, Option A, Option B, and Correct Answer are required.',
+        });
+        return true;
       }
-    }
 
-    if (!verifiedStudentName || !verifiedStudentId) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          error:
-            'Logged-in student record not found in database. Please create your student profile first.',
-        })
-      );
-      return true;
-    }
-
-    const lockedExamDate = getTodayServerDate();
-    const studentBatch = await getStudentBatch({ studentId: verifiedStudentId, email });
-    const enabledToday = await isSubjectEnabledForBatchAndDate(
-      studentBatch,
-      canonicalSubject,
-      lockedExamDate
-    );
-
-    if (!enabledToday) {
-      res.writeHead(403, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          error: `"${canonicalSubject}" is not enabled for your batch (${studentBatch}) today (${lockedExamDate}).`,
-          notEnabledToday: true,
-        })
-      );
-      return true;
-    }
-
-    const existingAttempt = await pool.query(
-      `SELECT id, score, total_marks, exam_date
-       FROM exam_submissions
-       WHERE TRIM(student_id) = $1
-         AND (LOWER(TRIM(subject)) = LOWER(TRIM($2)) OR LOWER(TRIM(subject)) = LOWER(TRIM($3)))
-       LIMIT 1`,
-      [verifiedStudentId, subject.trim(), canonicalSubject]
-    );
-
-    if (existingAttempt.rows.length > 0) {
-      const prev = existingAttempt.rows[0];
-      res.writeHead(409, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          error: `You have already completed "${canonicalSubject}" (Score: ${prev.score}/${prev.total_marks}).`,
-          alreadyAttempted: true,
-          existingSubmission: prev,
-        })
-      );
-      return true;
-    }
-
-    const keyResult = await pool.query(
-      `SELECT id, correct_option, marks
-       FROM exam_questions
-       WHERE (LOWER(TRIM(subject)) = LOWER(TRIM($1)) OR LOWER(TRIM(subject)) = LOWER(TRIM($2)))
-         AND is_active = TRUE`,
-      [subject.trim(), canonicalSubject]
-    );
-
-    const unansweredIds = keyResult.rows
-      .filter((q) => {
-        const chosen = (answers[q.id] || '').toString().trim().toUpperCase();
-        return !['A', 'B', 'C', 'D'].includes(chosen);
-      })
-      .map((q) => q.id);
-
-    if (unansweredIds.length > 0) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          error: `All ${keyResult.rows.length} questions must be answered before submitting (${unansweredIds.length} unanswered).`,
-        })
-      );
-      return true;
-    }
-
-    let score = 0;
-    let totalMarks = 0;
-
-    keyResult.rows.forEach((q) => {
-      const qMarks = Number(q.marks) || 1;
-      totalMarks += qMarks;
-      const chosen = (answers[q.id] || '').toString().trim().toUpperCase();
-      if (chosen && chosen === q.correct_option.trim().toUpperCase()) {
-        score += qMarks;
+      const cleanCorrect = String(correct_option).trim().toUpperCase();
+      if (!['A', 'B', 'C', 'D'].includes(cleanCorrect)) {
+        sendJson(res, 400, { error: 'Correct answer must be A, B, C, or D.' });
+        return true;
       }
-    });
 
-    const insertResult = await pool.query(
-      `INSERT INTO exam_submissions
-        (student_name, student_id, subject, exam_date, score, total_marks, answers_json)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, student_name, student_id, subject, exam_date, score, total_marks, submitted_at`,
-      [
-        verifiedStudentName,
-        verifiedStudentId,
-        canonicalSubject,
-        lockedExamDate,
-        score,
-        totalMarks,
-        JSON.stringify(answers),
-      ]
-    );
+      const result = await pool.query(
+        `INSERT INTO exam_questions (
+          subject, question_text, option_a, option_b, option_c, option_d, correct_option, marks, is_active
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)
+        RETURNING *`,
+        [
+          String(subject).trim().toUpperCase(),
+          String(question_text).trim(),
+          String(option_a).trim(),
+          String(option_b).trim(),
+          option_c ? String(option_c).trim() : null,
+          option_d ? String(option_d).trim() : null,
+          cleanCorrect,
+          Number(marks) || 1,
+        ]
+      );
 
-    res.writeHead(201, { 'Content-Type': 'application/json' });
-    res.end(
-      JSON.stringify({
+      sendJson(res, 201, { success: true, question: result.rows[0] });
+      return true;
+    }
+
+    // 3. PUT /api/exams/questions/:id
+    const questionIdMatch = pathname.match(/^\/api\/exams\/questions\/(\d+)$/);
+    if (questionIdMatch && req.method === 'PUT') {
+      const id = Number(questionIdMatch[1]);
+      const body = await parseBody(req);
+      const {
+        question_text,
+        option_a,
+        option_b,
+        option_c,
+        option_d,
+        correct_option,
+        marks = 1,
+        is_active = true,
+      } = body;
+
+      const cleanCorrect = String(correct_option || '').trim().toUpperCase();
+      if (!['A', 'B', 'C', 'D'].includes(cleanCorrect)) {
+        sendJson(res, 400, { error: 'Correct answer must be A, B, C, or D.' });
+        return true;
+      }
+
+      const result = await pool.query(
+        `UPDATE exam_questions
+         SET question_text = $1,
+             option_a = $2,
+             option_b = $3,
+             option_c = $4,
+             option_d = $5,
+             correct_option = $6,
+             marks = $7,
+             is_active = $8
+         WHERE id = $9
+         RETURNING *`,
+        [
+          String(question_text).trim(),
+          String(option_a).trim(),
+          String(option_b).trim(),
+          option_c ? String(option_c).trim() : null,
+          option_d ? String(option_d).trim() : null,
+          cleanCorrect,
+          Number(marks) || 1,
+          Boolean(is_active),
+          id,
+        ]
+      );
+
+      if (result.rows.length === 0) {
+        sendJson(res, 404, { error: 'Question not found.' });
+        return true;
+      }
+
+      sendJson(res, 200, { success: true, question: result.rows[0] });
+      return true;
+    }
+
+    // 4. DELETE /api/exams/questions/:id
+    if (questionIdMatch && req.method === 'DELETE') {
+      const id = Number(questionIdMatch[1]);
+      await pool.query('DELETE FROM exam_questions WHERE id = $1', [id]);
+      sendJson(res, 200, { success: true, message: 'Question deleted.' });
+      return true;
+    }
+
+    // 5. POST /api/exams/submit (Grade against DB & store full answers_breakdown)
+    if (pathname === '/api/exams/submit' && req.method === 'POST') {
+      const body = await parseBody(req);
+      const { studentName, studentId, email, subject, answers, examDate } = body;
+      const cleanSubject = String(subject || '').trim().toUpperCase();
+
+      if (!cleanSubject || !answers || typeof answers !== 'object') {
+        sendJson(res, 400, { error: 'Subject and answers are required.' });
+        return true;
+      }
+
+      const qRes = await pool.query(
+        `SELECT id, question_text, option_a, option_b, option_c, option_d, correct_option, marks
+         FROM exam_questions
+         WHERE UPPER(TRIM(subject)) = $1 AND is_active = TRUE
+         ORDER BY id ASC`,
+        [cleanSubject]
+      );
+
+      if (qRes.rows.length === 0) {
+        sendJson(res, 404, { error: `No active questions found in DB for ${cleanSubject}.` });
+        return true;
+      }
+
+      let score = 0;
+      let totalMarks = 0;
+
+      const breakdown = qRes.rows.map((q, idx) => {
+        const qMarks = Number(q.marks) || 1;
+        totalMarks += qMarks;
+
+        const selectedOption = String(answers[q.id] || '').trim().toUpperCase();
+        const correctOption = String(q.correct_option || '').trim().toUpperCase();
+        const isCorrect = Boolean(
+          selectedOption && correctOption && selectedOption === correctOption
+        );
+
+        if (isCorrect) {
+          score += qMarks;
+        }
+
+        const optionMap = {
+          A: q.option_a,
+          B: q.option_b,
+          C: q.option_c,
+          D: q.option_d,
+        };
+
+        return {
+          questionId: q.id,
+          questionNumber: idx + 1,
+          questionText: q.question_text,
+          selectedOption,
+          selectedText: optionMap[selectedOption] || '',
+          correctOption,
+          correctText: optionMap[correctOption] || '',
+          isCorrect,
+          marks: qMarks,
+        };
+      });
+
+      let resolvedStudentId =
+        studentId !== undefined && studentId !== null && String(studentId).trim() !== ''
+          ? Number(studentId)
+          : null;
+
+      if (!resolvedStudentId && email) {
+        const stuLookup = await pool.query(
+          `SELECT id FROM students WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1`,
+          [String(email).trim()]
+        );
+        if (stuLookup.rows.length > 0) {
+          resolvedStudentId = stuLookup.rows[0].id;
+        }
+      }
+
+      const resolvedExamDate =
+        examDate && /^\d{4}-\d{2}-\d{2}$/.test(String(examDate).trim())
+          ? String(examDate).trim()
+          : new Date().toISOString().slice(0, 10);
+
+      const subResult = await pool.query(
+        `INSERT INTO exam_submissions (
+          student_id, student_name, email, subject, exam_date, score, total_marks, answers_breakdown, submitted_at
+        )
+        VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8::jsonb, NOW())
+        RETURNING *`,
+        [
+          resolvedStudentId,
+          String(studentName || 'Student').trim(),
+          String(email || '').trim(),
+          cleanSubject,
+          resolvedExamDate,
+          score,
+          totalMarks,
+          JSON.stringify(breakdown),
+        ]
+      );
+
+      sendJson(res, 200, {
         success: true,
-        message: 'Exam submitted and score saved successfully',
-        submission: insertResult.rows[0],
+        submission: subResult.rows[0],
         score,
         totalMarks,
-      })
-    );
-    return true;
-  }
+        breakdown,
+      });
+      return true;
+    }
 
-  // 5. Retrieve exam score submissions
-  if (url.pathname === '/api/exams/submissions' && req.method === 'GET') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
-    if (!authorized) return true;
+    // 6. DELETE /api/exams/submissions/reset
+    if (pathname === '/api/exams/submissions/reset' && req.method === 'DELETE') {
+      const subject = url.searchParams.get('subject');
+      const studentId = url.searchParams.get('studentId');
+      const email = url.searchParams.get('email');
+      const cleanSubject = String(subject || '').trim().toUpperCase();
 
-    const subject = url.searchParams.get('subject');
-    let studentId = url.searchParams.get('studentId');
-
-    if (authorized.role === 'student' && authorized.email) {
-      const stuRes = await pool.query(
-        `SELECT id FROM students WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1`,
-        [authorized.email]
-      );
-      if (stuRes.rows.length > 0) {
-        studentId = String(stuRes.rows[0].id);
+      if (!cleanSubject) {
+        sendJson(res, 400, { error: 'Subject parameter is required.' });
+        return true;
       }
+
+      let query = 'DELETE FROM exam_submissions WHERE UPPER(TRIM(subject)) = $1';
+      const params = [cleanSubject];
+
+      if (studentId) {
+        query += ' AND student_id = $2::int';
+        params.push(Number(studentId));
+      } else if (email) {
+        query += ' AND LOWER(TRIM(email)) = LOWER(TRIM($2))';
+        params.push(String(email).trim());
+      }
+
+      query += ' RETURNING id';
+      const result = await pool.query(query, params);
+
+      sendJson(res, 200, {
+        success: true,
+        deletedCount: result.rowCount,
+        message: `Reset ${result.rowCount} submission(s) for ${cleanSubject}.`,
+      });
+      return true;
     }
 
-    const conditions = [];
-    const params = [];
-
-    if (subject && subject.trim() !== '') {
-      const canonicalSubject = await resolveCanonicalSubjectName(subject);
-      params.push(subject.trim());
-      params.push(canonicalSubject);
-      conditions.push(
-        `(LOWER(TRIM(subject)) = LOWER($${params.length - 1}) OR LOWER(TRIM(subject)) = LOWER($${params.length}))`
+    // 7. GET /api/exams/submissions (Includes answers_breakdown for PDF export)
+    if (pathname === '/api/exams/submissions' && req.method === 'GET') {
+      const result = await pool.query(
+        `SELECT id, student_id, student_name, email, subject,
+                TO_CHAR(exam_date, 'YYYY-MM-DD') AS exam_date,
+                score, total_marks, answers_breakdown, submitted_at
+         FROM exam_submissions
+         ORDER BY submitted_at DESC`
       );
-    }
-    if (studentId && studentId.trim() !== '') {
-      params.push(studentId.trim());
-      conditions.push(`TRIM(student_id) = $${params.length}`);
+      sendJson(res, 200, result.rows);
+      return true;
     }
 
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const result = await pool.query(
-      `SELECT id, student_name, student_id, subject, exam_date, score, total_marks, submitted_at
-       FROM exam_submissions
-       ${whereClause}
-       ORDER BY submitted_at DESC`,
-      params
-    );
+    // 8. GET /api/exams/schedule (also accepts /api/exams/schedules)
+    if (
+      (pathname === '/api/exams/schedule' || pathname === '/api/exams/schedules') &&
+      req.method === 'GET'
+    ) {
+      const date = url.searchParams.get('date');
+      const batch = url.searchParams.get('batch');
 
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(result.rows));
+      const conditions = [];
+      const params = [];
+
+      if (date) {
+        params.push(String(date).slice(0, 10));
+        conditions.push(`exam_date::date = $${params.length}::date`);
+      }
+      if (batch && batch.toUpperCase() !== 'ALL') {
+        params.push(String(batch).trim().toUpperCase());
+        conditions.push(
+          `(UPPER(TRIM(batch)) = $${params.length} OR UPPER(TRIM(batch)) = 'ALL')`
+        );
+      }
+
+      const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const result = await pool.query(
+        `SELECT id, subject, subject_key, course, batch,
+                TO_CHAR(exam_date, 'YYYY-MM-DD') AS exam_date,
+                is_enabled, updated_by, updated_at
+         FROM exam_schedules
+         ${whereClause}
+         ORDER BY id ASC`,
+        params
+      );
+
+      sendJson(res, 200, { success: true, schedules: result.rows });
+      return true;
+    }
+
+    // 9. POST / PUT /api/exams/schedule (handles Enable & Disable toggles safely)
+    if (
+      (pathname === '/api/exams/schedule' ||
+        pathname === '/api/exams/schedules' ||
+        pathname === '/api/exams/schedule/toggle' ||
+        pathname === '/api/exams/schedules/toggle') &&
+      (req.method === 'POST' || req.method === 'PUT')
+    ) {
+      const body = await parseBody(req);
+      const subject = String(body.subject || body.subject_name || '').trim().toUpperCase();
+      const subjectKey = body.subject_key ? String(body.subject_key).trim().toUpperCase() : null;
+      const course = body.course ? String(body.course).trim() : null;
+      const batch = String(body.batch || 'ALL').trim().toUpperCase();
+      const examDate = String(
+        body.exam_date || body.date || new Date().toISOString().slice(0, 10)
+      ).slice(0, 10);
+      const rawEnabled =
+        body.is_enabled !== undefined ? body.is_enabled : body.isEnabled;
+      const isEnabled = Boolean(rawEnabled);
+      const updatedBy = String(body.updated_by || body.updatedBy || '').trim();
+
+      if (!subject) {
+        sendJson(res, 400, { error: 'Subject is required.' });
+        return true;
+      }
+
+      const schedule = await upsertExamScheduleRow({
+        subject,
+        subjectKey,
+        course,
+        batch,
+        examDate,
+        isEnabled,
+        updatedBy,
+      });
+
+      sendJson(res, 200, { success: true, schedule });
+      return true;
+    }
+
+    return false;
+  } catch (err) {
+    console.error('Examination route error:', err);
+    sendJson(res, 500, { error: err.message || 'Examination API error.' });
     return true;
   }
-
-  return false;
 };
 
-module.exports = {
-  handleExaminationRoutes,
-};
+module.exports = { handleExaminationRoutes };

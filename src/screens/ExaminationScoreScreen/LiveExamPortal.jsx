@@ -1,68 +1,178 @@
 /**
  * @file LiveExamPortal.jsx
- * @description Student & Staff Live Exam Portal grouped by Course -> Category/Section -> Subject.
- * Expands grouped tracks into individual courses (BTC, D.Th, B.Th, M.Min / M.Div, M.Th)
- * and enforces the 7:00 AM – 10:00 PM active exam window.
- * Uses `LiveExamPortal.css` and `ExaminerBatchSchedule.css` exclusively (zero inline CSS).
+ * @description Student Live Examination Portal matching the Examiner Batch Schedule layout:
+ * 5 standalone courses (BTC, D.Th, B.Th, M.Min / M.Div, M.Th) in the dropdown and cards,
+ * Year & Semester segregation (Y1-S1, Y1-S2, Y2-S1, Y2-S2) with bilingual English & Telugu headings,
+ * all subjects visible (enabled or disabled), "✓ Submitted" button after submission,
+ * PDF Answer Sheet export, and test reset.
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
-  findScheduleForSubject,
   findSubmissionForSubject,
   formatStudentFullName,
   getExamWindowStatus,
   getTodayDateString,
+  normalizeToken,
+  resolveCourseTrackKey,
 } from './ExaminationHelpers';
+import { exportStudentAnswerSheetPdf } from './ExamAnswerSheetPdf';
 import './LiveExamPortal.css';
 
-const isRedundantSemesterLabel = (semesterLabel, sectionLabel) => {
-  if (!semesterLabel || !sectionLabel) return false;
-  const normSem = semesterLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
-  const normSec = sectionLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
-  return normSem === normSec || normSec.includes(normSem);
-};
+const SUBJECT_EXAM_MINUTES = 30;
 
-const expandIndividualCourses = (courses = []) => {
-  const expanded = [];
-  courses.forEach((c) => {
-    const upperName = String(c.course_name || '').toUpperCase();
-    if (c.track_key === 'DTH_BTH' || upperName.includes('D.TH & B.TH')) {
-      expanded.push(
-        { ...c, ui_key: 'D.Th', course_name: 'D.Th' },
-        { ...c, ui_key: 'B.Th', course_name: 'B.Th' }
-      );
-    } else if (
-      c.track_key === 'MDIV_MTH' ||
-      upperName.includes('M.DIV & M.TH') ||
-      upperName.includes('M.MIN & M.TH')
-    ) {
-      expanded.push(
-        { ...c, ui_key: 'M.Min / M.Div', course_name: 'M.Min / M.Div' },
-        { ...c, ui_key: 'M.Th', course_name: 'M.Th' }
-      );
-    } else {
-      expanded.push({ ...c, ui_key: c.course_name || c.track_key });
-    }
-  });
-  return expanded;
-};
+const FIVE_COURSE_DEFINITIONS = [
+  {
+    courseId: 'btc',
+    trackKey: 'btc',
+    badge: 'BTC',
+    defaultSubtitle: '12 Core Foundation Subjects',
+    borderTone: 'blue',
+  },
+  {
+    courseId: 'dth',
+    trackKey: 'dth_bth',
+    badge: 'D.Th',
+    defaultSubtitle: 'First Year & Second Year (First & Second Semester) — 20 Subjects (53 Credits)',
+    borderTone: 'teal',
+  },
+  {
+    courseId: 'bth',
+    trackKey: 'dth_bth',
+    badge: 'B.Th',
+    defaultSubtitle: 'First Year & Second Year (First & Second Semester) — 20 Subjects (53 Credits)',
+    borderTone: 'teal',
+  },
+  {
+    courseId: 'mdiv',
+    trackKey: 'mdiv_mth',
+    badge: 'M.Min / M.Div',
+    defaultSubtitle: 'First Year & Second Year (First & Second Semester) — 20 Subjects',
+    borderTone: 'indigo',
+  },
+  {
+    courseId: 'mth',
+    trackKey: 'mdiv_mth',
+    badge: 'M.Th',
+    defaultSubtitle: 'First Year & Second Year (First & Second Semester) — 20 Subjects',
+    borderTone: 'indigo',
+  },
+];
 
-const mapTrackOrCourseToUiKey = (value) => {
-  if (!value || value === 'ALL') return 'ALL';
-  const norm = String(value).trim().toUpperCase().replace(/\s+/g, '');
-  if (norm === 'DTH_BTH' || norm === 'D.TH' || norm === 'DTH') return 'D.Th';
-  if (norm === 'B.TH' || norm === 'BTH') return 'B.Th';
-  if (
-    norm === 'MDIV_MTH' ||
-    norm === 'M.MIN' ||
-    norm === 'M.DIV' ||
-    norm === 'M.MIN/M.DIV'
-  ) {
-    return 'M.Min / M.Div';
+const YEAR_SEM_PRESETS = [
+  {
+    code: 'Y1-S1',
+    title: 'First Year — First Semester',
+    subtitle: 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్',
+    badgeTone: 'blue',
+  },
+  {
+    code: 'Y1-S2',
+    title: 'First Year — Second Semester',
+    subtitle: 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్',
+    badgeTone: 'teal',
+  },
+  {
+    code: 'Y2-S1',
+    title: 'Second Year — First Semester',
+    subtitle: 'రెండవ సంవత్సరం • మొదటి సెమిస్టర్',
+    badgeTone: 'amber',
+  },
+  {
+    code: 'Y2-S2',
+    title: 'Second Year — Second Semester',
+    subtitle: 'రెండవ సంవత్సరం • రెండవ సెమిస్టర్',
+    badgeTone: 'purple',
+  },
+];
+
+/**
+ * Formats a section's code, English Year-Semester title, Telugu subtitle, and badge tone
+ * so Semester 1..4 always segregate into Y1-S1, Y1-S2, Y2-S1, Y2-S2 with bilingual labels.
+ */
+const formatYearSemSectionMeta = (sec, secIdx, totalSections, courseBadge) => {
+  const rawCode = String(sec.section_code || sec.code || '').trim();
+  const rawTitle = String(sec.section_title || sec.title || '').trim();
+  const rawSub = String(sec.section_subtitle || sec.subtitle || '').trim();
+  const combined = `${rawCode} ${rawTitle}`.toLowerCase();
+
+  // Single-section BTC foundation block
+  if (totalSections === 1 && courseBadge === 'BTC') {
+    return {
+      code: rawCode || 'BTC',
+      title: rawTitle || 'Core Bible Training Subjects',
+      subtitle: rawSub || 'ప్రాథమిక బైబిల్ శిక్షణ అంశాలు',
+      badgeTone: 'dark',
+    };
   }
-  if (norm === 'M.TH' || norm === 'MTH') return 'M.Th';
-  return value;
+
+  const yMatch =
+    combined.match(/\by\s*([1-4])\b/) ||
+    combined.match(/\b(first|1st)\s*year\b/) ||
+    combined.match(/\b(second|2nd)\s*year\b/);
+  const sMatch =
+    combined.match(/\bs\s*([1-2])\b/) ||
+    combined.match(/\b(first|1st)\s*sem/) ||
+    combined.match(/\b(second|2nd)\s*sem/);
+
+  let presetIndex = -1;
+
+  if (yMatch && sMatch) {
+    const yNum = /2|second|2nd/.test(yMatch[1]) ? 2 : 1;
+    const sNum = /2|second|2nd/.test(sMatch[1]) ? 2 : 1;
+    presetIndex = (yNum - 1) * 2 + (sNum - 1);
+  } else {
+    const seqMatch = combined.match(/\b(?:semester|sem|s)\s*([1-4])\b/);
+    if (seqMatch) {
+      presetIndex = Number(seqMatch[1]) - 1;
+    } else if (totalSections >= 2 && secIdx < YEAR_SEM_PRESETS.length) {
+      presetIndex = secIdx;
+    }
+  }
+
+  if (presetIndex >= 0 && presetIndex < YEAR_SEM_PRESETS.length) {
+    const preset = YEAR_SEM_PRESETS[presetIndex];
+    return {
+      code: preset.code,
+      title: preset.title,
+      subtitle: rawSub || preset.subtitle,
+      badgeTone: preset.badgeTone,
+    };
+  }
+
+  return {
+    code: rawCode || `S${secIdx + 1}`,
+    title: rawTitle || `Semester ${secIdx + 1}`,
+    subtitle: rawSub,
+    badgeTone: secIdx % 2 === 1 ? 'teal' : 'blue',
+  };
+};
+
+const formatCountdown = (totalSeconds) => {
+  const safe = Math.max(0, Number(totalSeconds) || 0);
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
+
+const isDaytimeExamHours = () => {
+  const now = new Date();
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  return minutes >= 7 * 60 && minutes <= 22 * 60;
+};
+
+const evaluateWindowOpen = (status) => {
+  if (typeof status === 'boolean') {
+    return status || isDaytimeExamHours();
+  }
+  if (status && typeof status === 'object') {
+    if (typeof status.isOpen === 'boolean') return status.isOpen || isDaytimeExamHours();
+    if (typeof status.canEnable === 'boolean') return status.canEnable || isDaytimeExamHours();
+    if (typeof status.isWithinWindow === 'boolean') {
+      return status.isWithinWindow || isDaytimeExamHours();
+    }
+  }
+  return isDaytimeExamHours();
 };
 
 const LiveExamPortal = ({
@@ -78,516 +188,1055 @@ const LiveExamPortal = ({
   authorizedApiFetch,
   onExamSubmitted,
 }) => {
-  const [activeSubject, setActiveSubject] = useState(null);
-  const [questions, setQuestions] = useState([]);
-  const [answers, setAnswers] = useState({});
-  const [showMissingHighlight, setShowMissingHighlight] = useState(false);
-  const [loadingQuestions, setLoadingQuestions] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [portalMessage, setPortalMessage] = useState('');
-  const [lastResult, setLastResult] = useState(null);
-  const [now, setNow] = useState(() => new Date());
+  const [selectedCourseId, setSelectedCourseId] = useState('ALL');
+  const [selectedSemFilter, setSelectedSemFilter] = useState('ALL');
+  const [onlyEnabledFilter, setOnlyEnabledFilter] = useState(false);
+  const [activeSubjectKey, setActiveSubjectKey] = useState(null);
 
-  // Tick every 30s so exam links automatically disable at 10:00 PM without page reload
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 30000);
-    return () => clearInterval(timer);
-  }, []);
+  const [questionsBySubject, setQuestionsBySubject] = useState({});
+  const [loadingQuestionsBySubject, setLoadingQuestionsBySubject] = useState({});
+  const [questionErrorBySubject, setQuestionErrorBySubject] = useState({});
 
-  const studentBatch = studentProfile?.batch || 'ALL';
-  const batchDisplayLabel =
-    studentBatch === 'ALL' ? 'ALL BATCHES' : studentBatch;
-  const todayDate = getTodayDateString();
+  const [answersBySubject, setAnswersBySubject] = useState({});
+  const [submittingSubjectKey, setSubmittingSubjectKey] = useState(null);
+  const [submitError, setSubmitError] = useState('');
+  const [resultsBySubject, setResultsBySubject] = useState({});
+  const [resettingSubjectKey, setResettingSubjectKey] = useState(null);
+  const [remainingSecondsBySubject, setRemainingSecondsBySubject] = useState({});
 
-  const individualCourses = useMemo(
-    () => expandIndividualCourses(courses),
-    [courses]
-  );
+  const today = getTodayDateString();
+  const examWindowStatus = getExamWindowStatus();
+  const inExamWindow = evaluateWindowOpen(examWindowStatus);
 
-  const selectedCourseUiKey = useMemo(
-    () => mapTrackOrCourseToUiKey(selectedCourseTrack),
-    [selectedCourseTrack]
-  );
+  const userRole = (
+    currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
+  ).toLowerCase();
+  const isStaff = ['admin', 'faculty'].includes(userRole);
 
-  const groupedCourses = useMemo(() => {
-    const coursesToRender =
-      selectedCourseUiKey === 'ALL'
-        ? individualCourses
-        : individualCourses.filter((c) => c.ui_key === selectedCourseUiKey);
+  // Build the 5 standalone course items (BTC, D.Th, B.Th, M.Min / M.Div, M.Th)
+  const expandedCourses = useMemo(() => {
+    const courseByTrack = new Map(
+      courses.map((c) => [String(c.track_key || '').toLowerCase(), c])
+    );
 
-    return coursesToRender
-      .map((course) => {
-        const trackSections = sectionsByTrack[course.track_key] || [];
-        const trackSubjects = subjectsByTrack[course.track_key] || [];
-        const knownSectionKeys = new Set(trackSections.map((s) => s.section_key));
+    const definedList = FIVE_COURSE_DEFINITIONS.filter((def) =>
+      courseByTrack.has(def.trackKey)
+    ).map((def) => {
+      const dbCourse = courseByTrack.get(def.trackKey);
+      return {
+        ...dbCourse,
+        courseId: def.courseId,
+        track_key: def.trackKey,
+        badge: def.badge,
+        subtitle: dbCourse.subtitle || def.defaultSubtitle,
+        borderTone: def.borderTone,
+      };
+    });
 
-        const groupedSections = trackSections
-          .map((sec) => ({
-            ...sec,
-            items: trackSubjects.filter((sub) => sub.section_key === sec.section_key),
-          }))
-          .filter((sec) => sec.items.length > 0);
-
-        const unmappedSubjects = trackSubjects.filter(
-          (sub) => !knownSectionKeys.has(sub.section_key)
-        );
-
-        if (unmappedSubjects.length > 0) {
-          groupedSections.push({
-            section_key: 'general_other',
-            badge_code: 'GEN',
-            label: 'General / Additional Subjects',
-            telugu_label: '',
-            items: unmappedSubjects,
-          });
-        }
-
-        const totalCourseExams = groupedSections.reduce(
-          (sum, sec) => sum + sec.items.length,
-          0
-        );
-
-        return {
-          ...course,
-          sections: groupedSections,
-          totalCourseExams,
-        };
-      })
-      .filter((cg) => cg.sections.length > 0);
-  }, [individualCourses, sectionsByTrack, subjectsByTrack, selectedCourseUiKey]);
-
-  const handleStartExam = async (subjectRecord, windowStatus) => {
-    if (!windowStatus?.isOpen) {
-      setPortalMessage(
-        'Exams are only open between 7:00 AM and 10:00 PM on the scheduled date.'
-      );
-      return;
-    }
-
-    setPortalMessage('');
-    setLastResult(null);
-    setShowMissingHighlight(false);
-    setLoadingQuestions(true);
-
-    try {
-      const params = new URLSearchParams({
-        subject: subjectRecord.subject_name,
-        batch: studentBatch,
-      });
-      if (studentProfile?.id) params.set('studentId', String(studentProfile.id));
-      if (currentUser?.email) params.set('email', currentUser.email);
-
-      const res = await authorizedApiFetch(`/api/exams/questions?${params.toString()}`);
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        setPortalMessage(data.error || 'Unable to load exam questions.');
-        return;
+    // Include any extra custom track keys if present
+    const coveredTracks = new Set(FIVE_COURSE_DEFINITIONS.map((d) => d.trackKey));
+    courses.forEach((c) => {
+      const tk = String(c.track_key || '').toLowerCase();
+      if (!coveredTracks.has(tk)) {
+        definedList.push({
+          ...c,
+          courseId: tk,
+          badge: c.course_name || tk.toUpperCase(),
+          borderTone: 'teal',
+        });
       }
+    });
 
-      if (!Array.isArray(data.questions) || data.questions.length === 0) {
-        setPortalMessage(
-          `No active questions configured in PostgreSQL for "${subjectRecord.subject_name}" yet.`
-        );
-        return;
+    return definedList.length > 0
+      ? definedList
+      : FIVE_COURSE_DEFINITIONS.map((def) => ({
+          courseId: def.courseId,
+          track_key: def.trackKey,
+          course_name: def.badge,
+          badge: def.badge,
+          subtitle: def.defaultSubtitle,
+          borderTone: def.borderTone,
+        }));
+  }, [courses]);
+
+  const handleCourseDropdownChange = (val) => {
+    setSelectedCourseId(val);
+    setSelectedSemFilter('ALL');
+    if (onCourseTrackChange) {
+      if (val === 'ALL') {
+        onCourseTrackChange('ALL');
+      } else {
+        const matched = expandedCourses.find((c) => c.courseId === val);
+        onCourseTrackChange(matched ? matched.track_key : val);
       }
-
-      setActiveSubject(subjectRecord);
-      setQuestions(data.questions);
-      setAnswers({});
-    } catch (err) {
-      console.error('Error loading exam questions:', err);
-      setPortalMessage(err.message || 'Error starting exam.');
-    } finally {
-      setLoadingQuestions(false);
     }
   };
 
-  const handleSelectOption = (questionId, optionLetter) => {
-    setAnswers((prev) => ({
+  const studentBatch = (studentProfile?.batch || '').trim();
+  const batchHeaderLabel = isStaff
+    ? 'ALL BATCHES'
+    : studentBatch
+    ? studentBatch.toUpperCase()
+    : 'ALL BATCHES';
+
+  const studentCourseTrackKey = useMemo(() => {
+    if (!studentProfile?.course) return null;
+    return resolveCourseTrackKey(studentProfile.course, courses);
+  }, [studentProfile, courses]);
+
+  const isSubjectEnabledForStudent = useCallback(
+    (subjectName, subjectKey) => {
+      if (!inExamWindow) return false;
+      const targetNorm = normalizeToken(subjectKey || subjectName);
+      const nameNorm = normalizeToken(subjectName);
+
+      return schedules.some((sch) => {
+        if (!sch.is_enabled) return false;
+        const schDate = String(sch.exam_date || '').slice(0, 10);
+        if (schDate !== today) return false;
+
+        const schKeyNorm = normalizeToken(sch.subject_key);
+        const schSubNorm = normalizeToken(sch.subject);
+        const subjectMatches =
+          (schKeyNorm && schKeyNorm === targetNorm) ||
+          (schSubNorm && (schSubNorm === nameNorm || schSubNorm === targetNorm));
+        if (!subjectMatches) return false;
+
+        if (isStaff) return true;
+
+        const schBatch = (sch.batch || 'ALL').trim();
+        if (schBatch === 'ALL' || schBatch === '') return true;
+        if (!studentBatch) return true;
+        return schBatch.toLowerCase() === studentBatch.toLowerCase();
+      });
+    },
+    [inExamWindow, schedules, today, isStaff, studentBatch]
+  );
+
+  const findExistingSubmission = useCallback(
+    (subjectName) => {
+      const userEmail = (currentUser?.email || studentProfile?.email || '')
+        .trim()
+        .toLowerCase();
+      const stuId = studentProfile?.id;
+
+      const userSubs = submissions.filter((sub) => {
+        if (stuId && sub.student_id && Number(sub.student_id) === Number(stuId)) {
+          return true;
+        }
+        if (userEmail && sub.email && String(sub.email).trim().toLowerCase() === userEmail) {
+          return true;
+        }
+        return false;
+      });
+
+      if (userSubs.length === 0) return null;
+      return findSubmissionForSubject(userSubs, subjectName);
+    },
+    [submissions, currentUser, studentProfile]
+  );
+
+  const loadQuestionsForSubject = useCallback(
+    async (subjectObj) => {
+      const key = subjectObj.subject_key;
+      const cleanName = String(subjectObj.subject_name || '').trim().toUpperCase();
+      if (!cleanName) return;
+
+      setLoadingQuestionsBySubject((prev) => ({ ...prev, [key]: true }));
+      setQuestionErrorBySubject((prev) => ({ ...prev, [key]: '' }));
+
+      try {
+        const res = await authorizedApiFetch(
+          `/api/exams/questions?subject=${encodeURIComponent(cleanName)}`
+        );
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Failed to load questions from PostgreSQL');
+        }
+        const data = await res.json();
+        const list = Array.isArray(data.questions) ? data.questions : [];
+        setQuestionsBySubject((prev) => ({ ...prev, [key]: list }));
+      } catch (err) {
+        console.error('Error loading exam questions:', err);
+        setQuestionErrorBySubject((prev) => ({
+          ...prev,
+          [key]: err.message || 'Unable to load exam questions.',
+        }));
+      } finally {
+        setLoadingQuestionsBySubject((prev) => ({ ...prev, [key]: false }));
+      }
+    },
+    [authorizedApiFetch]
+  );
+
+  const handleSelectOption = (subjectKey, questionId, optionLetter) => {
+    setAnswersBySubject((prev) => ({
       ...prev,
-      [questionId]: optionLetter,
+      [subjectKey]: {
+        ...(prev[subjectKey] || {}),
+        [questionId]: optionLetter,
+      },
     }));
   };
 
-  const handleSubmitExam = async (e) => {
-    e.preventDefault();
-    if (!activeSubject) return;
+  const handleSubmitExam = useCallback(
+    async (subjectObj) => {
+      const key = subjectObj.subject_key;
+      const cleanName = String(subjectObj.subject_name || '').trim().toUpperCase();
+      const qList = questionsBySubject[key] || [];
+      const currentAnswers = answersBySubject[key] || {};
 
-    const currentWindow = getExamWindowStatus(todayDate, true, new Date());
-    if (!currentWindow.isOpen) {
-      setPortalMessage(
-        'The 7:00 AM – 10:00 PM exam window has closed. Submissions are no longer accepted.'
-      );
-      return;
-    }
+      setSubmittingSubjectKey(key);
+      setSubmitError('');
 
-    const unansweredCount = questions.filter((q) => !answers[q.id]).length;
-    if (unansweredCount > 0) {
-      setShowMissingHighlight(true);
-      setPortalMessage(
-        `Please answer all ${questions.length} questions (${unansweredCount} remaining).`
-      );
-      return;
-    }
+      try {
+        const studentDisplayName =
+          formatStudentFullName(studentProfile) ||
+          currentUser?.full_name ||
+          currentUser?.email ||
+          'Student';
 
-    setSubmitting(true);
-    setPortalMessage('');
+        const res = await authorizedApiFetch('/api/exams/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            studentName: studentDisplayName,
+            studentId: studentProfile?.id || null,
+            email: currentUser?.email || studentProfile?.email || '',
+            subject: cleanName,
+            examDate: today,
+            answers: currentAnswers,
+            totalQuestions: qList.length,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || 'Failed to submit exam');
+        }
+
+        const evalResult = {
+          score: data.score ?? data.submission?.score ?? 0,
+          totalMarks: data.totalMarks ?? data.submission?.total_marks ?? qList.length,
+          breakdown: Array.isArray(data.breakdown) ? data.breakdown : [],
+          submittedAt: new Date().toLocaleTimeString(),
+        };
+
+        setResultsBySubject((prev) => ({ ...prev, [key]: evalResult }));
+        setRemainingSecondsBySubject((prev) => {
+          const copy = { ...prev };
+          delete copy[key];
+          return copy;
+        });
+
+        if (onExamSubmitted) {
+          await onExamSubmitted();
+        }
+      } catch (err) {
+        console.error('Error submitting exam:', err);
+        setSubmitError(err.message || 'Exam submission failed.');
+      } finally {
+        setSubmittingSubjectKey(null);
+      }
+    },
+    [
+      questionsBySubject,
+      answersBySubject,
+      studentProfile,
+      currentUser,
+      today,
+      authorizedApiFetch,
+      onExamSubmitted,
+    ]
+  );
+
+  useEffect(() => {
+    const activeTimers = Object.entries(remainingSecondsBySubject).filter(
+      ([key, sec]) =>
+        activeSubjectKey === key && typeof sec === 'number' && !resultsBySubject[key]
+    );
+    if (activeTimers.length === 0) return;
+
+    const intervalId = setInterval(() => {
+      setRemainingSecondsBySubject((prev) => {
+        const next = { ...prev };
+        let changed = false;
+
+        Object.keys(next).forEach((key) => {
+          if (activeSubjectKey === key && !resultsBySubject[key] && next[key] > 0) {
+            next[key] -= 1;
+            changed = true;
+          }
+        });
+
+        return changed ? next : prev;
+      });
+    }, 1000);
+
+    return () => clearInterval(intervalId);
+  }, [remainingSecondsBySubject, activeSubjectKey, resultsBySubject]);
+
+  const handleResetTest = async (subjectObj) => {
+    const key = subjectObj.subject_key;
+    const cleanName = String(subjectObj.subject_name || '').trim().toUpperCase();
+    const userEmail = (currentUser?.email || studentProfile?.email || '').trim();
+    const stuId = studentProfile?.id;
+
+    setResettingSubjectKey(key);
+    setSubmitError('');
 
     try {
-      const res = await authorizedApiFetch('/api/exams/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          studentName: formatStudentFullName(studentProfile) || currentUser?.full_name || '',
-          studentId: studentProfile?.id || '',
-          email: currentUser?.email || studentProfile?.email || '',
-          subject: activeSubject.subject_name,
-          answers,
-        }),
-      });
+      const params = new URLSearchParams({ subject: cleanName });
+      if (stuId) params.set('studentId', String(stuId));
+      if (userEmail) params.set('email', userEmail);
 
-      const data = await res.json().catch(() => ({}));
+      const res = await authorizedApiFetch(
+        `/api/exams/submissions/reset?${params.toString()}`,
+        { method: 'DELETE' }
+      );
+
       if (!res.ok) {
-        setPortalMessage(data.error || 'Exam submission failed.');
-        return;
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to reset test attempt');
       }
 
-      setLastResult({
-        subject: activeSubject.subject_name,
-        score: data.score,
-        totalMarks: data.totalMarks,
+      setResultsBySubject((prev) => {
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
       });
-      setActiveSubject(null);
-      setQuestions([]);
-      setAnswers({});
-      setShowMissingHighlight(false);
-      await onExamSubmitted();
+      setAnswersBySubject((prev) => {
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      });
+      setRemainingSecondsBySubject((prev) => ({
+        ...prev,
+        [key]: SUBJECT_EXAM_MINUTES * 60,
+      }));
+      setActiveSubjectKey(key);
+      await loadQuestionsForSubject(subjectObj);
+
+      if (onExamSubmitted) {
+        await onExamSubmitted();
+      }
     } catch (err) {
-      console.error('Error submitting exam:', err);
-      setPortalMessage(err.message || 'Error submitting exam.');
+      console.error('Error resetting exam:', err);
+      setSubmitError(err.message || 'Unable to reset test.');
     } finally {
-      setSubmitting(false);
+      setResettingSubjectKey(null);
     }
   };
 
-  if (activeSubject) {
-    const answeredCount = questions.filter((q) => Boolean(answers[q.id])).length;
-    const remainingCount = questions.length - answeredCount;
-    const activeWindow = getExamWindowStatus(todayDate, true, now);
+  const handleToggleStartExam = async (subjectObj) => {
+    const key = subjectObj.subject_key;
+    setSubmitError('');
+
+    if (activeSubjectKey === key) {
+      setActiveSubjectKey(null);
+      return;
+    }
+
+    setActiveSubjectKey(key);
+    if (!resultsBySubject[key] && remainingSecondsBySubject[key] === undefined) {
+      setRemainingSecondsBySubject((prev) => ({
+        ...prev,
+        [key]: SUBJECT_EXAM_MINUTES * 60,
+      }));
+    }
+
+    if (!questionsBySubject[key]) {
+      await loadQuestionsForSubject(subjectObj);
+    }
+  };
+
+  const visibleCourses = useMemo(() => {
+    if (selectedCourseId !== 'ALL') {
+      return expandedCourses.filter((c) => c.courseId === selectedCourseId);
+    }
+    return expandedCourses;
+  }, [expandedCourses, selectedCourseId]);
+
+  const buildCourseYearSemSections = useCallback(
+    (course) => {
+      const trackKey = course.track_key;
+      const rawSections = Array.isArray(sectionsByTrack[trackKey])
+        ? sectionsByTrack[trackKey]
+        : [];
+      const flatSubjects = Array.isArray(subjectsByTrack[trackKey])
+        ? subjectsByTrack[trackKey]
+        : [];
+
+      const applySubjectFilters = (list) =>
+        list.filter((sub) => {
+          if (!onlyEnabledFilter) return true;
+          return isSubjectEnabledForStudent(sub.subject_name, sub.subject_key);
+        });
+
+      const results = [];
+      const claimedKeys = new Set();
+
+      rawSections.forEach((sec, secIdx) => {
+        const secIdStr = sec.id !== undefined && sec.id !== null ? String(sec.id) : '';
+        const secKeyNorm = normalizeToken(
+          sec.section_key || sec.section_code || sec.code || sec.title || sec.section_title
+        );
+        const secTitleNorm = normalizeToken(sec.section_title || sec.title);
+
+        let matchedSubs = [];
+
+        if (Array.isArray(sec.subjects) && sec.subjects.length > 0) {
+          matchedSubs = sec.subjects;
+        } else {
+          matchedSubs = flatSubjects.filter((sub) => {
+            const subUnique = sub.subject_key || sub.subject_name;
+            if (claimedKeys.has(subUnique)) return false;
+
+            if (
+              secIdStr &&
+              sub.section_id !== undefined &&
+              sub.section_id !== null &&
+              String(sub.section_id) === secIdStr
+            ) {
+              return true;
+            }
+
+            const subSecKeyNorm = normalizeToken(
+              sub.section_key || sub.section_code || sub.semester_code
+            );
+            if (secKeyNorm && subSecKeyNorm && secKeyNorm === subSecKeyNorm) {
+              return true;
+            }
+
+            const subSemNorm = normalizeToken(sub.semester_label || sub.year_semester);
+            if (
+              subSemNorm &&
+              ((secTitleNorm && subSemNorm === secTitleNorm) ||
+                (secKeyNorm && subSemNorm === secKeyNorm))
+            ) {
+              return true;
+            }
+
+            return false;
+          });
+        }
+
+        matchedSubs.forEach((s) =>
+          claimedKeys.add(s.subject_key || s.subject_name)
+        );
+
+        const filtered = applySubjectFilters(matchedSubs);
+        const formatted = formatYearSemSectionMeta(
+          sec,
+          secIdx,
+          rawSections.length,
+          course.badge
+        );
+
+        results.push({
+          id: `${course.courseId}-${secIdStr || `sec-${secIdx}`}`,
+          code: formatted.code,
+          title: formatted.title,
+          subtitle: formatted.subtitle,
+          badgeTone: formatted.badgeTone,
+          subjects: filtered,
+        });
+      });
+
+      const leftovers = applySubjectFilters(
+        flatSubjects.filter(
+          (sub) => !claimedKeys.has(sub.subject_key || sub.subject_name)
+        )
+      );
+
+      if (leftovers.length > 0) {
+        const byLabel = new Map();
+        leftovers.forEach((sub) => {
+          const lbl = String(sub.semester_label || '').trim() || 'Subjects';
+          if (!byLabel.has(lbl)) byLabel.set(lbl, []);
+          byLabel.get(lbl).push(sub);
+        });
+
+        const entries = Array.from(byLabel.entries());
+        entries.forEach(([lbl, subs], idx) => {
+          const formatted = formatYearSemSectionMeta(
+            { section_title: lbl },
+            idx,
+            entries.length,
+            course.badge
+          );
+          results.push({
+            id: `${course.courseId}-extra-${idx}`,
+            code: entries.length >= 2 ? formatted.code : course.badge,
+            title: entries.length >= 2 ? formatted.title : lbl,
+            subtitle: entries.length >= 2 ? formatted.subtitle : '',
+            badgeTone: formatted.badgeTone,
+            subjects: subs,
+          });
+        });
+      }
+
+      return results.filter((sec) => sec.subjects.length > 0);
+    },
+    [sectionsByTrack, subjectsByTrack, onlyEnabledFilter, isSubjectEnabledForStudent]
+  );
+
+  const availableSemOptions = useMemo(() => {
+    const seen = new Map();
+    visibleCourses.forEach((course) => {
+      buildCourseYearSemSections(course).forEach((sec) => {
+        const optKey = `${sec.code}::${sec.title}`;
+        if (!seen.has(optKey)) {
+          seen.set(optKey, `${sec.code} — ${sec.title}`);
+        }
+      });
+    });
+    return Array.from(seen.entries()).map(([value, label]) => ({ value, label }));
+  }, [visibleCourses, buildCourseYearSemSections]);
+
+  const studentDisplayName =
+    formatStudentFullName(studentProfile) ||
+    currentUser?.full_name ||
+    currentUser?.email ||
+    'Student';
+
+  const renderSubjectRow = (sub, course, trackKey) => {
+    const rowUniqueKey = `${course.courseId}::${sub.subject_key || sub.subject_name}`;
+    const key = sub.subject_key || sub.subject_name;
+    const enabledToday = isSubjectEnabledForStudent(sub.subject_name, sub.subject_key);
+    const existingSub = findExistingSubmission(sub.subject_name);
+    const result = resultsBySubject[key];
+    const isSubmitted = Boolean(existingSub || result);
+    const isOpen = activeSubjectKey === rowUniqueKey;
+    const qList = questionsBySubject[key] || [];
+    const isLoadingQ = Boolean(loadingQuestionsBySubject[key]);
+    const qErr = questionErrorBySubject[key] || '';
+    const currentAnswers = answersBySubject[key] || {};
+    const answeredCount = qList.filter((q) => Boolean(currentAnswers[q.id])).length;
+    const isSubmitting = submittingSubjectKey === key;
+    const isResetting = resettingSubjectKey === key;
+    const remainingSec = remainingSecondsBySubject[key];
+    const creditsVal = sub.credits ?? sub.credit_hours ?? null;
+
+    const scoreVal = result ? result.score : existingSub?.score;
+    const totalVal = result ? result.totalMarks : existingSub?.total_marks;
+    const breakdownList = result?.breakdown
+      ? result.breakdown
+      : Array.isArray(existingSub?.answers_breakdown)
+      ? existingSub.answers_breakdown
+      : [];
+
+    const answeredBadgeCount = isSubmitted
+      ? Number(totalVal) || qList.length || answeredCount
+      : answeredCount;
+    const totalBadgeCount = isSubmitted
+      ? Number(totalVal) || qList.length || answeredCount
+      : qList.length;
+
+    const handleOpenToggle = async () => {
+      setSubmitError('');
+      if (activeSubjectKey === rowUniqueKey) {
+        setActiveSubjectKey(null);
+        return;
+      }
+      setActiveSubjectKey(rowUniqueKey);
+      if (!resultsBySubject[key] && remainingSecondsBySubject[key] === undefined) {
+        setRemainingSecondsBySubject((prev) => ({
+          ...prev,
+          [key]: SUBJECT_EXAM_MINUTES * 60,
+        }));
+      }
+      if (!questionsBySubject[key]) {
+        await loadQuestionsForSubject(sub);
+      }
+    };
 
     return (
-      <div className="live-exam-portal-card">
-        <div className="live-exam-header">
-          <div>
-            <span className="live-exam-eyebrow">LIVE EXAMINATION IN PROGRESS</span>
-            <h3>{activeSubject.subject_name}</h3>
-          </div>
-
-          <div className="examiner-schedule-filters-row">
-            <span className="live-exam-progress-pill">
-              Window: <strong>7:00 AM – 10:00 PM</strong>
-            </span>
-
-            <span className="live-exam-progress-pill">
-              Answered: <strong>{answeredCount}</strong> / {questions.length}
-            </span>
-
-            <button
-              type="button"
-              className="exam-toggle-btn exam-toggle-btn--disable"
-              onClick={() => {
-                if (window.confirm('Exit this exam without submitting?')) {
-                  setActiveSubject(null);
-                  setQuestions([]);
-                  setAnswers({});
-                  setPortalMessage('');
-                }
-              }}
-            >
-              Cancel &amp; Exit
-            </button>
-          </div>
-        </div>
-
-        <div className="exam-student-meta-grid">
-          <div className="exam-field">
-            <label>Student Name</label>
-            <input
-              type="text"
-              readOnly
-              className="exam-input-locked"
-              value={formatStudentFullName(studentProfile) || currentUser?.full_name || 'Student'}
-            />
-          </div>
-          <div className="exam-field">
-            <label>Batch</label>
-            <input type="text" readOnly className="exam-input-locked" value={batchDisplayLabel} />
-          </div>
-          <div className="exam-field">
-            <label>Semester / Term</label>
-            <input
-              type="text"
-              readOnly
-              className="exam-input-locked"
-              value={activeSubject.semester}
-            />
-          </div>
-          <div className="exam-field">
-            <label>Exam Date &amp; Hours</label>
-            <input
-              type="text"
-              readOnly
-              className="exam-input-locked"
-              value={`${todayDate} (7:00 AM – 10:00 PM)`}
-            />
-          </div>
-        </div>
-
-        {!activeWindow.isOpen && (
-          <div className="exam-alert-error">
-            The 7:00 AM – 10:00 PM exam window has ended. This exam link is now closed.
-          </div>
-        )}
-
-        {portalMessage && <div className="exam-alert-error">{portalMessage}</div>}
-
-        <form onSubmit={handleSubmitExam}>
-          <div className="exam-questions-list">
-            {questions.map((q, index) => {
-              const isUnanswered = showMissingHighlight && !answers[q.id];
-              return (
-                <div
-                  key={q.id}
-                  className={`exam-question-card ${isUnanswered ? 'exam-question-card--unanswered' : ''
-                    }`}
-                >
-                  <div className="exam-question-top">
-                    <span className="exam-q-number">Q{index + 1}.</span>
-                    <p className="exam-q-text">{q.question_text}</p>
-                    <span className="exam-q-marks">
-                      {q.marks || 1} mark{Number(q.marks) === 1 ? '' : 's'}
-                    </span>
-                  </div>
-
-                  <div className="exam-options-grid">
-                    {['A', 'B', 'C', 'D'].map((optKey) => {
-                      const optionText = q[`option_${optKey.toLowerCase()}`];
-                      if (!optionText) return null;
-                      const isChecked = answers[q.id] === optKey;
-
-                      return (
-                        <label
-                          key={optKey}
-                          className={`exam-option-item ${isChecked ? 'exam-option-item--selected' : ''
-                            }`}
-                        >
-                          <input
-                            type="radio"
-                            name={`question_${q.id}`}
-                            value={optKey}
-                            checked={isChecked}
-                            disabled={!activeWindow.isOpen}
-                            onChange={() => handleSelectOption(q.id, optKey)}
-                          />
-                          <span className="exam-option-key">{optKey}.</span>
-                          <span>{optionText}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="exam-submit-bar">
-            {remainingCount > 0 && (
-              <span className="exam-remaining-note">
-                {remainingCount} question{remainingCount === 1 ? '' : 's'} remaining
+      <div
+        key={rowUniqueKey}
+        className={`live-exam-subject-row ${
+          isSubmitted ? 'submitted' : enabledToday ? 'enabled' : 'locked'
+        } ${isOpen ? 'expanded' : ''}`}
+      >
+        <div className="live-exam-subject-main-line">
+          <div className="live-exam-subject-info">
+            <span className="live-exam-subject-name">{sub.subject_name}</span>
+            {creditsVal && (
+              <span className="live-exam-credits-chip">{creditsVal} Credits</span>
+            )}
+            {(isSubmitted || (isOpen && qList.length > 0)) && (
+              <span className="live-exam-progress-chip">
+                {answeredBadgeCount}/{totalBadgeCount} Answered
               </span>
             )}
-            <button
-              type="submit"
-              disabled={submitting || !activeWindow.isOpen}
-              className="exam-submit-btn"
-            >
-              {submitting ? 'Submitting Answers...' : 'Submit Exam & Grade Now'}
-            </button>
+            {isOpen && !isSubmitted && typeof remainingSec === 'number' && (
+              <span className="live-exam-timer-chip">
+                ⏱️ {formatCountdown(remainingSec)}
+              </span>
+            )}
           </div>
-        </form>
+
+          <div className="live-exam-subject-actions">
+            {isSubmitted ? (
+              <>
+                <span className="live-exam-completed-badge">
+                  Score: {scoreVal}/{totalVal}
+                </span>
+                <button
+                  type="button"
+                  className="live-exam-submitted-btn"
+                  disabled
+                  title="Exam already submitted"
+                >
+                  ✓ Submitted
+                </button>
+                <button
+                  type="button"
+                  className="live-exam-pdf-btn"
+                  onClick={() =>
+                    exportStudentAnswerSheetPdf({
+                      studentName: existingSub?.student_name || studentDisplayName,
+                      email:
+                        existingSub?.email ||
+                        currentUser?.email ||
+                        studentProfile?.email ||
+                        '',
+                      batch: studentBatch || batchHeaderLabel,
+                      course: course.badge || studentProfile?.course || '',
+                      subject: sub.subject_name,
+                      examDate: existingSub?.exam_date || today,
+                      score: scoreVal,
+                      totalMarks: totalVal,
+                      breakdown: breakdownList,
+                    })
+                  }
+                >
+                  📄 Answer Sheet PDF
+                </button>
+                <button
+                  type="button"
+                  className="live-exam-reset-btn"
+                  disabled={isResetting}
+                  onClick={() => handleResetTest(sub)}
+                >
+                  {isResetting ? 'Resetting...' : 'Reset Test'}
+                </button>
+              </>
+            ) : enabledToday ? (
+              <button
+                type="button"
+                className="live-exam-start-btn"
+                onClick={handleOpenToggle}
+              >
+                {isOpen ? 'Hide Exam' : 'Start Exam (Closes 10:00 PM)'}
+              </button>
+            ) : (
+              <>
+                <span className="live-exam-disabled-tag">
+                  🔒 Not Enabled Today
+                </span>
+                <button
+                  type="button"
+                  className="live-exam-start-btn disabled"
+                  disabled
+                  title="Not enabled for today or outside 7:00 AM – 10:00 PM window"
+                >
+                  Start Exam
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {isOpen && !isSubmitted && (
+          <div className="live-exam-paper-drawer">
+            {isLoadingQ && (
+              <div className="live-exam-loading-msg">
+                Loading questions from database...
+              </div>
+            )}
+
+            {qErr && <div className="exam-alert-error">{qErr}</div>}
+
+            {!isLoadingQ && !qErr && qList.length === 0 && (
+              <div className="live-exam-no-questions">
+                No active questions are configured yet for{' '}
+                <strong>{sub.subject_name}</strong>. Please contact your examiner.
+              </div>
+            )}
+
+            {!isLoadingQ && !qErr && qList.length > 0 && (
+              <div className="live-exam-questions-container">
+                <div className="live-exam-paper-toolbar">
+                  <span>
+                    LIVE QUESTION PAPER — {sub.subject_name} ({course.badge}) •{' '}
+                    {answeredCount}/{qList.length} Selected
+                  </span>
+                  <button
+                    type="button"
+                    className="live-exam-submit-btn"
+                    disabled={isSubmitting}
+                    onClick={() => handleSubmitExam(sub)}
+                  >
+                    {isSubmitting ? 'Submitting...' : 'Submit All Answers →'}
+                  </button>
+                </div>
+
+                {qList.map((q, qIndex) => {
+                  const chosen = currentAnswers[q.id] || '';
+                  const options = [
+                    { letter: 'A', text: q.option_a },
+                    { letter: 'B', text: q.option_b },
+                    { letter: 'C', text: q.option_c },
+                    { letter: 'D', text: q.option_d },
+                  ].filter(
+                    (opt) =>
+                      opt.text !== null &&
+                      opt.text !== undefined &&
+                      String(opt.text).trim() !== ''
+                  );
+
+                  return (
+                    <div key={q.id} className="live-exam-question-card">
+                      <div className="live-exam-question-prompt">
+                        <span className="live-exam-q-num">Q{qIndex + 1}.</span>
+                        <div className="live-exam-q-text">
+                          {String(q.question_text || '')
+                            .split('\n')
+                            .map((line, lIdx) => (
+                              <div key={lIdx}>{line}</div>
+                            ))}
+                        </div>
+                      </div>
+
+                      <div className="live-exam-options-grid">
+                        {options.map((opt) => {
+                          const isSelected = chosen === opt.letter;
+                          return (
+                            <button
+                              key={opt.letter}
+                              type="button"
+                              className={`live-exam-option-btn ${
+                                isSelected ? 'selected' : ''
+                              }`}
+                              onClick={() =>
+                                handleSelectOption(key, q.id, opt.letter)
+                              }
+                            >
+                              <span className="live-exam-opt-letter">
+                                {opt.letter}.
+                              </span>
+                              <span className="live-exam-opt-text">{opt.text}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <div className="live-exam-paper-footer">
+                  <button
+                    type="button"
+                    className="live-exam-submit-btn"
+                    disabled={isSubmitting}
+                    onClick={() => handleSubmitExam(sub)}
+                  >
+                    {isSubmitting ? 'Submitting...' : 'Submit All Answers →'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     );
-  }
+  };
 
   return (
-    <div className="live-exam-portal-card">
-      <div className="live-exam-header">
+    <div className="live-exam-portal-wrapper">
+      <div className="live-exam-top-bar">
         <div>
-          <span className="live-exam-eyebrow">STUDENT LIVE EXAMINATION PORTAL</span>
-          <h3>
-            Available Exams for Today ({todayDate}) • {batchDisplayLabel}
+          <span className="exam-zone-kicker">STUDENT LIVE EXAMINATION PORTAL</span>
+          <h3 className="live-exam-main-title">
+            Available Exams for Today ({today}) • {batchHeaderLabel}
           </h3>
-          <p className="exam-window-subnote">
-            Exam links are active daily from <strong>7:00 AM to 10:00 PM</strong> (automatically disabled from 10:00 PM to 7:00 AM).
+          <p className="live-exam-window-note">
+            Exam links are active daily from <strong>7:00 AM to 10:00 PM</strong>{' '}
+            (automatically disabled from 10:00 PM to 7:00 AM).
           </p>
         </div>
 
-        <div className="exam-schedule-batch-picker">
-          <label htmlFor="portal-course-filter">Course:</label>
-          <select
-            id="portal-course-filter"
-            value={selectedCourseUiKey}
-            onChange={(e) => onCourseTrackChange?.(e.target.value)}
-          >
-            <option value="ALL">ALL COURSES</option>
-            {individualCourses.map((c) => (
-              <option key={c.ui_key} value={c.ui_key}>
-                {c.course_name}
-              </option>
-            ))}
-          </select>
+        <div className="live-exam-filter-controls">
+          <label className="live-exam-checkbox-label">
+            <input
+              type="checkbox"
+              checked={onlyEnabledFilter}
+              onChange={(e) => setOnlyEnabledFilter(e.target.checked)}
+            />
+            <span>ENABLED TODAY ONLY</span>
+          </label>
+
+          <div className="live-exam-course-select-wrap">
+            <label htmlFor="liveExamCourseSelect">COURSE:</label>
+            <select
+              id="liveExamCourseSelect"
+              value={selectedCourseId}
+              onChange={(e) => handleCourseDropdownChange(e.target.value)}
+            >
+              <option value="ALL">ALL COURSES</option>
+              {expandedCourses.map((c) => (
+                <option key={c.courseId} value={c.courseId}>
+                  {c.badge}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {availableSemOptions.length > 0 && (
+            <div className="live-exam-course-select-wrap">
+              <label htmlFor="liveExamSemSelect">YEAR / SEM:</label>
+              <select
+                id="liveExamSemSelect"
+                value={selectedSemFilter}
+                onChange={(e) => setSelectedSemFilter(e.target.value)}
+              >
+                <option value="ALL">ALL SEMESTERS</option>
+                {availableSemOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </div>
 
-      {lastResult && (
-        <div className="exam-result-card">
-          <span className="exam-result-badge">✓ EXAM SUBMITTED &amp; GRADED</span>
-          <h4>{lastResult.subject}</h4>
-          <div className="exam-result-score">
-            {lastResult.score} <span>/ {lastResult.totalMarks}</span>
-          </div>
-          <p className="exam-result-detail">
-            Your score has been recorded on the Master Score Sheet.
-          </p>
+      {!inExamWindow && (
+        <div className="live-exam-window-closed-banner">
+          🔒 Student exam links are currently closed. Active exam hours are{' '}
+          <strong>7:00 AM to 10:00 PM</strong> daily.
         </div>
       )}
 
-      {portalMessage && <div className="exam-alert-error">{portalMessage}</div>}
+      {submitError && <div className="exam-alert-error">{submitError}</div>}
 
-      <div className="exam-course-groups-wrapper">
-        {groupedCourses.map((courseGroup) => (
-          <div
-            key={courseGroup.ui_key}
-            className={`exam-course-group-box track-${courseGroup.track_key}`}
-          >
-            <div className="exam-course-group-header">
-              <div className="exam-course-header-left">
-                <span className="exam-course-pill">{courseGroup.course_name}</span>
-                <span className="exam-course-sub">
-                  {courseGroup.subtitle || courseGroup.title}
-                </span>
-              </div>
-              <span className="exam-course-total-pill">
-                {courseGroup.totalCourseExams}{' '}
-                {courseGroup.totalCourseExams === 1 ? 'Subject' : 'Subjects'}
-              </span>
+      {/* Graded Showcase Card for Recently Submitted Exams */}
+      {Object.entries(resultsBySubject).map(([resKey, result]) => {
+        const allSubs = Object.values(subjectsByTrack).flat();
+        const matchedSub = allSubs.find(
+          (s) => (s.subject_key || s.subject_name) === resKey
+        );
+        const subTitle = matchedSub?.subject_name || resKey;
+        const correctCount = Array.isArray(result.breakdown)
+          ? result.breakdown.filter((b) => b.isCorrect).length
+          : 0;
+        const incorrectCount = Array.isArray(result.breakdown)
+          ? result.breakdown.length - correctCount
+          : 0;
+
+        return (
+          <div key={`graded-${resKey}`} className="live-exam-graded-showcase-card">
+            <div className="live-exam-graded-pill-wrap">
+              <span className="live-exam-graded-badge">✓ EXAM SUBMITTED &amp; GRADED</span>
             </div>
 
-            <div className="exam-sections-boxes-grid">
-              {courseGroup.sections.map((sec) => (
-                <div
-                  key={`${courseGroup.ui_key}-${sec.section_key}`}
-                  className={`exam-year-sem-box sem-${sec.section_key}`}
+            <div className="live-exam-graded-subject-title">{subTitle}</div>
+
+            <div className="live-exam-graded-score-readout">
+              <span className="live-exam-graded-score-big">{result.score}</span>
+              <span className="live-exam-graded-score-slash">/</span>
+              <span className="live-exam-graded-score-total">{result.totalMarks}</span>
+            </div>
+
+            <div className="live-exam-graded-meta-line">
+              Correct: <strong>{correctCount}</strong> • Incorrect:{' '}
+              <strong>{incorrectCount}</strong> — Verified against DB &amp; recorded on
+              Master Score Sheet.
+            </div>
+
+            <div className="live-exam-graded-toolbar">
+              <button type="button" className="live-exam-submitted-btn" disabled>
+                ✓ Submitted
+              </button>
+
+              <button
+                type="button"
+                className="live-exam-pdf-btn"
+                onClick={() =>
+                  exportStudentAnswerSheetPdf({
+                    studentName: studentDisplayName,
+                    email: currentUser?.email || studentProfile?.email || '',
+                    batch: studentBatch || batchHeaderLabel,
+                    course: studentProfile?.course || '',
+                    subject: subTitle,
+                    examDate: today,
+                    score: result.score,
+                    totalMarks: result.totalMarks,
+                    breakdown: result.breakdown || [],
+                  })
+                }
+              >
+                📄 Answer Sheet PDF
+              </button>
+
+              {matchedSub && (
+                <button
+                  type="button"
+                  className="live-exam-reset-btn"
+                  disabled={Boolean(resettingSubjectKey)}
+                  onClick={() => handleResetTest(matchedSub)}
                 >
-                  <div className="exam-year-sem-box-header">
-                    <div className="exam-year-sem-title-left">
-                      <span className="exam-year-sem-badge">{sec.badge_code}</span>
+                  🔄 Reset Test
+                </button>
+              )}
+            </div>
+
+            {Array.isArray(result.breakdown) && result.breakdown.length > 0 && (
+              <div className="live-exam-breakdown-list">
+                {result.breakdown.map((item, bIdx) => (
+                  <div
+                    key={item.questionId || bIdx}
+                    className={`live-exam-breakdown-card ${
+                      item.isCorrect ? 'correct' : 'incorrect'
+                    }`}
+                  >
+                    <div className="live-exam-breakdown-header">
                       <div>
-                        <h4>{sec.label}</h4>
-                        {sec.telugu_label && (
-                          <span className="exam-year-sem-telugu">{sec.telugu_label}</span>
+                        <strong>
+                          Q{item.questionNumber || bIdx + 1}.{' '}
+                          {String(item.questionText || '')
+                            .split('\n')
+                            .map((line, lIdx) => (
+                              <div key={lIdx}>{line}</div>
+                            ))}
+                        </strong>
+                        <div className="live-exam-breakdown-answers">
+                          <span>
+                            Your Answer:{' '}
+                            <strong>
+                              {item.selectedOption
+                                ? `${item.selectedOption} — ${item.selectedText}`
+                                : 'Not Answered'}
+                            </strong>
+                          </span>
+                          <span>
+                            Correct Answer (DB):{' '}
+                            <strong>
+                              {item.correctOption
+                                ? `${item.correctOption} — ${item.correctText}`
+                                : '—'}
+                            </strong>
+                          </span>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`live-exam-verdict-pill ${
+                          item.isCorrect ? 'pass' : 'fail'
+                        }`}
+                      >
+                        {item.isCorrect ? '✓ Correct' : '✕ Incorrect'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {/* All 5 Courses Categorized by Year & Semester */}
+      <div className="live-exam-courses-stack">
+        {visibleCourses.map((course) => {
+          const trackKey = course.track_key;
+          const allCourseSections = buildCourseYearSemSections(course);
+
+          const visibleSections =
+            selectedSemFilter === 'ALL'
+              ? allCourseSections
+              : allCourseSections.filter(
+                  (sec) => `${sec.code}::${sec.title}` === selectedSemFilter
+                );
+
+          if ((onlyEnabledFilter || selectedSemFilter !== 'ALL') && visibleSections.length === 0) {
+            return null;
+          }
+
+          const totalVisibleSubjects = visibleSections.reduce(
+            (sum, sec) => sum + sec.subjects.length,
+            0
+          );
+
+          const isStudentCourse =
+            !isStaff && studentCourseTrackKey && trackKey === studentCourseTrackKey;
+
+          return (
+            <div
+              key={course.courseId}
+              className={`live-exam-course-group-card border-${course.borderTone || 'teal'} ${
+                isStudentCourse ? 'student-course-highlight' : ''
+              }`}
+            >
+              <div className="live-exam-course-group-header">
+                <div className="live-exam-course-pill-row">
+                  <span
+                    className={`live-exam-course-code-badge badge-${course.borderTone || 'teal'}`}
+                  >
+                    {course.badge}
+                  </span>
+                  <span className="live-exam-course-group-title">
+                    {course.subtitle ||
+                      `${totalVisibleSubjects} Subjects in ${course.badge}`}
+                  </span>
+                </div>
+                <span className="live-exam-course-count-pill">
+                  {totalVisibleSubjects} Subjects
+                </span>
+              </div>
+
+              {visibleSections.map((sec) => (
+                <div key={sec.id} className="live-exam-section-block">
+                  <div className="live-exam-section-heading-row">
+                    <div className="live-exam-section-title-group">
+                      <span
+                        className={`live-exam-sec-code-tag tone-${sec.badgeTone}`}
+                      >
+                        {sec.code}
+                      </span>
+                      <div>
+                        <strong className="live-exam-sec-title">{sec.title}</strong>
+                        {sec.subtitle && (
+                          <div className="live-exam-sec-subtitle">{sec.subtitle}</div>
                         )}
                       </div>
                     </div>
 
-                    <span className="exam-year-sem-count">
-                      {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'} •{' '}
-                      {batchDisplayLabel} • {todayDate}
+                    <span className="live-exam-sec-meta-pill">
+                      {sec.subjects.length} Exams • {batchHeaderLabel} • {today}
                     </span>
                   </div>
 
-                  <div className="exam-schedule-list">
-                    {sec.items.map((sub) => {
-                      const sched = findScheduleForSubject(schedules, sub, studentBatch);
-                      const isEnabledSchedule = Boolean(sched?.is_enabled);
-                      const windowStatus = getExamWindowStatus(
-                        sched?.exam_date || todayDate,
-                        isEnabledSchedule,
-                        now
-                      );
-                      const priorSubmission = findSubmissionForSubject(submissions, sub);
-                      const showSemesterPill =
-                        sub.semester &&
-                        !isRedundantSemesterLabel(sub.semester, sec.label);
-
-                      return (
-                        <div
-                          key={`${courseGroup.ui_key}-${sub.subject_key}`}
-                          className={`exam-schedule-row ${windowStatus.isOpen && !priorSubmission
-                              ? 'exam-schedule-row--enabled'
-                              : ''
-                            }`}
-                        >
-                          <div className="exam-subject-title-line">
-                            <strong>{String(sub.subject_name || '').toUpperCase()}</strong>
-                            {showSemesterPill && (
-                              <span className="exam-inline-tag">{sub.semester}</span>
-                            )}
-                            {sub.credit_hours && (
-                              <span className="exam-inline-tag">
-                                {sub.credit_hours} Credits
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="exam-schedule-actions">
-                            {priorSubmission ? (
-                              <span className="exam-status-chip exam-status-chip--open">
-                                ✓ Completed: {priorSubmission.score}/{priorSubmission.total_marks}
-                              </span>
-                            ) : windowStatus.isOpen ? (
-                              <>
-                                <span className="exam-status-chip exam-status-chip--open">
-                                  {windowStatus.badgeText}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={loadingQuestions}
-                                  className="exam-toggle-btn exam-toggle-btn--enable"
-                                  onClick={() => handleStartExam(sub, windowStatus)}
-                                >
-                                  {loadingQuestions ? 'Loading...' : windowStatus.buttonText}
-                                </button>
-                              </>
-                            ) : isEnabledSchedule ? (
-                              <>
-                                <span className="exam-status-chip exam-status-chip--expired">
-                                  {windowStatus.badgeText}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled
-                                  className="exam-toggle-btn exam-toggle-btn--closed-link"
-                                >
-                                  {windowStatus.buttonText}
-                                </button>
-                              </>
-                            ) : (
-                              <span className="exam-status-chip exam-status-chip--locked">
-                                🔒 Not Enabled Today
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div className="live-exam-subjects-list">
+                    {sec.subjects.map((sub) =>
+                      renderSubjectRow(sub, course, trackKey)
+                    )}
                   </div>
                 </div>
               ))}
+
+              {visibleSections.length === 0 && (
+                <div className="live-exam-section-block">
+                  <div className="live-exam-no-questions">
+                    No subjects found for {course.badge}.
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

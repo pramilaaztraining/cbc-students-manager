@@ -3,7 +3,7 @@
  * @description 4-Semester Course Fee, Installment History & Courseware Curriculum APIs.
  *              Applies uniform CBC fee structure across all fee-applicable courses:
  *              - Application & Admission Fee: Rs. 1,000
- *              - Tuition Fee (Monthly): Rs. 500/mo x 24 months = Rs. 12,000
+ *              - Tuition Fee (Monthly): Rs. 500/mo x 20 months = Rs. 10,000
  *              - Graduation, Certificate & Marks Memo Fee: Rs. 5,000
  *              - Total Course Fee (D.Th, B.Th, M.Min / M.Div, M.Th): Rs. 18,000 (Rs. 4,500/sem)
  *              - BTC & C.Th: Free (Rs. 0)
@@ -13,7 +13,7 @@ const { pool } = require('./db');
 
 const APPLICATION_ADMISSION_FEE = 1000;
 const MONTHLY_TUITION_FEE = 500;
-const COURSE_MONTHS = 24;
+const COURSE_MONTHS = 20;
 const UNIFORM_GRAD_CERT_MEMO_FEE = 5000;
 const UNIFORM_TOTAL_COURSE_FEE =
   APPLICATION_ADMISSION_FEE + MONTHLY_TUITION_FEE * COURSE_MONTHS + UNIFORM_GRAD_CERT_MEMO_FEE;

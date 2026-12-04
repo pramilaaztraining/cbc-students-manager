@@ -1,22 +1,17 @@
 /**
  * @file MasterScoreSheet.jsx
- * @description Dynamic Master Score Sheet (Staff) & Personal Score Report (Student)
- * organized into clearly separated sections:
- *   1. Filter & Export Toolbar Box (with reusable searchable StudentSearchSelect)
- *   2. 4-Column Year & Semester Category Cards
- *   3. Clean Subject Marks Table (zero horizontal scrollbar, zero inline CSS)
+ * @description Displays the Master Examination Score Sheet grouped by Academic Year / Semester,
+ * supporting batch filtering, student search, CSV export, and per-student Answer Sheet PDF export.
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
-  calculatePercentage,
   findSubmissionForSubject,
   formatStudentFullName,
-  getYearSemesterHeading,
-  groupSubjectsByYearSemester,
+  normalizeToken,
   resolveCourseTrackKey,
 } from './ExaminationHelpers';
-import StudentSearchSelect from '../../components/CommonScreenComponents/StudentSearchSelect';
+import { exportStudentAnswerSheetPdf } from './ExamAnswerSheetPdf';
 import './MasterScoreSheet.css';
 
 const MasterScoreSheet = ({
@@ -28,158 +23,153 @@ const MasterScoreSheet = ({
   studentProfile,
   submissions = [],
   availableBatches = ['ALL'],
-  loadingData,
+  loadingData = false,
   onRefresh,
 }) => {
   const [batchFilter, setBatchFilter] = useState('ALL');
-  const [selectedStudentId, setSelectedStudentId] = useState('ALL');
-  const [activeSemHeading, setActiveSemHeading] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedSemGroup, setSelectedSemGroup] = useState('ALL');
 
-  // Group subjects by Year & Semester
-  const semesterColumnGroups = useMemo(
-    () => groupSubjectsByYearSemester(subjects),
-    [subjects]
-  );
+  const semesterGroups = useMemo(() => {
+    const map = new Map();
+    subjects.forEach((sub) => {
+      const label = sub.semester_label || 'General';
+      if (!map.has(label)) {
+        map.set(label, []);
+      }
+      map.get(label).push(sub);
+    });
+    return Array.from(map.entries()).map(([label, subs]) => ({
+      label,
+      subjects: subs,
+    }));
+  }, [subjects]);
 
-  // Sync active semester card whenever course changes
-  useEffect(() => {
-    if (
-      semesterColumnGroups.length > 0 &&
-      !semesterColumnGroups.some((g) => g.title === activeSemHeading)
-    ) {
-      setActiveSemHeading(semesterColumnGroups[0].title);
-    }
-  }, [semesterColumnGroups, activeSemHeading]);
+  const visibleSemGroups = useMemo(() => {
+    if (selectedSemGroup === 'ALL') return semesterGroups;
+    return semesterGroups.filter((g) => g.label === selectedSemGroup);
+  }, [semesterGroups, selectedSemGroup]);
 
-  // Reset selected student to ALL when course or batch changes
-  useEffect(() => {
-    setSelectedStudentId('ALL');
-  }, [activeCourse?.track_key, batchFilter]);
+  const displayedSubjects = useMemo(() => {
+    return visibleSemGroups.flatMap((g) => g.subjects);
+  }, [visibleSemGroups]);
 
-  const activeSemIndex = useMemo(() => {
-    const idx = semesterColumnGroups.findIndex(
-      (g) => g.title === activeSemHeading
-    );
-    return idx >= 0 ? idx : 0;
-  }, [semesterColumnGroups, activeSemHeading]);
+  const activeTrackKey = activeCourse?.track_key || '';
 
-  const activeGroup = semesterColumnGroups[activeSemIndex] || {
-    title: 'Subjects',
-    subjects: [],
-  };
-
-  // Students eligible for the selected Course Track & Batch (feeds StudentSearchSelect)
-  const courseBatchStudents = useMemo(() => {
+  const rosterStudents = useMemo(() => {
     if (!isStaff) {
-      return studentProfile ? [studentProfile] : [];
+      if (studentProfile) return [studentProfile];
+      return [];
     }
-
-    const targetTrack = activeCourse?.track_key;
 
     return students.filter((stu) => {
-      if (targetTrack && courses.length > 0) {
+      if (activeTrackKey) {
         const stuTrack = resolveCourseTrackKey(stu.course, courses);
-        if (stuTrack !== targetTrack) return false;
+        if (stuTrack && stuTrack !== activeTrackKey) {
+          return false;
+        }
       }
-      if (batchFilter !== 'ALL' && String(stu.batch || '').trim() !== batchFilter) {
-        return false;
+
+      if (batchFilter !== 'ALL') {
+        const stuBatch = String(stu.batch || '').trim();
+        if (normalizeToken(stuBatch) !== normalizeToken(batchFilter)) {
+          return false;
+        }
       }
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        const fullName = formatStudentFullName(stu).toLowerCase();
+        const email = String(stu.email || '').toLowerCase();
+        const roll = String(stu.roll_number || stu.id || '').toLowerCase();
+        if (!fullName.includes(q) && !email.includes(q) && !roll.includes(q)) {
+          return false;
+        }
+      }
+
       return true;
     });
-  }, [isStaff, studentProfile, students, activeCourse, courses, batchFilter]);
+  }, [isStaff, studentProfile, students, activeTrackKey, courses, batchFilter, searchQuery]);
 
-  // Final filtered rows for the score table
-  const targetStudents = useMemo(() => {
-    if (!isStaff) return courseBatchStudents;
-    if (!selectedStudentId || String(selectedStudentId).toUpperCase() === 'ALL') {
-      return courseBatchStudents;
-    }
-    return courseBatchStudents.filter(
-      (stu) => String(stu.id) === String(selectedStudentId)
-    );
-  }, [isStaff, courseBatchStudents, selectedStudentId]);
-
-  const submissionsByStudentId = useMemo(() => {
-    const map = {};
-    submissions.forEach((sub) => {
-      const sid = String(sub.student_id || '').trim();
-      if (!map[sid]) map[sid] = [];
-      map[sid].push(sub);
+  const getStudentSubjectSubmission = (student, subjectObj) => {
+    const studentSubs = submissions.filter((sub) => {
+      if (
+        student?.id &&
+        sub.student_id &&
+        Number(sub.student_id) === Number(student.id)
+      ) {
+        return true;
+      }
+      if (
+        student?.email &&
+        sub.email &&
+        String(sub.email).trim().toLowerCase() ===
+        String(student.email).trim().toLowerCase()
+      ) {
+        return true;
+      }
+      return false;
     });
-    return map;
-  }, [submissions]);
+
+    if (studentSubs.length === 0) return null;
+    return findSubmissionForSubject(studentSubs, subjectObj);
+  };
 
   const handleExportCsv = () => {
     const headers = [
-      'Student ID',
       'Student Name',
       'Batch',
-      'Course',
-      ...subjects.map(
-        (s) => `${getYearSemesterHeading(s)} - ${s.subject_name}`
-      ),
-      'Total Scored',
-      'Max Possible',
-      'Percentage',
+      'Email',
+      ...displayedSubjects.map((s) => s.subject_name),
     ];
 
-    const csvRows = [headers.join(',')];
-
-    targetStudents.forEach((stu) => {
-      const stuSubs = submissionsByStudentId[String(stu.id)] || [];
-      let totalScored = 0;
-      let totalMax = 0;
-
-      const subjectCells = subjects.map((sub) => {
-        const match = findSubmissionForSubject(stuSubs, sub);
-        if (!match) return '"-"';
-        totalScored += Number(match.score) || 0;
-        totalMax += Number(match.total_marks) || 0;
-        return `"${match.score}/${match.total_marks}"`;
+    const rows = rosterStudents.map((stu) => {
+      const name = formatStudentFullName(stu) || stu.email || 'Student';
+      const batch = stu.batch || '';
+      const email = stu.email || '';
+      const scoreCells = displayedSubjects.map((sub) => {
+        const rec = getStudentSubjectSubmission(stu, sub);
+        if (!rec) return '-';
+        return `${rec.score}/${rec.total_marks}`;
       });
-
-      const pct = calculatePercentage(totalScored, totalMax);
-      const row = [
-        `"${stu.id}"`,
-        `"${formatStudentFullName(stu).replace(/"/g, '""')}"`,
-        `"${stu.batch || ''}"`,
-        `"${stu.course || ''}"`,
-        ...subjectCells,
-        totalScored,
-        totalMax,
-        `"${pct}%"`,
-      ];
-      csvRows.push(row.join(','));
+      return [name, batch, email, ...scoreCells];
     });
 
-    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const csvContent = [headers, ...rows]
+      .map((row) =>
+        row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')
+      )
+      .join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${activeCourse?.track_key || 'curriculum'}_master_scores.csv`;
+    link.download = `${activeCourse?.course_code || 'Master'}_Scores_${selectedSemGroup}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
 
   return (
-    <div className="mss-sections-stack">
-      {/* Section A: Separated Filter & Export Control Bar */}
-      <div className="mss-filter-card">
-        <div className="mss-filter-header">
-          <div>
-            <span className="mss-step-kicker">Step 2 • Filter Student Records</span>
-            <h3 className="mss-title">
-              {activeCourse?.title || activeCourse?.course_name || 'Master Score Sheet'}
-            </h3>
-          </div>
+    <div className="master-score-sheet-wrapper">
+      <div className="master-score-header-bar">
+        <div>
+          <span className="exam-zone-kicker">
+            {activeCourse?.course_name || 'ACADEMIC PROGRAM'} • SCORE LEDGER
+          </span>
+          <h3 className="master-score-title">
+            {isStaff ? 'Master Score Sheet' : 'My Examination Scores'}
+          </h3>
+        </div>
 
-          <div className="mss-controls">
-            {isStaff && (
+        <div className="master-score-controls">
+          {isStaff && (
+            <>
               <select
-                className="mss-select"
                 value={batchFilter}
                 onChange={(e) => setBatchFilter(e.target.value)}
                 aria-label="Filter by Batch"
+                className="master-score-select"
               >
                 {availableBatches.map((b) => (
                   <option key={b} value={b}>
@@ -187,241 +177,147 @@ const MasterScoreSheet = ({
                   </option>
                 ))}
               </select>
-            )}
 
-            <span className="mss-students-badge">
-              {targetStudents.length} Student{targetStudents.length === 1 ? '' : 's'}
-            </span>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search student name or email..."
+                className="master-score-search-input"
+              />
+            </>
+          )}
 
+          {onRefresh && (
             <button
               type="button"
-              className="mss-btn mss-btn-primary"
               onClick={onRefresh}
+              className="master-score-refresh-btn"
               disabled={loadingData}
             >
-              {loadingData ? 'Refreshing...' : 'Refresh'}
+              {loadingData ? 'Refreshing...' : '↻ Refresh'}
             </button>
+          )}
 
+          {isStaff && (
             <button
               type="button"
-              className="mss-btn mss-btn-export"
               onClick={handleExportCsv}
-              disabled={targetStudents.length === 0}
+              className="master-score-export-btn"
             >
-              Export CSV
+              ⬇ Export CSV
             </button>
-          </div>
+          )}
         </div>
-
-        {isStaff && (
-          <StudentSearchSelect
-            inputId="mss-student-directory-search"
-            label=""
-            placeholder="Type Student ID, Name, District, or Batch to filter score sheet..."
-            students={courseBatchStudents}
-            selectedStudentId={selectedStudentId}
-            allowAllOption={true}
-            allOptionLabel={`ALL STUDENTS (${courseBatchStudents.length})`}
-            onSelectStudent={(id) => setSelectedStudentId(id || 'ALL')}
-          />
-        )}
       </div>
 
-      {/* Section B: Separated Year & Semester Category Cards */}
-      {semesterColumnGroups.length > 0 && (
-        <div className="mss-semester-card-panel">
-          <span className="mss-step-kicker">
-            Step 3 • Select Academic Year &amp; Semester Category
-          </span>
-          <div className="mss-sem-grid" role="tablist">
-            {semesterColumnGroups.map((group, idx) => {
-              const isSelected = group.title === activeGroup.title;
-              const parts = group.title.split('—').map((s) => s.trim());
-              const yearLine = parts[0] || group.title;
-              const semLine = parts[1] || '';
-
-              return (
-                <button
-                  key={group.title}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  className={`mss-sem-category-card mss-sem-tab-theme-${idx % 4} ${isSelected ? 'is-active' : ''
-                    }`}
-                  onClick={() => setActiveSemHeading(group.title)}
-                >
-                  <div className="mss-sem-card-top">
-                    <span className="mss-sem-year-label">{yearLine}</span>
-                    <span className="mss-sem-tab-badge">
-                      {group.subjects.length} Subjects
-                    </span>
-                  </div>
-                  {semLine && (
-                    <span className="mss-sem-sub-label">{semLine}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+      {semesterGroups.length > 0 && (
+        <div className="master-score-sem-pills">
+          <button
+            type="button"
+            className={`master-score-sem-pill ${selectedSemGroup === 'ALL' ? 'active' : ''}`}
+            onClick={() => setSelectedSemGroup('ALL')}
+          >
+            All Semesters / Years ({subjects.length})
+          </button>
+          {semesterGroups.map((grp) => (
+            <button
+              key={grp.label}
+              type="button"
+              className={`master-score-sem-pill ${selectedSemGroup === grp.label ? 'active' : ''
+                }`}
+              onClick={() => setSelectedSemGroup(grp.label)}
+            >
+              {grp.label} ({grp.subjects.length})
+            </button>
+          ))}
         </div>
       )}
 
-      {/* Section C: Separated Score Matrix Table */}
-      <div className="mss-table-card">
-        <div className="mss-table-shell">
-          <table className="mss-table">
+      {rosterStudents.length === 0 ? (
+        <div className="exam-empty-box">
+          No matching student records found for this filter.
+        </div>
+      ) : (
+        <div className="master-score-table-scroll">
+          <table className="master-score-table">
             <thead>
-              {/* Tier 1: Active Year & Semester Banner */}
-              <tr className="mss-tier1-row">
-                <th rowSpan={2} className="mss-th-corner mss-col-id">
-                  ID
-                </th>
-                <th rowSpan={2} className="mss-th-corner mss-col-student">
-                  Student Name
-                </th>
-                <th
-                  colSpan={Math.max(activeGroup.subjects.length, 1)}
-                  className={`mss-th-sem-group mss-sem-theme-${activeSemIndex % 4}`}
-                >
-                  <span className="mss-sem-group-label">{activeGroup.title}</span>
-                  <span className="mss-sem-group-count">
-                    {activeGroup.subjects.length} Subjects
-                  </span>
-                </th>
-                <th rowSpan={2} className="mss-th-corner mss-col-total">
-                  Sem Total
-                </th>
-                <th rowSpan={2} className="mss-th-corner mss-col-total">
-                  Overall
-                </th>
-              </tr>
-
-              {/* Tier 2: Individual Subject Headings */}
-              <tr className="mss-tier2-row">
-                {activeGroup.subjects.map((sub) => (
-                  <th
-                    key={sub.subject_key}
-                    className={`mss-th-subject mss-sem-subtheme-${activeSemIndex % 4
-                      }`}
-                  >
-                    {sub.subject_name}
+              <tr>
+                <th className="sticky-col">Student</th>
+                <th>Batch</th>
+                {displayedSubjects.map((sub) => (
+                  <th key={sub.subject_key} title={sub.semester_label || ''}>
+                    <div className="master-th-subject">{sub.subject_name}</div>
+                    {sub.semester_label && (
+                      <div className="master-th-sem">{sub.semester_label}</div>
+                    )}
                   </th>
                 ))}
               </tr>
             </thead>
-
             <tbody>
-              {targetStudents.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={activeGroup.subjects.length + 4}
-                    className="mss-empty-cell"
-                  >
-                    No enrolled students found for{' '}
-                    <strong>{activeCourse?.course_name || 'this course'}</strong>{' '}
-                    with the selected batch/search filter.
-                  </td>
-                </tr>
-              ) : (
-                targetStudents.map((stu) => {
-                  const stuSubs = submissionsByStudentId[String(stu.id)] || [];
-
-                  let semScored = 0;
-                  let semMax = 0;
-
-                  let overallScored = 0;
-                  let overallMax = 0;
-                  subjects.forEach((sub) => {
-                    const m = findSubmissionForSubject(stuSubs, sub);
-                    if (m) {
-                      overallScored += Number(m.score) || 0;
-                      overallMax += Number(m.total_marks) || 0;
-                    }
-                  });
-
-                  return (
-                    <tr key={stu.id} className="mss-body-row">
-                      <td className="mss-td-id">#{stu.id}</td>
-
-                      <td className="mss-td-student">
-                        <div className="mss-student-name">
-                          {formatStudentFullName(stu)}
-                        </div>
-                        <div className="mss-student-meta">
-                          <span className="mss-batch-tag">
-                            {stu.batch || 'No Batch'}
-                          </span>
-                          <span className="mss-course-tag">
-                            {stu.course || 'BTC'}
-                          </span>
-                        </div>
-                      </td>
-
-                      {activeGroup.subjects.map((sub) => {
-                        const match = findSubmissionForSubject(stuSubs, sub);
-                        if (match) {
-                          semScored += Number(match.score) || 0;
-                          semMax += Number(match.total_marks) || 0;
-                        }
-
+              {rosterStudents.map((stu, rIdx) => {
+                const fullName = formatStudentFullName(stu) || stu.email || 'Student';
+                return (
+                  <tr key={stu.id || stu.email || rIdx}>
+                    <td className="sticky-col">
+                      <div className="master-stu-name">{fullName}</div>
+                      {stu.email && (
+                        <div className="master-stu-email">{stu.email}</div>
+                      )}
+                    </td>
+                    <td>
+                      <span className="master-batch-tag">{stu.batch || '—'}</span>
+                    </td>
+                    {displayedSubjects.map((sub) => {
+                      const rec = getStudentSubjectSubmission(stu, sub);
+                      if (!rec) {
                         return (
-                          <td key={sub.subject_key} className="mss-td-score">
-                            <span
-                              className={`mss-score-pill ${match ? 'is-scored' : 'is-pending'
-                                }`}
-                            >
-                              {match
-                                ? `${match.score}/${match.total_marks}`
-                                : '—'}
-                            </span>
+                          <td key={sub.subject_key} className="master-score-empty-cell">
+                            —
                           </td>
                         );
-                      })}
+                      }
 
-                      <td className="mss-td-total">
-                        <span
-                          className={`mss-total-pill ${semMax > 0 ? 'has-total' : ''
-                            }`}
-                        >
-                          {semMax > 0 ? `${semScored}/${semMax}` : '0 / 0'}
-                        </span>
-                      </td>
-
-                      <td className="mss-td-total">
-                        <span
-                          className={`mss-total-pill ${overallMax > 0 ? 'has-total' : ''
-                            }`}
-                        >
-                          {overallMax > 0
-                            ? `${overallScored}/${overallMax} (${calculatePercentage(
-                              overallScored,
-                              overallMax
-                            )}%)`
-                            : '0 / 0'}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
+                      return (
+                        <td key={sub.subject_key} className="master-score-filled-cell">
+                          <div className="master-score-cell-wrap">
+                            <span className="master-score-value">
+                              {rec.score} / {rec.total_marks}
+                            </span>
+                            <button
+                              type="button"
+                              className="master-pdf-mini-btn"
+                              title={`Download ${fullName}'s ${sub.subject_name} Answer Sheet PDF`}
+                              onClick={() =>
+                                exportStudentAnswerSheetPdf({
+                                  studentName: rec.student_name || fullName,
+                                  email: rec.email || stu.email || '',
+                                  batch: stu.batch || '',
+                                  course: activeCourse?.course_name || stu.course || '',
+                                  subject: rec.subject || sub.subject_name,
+                                  examDate: rec.exam_date || '',
+                                  score: rec.score,
+                                  totalMarks: rec.total_marks,
+                                  breakdown: Array.isArray(rec.answers_breakdown)
+                                    ? rec.answers_breakdown
+                                    : [],
+                                })
+                              }
+                            >
+                              📄 PDF
+                            </button>
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
-
-          {/* Footer Bar */}
-          <div className="mss-footer">
-            <span className="mss-footer-track">
-              Program:{' '}
-              <strong>
-                {activeCourse?.title || activeCourse?.course_name || 'Curriculum'}
-              </strong>{' '}
-              • Category: <strong>{activeGroup.title}</strong>
-            </span>
-            <span className="mss-footer-summary">
-              {subjects.length} Subjects • {targetStudents.length} Students
-            </span>
-          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

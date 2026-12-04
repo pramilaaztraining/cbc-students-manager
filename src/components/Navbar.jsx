@@ -31,6 +31,7 @@ export default function Navbar({
     'academics',
     'examinationScore',
     'stayCalendar',
+    'fees',
     'login',
   ].includes(activeScreen);
 

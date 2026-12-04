@@ -39,8 +39,13 @@ const {
   getCourseCurriculum,
 } = require('./backend/feePayments');
 
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT || 5000);
 const MAX_BODY_BYTES = 25 * 1024 * 1024; // 25 MB limit for JSON payloads (including base64 uploads)
+
+const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
 
 /**
  * Ensures database tables, columns, and seed mappings are initialized once
@@ -69,7 +74,7 @@ const ensureDbInitialized = () => {
 };
 
 /**
- * Reads and parses the incoming request body as JSON.
+ * Reads and parses the incoming request body as JSON using byte-accurate buffers.
  * Returns an empty object `{}` for empty bodies.
  *
  * @param {import('http').IncomingMessage} req - Incoming HTTP request stream
@@ -77,21 +82,29 @@ const ensureDbInitialized = () => {
  */
 const parseBody = (req) =>
   new Promise((resolve, reject) => {
-    let raw = '';
+    const chunks = [];
+    let totalBytes = 0;
 
     req.on('data', (chunk) => {
-      raw += chunk;
-      if (raw.length > MAX_BODY_BYTES) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > MAX_BODY_BYTES) {
         const err = new Error('Request payload exceeds the 25 MB maximum size limit.');
         err.code = 'LIMIT_FILE_SIZE';
         err.statusCode = 413;
         req.destroy();
         reject(err);
+        return;
       }
+      chunks.push(buf);
     });
 
     req.on('end', () => {
-      if (!raw || !raw.trim()) {
+      if (totalBytes === 0) {
+        return resolve({});
+      }
+      const raw = Buffer.concat(chunks, totalBytes).toString('utf8').trim();
+      if (!raw) {
         return resolve({});
       }
       try {
@@ -124,8 +137,29 @@ const attachResponseHelpers = (res) => {
 };
 
 /**
+ * Applies CORS headers safely for browser and API clients.
+ *
+ * @param {import('http').IncomingMessage} req
+ * @param {import('http').ServerResponse} res
+ */
+const applyCorsHeaders = (req, res) => {
+  const origin = req.headers.origin;
+  if (ALLOWED_ORIGINS.length === 0) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  } else if (origin && ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  } else if (!origin) {
+    res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGINS[0]);
+  }
+
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+};
+
+/**
  * Serves files under `/uploads/*` from `UPLOADS_DIR` (primarily for local development).
- * Prevents directory traversal by stripping `..` segments.
+ * Prevents directory traversal using resolved paths within `UPLOADS_DIR`.
  *
  * @param {import('http').IncomingMessage} req - Incoming HTTP request
  * @param {import('http').ServerResponse} res - Outgoing HTTP response
@@ -137,16 +171,34 @@ const serveStaticUpload = (req, res, pathname) => {
     return false;
   }
 
-  const safeRelative = pathname.replace(/^\/uploads\//, '').replace(/\.\./g, '');
-  const filePath = path.join(UPLOADS_DIR, safeRelative);
+  let decodedRelative = '';
+  try {
+    decodedRelative = decodeURIComponent(pathname.replace(/^\/uploads\//, ''));
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Invalid upload path encoding' }));
+    return true;
+  }
 
-  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+  const normalizedRoot = path.resolve(UPLOADS_DIR);
+  const candidatePath = path.resolve(normalizedRoot, decodedRelative);
+
+  if (
+    candidatePath !== normalizedRoot &&
+    !candidatePath.startsWith(`${normalizedRoot}${path.sep}`)
+  ) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Invalid upload file path' }));
+    return true;
+  }
+
+  if (!fs.existsSync(candidatePath) || !fs.statSync(candidatePath).isFile()) {
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Uploaded file not found' }));
     return true;
   }
 
-  const ext = path.extname(filePath).toLowerCase();
+  const ext = path.extname(candidatePath).toLowerCase();
   const mimeMap = {
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
@@ -161,13 +213,13 @@ const serveStaticUpload = (req, res, pathname) => {
   res.writeHead(200, {
     'Content-Type': mimeMap[ext] || 'application/octet-stream',
   });
-  fs.createReadStream(filePath).pipe(res);
+  fs.createReadStream(candidatePath).pipe(res);
   return true;
 };
 
 /**
- * Normalizes Multer / upload / payload errors into clean HTTP status codes
- * so oversized uploads return JSON instead of crashing the Node server.
+ * Normalizes Multer / upload / PostgreSQL / payload errors into clean HTTP status codes
+ * so invalid or duplicate requests return structured JSON instead of crashing the server.
  */
 const sendFormattedError = (res, err) => {
   if (err?.code === 'LIMIT_FILE_SIZE') {
@@ -197,11 +249,22 @@ const sendFormattedError = (res, err) => {
     return;
   }
 
-  const statusCode = err?.statusCode || 500;
+  // PostgreSQL unique violation or invalid input syntax
+  let statusCode = err?.statusCode || 500;
+  let message = err?.message || 'Internal server error';
+
+  if (err?.code === '23505') {
+    statusCode = 409;
+    message = err.detail || 'A record with these unique values already exists.';
+  } else if (err?.code === '22P02') {
+    statusCode = 400;
+    message = 'Invalid input format for database field.';
+  }
+
   if (!res.headersSent) {
     res.writeHead(statusCode, { 'Content-Type': 'application/json' });
   }
-  res.end(JSON.stringify({ error: err?.message || 'Internal server error' }));
+  res.end(JSON.stringify({ error: message }));
 };
 
 /**
@@ -214,10 +277,7 @@ const sendFormattedError = (res, err) => {
  * @returns {Promise<void>}
  */
 const requestHandler = async (req, res) => {
-  // Allow cross-origin requests and preflight checks
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  applyCorsHeaders(req, res);
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -228,7 +288,7 @@ const requestHandler = async (req, res) => {
   try {
     const protocol = req.headers['x-forwarded-proto'] || 'http';
     const host = req.headers.host || `localhost:${PORT}`;
-    const url = new URL(req.url, `${protocol}://${host}`);
+    const url = new URL(req.url || '/', `${protocol}://${host}`);
 
     // Fast health-check endpoint before DB query
     if (url.pathname === '/api/health' && req.method === 'GET') {

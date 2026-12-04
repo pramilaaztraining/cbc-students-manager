@@ -12,6 +12,8 @@
  *  1. ANONYMOUS (Guest User) & REGISTERED STUDENT (`student`):
  *     - Routed directly to StudentFormScreen (`creation`) after login/registration
  *       or starting a guest session.
+ *     - Guest users (`anonymous`) can also open Fee Payments (`fees`) in read-only
+ *       mode to browse course fee schedules and semester breakdowns.
  *     - Full student creation validation is enforced (Title, First Name, Valid Phone
  *       Number >= 7 digits, Course, Batch, District, Passport Photo, 1 Supporting Doc,
  *       plus extended Admission Form fields with Age > 18, Indian States, and Country
@@ -206,7 +208,7 @@ function App() {
       }
 
       if (userRole === 'anonymous') {
-        return screenName === 'creation';
+        return ['creation', 'fees'].includes(screenName);
       }
 
       return false;
@@ -1103,7 +1105,7 @@ function App() {
                   authorizedApiFetch={authorizedApiFetch}
                 />
               ) : (
-                renderAccessDenied('Admin, Faculty, or Batch-Admitted Students')
+                renderAccessDenied('Admin, Faculty, Batch-Admitted Students, or Guests')
               ))}
           </>
         ) : (

@@ -18,6 +18,7 @@ export default function Header({
   ).toLowerCase();
 
   const isStaff = ['admin', 'faculty'].includes(userRole);
+  const isGuest = userRole === 'anonymous';
   const canViewAdmittedTabs = isStaff || (userRole === 'student' && isBatchAdmitted);
   const showPendingBanner = userRole === 'student' && !isBatchAdmitted;
 
@@ -68,7 +69,7 @@ export default function Header({
             </button>
           )}
 
-          {canViewAdmittedTabs && (
+          {(canViewAdmittedTabs || isGuest) && (
             <button
               type="button"
               className={`cbc-mgmt-tab ${activeScreen === 'fees' ? 'active' : ''}`}
@@ -82,7 +83,7 @@ export default function Header({
         {showPendingBanner && (
           <div className="cbc-mgmt-pending-banner" role="status">
             Pending Admin Batch Admission: Once an Admin admits you into a batch, Academic
-            Evaluations, Campus Accommodation, and Fee Payments unlock.
+            Evaluations and Campus Accommodation unlock.
           </div>
         )}
       </div>

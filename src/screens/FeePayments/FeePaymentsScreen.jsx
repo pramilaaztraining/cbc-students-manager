@@ -3,6 +3,8 @@
  * @description Orchestrates the 4-Semester Student Course Fee & Installment Portal
  *              with identical UI and uniform fee structure across D.Th, B.Th,
  *              M.Min / M.Div, and M.Th (BTC and C.Th excluded as free).
+ *              Accessible in read-only view mode for guest/anonymous users while
+ *              keeping plan creation/updates and installment recording admin-only.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -34,9 +36,14 @@ export default function FeePaymentsScreen({
   ownStudentRecord = null,
   authorizedApiFetch = fetch,
 }) {
-  const isAdmin = String(userRole).toLowerCase() === 'admin';
-  const isStaff = ['admin', 'faculty'].includes(String(userRole).toLowerCase());
-  const isOwnStudentFreeCourse = !isStaff && isTuitionFreeCourse(ownStudentRecord?.course);
+  // Normalize role so 'guest', 'anonymous', or empty defaults to a safe read-only guest view
+  const normalizedRole = String(userRole || 'guest').trim().toLowerCase();
+  const isAdmin = normalizedRole === 'admin';
+  const isStaff = ['admin', 'faculty'].includes(normalizedRole);
+  const isGuestOrStudent = !isStaff;
+
+  const isOwnStudentFreeCourse =
+    normalizedRole === 'student' && isTuitionFreeCourse(ownStudentRecord?.course);
 
   const [students, setStudents] = useState([]);
   const [selectedCourse, setSelectedCourse] = useState(
@@ -89,25 +96,28 @@ export default function FeePaymentsScreen({
     [seedForm.total_course_fee]
   );
 
-  // Load fee-applicable students list for staff or bind own record for student (excluding BTC & C.Th)
+  // Load fee-applicable students list for staff, or try loading public/accessible list for guests
   useEffect(() => {
     if (!isStaff) {
       if (ownStudentRecord && !isTuitionFreeCourse(ownStudentRecord.course)) {
         setStudents([ownStudentRecord]);
         setSelectedStudentId(String(ownStudentRecord.id));
         if (ownStudentRecord.course) setSelectedCourse(ownStudentRecord.course);
-      } else {
-        setStudents([]);
-        setSelectedStudentId('');
+        return;
       }
-      return;
     }
 
     let isMounted = true;
     (async () => {
       try {
         const res = await authorizedApiFetch('/api/students');
-        if (!res.ok) return;
+        // Guests may not have permission to list all student records; keep UI functional without error
+        if (!res.ok) {
+          if (isMounted && !isStaff) {
+            setStudents([]);
+          }
+          return;
+        }
         const data = await res.json();
         const rawList = Array.isArray(data) ? data : data.students || [];
         const feeApplicableStudents = rawList.filter(
@@ -117,7 +127,9 @@ export default function FeePaymentsScreen({
           setStudents(feeApplicableStudents);
         }
       } catch (err) {
-        console.error('Failed to load students:', err);
+        if (isStaff) {
+          console.error('Failed to load students:', err);
+        }
       }
     })();
 
@@ -232,6 +244,14 @@ export default function FeePaymentsScreen({
 
       const feeUrl = `/api/fees?studentId=${encodeURIComponent(selectedStudentId)}`;
       const feesRes = await authorizedApiFetch(feeUrl);
+
+      // Guest users hitting protected endpoints gracefully fall back to the course fee structure preview
+      if (!isStaff && (feesRes.status === 401 || feesRes.status === 403)) {
+        setFeeRecords([]);
+        setStatusMsg((prev) => (prev.type === 'error' ? { type: '', text: '' } : prev));
+        return;
+      }
+
       if (!feesRes.ok) {
         const errBody = await feesRes.json().catch(() => ({}));
         throw new Error(errBody.error || `Failed to load fee records (HTTP ${feesRes.status})`);
@@ -244,10 +264,12 @@ export default function FeePaymentsScreen({
     } catch (err) {
       console.error('Error loading 4-semester fee records:', err);
       setFeeRecords([]);
-      setStatusMsg({
-        type: 'error',
-        text: err.message || 'Unable to load 4-semester fee records.',
-      });
+      if (isStaff) {
+        setStatusMsg({
+          type: 'error',
+          text: err.message || 'Unable to load 4-semester fee records.',
+        });
+      }
     } finally {
       setLoading(false);
     }
@@ -428,7 +450,7 @@ export default function FeePaymentsScreen({
 
   const handleInitialize4Semesters = async (e) => {
     e.preventDefault();
-    if (!selectedStudentId || isTuitionFreeCourse(selectedStudentObj?.course)) return;
+    if (!isAdmin || !selectedStudentId || isTuitionFreeCourse(selectedStudentObj?.course)) return;
     setStatusMsg({ type: '', text: '' });
 
     const totalFeeNum = Math.max(0, Number(seedForm.total_course_fee || 0));
@@ -465,6 +487,7 @@ export default function FeePaymentsScreen({
 
   const handleRecordInstallment = async (e) => {
     e.preventDefault();
+    if (!isAdmin) return;
     const targetSem = Number(installmentForm.semester_number);
     const semRecord = sortedFeeRecords.find((r) => Number(r.semester_number) === targetSem);
     if (!semRecord || semRecord.isPreview) {
@@ -542,7 +565,7 @@ export default function FeePaymentsScreen({
 
   return (
     <div className="lms-portal-wrapper">
-      {/* Single-Line Course + Batch + Student Selector Bar (BTC & C.Th excluded) */}
+      {/* Single-Line Course + Batch + Student Selector Bar (BTC & C.Th excluded; visible to guests) */}
       <div className="lms-picker-card">
         <div className="lms-picker-single-row">
           <div className="lms-picker-col lms-picker-col--course">
@@ -552,14 +575,14 @@ export default function FeePaymentsScreen({
             <select
               id="lms-course-select"
               value={selectedCourse}
-              disabled={!isStaff && Boolean(ownStudentRecord?.course)}
+              disabled={!isStaff && normalizedRole === 'student' && Boolean(ownStudentRecord?.course)}
               onChange={(e) => {
                 setStatusMsg({ type: '', text: '' });
                 setSelectedCourse(e.target.value);
               }}
               className="lms-picker-select"
             >
-              {isStaff && <option value="ALL">All Courses</option>}
+              {(isStaff || isGuestOrStudent) && <option value="ALL">All Courses</option>}
               {availableCourses.map((course) => (
                 <option key={course} value={course}>
                   {course}
@@ -575,7 +598,7 @@ export default function FeePaymentsScreen({
             <select
               id="lms-batch-select"
               value={selectedBatch}
-              disabled={!isStaff}
+              disabled={!isStaff && availableBatches.length === 0}
               onChange={(e) => {
                 setStatusMsg({ type: '', text: '' });
                 setSelectedBatch(e.target.value);
@@ -623,7 +646,9 @@ export default function FeePaymentsScreen({
                     ]
                       .filter(Boolean)
                       .join(' ')}`
-                    : 'Student Record'}
+                    : normalizedRole === 'guest'
+                      ? 'Guest View (Standard Course Fee Schedule)'
+                      : 'Student Record'}
                 </div>
               </>
             )}
@@ -693,6 +718,7 @@ export default function FeePaymentsScreen({
           selectedStudentId={selectedStudentId}
           isAdmin={isAdmin}
           onTogglePayModal={() => {
+            if (!isAdmin) return;
             const targetSem = activeSemester === 0 ? 1 : activeSemester;
             setInstallmentForm((prev) => ({
               ...prev,
@@ -703,7 +729,7 @@ export default function FeePaymentsScreen({
           }}
         />
 
-        {showPayModal && (
+        {showPayModal && isAdmin && (
           <FeeInstallmentDrawer
             isAdmin={isAdmin}
             installmentForm={installmentForm}

@@ -1,8 +1,7 @@
 /**
  * @file ExaminationScoreScreen.jsx
- * @description Main Examination Portal & Score Management container with separated
- * visual zones, Examiner Batch Schedule first followed by Live Exam Portal,
- * and zero inline CSS (`ExaminationScoreScreen.css`).
+ * @description Main Examination Portal & Score Management container with Examiner Batch Schedule,
+ * Live Exam Portal, and Master Score Sheet.
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
@@ -46,6 +45,15 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
     () => buildCurriculumIndex(curriculumRaw),
     [curriculumRaw]
   );
+
+  // Ensure activeTab stays valid if role or tabs change
+  useEffect(() => {
+    if (!isStaff && activeTab === 'schedule') {
+      setActiveTab('portal');
+    } else if (isStaff && !['schedule', 'portal', 'scores'].includes(activeTab)) {
+      setActiveTab('schedule');
+    }
+  }, [isStaff, activeTab]);
 
   const fetchCurriculum = useCallback(async () => {
     setLoadingCurriculum(true);
@@ -209,7 +217,7 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
           <div>
             <h2>3. Examination Portal &amp; Score Management</h2>
             <p className="subtitle">
-              Manage batch exam schedules (7:00 AM – 10:00 PM), take live online assessments, and review master scores.
+              Manage batch exam schedules (7:00 AM – 10:00 PM), take live assessments, and review master scores.
             </p>
           </div>
 
