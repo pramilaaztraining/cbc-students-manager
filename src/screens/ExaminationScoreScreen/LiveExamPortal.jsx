@@ -1,8 +1,8 @@
 /**
  * @file LiveExamPortal.jsx
  * @description Student & Staff Live Exam Portal grouped by Course -> Category/Section -> Subject.
- * Displays Course, Category, Batch, Date, and 7:00 AM – 10:00 PM exam hours once in the top headers,
- * omits redundant semester pills on rows, and shows explicit auto-disable timing on action pills/buttons.
+ * Expands grouped tracks into individual courses (BTC, D.Th, B.Th, M.Min / M.Div, M.Th)
+ * and enforces the 7:00 AM – 10:00 PM active exam window.
  * Uses `LiveExamPortal.css` and `ExaminerBatchSchedule.css` exclusively (zero inline CSS).
  */
 
@@ -21,6 +21,48 @@ const isRedundantSemesterLabel = (semesterLabel, sectionLabel) => {
   const normSem = semesterLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
   const normSec = sectionLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
   return normSem === normSec || normSec.includes(normSem);
+};
+
+const expandIndividualCourses = (courses = []) => {
+  const expanded = [];
+  courses.forEach((c) => {
+    const upperName = String(c.course_name || '').toUpperCase();
+    if (c.track_key === 'DTH_BTH' || upperName.includes('D.TH & B.TH')) {
+      expanded.push(
+        { ...c, ui_key: 'D.Th', course_name: 'D.Th' },
+        { ...c, ui_key: 'B.Th', course_name: 'B.Th' }
+      );
+    } else if (
+      c.track_key === 'MDIV_MTH' ||
+      upperName.includes('M.DIV & M.TH') ||
+      upperName.includes('M.MIN & M.TH')
+    ) {
+      expanded.push(
+        { ...c, ui_key: 'M.Min / M.Div', course_name: 'M.Min / M.Div' },
+        { ...c, ui_key: 'M.Th', course_name: 'M.Th' }
+      );
+    } else {
+      expanded.push({ ...c, ui_key: c.course_name || c.track_key });
+    }
+  });
+  return expanded;
+};
+
+const mapTrackOrCourseToUiKey = (value) => {
+  if (!value || value === 'ALL') return 'ALL';
+  const norm = String(value).trim().toUpperCase().replace(/\s+/g, '');
+  if (norm === 'DTH_BTH' || norm === 'D.TH' || norm === 'DTH') return 'D.Th';
+  if (norm === 'B.TH' || norm === 'BTH') return 'B.Th';
+  if (
+    norm === 'MDIV_MTH' ||
+    norm === 'M.MIN' ||
+    norm === 'M.DIV' ||
+    norm === 'M.MIN/M.DIV'
+  ) {
+    return 'M.Min / M.Div';
+  }
+  if (norm === 'M.TH' || norm === 'MTH') return 'M.Th';
+  return value;
 };
 
 const LiveExamPortal = ({
@@ -57,11 +99,21 @@ const LiveExamPortal = ({
     studentBatch === 'ALL' ? 'ALL BATCHES' : studentBatch;
   const todayDate = getTodayDateString();
 
+  const individualCourses = useMemo(
+    () => expandIndividualCourses(courses),
+    [courses]
+  );
+
+  const selectedCourseUiKey = useMemo(
+    () => mapTrackOrCourseToUiKey(selectedCourseTrack),
+    [selectedCourseTrack]
+  );
+
   const groupedCourses = useMemo(() => {
     const coursesToRender =
-      selectedCourseTrack === 'ALL'
-        ? courses
-        : courses.filter((c) => c.track_key === selectedCourseTrack);
+      selectedCourseUiKey === 'ALL'
+        ? individualCourses
+        : individualCourses.filter((c) => c.ui_key === selectedCourseUiKey);
 
     return coursesToRender
       .map((course) => {
@@ -102,7 +154,7 @@ const LiveExamPortal = ({
         };
       })
       .filter((cg) => cg.sections.length > 0);
-  }, [courses, sectionsByTrack, subjectsByTrack, selectedCourseTrack]);
+  }, [individualCourses, sectionsByTrack, subjectsByTrack, selectedCourseUiKey]);
 
   const handleStartExam = async (subjectRecord, windowStatus) => {
     if (!windowStatus?.isOpen) {
@@ -385,12 +437,12 @@ const LiveExamPortal = ({
           <label htmlFor="portal-course-filter">Course:</label>
           <select
             id="portal-course-filter"
-            value={selectedCourseTrack}
+            value={selectedCourseUiKey}
             onChange={(e) => onCourseTrackChange?.(e.target.value)}
           >
             <option value="ALL">ALL COURSES</option>
-            {courses.map((c) => (
-              <option key={c.track_key} value={c.track_key}>
+            {individualCourses.map((c) => (
+              <option key={c.ui_key} value={c.ui_key}>
                 {c.course_name}
               </option>
             ))}
@@ -416,7 +468,7 @@ const LiveExamPortal = ({
       <div className="exam-course-groups-wrapper">
         {groupedCourses.map((courseGroup) => (
           <div
-            key={courseGroup.track_key}
+            key={courseGroup.ui_key}
             className={`exam-course-group-box track-${courseGroup.track_key}`}
           >
             <div className="exam-course-group-header">
@@ -435,7 +487,7 @@ const LiveExamPortal = ({
             <div className="exam-sections-boxes-grid">
               {courseGroup.sections.map((sec) => (
                 <div
-                  key={sec.section_key}
+                  key={`${courseGroup.ui_key}-${sec.section_key}`}
                   className={`exam-year-sem-box sem-${sec.section_key}`}
                 >
                   <div className="exam-year-sem-box-header">
@@ -471,7 +523,7 @@ const LiveExamPortal = ({
 
                       return (
                         <div
-                          key={sub.subject_key}
+                          key={`${courseGroup.ui_key}-${sub.subject_key}`}
                           className={`exam-schedule-row ${windowStatus.isOpen && !priorSubmission
                               ? 'exam-schedule-row--enabled'
                               : ''

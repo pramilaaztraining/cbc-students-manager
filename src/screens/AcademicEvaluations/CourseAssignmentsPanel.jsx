@@ -4,6 +4,17 @@ import './CourseAssignmentsPanel.css';
 const DEFAULT_COURSES = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
 const SEMESTERS = [1, 2, 3, 4];
 
+const normalizeCourseKey = (val) => {
+    const compact = String(val || '')
+        .trim()
+        .toUpperCase()
+        .replace(/\s+/g, '');
+    if (compact === 'M.MIN' || compact === 'M.DIV' || compact === 'M.MIN/M.DIV') {
+        return 'M.MIN/M.DIV';
+    }
+    return compact;
+};
+
 export default function CourseAssignmentsPanel({
     students = [],
     initialCourse = '',
@@ -28,20 +39,24 @@ export default function CourseAssignmentsPanel({
     }, [initialBatch]);
 
     const availableCourses = useMemo(() => {
-        const set = new Set(DEFAULT_COURSES);
+        const map = new Map();
+        DEFAULT_COURSES.forEach((c) => {
+            map.set(normalizeCourseKey(c), c);
+        });
         (Array.isArray(students) ? students : []).forEach((s) => {
-            if (s.course && String(s.course).trim()) {
-                set.add(String(s.course).trim());
+            const courseName = String(s.course || '').trim();
+            const key = normalizeCourseKey(courseName);
+            if (key && !map.has(key)) {
+                map.set(key, courseName);
             }
         });
-        return Array.from(set);
+        return Array.from(map.values());
     }, [students]);
 
     const courseStudents = useMemo(() => {
+        const targetKey = normalizeCourseKey(selectedCourse);
         return (Array.isArray(students) ? students : []).filter(
-            (s) =>
-                String(s.course || '').trim().toUpperCase() ===
-                String(selectedCourse).trim().toUpperCase()
+            (s) => normalizeCourseKey(s.course) === targetKey
         );
     }, [students, selectedCourse]);
 

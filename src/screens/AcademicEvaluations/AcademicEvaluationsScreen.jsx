@@ -22,6 +22,17 @@ const normalizeToken = (val) =>
     .toLowerCase()
     .replace(/\s+/g, ' ');
 
+const normalizeCourseKey = (val) => {
+  const compact = String(val || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+  if (compact === 'M.MIN' || compact === 'M.DIV' || compact === 'M.MIN/M.DIV') {
+    return 'M.MIN/M.DIV';
+  }
+  return compact;
+};
+
 const clampScore = (val) => {
   const n = Number(val);
   if (Number.isNaN(n)) return 0;
@@ -193,23 +204,78 @@ export default function AcademicEvaluationsScreen({
     );
   }, [effectiveStudents, selectedStudentId]);
 
+  // Individual course options (BTC, D.Th, B.Th, M.Min / M.Div, M.Th) plus any extra DB courses
+  const filterCourseOptions = useMemo(() => {
+    const standard = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
+    const map = new Map();
+    standard.forEach((name) => {
+      map.set(normalizeCourseKey(name), {
+        key: normalizeCourseKey(name),
+        label: name,
+      });
+    });
+
+    coursesList.forEach((c) => {
+      const rawName = String(c.course_name || '').trim();
+      const k = normalizeCourseKey(rawName);
+      if (!k || k.includes('&')) return;
+      if (!map.has(k)) {
+        map.set(k, { key: k, label: rawName });
+      }
+    });
+
+    effectiveStudents.forEach((s) => {
+      const rawName = String(s.course || '').trim();
+      const k = normalizeCourseKey(rawName);
+      if (k && !map.has(k)) {
+        map.set(k, { key: k, label: rawName });
+      }
+    });
+
+    return Array.from(map.values());
+  }, [coursesList, effectiveStudents]);
+
   const resolveCourse = useCallback(
     (courseName) => {
+      const key = normalizeCourseKey(courseName);
       const norm = normalizeToken(courseName);
+
       if (!coursesList.length) {
-        if (norm.includes('btc')) return { track_key: 'btc', course_name: 'BTC' };
-        if (
-          norm.includes('m.div') ||
-          norm.includes('mdiv') ||
-          norm.includes('m.th') ||
-          norm.includes('mth')
-        ) {
-          return { track_key: 'mdiv_mth', course_name: 'M.DIV & M.Th' };
+        if (key === 'BTC') return { track_key: 'btc', course_name: 'BTC' };
+        if (key === 'M.MIN/M.DIV' || key === 'M.TH' || key === 'MTH') {
+          return { track_key: 'mdiv_mth', course_name: courseName || 'M.Min / M.Div' };
         }
-        return { track_key: 'dth_bth', course_name: courseName || 'D.Th & B.Th' };
+        return { track_key: 'dth_bth', course_name: courseName || 'D.Th' };
       }
 
       if (!norm) return coursesList[0];
+
+      if (key === 'BTC') {
+        return (
+          coursesList.find((c) => normalizeCourseKey(c.track_key) === 'BTC' || normalizeCourseKey(c.course_name) === 'BTC') ||
+          coursesList[0]
+        );
+      }
+
+      if (key === 'M.MIN/M.DIV' || key === 'M.TH' || key === 'MTH') {
+        return (
+          coursesList.find((c) => {
+            const tk = normalizeToken(c.track_key);
+            const cn = normalizeToken(c.course_name);
+            return tk.includes('mdiv') || cn.includes('m.div') || cn.includes('m.min') || cn.includes('m.th');
+          }) || coursesList[0]
+        );
+      }
+
+      if (key === 'D.TH' || key === 'DTH' || key === 'B.TH' || key === 'BTH') {
+        return (
+          coursesList.find((c) => {
+            const tk = normalizeToken(c.track_key);
+            const cn = normalizeToken(c.course_name);
+            return tk.includes('dth') || cn.includes('d.th') || cn.includes('b.th');
+          }) || coursesList[0]
+        );
+      }
 
       const exact = coursesList.find(
         (c) =>
@@ -220,36 +286,29 @@ export default function AcademicEvaluationsScreen({
       );
       if (exact) return exact;
 
-      const partial = coursesList.find(
-        (c) =>
-          norm.includes(normalizeToken(c.course_name)) ||
-          (Array.isArray(c.course_aliases) &&
-            c.course_aliases.some((alias) => norm.includes(normalizeToken(alias))))
-      );
-      return partial || coursesList[0];
+      return coursesList[0];
     },
     [coursesList]
   );
 
+  const matchesCourseFilter = useCallback((studentCourse, filterVal) => {
+    if (!filterVal || filterVal === 'ALL') return true;
+    return normalizeCourseKey(studentCourse) === normalizeCourseKey(filterVal);
+  }, []);
+
   const pickerAvailableBatches = useMemo(() => {
     const set = new Set();
     effectiveStudents.forEach((s) => {
-      const matchesCourse =
-        pickerCourseFilter === 'ALL' ||
-        resolveCourse(s.course).track_key === resolveCourse(pickerCourseFilter).track_key;
-      if (matchesCourse && s.batch && String(s.batch).trim()) {
+      if (matchesCourseFilter(s.course, pickerCourseFilter) && s.batch && String(s.batch).trim()) {
         set.add(String(s.batch).trim());
       }
     });
     return Array.from(set).sort();
-  }, [effectiveStudents, pickerCourseFilter, resolveCourse]);
+  }, [effectiveStudents, pickerCourseFilter, matchesCourseFilter]);
 
   const pickerFilteredStudents = useMemo(() => {
     return effectiveStudents.filter((s) => {
-      if (
-        pickerCourseFilter !== 'ALL' &&
-        resolveCourse(s.course).track_key !== resolveCourse(pickerCourseFilter).track_key
-      ) {
+      if (!matchesCourseFilter(s.course, pickerCourseFilter)) {
         return false;
       }
       if (
@@ -260,7 +319,7 @@ export default function AcademicEvaluationsScreen({
       }
       return true;
     });
-  }, [effectiveStudents, pickerCourseFilter, pickerBatchFilter, resolveCourse]);
+  }, [effectiveStudents, pickerCourseFilter, pickerBatchFilter, matchesCourseFilter]);
 
   const activeCourseName = activeStudent?.course || formData?.course || 'BTC';
   const resolvedCourse = useMemo(
@@ -630,10 +689,7 @@ export default function AcademicEvaluationsScreen({
       if (gridBatchFilter !== 'ALL' && String(row.batch || '').trim() !== gridBatchFilter) {
         return false;
       }
-      if (
-        gridCourseFilter !== 'ALL' &&
-        resolveCourse(row.course).track_key !== resolveCourse(gridCourseFilter).track_key
-      ) {
+      if (!matchesCourseFilter(row.course, gridCourseFilter)) {
         return false;
       }
       if (gridEvalStatusFilter !== 'ALL') {
@@ -660,7 +716,7 @@ export default function AcademicEvaluationsScreen({
     gridBatchFilter,
     gridCourseFilter,
     gridEvalStatusFilter,
-    resolveCourse,
+    matchesCourseFilter,
     allStudentsEvalsMap,
     allStudentsDevotionsMap,
   ]);
@@ -916,9 +972,9 @@ export default function AcademicEvaluationsScreen({
                     className="student-picker-select"
                   >
                     <option value="ALL">All Courses</option>
-                    {coursesList.map((c) => (
-                      <option key={c.track_key} value={c.course_name}>
-                        {c.course_name}
+                    {filterCourseOptions.map((opt) => (
+                      <option key={opt.key} value={opt.label}>
+                        {opt.label}
                       </option>
                     ))}
                   </select>
@@ -1192,9 +1248,9 @@ export default function AcademicEvaluationsScreen({
               className="grid-filter-select"
             >
               <option value="ALL">All Courses</option>
-              {coursesList.map((c) => (
-                <option key={c.track_key} value={c.course_name}>
-                  {c.course_name}
+              {filterCourseOptions.map((opt) => (
+                <option key={opt.key} value={opt.label}>
+                  {opt.label}
                 </option>
               ))}
             </select>

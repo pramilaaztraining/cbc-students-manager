@@ -13,6 +13,8 @@ const PARENT_OPTIONS = [
   { value: 'Guardian / సంరక్షకులు', label: 'Guardian', telugu: 'సంరక్షకులు' },
 ];
 
+const DEFAULT_COURSES = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
+
 const MONTHS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -30,6 +32,18 @@ const INITIAL_STAY_STATE = {
   brothers_count: 0,
   sisters_count: 0,
   stay_notes: '',
+};
+
+const normalizeCourseKey = (val) => {
+  const compact = String(val || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+  if (!compact) return '';
+  if (compact === 'M.MIN' || compact === 'M.DIV' || compact === 'M.MIN/M.DIV') {
+    return 'M.MIN/M.DIV';
+  }
+  return compact;
 };
 
 export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
@@ -61,57 +75,48 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
   const [expandedNotesIds, setExpandedNotesIds] = useState({});
   const [stayData, setStayData] = useState(INITIAL_STAY_STATE);
 
-  const normalizeCourseGroup = useCallback((courseName) => {
-    const norm = String(courseName || '').trim().toLowerCase();
-    if (!norm) return '';
-    if (norm.includes('btc')) return 'BTC';
-    if (
-      norm.includes('m.div') ||
-      norm.includes('mdiv') ||
-      norm.includes('m.th') ||
-      norm.includes('mth')
-    ) {
-      return 'M.DIV & M.Th';
-    }
-    if (
-      norm.includes('d.th') ||
-      norm.includes('dth') ||
-      norm.includes('b.th') ||
-      norm.includes('bth')
-    ) {
-      return 'D.Th & B.Th';
-    }
-    return String(courseName).trim();
+  const buildCourseOptions = useCallback((studentRows) => {
+    const map = new Map();
+    DEFAULT_COURSES.forEach((course) => {
+      map.set(normalizeCourseKey(course), course);
+    });
+    (Array.isArray(studentRows) ? studentRows : []).forEach((s) => {
+      const courseName = String(s.course || '').trim();
+      const key = normalizeCourseKey(courseName);
+      if (key && !map.has(key)) {
+        map.set(key, courseName);
+      }
+    });
+    return Array.from(map.values());
   }, []);
 
-  const pickerAvailableCourses = useMemo(() => {
-    const set = new Set(['BTC', 'D.Th & B.Th', 'M.DIV & M.Th']);
-    (Array.isArray(rows) ? rows : []).forEach((s) => {
-      const grp = normalizeCourseGroup(s.course);
-      if (grp) set.add(grp);
-    });
-    return Array.from(set);
-  }, [rows, normalizeCourseGroup]);
+  const matchesCourseFilter = useCallback((studentCourse, filterVal) => {
+    if (!filterVal || filterVal === 'ALL') return true;
+    return normalizeCourseKey(studentCourse) === normalizeCourseKey(filterVal);
+  }, []);
+
+  const pickerAvailableCourses = useMemo(
+    () => buildCourseOptions(rows),
+    [rows, buildCourseOptions]
+  );
 
   const pickerAvailableBatches = useMemo(() => {
     const set = new Set();
     (Array.isArray(rows) ? rows : []).forEach((s) => {
-      const matchesCourse =
-        pickerCourseFilter === 'ALL' ||
-        normalizeCourseGroup(s.course) === pickerCourseFilter;
-      if (matchesCourse && s.batch && String(s.batch).trim()) {
+      if (
+        matchesCourseFilter(s.course, pickerCourseFilter) &&
+        s.batch &&
+        String(s.batch).trim()
+      ) {
         set.add(String(s.batch).trim());
       }
     });
     return Array.from(set).sort();
-  }, [rows, pickerCourseFilter, normalizeCourseGroup]);
+  }, [rows, pickerCourseFilter, matchesCourseFilter]);
 
   const pickerFilteredStudents = useMemo(() => {
     return (Array.isArray(rows) ? rows : []).filter((s) => {
-      if (
-        pickerCourseFilter !== 'ALL' &&
-        normalizeCourseGroup(s.course) !== pickerCourseFilter
-      ) {
+      if (!matchesCourseFilter(s.course, pickerCourseFilter)) {
         return false;
       }
       if (
@@ -122,24 +127,19 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
       }
       return true;
     });
-  }, [rows, pickerCourseFilter, pickerBatchFilter, normalizeCourseGroup]);
+  }, [rows, pickerCourseFilter, pickerBatchFilter, matchesCourseFilter]);
 
   // Cascading Course -> Batch -> Student Name options for the Roster
-  const rosterAvailableCourses = useMemo(() => {
-    const set = new Set(['BTC', 'D.Th & B.Th', 'M.DIV & M.Th']);
-    (Array.isArray(rows) ? rows : []).forEach((s) => {
-      const grp = normalizeCourseGroup(s.course);
-      if (grp) set.add(grp);
-    });
-    return Array.from(set);
-  }, [rows, normalizeCourseGroup]);
+  const rosterAvailableCourses = useMemo(
+    () => buildCourseOptions(rows),
+    [rows, buildCourseOptions]
+  );
 
   const rosterCourseMatchedRows = useMemo(() => {
-    return (Array.isArray(rows) ? rows : []).filter((s) => {
-      if (rosterCourseFilter === 'ALL') return true;
-      return normalizeCourseGroup(s.course) === rosterCourseFilter;
-    });
-  }, [rows, rosterCourseFilter, normalizeCourseGroup]);
+    return (Array.isArray(rows) ? rows : []).filter((s) =>
+      matchesCourseFilter(s.course, rosterCourseFilter)
+    );
+  }, [rows, rosterCourseFilter, matchesCourseFilter]);
 
   const rosterAvailableBatches = useMemo(() => {
     const set = new Set();
@@ -539,10 +539,7 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
         if (statusFilter === 'scheduled' && !isScheduled) return false;
         if (statusFilter === 'pending' && isScheduled) return false;
 
-        if (
-          rosterCourseFilter !== 'ALL' &&
-          normalizeCourseGroup(row.course) !== rosterCourseFilter
-        ) {
+        if (!matchesCourseFilter(row.course, rosterCourseFilter)) {
           return false;
         }
         if (
@@ -581,7 +578,7 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
     rosterBatchFilter,
     rosterSelectedStudentId,
     sortBy,
-    normalizeCourseGroup,
+    matchesCourseFilter,
   ]);
 
   // Includes both students staying on campus (scheduled stay) + their accompanying family members
@@ -1144,19 +1141,19 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
                 rosterBatchFilter !== 'ALL' ||
                 rosterSelectedStudentId ||
                 statusFilter !== 'all') && (
-                <button
-                  type="button"
-                  className="stay-reset-filters-btn"
-                  onClick={() => {
-                    setRosterCourseFilter('ALL');
-                    setRosterBatchFilter('ALL');
-                    setRosterSelectedStudentId('');
-                    setStatusFilter('all');
-                  }}
-                >
-                  Reset Filters
-                </button>
-              )}
+                  <button
+                    type="button"
+                    className="stay-reset-filters-btn"
+                    onClick={() => {
+                      setRosterCourseFilter('ALL');
+                      setRosterBatchFilter('ALL');
+                      setRosterSelectedStudentId('');
+                      setStatusFilter('all');
+                    }}
+                  >
+                    Reset Filters
+                  </button>
+                )}
 
               <select
                 value={sortBy}

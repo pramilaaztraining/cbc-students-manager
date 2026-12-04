@@ -1,8 +1,8 @@
 /**
  * @file ExaminerBatchSchedule.jsx
  * @description Admin & Faculty schedule controller grouped by Course -> Section/Category -> Subject.
- * Blocks enabling exams before 7:00 AM or after 10:00 PM IST with both a browser alert and
- * an inline alert banner, and omits redundant semester tags when already shown in the section header.
+ * Expands grouped tracks into individual courses (BTC, D.Th, B.Th, M.Min / M.Div, M.Th)
+ * and blocks enabling exams before 7:00 AM or after 10:00 PM IST.
  * Uses `ExaminerBatchSchedule.css` exclusively (zero inline CSS).
  */
 
@@ -21,6 +21,31 @@ const isRedundantSemesterLabel = (semesterLabel, sectionLabel) => {
   return normSem === normSec || normSec.includes(normSem);
 };
 
+const expandIndividualCourses = (courses = []) => {
+  const expanded = [];
+  courses.forEach((c) => {
+    const upperName = String(c.course_name || '').toUpperCase();
+    if (c.track_key === 'DTH_BTH' || upperName.includes('D.TH & B.TH')) {
+      expanded.push(
+        { ...c, ui_key: 'D.Th', course_name: 'D.Th' },
+        { ...c, ui_key: 'B.Th', course_name: 'B.Th' }
+      );
+    } else if (
+      c.track_key === 'MDIV_MTH' ||
+      upperName.includes('M.DIV & M.TH') ||
+      upperName.includes('M.MIN & M.TH')
+    ) {
+      expanded.push(
+        { ...c, ui_key: 'M.Min / M.Div', course_name: 'M.Min / M.Div' },
+        { ...c, ui_key: 'M.Th', course_name: 'M.Th' }
+      );
+    } else {
+      expanded.push({ ...c, ui_key: c.course_name || c.track_key });
+    }
+  });
+  return expanded;
+};
+
 const ExaminerBatchSchedule = ({
   currentUser,
   courses = [],
@@ -36,7 +61,7 @@ const ExaminerBatchSchedule = ({
   authorizedApiFetch,
   onRefreshSchedules,
 }) => {
-  const [selectedCourseTrack, setSelectedCourseTrack] = useState('ALL');
+  const [selectedCourseUiKey, setSelectedCourseUiKey] = useState('ALL');
   const [selectedSemester, setSelectedSemester] = useState('ALL');
   const [togglingSubjectKey, setTogglingSubjectKey] = useState('');
   const [scheduleAlert, setScheduleAlert] = useState('');
@@ -53,27 +78,32 @@ const ExaminerBatchSchedule = ({
     setScheduleAlert('');
   }, [selectedDate, selectedBatch]);
 
+  const individualCourses = useMemo(
+    () => expandIndividualCourses(courses),
+    [courses]
+  );
+
   const availableSemesters = useMemo(() => {
     const semSet = new Set();
-    const targetTracks =
-      selectedCourseTrack === 'ALL'
-        ? courses.map((c) => c.track_key)
-        : [selectedCourseTrack];
+    const targetCourses =
+      selectedCourseUiKey === 'ALL'
+        ? individualCourses
+        : individualCourses.filter((c) => c.ui_key === selectedCourseUiKey);
 
-    targetTracks.forEach((trackKey) => {
-      (subjectsByTrack[trackKey] || []).forEach((sub) => {
+    targetCourses.forEach((course) => {
+      (subjectsByTrack[course.track_key] || []).forEach((sub) => {
         if (sub.semester) semSet.add(sub.semester);
       });
     });
 
     return Array.from(semSet);
-  }, [courses, subjectsByTrack, selectedCourseTrack]);
+  }, [individualCourses, subjectsByTrack, selectedCourseUiKey]);
 
   const groupedCourses = useMemo(() => {
     const coursesToRender =
-      selectedCourseTrack === 'ALL'
-        ? courses
-        : courses.filter((c) => c.track_key === selectedCourseTrack);
+      selectedCourseUiKey === 'ALL'
+        ? individualCourses
+        : individualCourses.filter((c) => c.ui_key === selectedCourseUiKey);
 
     return coursesToRender
       .map((course) => {
@@ -131,10 +161,10 @@ const ExaminerBatchSchedule = ({
       })
       .filter((cg) => cg.sections.length > 0);
   }, [
-    courses,
+    individualCourses,
     sectionsByTrack,
     subjectsByTrack,
-    selectedCourseTrack,
+    selectedCourseUiKey,
     selectedSemester,
     schedules,
     selectedBatch,
@@ -223,15 +253,15 @@ const ExaminerBatchSchedule = ({
             <label htmlFor="exam-sched-course">Course:</label>
             <select
               id="exam-sched-course"
-              value={selectedCourseTrack}
+              value={selectedCourseUiKey}
               onChange={(e) => {
-                setSelectedCourseTrack(e.target.value);
+                setSelectedCourseUiKey(e.target.value);
                 setSelectedSemester('ALL');
               }}
             >
               <option value="ALL">ALL COURSES</option>
-              {courses.map((c) => (
-                <option key={c.track_key} value={c.track_key}>
+              {individualCourses.map((c) => (
+                <option key={c.ui_key} value={c.ui_key}>
                   {c.course_name}
                 </option>
               ))}
@@ -297,7 +327,7 @@ const ExaminerBatchSchedule = ({
         <div className="exam-course-groups-wrapper">
           {groupedCourses.map((courseGroup) => (
             <div
-              key={courseGroup.track_key}
+              key={courseGroup.ui_key}
               className={`exam-course-group-box track-${courseGroup.track_key}`}
             >
               <div className="exam-course-group-header">
@@ -317,7 +347,7 @@ const ExaminerBatchSchedule = ({
               <div className="exam-sections-boxes-grid">
                 {courseGroup.sections.map((sec) => (
                   <div
-                    key={sec.section_key}
+                    key={`${courseGroup.ui_key}-${sec.section_key}`}
                     className={`exam-year-sem-box sem-${sec.section_key}`}
                   >
                     <div className="exam-year-sem-box-header">
@@ -353,7 +383,7 @@ const ExaminerBatchSchedule = ({
 
                         return (
                           <div
-                            key={exam.subject_key}
+                            key={`${courseGroup.ui_key}-${exam.subject_key}`}
                             className={`exam-schedule-row ${windowStatus.isOpen ? 'exam-schedule-row--enabled' : ''
                               }`}
                           >
