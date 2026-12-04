@@ -6,12 +6,24 @@
 const { pool } = require('./db');
 
 const DEFAULT_4_SEM_FEES = {
-  BTC: { perSemesterFee: 5000, installmentsPerSem: 2 },
-  'D.Th': { perSemesterFee: 10000, installmentsPerSem: 4 },
-  'B.Th': { perSemesterFee: 15300, installmentsPerSem: 4 },
-  'M.Min / M.Div': { perSemesterFee: 18000, installmentsPerSem: 4 },
-  'M.Th': { perSemesterFee: 20000, installmentsPerSem: 4 },
+  BTC: { totalCourseFee: 0, installmentsPerSem: 1 },
+  'D.Th': { totalCourseFee: 10000, installmentsPerSem: 4 },
+  'B.Th': { totalCourseFee: 15300, installmentsPerSem: 4 },
+  'M.Min / M.Div': { totalCourseFee: 18000, installmentsPerSem: 4 },
+  'M.Th': { totalCourseFee: 20000, installmentsPerSem: 4 },
 };
+
+function splitTotalAcrossSemesters(totalCourseFee, semesterCount = 4) {
+  const total = Math.max(0, Math.round(Number(totalCourseFee) || 0));
+  const count = Math.max(1, Number(semesterCount) || 4);
+  const base = Math.floor(total / count);
+  const remainder = total % count;
+
+  return Array.from({ length: count }, (_, idx) => ({
+    semester_number: idx + 1,
+    amount: base + (idx < remainder ? 1 : 0),
+  }));
+}
 
 async function recalculateSemesterFee(client, semesterFeeId) {
   const feeRes = await client.query(`SELECT * FROM student_semester_fees WHERE id = $1`, [
@@ -167,12 +179,20 @@ async function upsertSemesterFeePlan(req, res) {
 
 /**
  * POST /api/fees/seed-4-semesters
- * Generates a 4-semester fee schedule for a student based on their enrolled course.
+ * Generates a 4-semester fee schedule by splitting total_course_fee across 4 semesters.
  */
 async function seedFourSemesterPlan(req, res) {
   const client = await pool.connect();
   try {
-    const { student_id, academic_year = '2026-27', per_semester_fee, installments_per_sem } = req.body;
+    const {
+      student_id,
+      academic_year = '2026-27',
+      total_course_fee,
+      per_semester_fee,
+      semester_fees,
+      installments_per_sem,
+    } = req.body;
+
     if (!student_id) {
       return res.status(400).json({ success: false, message: 'student_id is required.' });
     }
@@ -185,13 +205,29 @@ async function seedFourSemesterPlan(req, res) {
     }
 
     const courseKey = stRes.rows[0].course || 'B.Th';
-    const preset = DEFAULT_4_SEM_FEES[courseKey] || { perSemesterFee: 15300, installmentsPerSem: 4 };
-    const semFee = Number(per_semester_fee) > 0 ? Number(per_semester_fee) : preset.perSemesterFee;
+    const preset = DEFAULT_4_SEM_FEES[courseKey] || { totalCourseFee: 15300, installmentsPerSem: 4 };
     const instCount =
       Number(installments_per_sem) >= 1 ? Number(installments_per_sem) : preset.installmentsPerSem;
 
+    let splits;
+    if (Array.isArray(semester_fees) && semester_fees.length === 4) {
+      splits = semester_fees.map((item, idx) => ({
+        semester_number: Number(item.semester_number) || idx + 1,
+        amount: Math.max(0, Number(item.amount) || 0),
+      }));
+    } else if (Number(total_course_fee) > 0) {
+      splits = splitTotalAcrossSemesters(Number(total_course_fee), 4);
+    } else if (Number(per_semester_fee) > 0) {
+      splits = [1, 2, 3, 4].map((sem) => ({
+        semester_number: sem,
+        amount: Number(per_semester_fee),
+      }));
+    } else {
+      splits = splitTotalAcrossSemesters(preset.totalCourseFee, 4);
+    }
+
     await client.query('BEGIN');
-    for (let sem = 1; sem <= 4; sem += 1) {
+    for (const item of splits) {
       const ins = await client.query(
         `INSERT INTO student_semester_fees
           (student_id, semester_number, academic_year, total_fee, total_installments, pending_fee, installments_pending)
@@ -202,7 +238,7 @@ async function seedFourSemesterPlan(req, res) {
            total_fee = EXCLUDED.total_fee,
            total_installments = EXCLUDED.total_installments
          RETURNING id`,
-        [Number(student_id), sem, academic_year, semFee, instCount]
+        [Number(student_id), item.semester_number, academic_year, item.amount, instCount]
       );
       await recalculateSemesterFee(client, ins.rows[0].id);
     }

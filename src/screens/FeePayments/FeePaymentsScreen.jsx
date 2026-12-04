@@ -2,9 +2,9 @@
  * @file src/screens/FeePayments/FeePaymentsScreen.jsx
  * @description 4-Semester Student Course Fee & Installment Schedule Portal
  *              (Excludes tuition-free BTC course, normalizes M.Min / M.Div variants)
- *              with Total-to-Semester Fee Splitting, Staff Student Payment Status
- *              Overview (Pending vs. Fully Paid), Calendar-Style Academic Year
- *              Picker (YYYY-YYYY), and PDF Export.
+ *              with Total-to-Semester Fee Splitting, Live Semester Fee Preview,
+ *              Staff Student Payment Status Overview (Pending vs. Fully Paid),
+ *              Calendar-Style Academic Year Picker (YYYY-YYYY), and PDF Export.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -326,14 +326,32 @@ export default function FeePaymentsScreen({
     loadPortalData();
   }, [loadPortalData]);
 
+  const isFeePlanInitialized = feeRecords.length > 0;
+
+  // Preview semester rows from the initialization form when no DB plan exists yet
+  const previewSemesterRecords = useMemo(() => {
+    const instCount = Math.max(1, Number(seedForm.installments_per_sem) || 4);
+    return splitTotalFeeAcrossSemesters(seedForm.total_course_fee, 4).map((item) => ({
+      id: `preview-${item.semester_number}`,
+      semester_number: item.semester_number,
+      academic_year: seedForm.academic_year,
+      total_fee: item.amount,
+      amount_paid: 0,
+      pending_fee: 0,
+      installments_paid: 0,
+      installments_pending: instCount,
+      installments: [],
+      isPreview: true,
+    }));
+  }, [seedForm.total_course_fee, seedForm.installments_per_sem, seedForm.academic_year]);
+
   // Sorted 4-semester records for breakdown strip & semester scope
-  const sortedFeeRecords = useMemo(
-    () =>
-      [...feeRecords].sort(
-        (a, b) => Number(a.semester_number || 0) - Number(b.semester_number || 0)
-      ),
-    [feeRecords]
-  );
+  const sortedFeeRecords = useMemo(() => {
+    const baseList = isFeePlanInitialized ? feeRecords : previewSemesterRecords;
+    return [...baseList].sort(
+      (a, b) => Number(a.semester_number || 0) - Number(b.semester_number || 0)
+    );
+  }, [feeRecords, isFeePlanInitialized, previewSemesterRecords]);
 
   // Full 4-semester course total across all semesters
   const fullCourseTotal = useMemo(
@@ -354,9 +372,9 @@ export default function FeePaymentsScreen({
       (acc, r) => {
         acc.total += Number(r.total_fee || 0);
         acc.paid += Number(r.amount_paid || 0);
-        acc.balance += Number(r.pending_fee || 0);
+        acc.balance += r.isPreview ? 0 : Number(r.pending_fee || 0);
         acc.instPaid += Number(r.installments_paid || 0);
-        acc.instPending += Number(r.installments_pending || 0);
+        acc.instPending += r.isPreview ? 0 : Number(r.installments_pending || 0);
         return acc;
       },
       { total: 0, paid: 0, balance: 0, instPaid: 0, instPending: 0 }
@@ -426,7 +444,7 @@ export default function FeePaymentsScreen({
         { total: 0, paid: 0, balance: 0, instPaid: 0, instPending: 0 }
       );
 
-      let paymentState = 'uninitialized'; // 'paid' | 'pending' | 'uninitialized'
+      let paymentState = 'uninitialized';
       if (scopedRecs.length > 0 && totals.total > 0) {
         paymentState = totals.balance <= 0 ? 'paid' : 'pending';
       }
@@ -531,7 +549,7 @@ export default function FeePaymentsScreen({
     e.preventDefault();
     const targetSem = Number(installmentForm.semester_number);
     const semRecord = sortedFeeRecords.find((r) => Number(r.semester_number) === targetSem);
-    if (!semRecord) {
+    if (!semRecord || semRecord.isPreview) {
       setStatusMsg({
         type: 'error',
         text: `Semester ${targetSem} fee plan not initialized yet. Click "Generate 4-Semester Plan" first.`,
@@ -927,7 +945,7 @@ export default function FeePaymentsScreen({
           selectedStudentId &&
           selectedStudentObj &&
           !isTuitionFreeCourse(selectedStudentObj.course) &&
-          feeRecords.length === 0 && (
+          !isFeePlanInitialized && (
             <form className="lms-seed-box" onSubmit={handleInitialize4Semesters}>
               <h4>
                 Initialize 4-Semester Fee Schedule for{' '}
@@ -1146,9 +1164,13 @@ export default function FeePaymentsScreen({
 
                 <button
                   type="button"
-                  className={`lms-pay-btn ${selectedStudentId && (paymentSummary.balance > 0 || isAdmin) ? 'active' : ''
+                  className={`lms-pay-btn ${selectedStudentId && isFeePlanInitialized && (paymentSummary.balance > 0 || isAdmin) ? 'active' : ''
                     }`}
-                  disabled={!selectedStudentId || (paymentSummary.balance === 0 && !isAdmin)}
+                  disabled={
+                    !selectedStudentId ||
+                    !isFeePlanInitialized ||
+                    (paymentSummary.balance === 0 && !isAdmin)
+                  }
                   onClick={() => {
                     const targetSem = activeSemester === 0 ? 1 : activeSemester;
                     setInstallmentForm((prev) => ({
@@ -1184,10 +1206,18 @@ export default function FeePaymentsScreen({
                     <div className="lms-sem-split-top">
                       <span>Semester {semNum}</span>
                       <span
-                        className={`lms-sem-split-status ${semBal <= 0 && semTotal > 0 ? 'paid' : 'due'
+                        className={`lms-sem-split-status ${!isFeePlanInitialized
+                          ? 'draft'
+                          : semBal <= 0 && semTotal > 0
+                            ? 'paid'
+                            : 'due'
                           }`}
                       >
-                        {semBal <= 0 && semTotal > 0 ? 'Paid' : `Due: Rs. ${semBal.toLocaleString('en-IN')}`}
+                        {!isFeePlanInitialized
+                          ? 'Draft'
+                          : semBal <= 0 && semTotal > 0
+                            ? 'Paid'
+                            : `Due: Rs. ${semBal.toLocaleString('en-IN')}`}
                       </span>
                     </div>
                     <strong className="lms-sem-split-amt">
