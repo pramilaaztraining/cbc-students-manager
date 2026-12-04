@@ -33,7 +33,7 @@ const MasterScoreSheet = ({
   const semesterGroups = useMemo(() => {
     const map = new Map();
     subjects.forEach((sub) => {
-      const label = sub.semester_label || 'General';
+      const label = sub.semester_label || sub.semester || 'General';
       if (!map.has(label)) {
         map.set(label, []);
       }
@@ -54,7 +54,7 @@ const MasterScoreSheet = ({
     return visibleSemGroups.flatMap((g) => g.subjects);
   }, [visibleSemGroups]);
 
-  const activeTrackKey = activeCourse?.track_key || '';
+  const activeTrackKey = String(activeCourse?.track_key || '').toLowerCase();
 
   const rosterStudents = useMemo(() => {
     if (!isStaff) {
@@ -64,7 +64,9 @@ const MasterScoreSheet = ({
 
     return students.filter((stu) => {
       if (activeTrackKey) {
-        const stuTrack = resolveCourseTrackKey(stu.course, courses);
+        const stuTrack = String(
+          resolveCourseTrackKey(stu.course, courses) || ''
+        ).toLowerCase();
         if (stuTrack && stuTrack !== activeTrackKey) {
           return false;
         }
@@ -104,7 +106,7 @@ const MasterScoreSheet = ({
         student?.email &&
         sub.email &&
         String(sub.email).trim().toLowerCase() ===
-        String(student.email).trim().toLowerCase()
+          String(student.email).trim().toLowerCase()
       ) {
         return true;
       }
@@ -215,7 +217,9 @@ const MasterScoreSheet = ({
         <div className="master-score-sem-pills">
           <button
             type="button"
-            className={`master-score-sem-pill ${selectedSemGroup === 'ALL' ? 'active' : ''}`}
+            className={`master-score-sem-pill ${
+              selectedSemGroup === 'ALL' ? 'active' : ''
+            }`}
             onClick={() => setSelectedSemGroup('ALL')}
           >
             All Semesters / Years ({subjects.length})
@@ -224,8 +228,9 @@ const MasterScoreSheet = ({
             <button
               key={grp.label}
               type="button"
-              className={`master-score-sem-pill ${selectedSemGroup === grp.label ? 'active' : ''
-                }`}
+              className={`master-score-sem-pill ${
+                selectedSemGroup === grp.label ? 'active' : ''
+              }`}
               onClick={() => setSelectedSemGroup(grp.label)}
             >
               {grp.label} ({grp.subjects.length})

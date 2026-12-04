@@ -13,17 +13,6 @@ const escapeHtml = (val) =>
 
 /**
  * Opens a formatted, print-ready Answer Sheet window that triggers Save as PDF / Print.
- *
- * @param {Object} params
- * @param {string} params.studentName
- * @param {string} [params.email]
- * @param {string} [params.batch]
- * @param {string} [params.course]
- * @param {string} params.subject
- * @param {string} [params.examDate]
- * @param {number|string} params.score
- * @param {number|string} params.totalMarks
- * @param {Array} params.breakdown - Array of per-question evaluation objects
  */
 export const exportStudentAnswerSheetPdf = ({
   studentName = 'Student',
@@ -171,6 +160,12 @@ export const exportStudentAnswerSheetPdf = ({
       display: block;
       margin-top: 2px;
     }
+    .stat-num--pass {
+      color: #166534;
+    }
+    .stat-num--fail {
+      color: #991b1b;
+    }
     .answers-table {
       width: 100%;
       border-collapse: collapse;
@@ -286,11 +281,11 @@ export const exportStudentAnswerSheetPdf = ({
       </td>
       <td>
         <span class="stat-title">Correct Answers</span>
-        <span class="stat-num" style="color:#166534;">${correctCount}</span>
+        <span class="stat-num stat-num--pass">${correctCount}</span>
       </td>
       <td>
         <span class="stat-title">Incorrect Answers</span>
-        <span class="stat-num" style="color:#991b1b;">${incorrectCount}</span>
+        <span class="stat-num stat-num--fail">${incorrectCount}</span>
       </td>
     </tr>
   </table>

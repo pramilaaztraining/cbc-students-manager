@@ -80,10 +80,16 @@ export const normalizeScheduleDateIso = (scheduledDate, fallbackIso) => {
   return fallbackIso;
 };
 
+export const matchesScheduleDate = (rowDate, targetDate) => {
+  if (!targetDate) return true;
+  const normTarget = normalizeScheduleDateIso(targetDate, targetDate);
+  const normRow = normalizeScheduleDateIso(rowDate, '');
+  return Boolean(normRow && normRow === normTarget);
+};
+
 /**
  * Validates whether an examiner (Admin/Faculty) is allowed to ENABLE an exam
  * for `scheduledDate` at the current IST time.
- * Disallows enabling before 7:00 AM, at/after 10:00 PM on today's date, or on past dates.
  */
 export const validateCanEnableExam = (scheduledDate, now = new Date()) => {
   const { isoDate: todayIso, hour, minute } = getIstDateTimeParts(now);
@@ -97,7 +103,6 @@ export const validateCanEnableExam = (scheduledDate, now = new Date()) => {
     };
   }
 
-  // Future date scheduling is allowed; student link will automatically open at 7:00 AM on that date
   if (dateStr > todayIso) {
     return {
       allowed: true,
@@ -106,7 +111,6 @@ export const validateCanEnableExam = (scheduledDate, now = new Date()) => {
     };
   }
 
-  // 7:00 AM = 420 mins | 10:00 PM = 1320 mins
   const currentTotalMinutes = hour * 60 + minute;
   const startTotalMinutes = EXAM_WINDOW_START_HOUR * 60;
   const endTotalMinutes = EXAM_WINDOW_END_HOUR * 60;
@@ -171,7 +175,6 @@ export const getExamWindowStatus = (scheduledDate, isEnabled, now = new Date()) 
     };
   }
 
-  // 7:00 AM = 420 mins | 10:00 PM = 1320 mins
   const currentTotalMinutes = hour * 60 + minute;
   const startTotalMinutes = EXAM_WINDOW_START_HOUR * 60;
   const endTotalMinutes = EXAM_WINDOW_END_HOUR * 60;
@@ -212,7 +215,7 @@ export const normalizeToken = (val) =>
  * Resolves a subject's semester / section_key into a standardized Year & Semester heading.
  */
 export const getYearSemesterHeading = (sub = {}) => {
-  const sem = normalizeToken(sub.semester || sub.assignedSemester);
+  const sem = normalizeToken(sub.semester || sub.semester_label || sub.assignedSemester);
   const sec = normalizeToken(sub.section_key || sub.sectionKey);
 
   if (
@@ -251,12 +254,11 @@ export const getYearSemesterHeading = (sub = {}) => {
   ) {
     return 'Second Year — Second Semester';
   }
-  return sub.semester || 'Subjects';
+  return sub.semester || sub.semester_label || 'Subjects';
 };
 
 /**
- * Groups an ordered list of subjects into contiguous Year & Semester column groups
- * for two-tier spreadsheet headers.
+ * Groups an ordered list of subjects into contiguous Year & Semester column groups.
  */
 export const groupSubjectsByYearSemester = (subjects = []) => {
   const groups = [];
@@ -291,29 +293,32 @@ export const buildCurriculumIndex = (rawData = {}) => {
   const sectionsByTrack = {};
   const sectionByKey = {};
   sections.forEach((sec) => {
-    if (!sectionsByTrack[sec.track_key]) {
-      sectionsByTrack[sec.track_key] = [];
+    const tk = String(sec.track_key || '').toLowerCase();
+    if (!sectionsByTrack[tk]) {
+      sectionsByTrack[tk] = [];
     }
-    sectionsByTrack[sec.track_key].push(sec);
-    sectionByKey[`${sec.track_key}::${sec.section_key}`] = sec;
+    sectionsByTrack[tk].push(sec);
+    sectionByKey[`${tk}::${sec.section_key}`] = sec;
   });
 
   const subjectsByTrack = {};
   const subjectLookup = new Map();
 
   subjects.forEach((sub) => {
-    const sectionMeta = sectionByKey[`${sub.track_key}::${sub.section_key}`] || null;
+    const tk = String(sub.track_key || '').toLowerCase();
+    const sectionMeta = sectionByKey[`${tk}::${sub.section_key}`] || null;
     const enriched = {
       ...sub,
+      track_key: tk,
       section_label: sectionMeta?.label || sub.section_key,
       section_badge: sectionMeta?.badge_code || '',
       telugu_label: sectionMeta?.telugu_label || '',
     };
 
-    if (!subjectsByTrack[sub.track_key]) {
-      subjectsByTrack[sub.track_key] = [];
+    if (!subjectsByTrack[tk]) {
+      subjectsByTrack[tk] = [];
     }
-    subjectsByTrack[sub.track_key].push(enriched);
+    subjectsByTrack[tk].push(enriched);
 
     const keysToRegister = [
       sub.subject_name,
@@ -339,8 +344,7 @@ export const buildCurriculumIndex = (rawData = {}) => {
 };
 
 /**
- * Resolves a student's enrolled `course` string (e.g., "BTC", "D.Th", "B.Th", "M.Div", "M.Th")
- * to the matching `track_key` in `courses`. Defaults to the first course (`btc`) if unmatched.
+ * Resolves a student's enrolled `course` string to the matching `track_key` in `courses`.
  */
 export const resolveCourseTrackKey = (studentCourse, courses = []) => {
   if (!courses.length) return '';
@@ -366,8 +370,7 @@ export const resolveCourseTrackKey = (studentCourse, courses = []) => {
 };
 
 /**
- * Matches an exam schedule or submission `subject` string to a subject object
- * (using canonical subject_name, subject_key, and aliases).
+ * Matches an exam schedule or submission `subject` string to a subject object.
  */
 export const matchesSubjectRecord = (rawSubjectName, subjectRecord) => {
   const target = normalizeToken(rawSubjectName);
@@ -385,12 +388,19 @@ export const matchesSubjectRecord = (rawSubjectName, subjectRecord) => {
 };
 
 /**
- * Finds the active schedule row for a subject & batch (preferring exact batch over 'ALL').
+ * Finds the schedule row for a subject, batch, and optional target date (preferring exact batch over 'ALL').
  */
-export const findScheduleForSubject = (schedules = [], subjectRecord, batch = 'ALL') => {
+export const findScheduleForSubject = (
+  schedules = [],
+  subjectRecord,
+  batch = 'ALL',
+  targetDate = ''
+) => {
   const normBatch = normalizeToken(batch || 'ALL');
-  const matching = schedules.filter((row) =>
-    matchesSubjectRecord(row.subject, subjectRecord)
+  const matching = schedules.filter(
+    (row) =>
+      matchesSubjectRecord(row.subject, subjectRecord) &&
+      (!targetDate || matchesScheduleDate(row.exam_date, targetDate))
   );
   if (!matching.length) return null;
 

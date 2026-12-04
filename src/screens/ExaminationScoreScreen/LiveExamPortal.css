@@ -833,3 +833,28 @@
   font-weight: 800;
   color: #0f766e;
 }
+
+/* Question Bank Manager Helpers */
+.qb-manager-card {
+  margin-top: 24px;
+}
+
+.qb-message-box {
+  display: block;
+  margin-bottom: 16px;
+}
+
+.qb-full-span {
+  grid-column: 1 / -1;
+}
+
+.qb-textarea {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  font-family: inherit;
+}
+
+.qb-action-bar {
+  margin-top: 0;
+}

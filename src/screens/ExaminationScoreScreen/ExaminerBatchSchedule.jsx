@@ -1,8 +1,10 @@
 /**
  * @file ExaminerBatchSchedule.jsx
- * @description Admin & Faculty schedule controller grouped by Course -> Section/Category -> Subject.
- * Expands grouped tracks into individual courses (BTC, D.Th, B.Th, M.Min / M.Div, M.Th)
- * and blocks enabling exams before 7:00 AM or after 10:00 PM IST.
+ * @description Admin & Faculty schedule controller grouped by Course -> Section/Year-Sem -> Subject.
+ * - BTC groups subjects into OT, LIFE OF CHRIST, and NT subsections with bilingual labels
+ *   and displays the section filter strip & dropdown only when BTC is selected.
+ * - Other courses (D.Th, B.Th, M.Min / M.Div, M.Th) group subjects by Year & Semester.
+ * - Blocks enabling exams outside 7:00 AM – 10:00 PM IST.
  * Uses `ExaminerBatchSchedule.css` exclusively (zero inline CSS).
  */
 
@@ -13,6 +15,86 @@ import {
   validateCanEnableExam,
 } from './ExaminationHelpers';
 import './ExaminerBatchSchedule.css';
+
+const BTC_SECTIONS = [
+  {
+    key: 'OT',
+    badge_code: 'OT',
+    label: 'Old Testament',
+    telugu_label: 'పాత నిబంధన',
+    tone: 'amber',
+  },
+  {
+    key: 'LIFE_OF_CHRIST',
+    badge_code: 'LIFE OF CHRIST',
+    label: 'Life of Christ',
+    telugu_label: 'క్రీస్తు జీవిత చరిత్ర',
+    tone: 'teal',
+  },
+  {
+    key: 'NT',
+    badge_code: 'NT',
+    label: 'New Testament',
+    telugu_label: 'కొత్త నిబంధన',
+    tone: 'blue',
+  },
+];
+
+const toCompactToken = (val) =>
+  String(val || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+
+const resolveBtcSectionKey = (sub) => {
+  const raw = `${sub?.subject_key || ''} ${sub?.subject_name || ''}`.toLowerCase();
+  const compact = toCompactToken(raw);
+
+  if (
+    compact.includes('lifeofchrist') ||
+    compact.includes('christlife') ||
+    compact.includes('evangelism') ||
+    (raw.includes('life') && raw.includes('christ'))
+  ) {
+    return 'LIFE_OF_CHRIST';
+  }
+
+  const otKeywords = [
+    'pentateuch',
+    'torah',
+    'historical',
+    'poetic',
+    'poetry',
+    'psalm',
+    'proverb',
+    'ecclesiastes',
+    'songofsolomon',
+    'majorprophet',
+    'minorprophet',
+    'isaiah',
+    'jeremiah',
+    'lamentation',
+    'ezekiel',
+    'daniel',
+    'hosea',
+    'joel',
+    'amos',
+    'obadiah',
+    'jonah',
+    'micah',
+    'nahum',
+    'habakkuk',
+    'zephaniah',
+    'haggai',
+    'zechariah',
+    'malachi',
+  ];
+
+  if (otKeywords.some((kw) => compact.includes(kw))) {
+    return 'OT';
+  }
+
+  return 'NT';
+};
 
 const isRedundantSemesterLabel = (semesterLabel, sectionLabel) => {
   if (!semesterLabel || !sectionLabel) return false;
@@ -36,8 +118,8 @@ const expandIndividualCourses = (courses = []) => {
     const upperName = String(c.course_name || '').toUpperCase();
     if (trackKey === 'dth_bth' || upperName.includes('D.TH & B.TH')) {
       expanded.push(
-        { ...c, ui_key: 'D.Th', course_name: 'D.Th' },
-        { ...c, ui_key: 'B.Th', course_name: 'B.Th' }
+        { ...c, ui_key: 'D.Th', course_name: 'D.Th', usesBtcSubsections: false },
+        { ...c, ui_key: 'B.Th', course_name: 'B.Th', usesBtcSubsections: false }
       );
     } else if (
       trackKey === 'mdiv_mth' ||
@@ -45,11 +127,21 @@ const expandIndividualCourses = (courses = []) => {
       upperName.includes('M.MIN & M.TH')
     ) {
       expanded.push(
-        { ...c, ui_key: 'M.Min / M.Div', course_name: 'M.Min / M.Div' },
-        { ...c, ui_key: 'M.Th', course_name: 'M.Th' }
+        {
+          ...c,
+          ui_key: 'M.Min / M.Div',
+          course_name: 'M.Min / M.Div',
+          usesBtcSubsections: false,
+        },
+        { ...c, ui_key: 'M.Th', course_name: 'M.Th', usesBtcSubsections: false }
       );
     } else {
-      expanded.push({ ...c, ui_key: c.course_name || c.track_key });
+      const isBtc = trackKey === 'btc' || upperName === 'BTC';
+      expanded.push({
+        ...c,
+        ui_key: c.course_name || c.track_key,
+        usesBtcSubsections: isBtc,
+      });
     }
   });
   return expanded;
@@ -71,6 +163,7 @@ const ExaminerBatchSchedule = ({
   onRefreshSchedules,
 }) => {
   const [selectedCourseUiKey, setSelectedCourseUiKey] = useState('ALL');
+  const [selectedBtcSectionKey, setSelectedBtcSectionKey] = useState('ALL');
   const [selectedSemester, setSelectedSemester] = useState('ALL');
   const [togglingSubjectKey, setTogglingSubjectKey] = useState('');
   const [scheduleAlert, setScheduleAlert] = useState('');
@@ -89,6 +182,15 @@ const ExaminerBatchSchedule = ({
     () => expandIndividualCourses(courses),
     [courses]
   );
+
+  const showBtcSectionControls = useMemo(() => {
+    if (selectedCourseUiKey === 'ALL') return false;
+    const matched = individualCourses.find((c) => c.ui_key === selectedCourseUiKey);
+    return Boolean(
+      matched?.usesBtcSubsections ||
+      String(matched?.track_key || '').toLowerCase() === 'btc'
+    );
+  }, [individualCourses, selectedCourseUiKey]);
 
   const normalizedSectionsByTrack = useMemo(() => {
     const map = {};
@@ -132,6 +234,7 @@ const ExaminerBatchSchedule = ({
     return coursesToRender
       .map((course) => {
         const tk = String(course.track_key || '').toLowerCase();
+        const isBtc = Boolean(course.usesBtcSubsections || tk === 'btc');
         const trackSections = normalizedSectionsByTrack[tk] || [];
         const trackSubjects = normalizedSubjectsByTrack[tk] || [];
         const knownSectionKeys = new Set(trackSections.map((s) => s.section_key));
@@ -140,9 +243,23 @@ const ExaminerBatchSchedule = ({
           if (selectedSemester !== 'ALL' && sub.semester !== selectedSemester) {
             return null;
           }
-          const sched = findScheduleForSubject(schedules, sub, selectedBatch);
+          if (
+            isBtc &&
+            showBtcSectionControls &&
+            selectedBtcSectionKey !== 'ALL' &&
+            resolveBtcSectionKey(sub) !== selectedBtcSectionKey
+          ) {
+            return null;
+          }
+          const sched = findScheduleForSubject(
+            schedules,
+            sub,
+            selectedBatch,
+            selectedDate
+          );
           return {
             ...sub,
+            btcSectionKey: resolveBtcSectionKey(sub),
             isEnabled: Boolean(sched?.is_enabled),
             scheduleRow: sched,
           };
@@ -180,6 +297,7 @@ const ExaminerBatchSchedule = ({
 
         return {
           ...course,
+          isBtc,
           sections: groupedSections,
           totalCourseExams,
         };
@@ -191,8 +309,11 @@ const ExaminerBatchSchedule = ({
     normalizedSubjectsByTrack,
     selectedCourseUiKey,
     selectedSemester,
+    showBtcSectionControls,
+    selectedBtcSectionKey,
     schedules,
     selectedBatch,
+    selectedDate,
   ]);
 
   const enableValidation = useMemo(
@@ -243,8 +364,81 @@ const ExaminerBatchSchedule = ({
     }
   };
 
+  const renderScheduleSubjectRow = (exam, courseGroup, secLabel, showBtcPill) => {
+    const isBusy = togglingSubjectKey === exam.subject_key;
+    const windowStatus = getExamWindowStatus(selectedDate, exam.isEnabled, now);
+    const isEnableBlocked = !exam.isEnabled && !enableValidation.allowed;
+    const showSemesterPill =
+      exam.semester && !isRedundantSemesterLabel(exam.semester, secLabel);
+    const btcMeta = showBtcPill
+      ? BTC_SECTIONS.find((s) => s.key === exam.btcSectionKey)
+      : null;
+
+    return (
+      <div
+        key={`${courseGroup.ui_key}-${exam.subject_key}`}
+        className={`exam-schedule-row ${windowStatus.isOpen ? 'exam-schedule-row--enabled' : ''
+          }`}
+      >
+        <div className="exam-subject-title-line">
+          <strong>{String(exam.subject_name || '').toUpperCase()}</strong>
+          {btcMeta && (
+            <span className={`live-exam-section-pill tone-${btcMeta.tone}`}>
+              {btcMeta.badge_code}
+            </span>
+          )}
+          {showSemesterPill && (
+            <span className="exam-inline-tag">{exam.semester}</span>
+          )}
+          {exam.credit_hours && (
+            <span className="exam-inline-tag">{exam.credit_hours} Credits</span>
+          )}
+        </div>
+
+        <div className="exam-schedule-actions">
+          <span
+            className={`exam-status-chip ${windowStatus.isOpen
+                ? 'exam-status-chip--open'
+                : exam.isEnabled
+                  ? 'exam-status-chip--expired'
+                  : 'exam-status-chip--locked'
+              }`}
+          >
+            {windowStatus.badgeText}
+          </span>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            aria-disabled={isEnableBlocked}
+            className={`exam-toggle-btn ${exam.isEnabled
+                ? 'exam-toggle-btn--disable'
+                : isEnableBlocked
+                  ? 'exam-toggle-btn--blocked'
+                  : 'exam-toggle-btn--enable'
+              }`}
+            onClick={() => handleToggleExam(exam)}
+          >
+            {isBusy
+              ? 'Saving...'
+              : exam.isEnabled
+                ? 'Disable'
+                : isEnableBlocked
+                  ? 'Schedule Over'
+                  : 'Enable for Today'}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   const batchDisplayLabel =
     selectedBatch === 'ALL' ? 'ALL BATCHES' : selectedBatch;
+
+  const btcSectionsToRender =
+    selectedBtcSectionKey === 'ALL'
+      ? BTC_SECTIONS
+      : BTC_SECTIONS.filter((s) => s.key === selectedBtcSectionKey);
 
   return (
     <div className="live-exam-portal-card">
@@ -277,6 +471,7 @@ const ExaminerBatchSchedule = ({
               value={selectedCourseUiKey}
               onChange={(e) => {
                 setSelectedCourseUiKey(e.target.value);
+                setSelectedBtcSectionKey('ALL');
                 setSelectedSemester('ALL');
               }}
             >
@@ -288,6 +483,24 @@ const ExaminerBatchSchedule = ({
               ))}
             </select>
           </div>
+
+          {showBtcSectionControls && (
+            <div className="exam-schedule-batch-picker">
+              <label htmlFor="exam-sched-btc-section">Section:</label>
+              <select
+                id="exam-sched-btc-section"
+                value={selectedBtcSectionKey}
+                onChange={(e) => setSelectedBtcSectionKey(e.target.value)}
+              >
+                <option value="ALL">ALL SECTIONS (OT / LIFE OF CHRIST / NT)</option>
+                {BTC_SECTIONS.map((sec) => (
+                  <option key={sec.key} value={sec.key}>
+                    {sec.badge_code} — {sec.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="exam-schedule-batch-picker">
             <label htmlFor="exam-sched-sem">Year / Sem:</label>
@@ -321,6 +534,28 @@ const ExaminerBatchSchedule = ({
           </div>
         </div>
       </div>
+
+      {showBtcSectionControls && (
+        <div className="live-exam-section-overview-strip">
+          {BTC_SECTIONS.map((sec) => {
+            const isSelected = selectedBtcSectionKey === sec.key;
+            return (
+              <button
+                key={sec.key}
+                type="button"
+                className={`live-exam-section-chip-btn tone-${sec.tone} ${isSelected ? 'active' : ''
+                  }`}
+                onClick={() =>
+                  setSelectedBtcSectionKey((prev) => (prev === sec.key ? 'ALL' : sec.key))
+                }
+              >
+                <span className="live-exam-section-chip-code">{sec.badge_code}</span>
+                <span className="live-exam-section-chip-sub">{sec.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {(scheduleAlert || !enableValidation.allowed) && (
         <div className="exam-alert-banner" role="alert">
@@ -364,99 +599,97 @@ const ExaminerBatchSchedule = ({
               </div>
 
               <div className="exam-sections-boxes-grid">
-                {courseGroup.sections.map((sec) => (
-                  <div
-                    key={`${courseGroup.ui_key}-${sec.section_key}`}
-                    className={`exam-year-sem-box sem-${sec.section_key}`}
-                  >
-                    <div className="exam-year-sem-box-header">
-                      <div className="exam-year-sem-title-left">
-                        <span className="exam-year-sem-badge">{sec.badge_code}</span>
-                        <div>
-                          <h4>{sec.label}</h4>
-                          {sec.telugu_label && (
-                            <span className="exam-year-sem-telugu">{sec.telugu_label}</span>
-                          )}
+                {courseGroup.sections.map((sec) => {
+                  const btcSubsections = courseGroup.isBtc
+                    ? btcSectionsToRender
+                      .map((examSec) => ({
+                        ...examSec,
+                        items: sec.items.filter(
+                          (sub) => sub.btcSectionKey === examSec.key
+                        ),
+                      }))
+                      .filter((group) => group.items.length > 0)
+                    : [];
+
+                  return (
+                    <div
+                      key={`${courseGroup.ui_key}-${sec.section_key}`}
+                      className={`exam-year-sem-box sem-${sec.section_key}`}
+                    >
+                      <div className="exam-year-sem-box-header">
+                        <div className="exam-year-sem-title-left">
+                          <span className="exam-year-sem-badge">{sec.badge_code}</span>
+                          <div>
+                            <h4>{sec.label}</h4>
+                            {sec.telugu_label && (
+                              <span className="exam-year-sem-telugu">{sec.telugu_label}</span>
+                            )}
+                          </div>
                         </div>
+
+                        <span className="exam-year-sem-count">
+                          {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'} •{' '}
+                          {batchDisplayLabel} • {selectedDate}
+                        </span>
                       </div>
 
-                      <span className="exam-year-sem-count">
-                        {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'} •{' '}
-                        {batchDisplayLabel} • {selectedDate}
-                      </span>
-                    </div>
-
-                    <div className="exam-schedule-list">
-                      {sec.items.map((exam) => {
-                        const isBusy = togglingSubjectKey === exam.subject_key;
-                        const windowStatus = getExamWindowStatus(
-                          selectedDate,
-                          exam.isEnabled,
-                          now
-                        );
-                        const isEnableBlocked =
-                          !exam.isEnabled && !enableValidation.allowed;
-                        const showSemesterPill =
-                          exam.semester &&
-                          !isRedundantSemesterLabel(exam.semester, sec.label);
-
-                        return (
-                          <div
-                            key={`${courseGroup.ui_key}-${exam.subject_key}`}
-                            className={`exam-schedule-row ${windowStatus.isOpen ? 'exam-schedule-row--enabled' : ''
-                              }`}
-                          >
-                            <div className="exam-subject-title-line">
-                              <strong>{String(exam.subject_name || '').toUpperCase()}</strong>
-                              {showSemesterPill && (
-                                <span className="exam-inline-tag">{exam.semester}</span>
-                              )}
-                              {exam.credit_hours && (
-                                <span className="exam-inline-tag">
-                                  {exam.credit_hours} Credits
+                      {courseGroup.isBtc ? (
+                        <div className="live-exam-subsections-list">
+                          {btcSubsections.map((subsec) => (
+                            <div
+                              key={`${sec.section_key}-${subsec.key}`}
+                              className={`live-exam-subsection tone-${subsec.tone}`}
+                            >
+                              <div className="live-exam-subsection-header">
+                                <div className="live-exam-subsection-label">
+                                  <span
+                                    className={`live-exam-section-pill tone-${subsec.tone}`}
+                                  >
+                                    {subsec.badge_code}
+                                  </span>
+                                  <span className="live-exam-subsection-title">
+                                    {subsec.label}
+                                  </span>
+                                  {subsec.telugu_label && (
+                                    <span className="live-exam-subsection-te">
+                                      • {subsec.telugu_label}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="live-exam-subsection-count">
+                                  {subsec.items.length}{' '}
+                                  {subsec.items.length === 1 ? 'Exam' : 'Exams'}
                                 </span>
-                              )}
-                            </div>
+                              </div>
 
-                            <div className="exam-schedule-actions">
-                              <span
-                                className={`exam-status-chip ${windowStatus.isOpen
-                                    ? 'exam-status-chip--open'
-                                    : exam.isEnabled
-                                      ? 'exam-status-chip--expired'
-                                      : 'exam-status-chip--locked'
-                                  }`}
-                              >
-                                {windowStatus.badgeText}
-                              </span>
-
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                aria-disabled={isEnableBlocked}
-                                className={`exam-toggle-btn ${exam.isEnabled
-                                    ? 'exam-toggle-btn--disable'
-                                    : isEnableBlocked
-                                      ? 'exam-toggle-btn--blocked'
-                                      : 'exam-toggle-btn--enable'
-                                  }`}
-                                onClick={() => handleToggleExam(exam)}
-                              >
-                                {isBusy
-                                  ? 'Saving...'
-                                  : exam.isEnabled
-                                    ? 'Disable'
-                                    : isEnableBlocked
-                                      ? 'Schedule Over'
-                                      : 'Enable for Today'}
-                              </button>
+                              <div className="exam-schedule-list">
+                                {subsec.items.map((exam) =>
+                                  renderScheduleSubjectRow(
+                                    exam,
+                                    courseGroup,
+                                    sec.label,
+                                    true
+                                  )
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })}
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="exam-schedule-list">
+                          {sec.items.map((exam) =>
+                            renderScheduleSubjectRow(
+                              exam,
+                              courseGroup,
+                              sec.label,
+                              false
+                            )
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           ))}
