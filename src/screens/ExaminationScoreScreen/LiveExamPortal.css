@@ -858,3 +858,56 @@
 .qb-action-bar {
   margin-top: 0;
 }
+
+.live-exam-portal-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  color: #0f172a;
+  font-family: inherit;
+}
+
+.live-exam-filter-controls {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  width: 100%;
+  padding-top: 4px;
+}
+
+.live-exam-section-overview-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+  margin-bottom: 6px;
+}
+
+.live-exam-courses-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin-top: 4px;
+}
+
+.live-exam-section-block {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fafbfc;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.live-exam-subjects-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

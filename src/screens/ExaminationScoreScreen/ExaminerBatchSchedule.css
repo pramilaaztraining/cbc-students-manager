@@ -1,42 +1,43 @@
-/* ============================================================================
- * ExaminerBatchSchedule.css
- * Clean, flat-hierarchy schedule & portal card layout with zero inline CSS.
- * ============================================================================ */
+/* ==========================================================================
+   ExaminerBatchSchedule.css
+   Styles for Examiner Batch Schedule Control (Course -> Section/Year-Sem -> Subject,
+   BTC OT / LIFE OF CHRIST / NT chips & subsections, IST window alerts & toggles).
+   ========================================================================== */
 
 .live-exam-portal-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 16px;
-  padding: 24px 26px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  border-radius: 14px;
+  padding: 24px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: #0f172a;
 }
 
 .live-exam-header {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 18px;
-  padding-bottom: 18px;
-  margin-bottom: 22px;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 14px;
   border-bottom: 1px solid #e2e8f0;
 }
 
 .live-exam-eyebrow {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 800;
-  text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #2563eb;
+  text-transform: uppercase;
+  color: #1d4ed8;
   margin-bottom: 4px;
 }
 
 .live-exam-header h3 {
   margin: 0;
-  font-size: 1.3rem;
+  font-size: 1.25rem;
   font-weight: 800;
-  letter-spacing: -0.015em;
   color: #0f172a;
 }
 
@@ -44,53 +45,27 @@
   margin: 6px 0 0;
   font-size: 0.85rem;
   color: #475569;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
 }
 
-.live-exam-progress-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 13px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  border: 1px solid #cbd5e1;
-  font-size: 0.82rem;
-  color: #334155;
-}
-
-/* Filter Toolbar Strip */
+/* Filter Toolbar */
 .examiner-schedule-filters-row {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  align-items: center;
+  gap: 14px 20px;
+  padding: 14px 16px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
-  padding: 10px 14px;
 }
 
 .exam-schedule-batch-picker {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-}
-
-.exam-schedule-batch-picker label {
-  font-size: 0.78rem;
+  gap: 8px;
+  font-size: 0.82rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: #64748b;
-  white-space: nowrap;
+  color: #334155;
 }
 
 .exam-schedule-batch-picker input[type='date'],
@@ -99,93 +74,148 @@
   padding: 0 11px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
-  font-family: inherit;
-  font-size: 0.84rem;
+  background: #ffffff;
+  font-size: 0.82rem;
   font-weight: 700;
   color: #0f172a;
-  background: #ffffff;
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.exam-schedule-batch-picker input[type='date']:focus,
-.exam-schedule-batch-picker select:focus {
-  outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+/* BTC Section Quick-Filter Chips (OT / LIFE OF CHRIST / NT) */
+.live-exam-section-overview-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+  margin-bottom: 6px;
+}
+
+.live-exam-section-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #1e293b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.live-exam-section-chip-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.live-exam-section-chip-btn.active {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+.live-exam-section-chip-code {
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.live-exam-section-chip-sub {
+  font-weight: 600;
+  opacity: 0.88;
+}
+
+/* Alerts & Notices */
+.exam-alert-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 0.86rem;
+}
+
+.exam-alert-banner-icon {
+  font-size: 1rem;
+  line-height: 1.3;
 }
 
 .exam-schedule-notice {
-  background: #eff6ff;
-  color: #1e40af;
-  border: 1px solid #bfdbfe;
   padding: 10px 14px;
   border-radius: 10px;
-  margin-bottom: 18px;
-  font-size: 0.85rem;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  font-size: 0.84rem;
   font-weight: 600;
 }
 
-/* Course Container Cards (Clean Light Neutral Surface) */
+.exam-empty-box {
+  padding: 24px;
+  text-align: center;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+/* Course Groups Stack */
 .exam-course-groups-wrapper {
   display: flex;
   flex-direction: column;
   gap: 24px;
+  margin-top: 4px;
 }
 
 .exam-course-group-box {
   border: 1px solid #cbd5e1;
+  border-top: 4px solid #2563eb;
   border-radius: 14px;
   background: #f8fafc;
-  padding: 18px 20px;
-}
-
-.exam-course-group-box.track-btc {
-  border-top: 4px solid #1d4ed8;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 .exam-course-group-box.track-dth_bth {
-  border-top: 4px solid #0f766e;
+  border-top-color: #0d9488;
 }
 
 .exam-course-group-box.track-mdiv_mth {
-  border-top: 4px solid #6d28d9;
+  border-top-color: #4f46e5;
 }
 
 .exam-course-group-header {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  padding-bottom: 14px;
-  margin-bottom: 16px;
+  padding-bottom: 12px;
   border-bottom: 1px solid #e2e8f0;
 }
 
 .exam-course-header-left {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
 }
 
 .exam-course-pill {
-  background: #1e3a8a;
+  background: #1d4ed8;
   color: #ffffff;
-  font-size: 0.82rem;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  padding: 5px 14px;
+  padding: 4px 12px;
   border-radius: 999px;
-}
-
-.track-dth_bth .exam-course-pill {
-  background: #0f766e;
-}
-
-.track-mdiv_mth .exam-course-pill {
-  background: #6d28d9;
+  font-size: 0.8rem;
+  font-weight: 800;
 }
 
 .exam-course-sub {
@@ -195,16 +225,16 @@
 }
 
 .exam-course-total-pill {
-  background: #ffffff;
-  color: #475569;
-  border: 1px solid #cbd5e1;
-  font-size: 0.78rem;
-  font-weight: 700;
-  padding: 4px 12px;
+  padding: 4px 11px;
   border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 0.76rem;
+  font-weight: 700;
 }
 
-/* Inner Category / Year-Semester Cards */
+/* Section / Year-Sem Cards */
 .exam-sections-boxes-grid {
   display: flex;
   flex-direction: column;
@@ -215,25 +245,24 @@
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
-  padding: 16px 18px;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .exam-year-sem-box-header {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  padding-bottom: 12px;
-  margin-bottom: 12px;
-  border-bottom: 1px solid #f1f5f9;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .exam-year-sem-title-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .exam-year-sem-badge {
@@ -243,77 +272,138 @@
   font-weight: 800;
   padding: 4px 9px;
   border-radius: 6px;
-  letter-spacing: 0.04em;
-}
-
-.sem-y1_s1 .exam-year-sem-badge,
-.sem-old_testament .exam-year-sem-badge {
-  background: #1d4ed8;
-}
-
-.sem-y1_s2 .exam-year-sem-badge,
-.sem-new_testament .exam-year-sem-badge {
-  background: #0f766e;
-}
-
-.sem-y2_s1 .exam-year-sem-badge,
-.sem-life_of_christ .exam-year-sem-badge {
-  background: #b45309;
-}
-
-.sem-y2_s2 .exam-year-sem-badge {
-  background: #6d28d9;
 }
 
 .exam-year-sem-box-header h4 {
   margin: 0;
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   font-weight: 800;
   color: #0f172a;
 }
 
 .exam-year-sem-telugu {
   display: block;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #64748b;
+  font-size: 0.8rem;
+  color: #475569;
   margin-top: 2px;
 }
 
 .exam-year-sem-count {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  color: #475569;
-  font-size: 0.76rem;
-  font-weight: 700;
-  padding: 4px 11px;
+  padding: 4px 10px;
   border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 700;
 }
 
-/* Individual Exam Rows */
+/* BTC Subsections */
+.live-exam-subsections-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.live-exam-subsection {
+  background: #fafbfc;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #64748b;
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.live-exam-subsection.tone-amber {
+  border-left-color: #d97706;
+}
+
+.live-exam-subsection.tone-teal {
+  border-left-color: #0d9488;
+}
+
+.live-exam-subsection.tone-blue {
+  border-left-color: #2563eb;
+}
+
+.live-exam-subsection-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.live-exam-subsection-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-exam-section-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.live-exam-section-pill.tone-amber {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.live-exam-section-pill.tone-teal {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.live-exam-section-pill.tone-blue {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.live-exam-subsection-title {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.live-exam-subsection-te {
+  font-size: 0.8rem;
+  color: #475569;
+}
+
+.live-exam-subsection-count {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+/* Subject Rows & Buttons */
 .exam-schedule-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .exam-schedule-row {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  padding: 13px 16px;
+  background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
-  background: #ffffff;
-  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.exam-schedule-row:hover {
-  border-color: #cbd5e1;
-  background: #f8fafc;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  padding: 12px 16px;
 }
 
 .exam-schedule-row--enabled {
@@ -321,54 +411,36 @@
   background: #f0fdf4;
 }
 
-.exam-schedule-row--enabled:hover {
-  border-color: #4ade80;
-  background: #dcfce7;
-}
-
 .exam-subject-title-line {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  font-size: 0.92rem;
+  font-size: 0.86rem;
   color: #0f172a;
 }
 
 .exam-inline-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
   font-size: 0.72rem;
   font-weight: 700;
-  color: #1d4ed8;
-  background: #eff6ff;
-  border: 1px solid #dbeafe;
-  padding: 2px 8px;
-  border-radius: 6px;
-}
-
-.exam-schedule-meta {
-  display: block;
-  font-size: 0.8rem;
-  color: #64748b;
-  margin-top: 4px;
 }
 
 .exam-schedule-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
 
-/* Status Pills */
 .exam-status-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 12px;
+  padding: 5px 11px;
   border-radius: 999px;
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  white-space: nowrap;
 }
 
 .exam-status-chip--open {
@@ -377,30 +449,25 @@
   border: 1px solid #86efac;
 }
 
+.exam-status-chip--expired {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+
 .exam-status-chip--locked {
   background: #f1f5f9;
   color: #475569;
   border: 1px solid #cbd5e1;
 }
 
-.exam-status-chip--expired {
-  background: #fee2e2;
-  color: #b91c1c;
-  border: 1px solid #fca5a5;
-}
-
-/* Uniform Action Buttons */
 .exam-toggle-btn {
-  min-width: 138px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 8px;
+  padding: 7px 14px;
   border: none;
-  font-family: inherit;
-  font-size: 0.82rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.15s ease, transform 0.12s ease;
 }
 
 .exam-toggle-btn--enable {
@@ -410,7 +477,6 @@
 
 .exam-toggle-btn--enable:hover:not(:disabled) {
   background: #15803d;
-  transform: translateY(-1px);
 }
 
 .exam-toggle-btn--disable {
@@ -420,49 +486,10 @@
 
 .exam-toggle-btn--disable:hover:not(:disabled) {
   background: #b91c1c;
-  transform: translateY(-1px);
-}
-
-.exam-toggle-btn--closed-link {
-  background: #e2e8f0;
-  color: #64748b;
-  border: 1px solid #cbd5e1;
-  cursor: not-allowed;
-}
-
-.exam-toggle-btn:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-
-.exam-alert-banner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 13px 16px;
-  margin-bottom: 18px;
-  border-radius: 10px;
-  background: #fef2f2;
-  border: 1px solid #fca5a5;
-  border-left: 4px solid #dc2626;
-  color: #991b1b;
-  font-size: 0.88rem;
-  line-height: 1.45;
-}
-
-.exam-alert-banner-icon {
-  font-size: 1.15rem;
-  flex-shrink: 0;
 }
 
 .exam-toggle-btn--blocked {
-  background: #e2e8f0;
-  color: #64748b;
-  border: 1px solid #cbd5e1;
+  background: #94a3b8;
+  color: #ffffff;
   cursor: not-allowed;
-}
-
-.exam-toggle-btn--blocked:hover {
-  background: #cbd5e1;
-  color: #475569;
 }

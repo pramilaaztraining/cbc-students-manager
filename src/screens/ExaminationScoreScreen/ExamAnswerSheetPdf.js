@@ -1,7 +1,9 @@
 /**
  * @file ExamAnswerSheetPdf.js
- * @description Generates a clean, printable bilingual (Telugu + English) PDF Answer Sheet
- * for an individual student's exam submission so staff or students can inspect or save as PDF.
+ * @description Generates clean A4 Portrait Academic Score Reports using the
+ * unified first-design layout (`Student Name | Batch | Email / ID | Grand Total`
+ * metadata table + Year & Semester `# | Subject | Credits | Marks | % | Status` tables)
+ * for both individual students and the full Master Score Sheet roster.
  */
 
 const escapeHtml = (val) =>
@@ -11,8 +13,197 @@ const escapeHtml = (val) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
+const openPrintWindow = (htmlContent) => {
+  const printWindow = window.open('', '_blank', 'width=980,height=840');
+  if (!printWindow) {
+    alert('Please allow pop-ups in your browser to download/print the PDF.');
+    return;
+  }
+  printWindow.document.open();
+  printWindow.document.write(htmlContent);
+  printWindow.document.close();
+};
+
+const SHARED_REPORT_STYLES = `
+  @page { size: A4 portrait; margin: 13mm 12mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', 'Nirmala UI', Arial, sans-serif;
+    color: #0f172a;
+    margin: 0;
+    font-size: 9.8pt;
+    line-height: 1.4;
+    background: #ffffff;
+  }
+  .student-report-page {
+    page-break-after: always;
+  }
+  .student-report-page:last-child {
+    page-break-after: auto;
+  }
+  .header-banner {
+    background: #1e3a8a;
+    color: #ffffff;
+    padding: 16px 20px;
+    border-radius: 8px;
+    margin-bottom: 12px;
+  }
+  .header-banner h1 { margin: 0 0 3px 0; font-size: 15pt; }
+  .header-banner p { margin: 0; font-size: 9.5pt; color: #dbeafe; }
+  .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+  .meta-table td { padding: 7px 10px; border: 1px solid #cbd5e1; }
+  .meta-label { font-weight: 700; background: #f1f5f9; color: #475569; width: 18%; }
+  .sem-section { margin-bottom: 14px; page-break-inside: avoid; }
+  .sem-section-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-bottom: none;
+    padding: 7px 10px;
+    border-radius: 6px 6px 0 0;
+  }
+  .sem-badge {
+    background: #1d4ed8;
+    color: #ffffff;
+    font-size: 8pt;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .sem-title { font-weight: 800; color: #0f172a; font-size: 10pt; }
+  .sem-subtotal { margin-left: auto; font-size: 8.8pt; font-weight: 700; color: #1e40af; }
+  .report-table { width: 100%; border-collapse: collapse; }
+  .report-table th {
+    background: #1e293b;
+    color: #ffffff;
+    padding: 6px 9px;
+    border: 1px solid #1e293b;
+    font-size: 8.6pt;
+    text-align: left;
+  }
+  .report-table td { padding: 6px 9px; border: 1px solid #cbd5e1; }
+  .report-table tbody tr:nth-child(even) { background: #f8fafc; }
+  .footer-note { margin-top: 14px; font-size: 8.5pt; color: #64748b; text-align: right; }
+  @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+`;
+
+const renderSingleStudentReportBody = ({
+  studentName = 'Student',
+  email = '',
+  batch = '',
+  courseName = '',
+  semesterFilterLabel = 'All Semesters & Years',
+  groupedReport = [],
+  earnedTotal = 0,
+  maxTotal = 0,
+  rosterIndexLabel = '',
+}) => {
+  const overallPct =
+    maxTotal > 0 ? Math.round((Number(earnedTotal) / Number(maxTotal)) * 100) : 0;
+
+  const sectionsHtml = groupedReport
+    .map((grp) => {
+      let semEarned = 0;
+      let semMax = 0;
+
+      const rows = grp.items
+        .map((item, idx) => {
+          if (item.score !== null) {
+            semEarned += Number(item.score) || 0;
+            semMax += Number(item.totalMarks) || 0;
+          }
+          const isPass = item.percentage !== null && item.percentage >= 40;
+          const statusStyle =
+            item.score === null
+              ? 'color:#64748b;'
+              : isPass
+              ? 'color:#166534; font-weight:700;'
+              : 'color:#b45309; font-weight:700;';
+
+          return `
+          <tr>
+            <td style="text-align:center;">${idx + 1}</td>
+            <td><strong>${escapeHtml(item.subjectName)}</strong></td>
+            <td style="text-align:center;">${escapeHtml(item.credits || '—')}</td>
+            <td style="text-align:center; font-weight:700;">${
+              item.score !== null ? `${item.score} / ${item.totalMarks}` : '—'
+            }</td>
+            <td style="text-align:center;">${
+              item.percentage !== null ? `${item.percentage}%` : '—'
+            }</td>
+            <td style="text-align:center; ${statusStyle}">${escapeHtml(item.status)}</td>
+          </tr>
+        `;
+        })
+        .join('');
+
+      const semPct = semMax > 0 ? Math.round((semEarned / semMax) * 100) : null;
+
+      return `
+        <div class="sem-section">
+          <div class="sem-section-header">
+            <span class="sem-badge">${escapeHtml(grp.semCode)}</span>
+            <span class="sem-title">${escapeHtml(grp.semLabel)}</span>
+            <span class="sem-subtotal">
+              ${
+                semMax > 0
+                  ? `Semester Total: ${semEarned} / ${semMax} (${semPct}%)`
+                  : 'Semester Status: Pending'
+              }
+            </span>
+          </div>
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th style="width:38px; text-align:center;">#</th>
+                <th>Subject</th>
+                <th style="width:68px; text-align:center;">Credits</th>
+                <th style="width:92px; text-align:center;">Marks</th>
+                <th style="width:72px; text-align:center;">%</th>
+                <th style="width:115px; text-align:center;">Status</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="student-report-page">
+      <div class="header-banner">
+        <h1>Christ Bible College — Student Academic Score Report</h1>
+        <p>${escapeHtml(courseName)} • ${escapeHtml(semesterFilterLabel)}${
+    rosterIndexLabel ? ` • ${escapeHtml(rosterIndexLabel)}` : ''
+  }</p>
+      </div>
+      <table class="meta-table">
+        <tr>
+          <td class="meta-label">Student Name</td>
+          <td><strong>${escapeHtml(studentName)}</strong></td>
+          <td class="meta-label">Batch</td>
+          <td>${escapeHtml(batch || '—')}</td>
+        </tr>
+        <tr>
+          <td class="meta-label">Email / ID</td>
+          <td>${escapeHtml(email || '—')}</td>
+          <td class="meta-label">Grand Total</td>
+          <td><strong>${
+            maxTotal > 0 ? `${earnedTotal} / ${maxTotal} (${overallPct}%)` : 'Pending'
+          }</strong></td>
+        </tr>
+      </table>
+      ${sectionsHtml}
+      <div class="footer-note">Generated on ${new Date().toLocaleString()} • Christ Bible College Examination System</div>
+    </div>
+  `;
+};
+
 /**
- * Opens a formatted, print-ready Answer Sheet window that triggers Save as PDF / Print.
+ * 1. Individual Student Evaluated Answer Sheet PDF
  */
 export const exportStudentAnswerSheetPdf = ({
   studentName = 'Student',
@@ -68,7 +259,6 @@ export const exportStudentAnswerSheetPdf = ({
       <tr>
         <td colspan="5" style="text-align:center; padding: 20px; color: #64748b;">
           Detailed question-by-question answers were not recorded for this earlier submission.
-          Re-taking the exam after resetting will record the full answer sheet.
         </td>
       </tr>
     `;
@@ -80,13 +270,8 @@ export const exportStudentAnswerSheetPdf = ({
   <meta charset="UTF-8" />
   <title>${escapeHtml(studentName)} - ${escapeHtml(subject)} Answer Sheet</title>
   <style>
-    @page {
-      size: A4 portrait;
-      margin: 14mm 12mm;
-    }
-    * {
-      box-sizing: border-box;
-    }
+    @page { size: A4 portrait; margin: 14mm 12mm; }
+    * { box-sizing: border-box; }
     body {
       font-family: 'Segoe UI', 'Nirmala UI', 'Gautami', Arial, sans-serif;
       color: #0f172a;
@@ -103,74 +288,24 @@ export const exportStudentAnswerSheetPdf = ({
       border-radius: 8px;
       margin-bottom: 14px;
     }
-    .header-banner h1 {
-      margin: 0 0 4px 0;
-      font-size: 16pt;
-      letter-spacing: 0.3px;
-    }
-    .header-banner p {
-      margin: 0;
-      font-size: 9.5pt;
-      color: #dbeafe;
-    }
-    .meta-table {
+    .header-banner h1 { margin: 0 0 4px 0; font-size: 16pt; }
+    .header-banner p { margin: 0; font-size: 9.5pt; color: #dbeafe; }
+    .meta-table, .score-summary, .answers-table {
       width: 100%;
       border-collapse: collapse;
       margin-bottom: 14px;
-      background: #f8fafc;
+    }
+    .meta-table td, .score-summary td, .answers-table td {
+      padding: 8px 10px;
       border: 1px solid #cbd5e1;
     }
-    .meta-table td {
-      padding: 8px 12px;
-      border: 1px solid #cbd5e1;
-      font-size: 9.8pt;
-    }
-    .meta-label {
-      font-weight: 700;
-      color: #475569;
-      width: 16%;
-      background: #f1f5f9;
-    }
-    .meta-value {
-      color: #0f172a;
-      width: 34%;
-    }
-    .score-summary {
-      width: 100%;
-      border-collapse: collapse;
-      margin-bottom: 16px;
-    }
-    .score-summary td {
-      border: 1px solid #cbd5e1;
-      padding: 10px 14px;
-      text-align: center;
-      background: #ffffff;
-    }
-    .stat-title {
-      font-size: 8.5pt;
-      text-transform: uppercase;
-      color: #64748b;
-      font-weight: 700;
-      display: block;
-    }
-    .stat-num {
-      font-size: 14pt;
-      font-weight: 800;
-      color: #1e3a8a;
-      display: block;
-      margin-top: 2px;
-    }
-    .stat-num--pass {
-      color: #166534;
-    }
-    .stat-num--fail {
-      color: #991b1b;
-    }
-    .answers-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 9.5pt;
-    }
+    .meta-label { font-weight: 700; color: #475569; width: 16%; background: #f1f5f9; }
+    .meta-value { width: 34%; }
+    .score-summary td { text-align: center; }
+    .stat-title { font-size: 8.5pt; text-transform: uppercase; color: #64748b; font-weight: 700; display: block; }
+    .stat-num { font-size: 14pt; font-weight: 800; color: #1e3a8a; display: block; margin-top: 2px; }
+    .stat-num--pass { color: #166534; }
+    .stat-num--fail { color: #991b1b; }
     .answers-table th {
       background: #1e293b;
       color: #ffffff;
@@ -179,67 +314,18 @@ export const exportStudentAnswerSheetPdf = ({
       border: 1px solid #1e293b;
       font-size: 9pt;
     }
-    .answers-table td {
-      padding: 8px 10px;
-      border: 1px solid #cbd5e1;
-      vertical-align: top;
-    }
-    .answers-table tr {
-      page-break-inside: avoid;
-    }
-    .row-pass {
-      background: #f0fdf4;
-    }
-    .row-fail {
-      background: #fef2f2;
-    }
-    .col-num {
-      width: 44px;
-      font-weight: 700;
-      color: #1e3a8a;
-      text-align: center;
-    }
-    .col-q {
-      width: 40%;
-    }
-    .col-ans {
-      width: 22%;
-    }
-    .col-key {
-      width: 22%;
-      font-weight: 600;
-      color: #166534;
-    }
-    .col-status {
-      width: 95px;
-      text-align: center;
-    }
-    .badge {
-      display: inline-block;
-      padding: 3px 8px;
-      border-radius: 12px;
-      font-size: 8.5pt;
-      font-weight: 700;
-    }
-    .badge-pass {
-      background: #dcfce7;
-      color: #166534;
-      border: 1px solid #86efac;
-    }
-    .badge-fail {
-      background: #fee2e2;
-      color: #991b1b;
-      border: 1px solid #fca5a5;
-    }
-    .footer-note {
-      margin-top: 16px;
-      font-size: 8.5pt;
-      color: #64748b;
-      text-align: right;
-    }
-    @media print {
-      body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    }
+    .row-pass { background: #f0fdf4; }
+    .row-fail { background: #fef2f2; }
+    .col-num { width: 44px; font-weight: 700; color: #1e3a8a; text-align: center; }
+    .col-q { width: 40%; }
+    .col-ans { width: 22%; }
+    .col-key { width: 22%; font-weight: 600; color: #166534; }
+    .col-status { width: 95px; text-align: center; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 8.5pt; font-weight: 700; }
+    .badge-pass { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .badge-fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .footer-note { margin-top: 16px; font-size: 8.5pt; color: #64748b; text-align: right; }
+    @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
   </style>
 </head>
 <body>
@@ -247,7 +333,6 @@ export const exportStudentAnswerSheetPdf = ({
     <h1>CBC Student Examination — Evaluated Answer Sheet</h1>
     <p>Official Submitted Response &amp; Database Answer Key Verification Report</p>
   </div>
-
   <table class="meta-table">
     <tr>
       <td class="meta-label">Student Name</td>
@@ -268,28 +353,14 @@ export const exportStudentAnswerSheetPdf = ({
       <td class="meta-value"><strong>${passed ? 'PASS' : 'NEEDS REVIEW'} (${pct}%)</strong></td>
     </tr>
   </table>
-
   <table class="score-summary">
     <tr>
-      <td>
-        <span class="stat-title">Total Score</span>
-        <span class="stat-num">${numScore} / ${numTotal}</span>
-      </td>
-      <td>
-        <span class="stat-title">Percentage</span>
-        <span class="stat-num">${pct}%</span>
-      </td>
-      <td>
-        <span class="stat-title">Correct Answers</span>
-        <span class="stat-num stat-num--pass">${correctCount}</span>
-      </td>
-      <td>
-        <span class="stat-title">Incorrect Answers</span>
-        <span class="stat-num stat-num--fail">${incorrectCount}</span>
-      </td>
+      <td><span class="stat-title">Total Score</span><span class="stat-num">${numScore} / ${numTotal}</span></td>
+      <td><span class="stat-title">Percentage</span><span class="stat-num">${pct}%</span></td>
+      <td><span class="stat-title">Correct Answers</span><span class="stat-num stat-num--pass">${correctCount}</span></td>
+      <td><span class="stat-title">Incorrect Answers</span><span class="stat-num stat-num--fail">${incorrectCount}</span></td>
     </tr>
   </table>
-
   <table class="answers-table">
     <thead>
       <tr>
@@ -300,32 +371,140 @@ export const exportStudentAnswerSheetPdf = ({
         <th>Status</th>
       </tr>
     </thead>
-    <tbody>
-      ${rowsHtml}
-    </tbody>
+    <tbody>${rowsHtml}</tbody>
   </table>
-
-  <div class="footer-note">
-    Generated on ${new Date().toLocaleString()} • Calvary Bible College Examination System
-  </div>
-
-  <script>
-    window.onload = function () {
-      setTimeout(function () {
-        window.print();
-      }, 250);
-    };
-  </script>
+  <div class="footer-note">Generated on ${new Date().toLocaleString()} • Christ Bible College Examination System</div>
+  <script>window.onload = function () { setTimeout(function () { window.print(); }, 250); };</script>
 </body>
-</html>
-  `;
+</html>`;
 
-  const printWindow = window.open('', '_blank', 'width=960,height=800');
-  if (!printWindow) {
-    alert('Please allow pop-ups in your browser to download/print the Student Answer Sheet PDF.');
-    return;
-  }
-  printWindow.document.open();
-  printWindow.document.write(htmlContent);
-  printWindow.document.close();
+  openPrintWindow(htmlContent);
+};
+
+/**
+ * 2. Individual Student Complete Score Report PDF (First Design)
+ */
+export const exportStudentScoreReportPdf = ({
+  studentName = 'Student',
+  email = '',
+  batch = '',
+  courseName = '',
+  semesterFilterLabel = 'All Semesters & Years',
+  groupedReport = [],
+  earnedTotal = 0,
+  maxTotal = 0,
+}) => {
+  const pageBody = renderSingleStudentReportBody({
+    studentName,
+    email,
+    batch,
+    courseName,
+    semesterFilterLabel,
+    groupedReport,
+    earnedTotal,
+    maxTotal,
+  });
+
+  const htmlContent = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(studentName)} - Student Score Report</title>
+  <style>${SHARED_REPORT_STYLES}</style>
+</head>
+<body>
+  ${pageBody}
+  <script>window.onload = function () { setTimeout(function () { window.print(); }, 250); };</script>
+</body>
+</html>`;
+
+  openPrintWindow(htmlContent);
+};
+
+/**
+ * 3. Master Score Sheet Roster PDF (Uses the same clean First Design per student)
+ */
+export const exportMasterScoreSheetPdf = ({
+  courseName = 'Academic Program',
+  semesterFilterLabel = 'All Semesters & Years',
+  subjects = [],
+  records = [],
+}) => {
+  const allPagesHtml = records
+    .map((rec, rIdx) => {
+      let earnedTotal = 0;
+      let maxTotal = 0;
+
+      const semMap = new Map();
+      subjects.forEach((sub, sIdx) => {
+        const semCode = sub._semCode || 'SEM';
+        const semLabel = sub._semLabel || sub.semester_label || 'General';
+        const key = `${semCode}__${semLabel}`;
+        if (!semMap.has(key)) {
+          semMap.set(key, {
+            semCode,
+            semLabel,
+            items: [],
+          });
+        }
+
+        const scoreEntry = rec.subjectScores?.[sIdx];
+        if (!scoreEntry || !scoreEntry.attempted || scoreEntry.scoreText === '—') {
+          semMap.get(key).items.push({
+            subjectName: sub.subject_name,
+            credits: sub.credit_hours || sub.credits || '',
+            score: null,
+            totalMarks: null,
+            percentage: null,
+            status: 'Not Attempted',
+          });
+        } else {
+          const parts = String(scoreEntry.scoreText).split('/');
+          const sVal = Number(parts[0]) || 0;
+          const tVal = Number(parts[1]) || 0;
+          const pct = tVal > 0 ? Math.round((sVal / tVal) * 100) : 0;
+          earnedTotal += sVal;
+          maxTotal += tVal;
+
+          semMap.get(key).items.push({
+            subjectName: sub.subject_name,
+            credits: sub.credit_hours || sub.credits || '',
+            score: sVal,
+            totalMarks: tVal,
+            percentage: pct,
+            status: pct >= 40 ? 'PASS' : 'NEEDS REVIEW',
+          });
+        }
+      });
+
+      return renderSingleStudentReportBody({
+        studentName: rec.studentName,
+        email: rec.email === '—' ? '' : rec.email,
+        batch: rec.batch === '—' ? '' : rec.batch,
+        courseName,
+        semesterFilterLabel,
+        groupedReport: Array.from(semMap.values()),
+        earnedTotal,
+        maxTotal,
+        rosterIndexLabel: `Student ${rIdx + 1} of ${records.length}`,
+      });
+    })
+    .join('');
+
+  const htmlContent = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(courseName)} - Master Score Reports</title>
+  <style>${SHARED_REPORT_STYLES}</style>
+</head>
+<body>
+  ${allPagesHtml}
+  <script>window.onload = function () { setTimeout(function () { window.print(); }, 250); };</script>
+</body>
+</html>`;
+
+  openPrintWindow(htmlContent);
 };

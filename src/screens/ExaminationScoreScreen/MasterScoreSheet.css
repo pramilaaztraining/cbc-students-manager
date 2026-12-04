@@ -1,263 +1,461 @@
+/* ==========================================================================
+   MasterScoreSheet.css
+   Year & Semester Grid Table UI (Zero Horizontal Scrollbars):
+   - Single-line Year & Semester filter pills
+   - Auto-fitting table layout (`table-layout: fixed; width: 100%`)
+   - Clean wrapped subject headers + per-student PDF download buttons
+   ========================================================================== */
+
 .master-score-sheet-wrapper {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 14px;
-  padding: 20px;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
-  color: #0f172a;
+  padding: 20px 22px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
+/* Top Toolbar */
 .master-score-header-bar {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   align-items: center;
-  gap: 14px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #e2e8f0;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.master-score-heading-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.master-score-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .master-score-title {
-  margin: 3px 0 0;
-  font-size: 1.2rem;
-  font-weight: 700;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
   color: #0f172a;
+}
+
+.master-score-roster-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.74rem;
+  font-weight: 700;
 }
 
 .master-score-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .master-score-select,
 .master-score-search-input {
   height: 36px;
-  padding: 0 12px;
+  padding: 0 11px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   background: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
   color: #0f172a;
-  font-size: 0.86rem;
-  outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .master-score-search-input {
-  min-width: 210px;
+  min-width: 185px;
 }
 
 .master-score-select:focus,
 .master-score-search-input:focus {
+  outline: none;
   border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
 }
 
 .master-score-refresh-btn,
+.master-score-pdf-btn,
 .master-score-export-btn {
   height: 36px;
-  padding: 0 14px;
+  padding: 0 12px;
   border-radius: 8px;
-  font-size: 0.85rem;
-  font-weight: 600;
+  font-size: 0.8rem;
+  font-weight: 700;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  transition: background-color 0.15s ease;
+  gap: 5px;
 }
 
 .master-score-refresh-btn {
-  border: 1px solid #cbd5e1;
   background: #f8fafc;
-  color: #1e293b;
+  border: 1px solid #cbd5e1;
+  color: #334155;
 }
 
 .master-score-refresh-btn:hover:not(:disabled) {
   background: #f1f5f9;
 }
 
-.master-score-refresh-btn:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
-}
-
-.master-score-export-btn {
-  border: none;
-  background: #1e3a8a;
+.master-score-pdf-btn {
+  background: #0f766e;
+  border: 1px solid #0f766e;
   color: #ffffff;
 }
 
-.master-score-export-btn:hover {
-  background: #172554;
+.master-score-pdf-btn:hover:not(:disabled) {
+  background: #115e59;
 }
 
-.master-score-sem-pills {
+.master-score-export-btn {
+  background: #1d4ed8;
+  border: 1px solid #1d4ed8;
+  color: #ffffff;
+}
+
+.master-score-export-btn:hover:not(:disabled) {
+  background: #1e40af;
+}
+
+.master-score-pdf-btn:disabled,
+.master-score-export-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Semester Filter Pills (Single Line) */
+.master-sem-pills-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 8px;
+  width: 100%;
 }
 
-.master-score-sem-pill {
-  padding: 6px 14px;
+.master-sem-pill {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 12px;
   border-radius: 999px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #e2e8f0;
   background: #f8fafc;
-  color: #334155;
-  font-size: 0.82rem;
-  font-weight: 600;
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
-.master-score-sem-pill:hover {
-  border-color: #93c5fd;
-  background: #eff6ff;
+.master-sem-pill:hover {
+  border-color: #94a3b8;
+  color: #0f172a;
 }
 
-.master-score-sem-pill.active {
+.master-sem-pill.active {
   background: #1d4ed8;
   border-color: #1d4ed8;
   color: #ffffff;
 }
 
-.master-score-table-scroll {
-  width: 100%;
-  overflow-x: auto;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
+/* Stacked Year & Semester Grid Cards */
+.master-year-sem-grids-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
 
-.master-score-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.88rem;
-  min-width: 780px;
-}
-
-.master-score-table thead th {
-  background: #f8fafc;
-  color: #1e293b;
-  font-weight: 700;
-  text-align: left;
-  padding: 12px 14px;
-  border-bottom: 2px solid #e2e8f0;
-  vertical-align: bottom;
-}
-
-.master-score-table tbody tr {
-  border-bottom: 1px solid #f1f5f9;
-  transition: background-color 0.12s ease;
-}
-
-.master-score-table tbody tr:last-child {
-  border-bottom: none;
-}
-
-.master-score-table tbody tr:hover {
-  background: #f8fafc;
-}
-
-.master-score-table tbody td {
-  padding: 11px 14px;
-  vertical-align: middle;
-}
-
-.master-score-table th.sticky-col,
-.master-score-table td.sticky-col {
-  position: sticky;
-  left: 0;
-  z-index: 2;
+.master-sem-grid-card {
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  overflow: hidden;
   background: #ffffff;
-  box-shadow: 2px 0 6px rgba(15, 23, 42, 0.04);
 }
 
-.master-score-table thead th.sticky-col {
+.master-sem-grid-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
   background: #f8fafc;
-  z-index: 3;
+  border-bottom: 1px solid #cbd5e1;
 }
 
-.master-score-table tbody tr:hover td.sticky-col {
-  background: #f8fafc;
+.master-sem-grid-banner.tone-blue {
+  background: #eff6ff;
+  border-bottom-color: #bfdbfe;
 }
 
-.master-th-subject {
-  font-size: 0.85rem;
-  font-weight: 700;
+.master-sem-grid-banner.tone-teal {
+  background: #f0fdfa;
+  border-bottom-color: #99f6e4;
+}
+
+.master-sem-grid-banner.tone-amber {
+  background: #fffbeb;
+  border-bottom-color: #fde68a;
+}
+
+.master-sem-grid-banner.tone-indigo {
+  background: #eef2ff;
+  border-bottom-color: #c7d2fe;
+}
+
+.master-sem-grid-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.master-sem-code-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.master-sem-code-pill.tone-blue {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.master-sem-code-pill.tone-teal {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.master-sem-code-pill.tone-amber {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.master-sem-code-pill.tone-indigo {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+
+.master-sem-grid-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 800;
   color: #0f172a;
+}
+
+.master-sem-grid-meta {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+/* 100%-Width Auto-Fit Grid Table (Zero Horizontal Scrollbar) */
+.master-grid-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.master-grid-table thead th {
+  background: #f8fafc;
+  color: #334155;
+  font-weight: 800;
+  font-size: 0.75rem;
+  padding: 11px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: center;
+  vertical-align: middle;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+.master-grid-table thead th.col-student {
+  width: 21%;
+  text-align: left;
+  padding-left: 16px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.master-grid-table thead th.col-batch {
+  width: 9%;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.master-grid-table thead th.col-subject {
+  color: #0f172a;
+  font-size: 0.78rem;
   line-height: 1.3;
 }
 
-.master-th-sem {
-  margin-top: 3px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: #64748b;
+.master-grid-table thead th.col-total {
+  width: 9%;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-left: 1px solid #e2e8f0;
 }
 
-.master-stu-name {
-  font-weight: 600;
+.master-grid-table thead th.col-pdf {
+  width: 8%;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.master-grid-table tbody td {
+  padding: 11px 8px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+  text-align: center;
+  word-wrap: break-word;
+}
+
+.master-grid-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.master-grid-table tbody tr:hover td {
+  background: #f8fafc;
+}
+
+.master-grid-table tbody td.cell-student {
+  text-align: left;
+  padding-left: 16px;
+}
+
+.grid-stu-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.grid-stu-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.7rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.grid-stu-name {
+  font-weight: 700;
   color: #0f172a;
-  white-space: nowrap;
+  font-size: 0.83rem;
+  line-height: 1.3;
 }
 
-.master-stu-email {
-  font-size: 0.76rem;
-  color: #64748b;
-  margin-top: 2px;
-}
-
-.master-batch-tag {
+.grid-batch-pill {
   display: inline-block;
-  padding: 3px 10px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: #eff6ff;
   border: 1px solid #bfdbfe;
   color: #1d4ed8;
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 700;
   white-space: nowrap;
 }
 
-.master-score-empty-cell {
-  color: #94a3b8;
-  font-weight: 500;
+.grid-dash {
+  color: #cbd5e1;
+  font-weight: 700;
 }
 
-.master-score-filled-cell {
-  background: #f0fdf4;
-}
-
-.master-score-cell-wrap {
+.grid-score-cell {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+}
+
+.grid-score-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
   white-space: nowrap;
 }
 
-.master-score-value {
-  font-weight: 700;
+.grid-score-pill.pass {
+  background: #dcfce7;
   color: #166534;
-  font-size: 0.86rem;
 }
 
-.master-pdf-mini-btn {
+.grid-score-pill.low {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.grid-ans-pdf-btn,
+.grid-student-pdf-btn {
   padding: 3px 8px;
-  border: 1px solid #1e3a8a;
   border-radius: 6px;
+  border: 1px solid #cbd5e1;
   background: #ffffff;
-  color: #1e3a8a;
-  font-size: 0.74rem;
+  color: #1e293b;
+  font-size: 0.7rem;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.14s ease;
+  white-space: nowrap;
 }
 
-.master-pdf-mini-btn:hover {
-  background: #1e3a8a;
-  color: #ffffff;
+.grid-ans-pdf-btn:hover,
+.grid-student-pdf-btn:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.cell-total {
+  border-left: 1px solid #f1f5f9;
+}
+
+.grid-total-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  font-size: 0.78rem;
+}
+
+.pct-pass {
+  color: #15803d;
+  font-weight: 700;
+  font-size: 0.72rem;
+}
+
+.pct-low {
+  color: #b45309;
+  font-weight: 700;
+  font-size: 0.72rem;
+}
+
+.grid-pending {
+  font-size: 0.75rem;
+  color: #94a3b8;
+  font-weight: 600;
 }

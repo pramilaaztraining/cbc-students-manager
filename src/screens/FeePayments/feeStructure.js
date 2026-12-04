@@ -9,7 +9,7 @@ export const SEMESTERS = [1, 2, 3, 4];
 
 export const APPLICATION_ADMISSION_FEE = 1000;
 export const MONTHLY_TUITION_FEE = 500;
-export const COURSE_MONTHS = 24;
+export const COURSE_MONTHS = 20;
 export const UNIFORM_GRAD_CERT_MEMO_FEE = 5000;
 
 export const normalizeCourseKey = (course) => {
