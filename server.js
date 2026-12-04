@@ -329,17 +329,3 @@ if (require.main === module) {
 
 // Export request handler for Vercel Serverless Functions (`api/index.js`)
 module.exports = requestHandler;
-
-{/*
-```[cite: 20]
-
-### Verification
-1. Save `server.js` and start your backend (`node server.js` or `npm run dev`).
-2. Confirm the server boots cleanly with `CBC Manager API server running on http://localhost:5000` 
-(no `app is not defined` crash).
-3. Also check `./backend/studentDetails.js` where Multer is configured for `aadhar_card` to ensure 
-its `limits.fileSize` matches your desired limit (e.g., `5 * 1024 * 1024` or `10 * 1024 * 1024`)
- and that the Multer callback passes any `err` back through a Promise rejection so `sendFormattedError` 
- returns HTTP `413`.
-
-*/}

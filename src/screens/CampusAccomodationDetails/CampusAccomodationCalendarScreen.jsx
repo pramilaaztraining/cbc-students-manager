@@ -32,7 +32,17 @@ const INITIAL_STAY_STATE = {
   stay_notes: '',
 };
 
-export default function StayCalendarScreen({ rows = [] }) {
+export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
+  const fetchWithAuth = useCallback(
+    (endpoint, options = {}) => {
+      if (typeof authorizedApiFetch === 'function') {
+        return authorizedApiFetch(endpoint, options);
+      }
+      return apiFetch(endpoint, options);
+    },
+    [authorizedApiFetch]
+  );
+
   const [pickerCourseFilter, setPickerCourseFilter] = useState('ALL');
   const [pickerBatchFilter, setPickerBatchFilter] = useState('ALL');
 
@@ -42,7 +52,10 @@ export default function StayCalendarScreen({ rows = [] }) {
   const [isSaving, setIsSaving] = useState(false);
   const [statusBanner, setStatusBanner] = useState(null);
 
-  const [gridSearchTerm, setGridSearchTerm] = useState('');
+  // Roster Filters (Course -> Batch -> Student Name + Status & Sort)
+  const [rosterCourseFilter, setRosterCourseFilter] = useState('ALL');
+  const [rosterBatchFilter, setRosterBatchFilter] = useState('ALL');
+  const [rosterSelectedStudentId, setRosterSelectedStudentId] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'scheduled' | 'pending'
   const [sortBy, setSortBy] = useState('id');
   const [expandedNotesIds, setExpandedNotesIds] = useState({});
@@ -110,6 +123,59 @@ export default function StayCalendarScreen({ rows = [] }) {
       return true;
     });
   }, [rows, pickerCourseFilter, pickerBatchFilter, normalizeCourseGroup]);
+
+  // Cascading Course -> Batch -> Student Name options for the Roster
+  const rosterAvailableCourses = useMemo(() => {
+    const set = new Set(['BTC', 'D.Th & B.Th', 'M.DIV & M.Th']);
+    (Array.isArray(rows) ? rows : []).forEach((s) => {
+      const grp = normalizeCourseGroup(s.course);
+      if (grp) set.add(grp);
+    });
+    return Array.from(set);
+  }, [rows, normalizeCourseGroup]);
+
+  const rosterCourseMatchedRows = useMemo(() => {
+    return (Array.isArray(rows) ? rows : []).filter((s) => {
+      if (rosterCourseFilter === 'ALL') return true;
+      return normalizeCourseGroup(s.course) === rosterCourseFilter;
+    });
+  }, [rows, rosterCourseFilter, normalizeCourseGroup]);
+
+  const rosterAvailableBatches = useMemo(() => {
+    const set = new Set();
+    rosterCourseMatchedRows.forEach((s) => {
+      if (s.batch && String(s.batch).trim()) {
+        set.add(String(s.batch).trim());
+      }
+    });
+    return Array.from(set).sort();
+  }, [rosterCourseMatchedRows]);
+
+  useEffect(() => {
+    if (rosterBatchFilter === 'ALL') return;
+    if (!rosterAvailableBatches.includes(rosterBatchFilter)) {
+      setRosterBatchFilter('ALL');
+    }
+  }, [rosterAvailableBatches, rosterBatchFilter]);
+
+  const rosterPickerStudents = useMemo(() => {
+    return rosterCourseMatchedRows.filter((s) => {
+      if (rosterBatchFilter !== 'ALL' && String(s.batch || '').trim() !== rosterBatchFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [rosterCourseMatchedRows, rosterBatchFilter]);
+
+  useEffect(() => {
+    if (!rosterSelectedStudentId) return;
+    const stillInRosterList = rosterPickerStudents.some(
+      (s) => String(s.id) === String(rosterSelectedStudentId)
+    );
+    if (!stillInRosterList) {
+      setRosterSelectedStudentId('');
+    }
+  }, [rosterPickerStudents, rosterSelectedStudentId]);
 
   const toggleNoteExpand = (id) => {
     setExpandedNotesIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -201,7 +267,7 @@ export default function StayCalendarScreen({ rows = [] }) {
         const results = await Promise.all(
           rows.map(async (row) => {
             try {
-              const res = await apiFetch(`/api/student-stays/${row.id}`);
+              const res = await fetchWithAuth(`/api/student-stays/${row.id}`);
               if (res.ok) {
                 const data = await res.json();
                 return [row.id, data];
@@ -230,7 +296,7 @@ export default function StayCalendarScreen({ rows = [] }) {
     return () => {
       isMounted = false;
     };
-  }, [rows]);
+  }, [rows, fetchWithAuth]);
 
   const populateFormFromData = useCallback((data) => {
     if (!data) {
@@ -268,7 +334,7 @@ export default function StayCalendarScreen({ rows = [] }) {
       }
 
       try {
-        const res = await apiFetch(`/api/student-stays/${studentId}`);
+        const res = await fetchWithAuth(`/api/student-stays/${studentId}`);
         if (res.ok) {
           const data = await res.json();
           populateFormFromData(data);
@@ -277,7 +343,7 @@ export default function StayCalendarScreen({ rows = [] }) {
         console.error('Error fetching student stay details:', err);
       }
     },
-    [allStaysMap, populateFormFromData]
+    [allStaysMap, populateFormFromData, fetchWithAuth]
   );
 
   useEffect(() => {
@@ -392,14 +458,14 @@ export default function StayCalendarScreen({ rows = [] }) {
     };
 
     try {
-      const res = await apiFetch(`/api/student-stays/${selectedStudentId}`, {
+      const res = await fetchWithAuth(`/api/student-stays/${selectedStudentId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
 
       if (res.ok) {
-        const refreshedRes = await apiFetch(`/api/student-stays/${selectedStudentId}`);
+        const refreshedRes = await fetchWithAuth(`/api/student-stays/${selectedStudentId}`);
         if (refreshedRes.ok) {
           const freshData = await refreshedRes.json();
           setAllStaysMap((prev) => ({ ...prev, [selectedStudentId]: freshData }));
@@ -465,8 +531,6 @@ export default function StayCalendarScreen({ rows = [] }) {
   }, [rows, allStaysMap]);
 
   const searchedGridRows = useMemo(() => {
-    const query = gridSearchTerm.toLowerCase().trim();
-
     return (rows || [])
       .filter((row) => {
         const stay = allStaysMap[row.id] || {};
@@ -475,14 +539,26 @@ export default function StayCalendarScreen({ rows = [] }) {
         if (statusFilter === 'scheduled' && !isScheduled) return false;
         if (statusFilter === 'pending' && isScheduled) return false;
 
-        if (!query) return true;
-        const fullName = `${row.first_name || ''} ${row.last_name || ''}`.toLowerCase();
-        const district = formatDistrict(row.district).toLowerCase();
-        return (
-          fullName.includes(query) ||
-          district.includes(query) ||
-          String(row.id).includes(query)
-        );
+        if (
+          rosterCourseFilter !== 'ALL' &&
+          normalizeCourseGroup(row.course) !== rosterCourseFilter
+        ) {
+          return false;
+        }
+        if (
+          rosterBatchFilter !== 'ALL' &&
+          String(row.batch || '').trim() !== rosterBatchFilter
+        ) {
+          return false;
+        }
+        if (
+          rosterSelectedStudentId &&
+          String(row.id) !== String(rosterSelectedStudentId)
+        ) {
+          return false;
+        }
+
+        return true;
       })
       .sort((a, b) => {
         if (sortBy === 'name') {
@@ -497,7 +573,16 @@ export default function StayCalendarScreen({ rows = [] }) {
         }
         return Number(a.id) - Number(b.id);
       });
-  }, [rows, allStaysMap, gridSearchTerm, statusFilter, sortBy]);
+  }, [
+    rows,
+    allStaysMap,
+    statusFilter,
+    rosterCourseFilter,
+    rosterBatchFilter,
+    rosterSelectedStudentId,
+    sortBy,
+    normalizeCourseGroup,
+  ]);
 
   // Includes both students staying on campus (scheduled stay) + their accompanying family members
   const filteredTotals = useMemo(() => {
@@ -966,7 +1051,8 @@ export default function StayCalendarScreen({ rows = [] }) {
 
       {/* Summary Table Section */}
       <div className="stay-card">
-        <div className="stay-table-toolbar">
+        {/* Row 1: Heading + Record Count + Export PDF */}
+        <div className="stay-table-header-row">
           <div className="stay-table-title-group">
             <h3 className="stay-table-heading">Campus Accommodation &amp; Guest Roster</h3>
             <span className="stay-count-pill">
@@ -974,45 +1060,114 @@ export default function StayCalendarScreen({ rows = [] }) {
             </span>
           </div>
 
-          <div className="stay-filter-pills">
-            {[
-              { id: 'all', label: 'All' },
-              { id: 'scheduled', label: 'Scheduled' },
-              { id: 'pending', label: 'Not Set' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={`stay-filter-pill ${statusFilter === tab.id ? 'active' : ''}`}
+          <button type="button" onClick={exportSectionToPDF} className="stay-pdf-btn">
+            📥 Export PDF
+          </button>
+        </div>
+
+        {/* Row 2: Filters Below Heading (Course -> Batch -> Student Name + Status & Sort) */}
+        <div className="stay-roster-filters-panel">
+          <div className="stay-picker-single-row">
+            <div className="stay-picker-col stay-picker-col--course">
+              <label htmlFor="roster-course-filter" className="stay-picker-label">
+                Course
+              </label>
+              <select
+                id="roster-course-filter"
+                value={rosterCourseFilter}
+                onChange={(e) => setRosterCourseFilter(e.target.value)}
+                className="stay-picker-select"
               >
-                {tab.label}
-              </button>
-            ))}
+                <option value="ALL">All Courses</option>
+                {rosterAvailableCourses.map((course) => (
+                  <option key={course} value={course}>
+                    {course}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="stay-picker-col stay-picker-col--batch">
+              <label htmlFor="roster-batch-filter" className="stay-picker-label">
+                Batch
+              </label>
+              <select
+                id="roster-batch-filter"
+                value={rosterBatchFilter}
+                onChange={(e) => setRosterBatchFilter(e.target.value)}
+                className="stay-picker-select"
+              >
+                <option value="ALL">All Batches</option>
+                {rosterAvailableBatches.map((batch) => (
+                  <option key={batch} value={batch}>
+                    {batch}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="stay-picker-col stay-picker-col--student">
+              <StudentSearchSelect
+                inputId="roster-student-select"
+                label={<span className="stay-picker-label">Student Name</span>}
+                placeholder="All Students (Search name, ID, or district...)"
+                searchPlaceholder="Search student name, ID, or district..."
+                students={rosterPickerStudents}
+                selectedStudentId={rosterSelectedStudentId}
+                onSelectStudent={(id) =>
+                  setRosterSelectedStudentId(id ? String(id) : '')
+                }
+              />
+            </div>
           </div>
 
-          <div className="stay-toolbar-actions">
-            <input
-              type="text"
-              placeholder="Search name, district, ID..."
-              value={gridSearchTerm}
-              onChange={(e) => setGridSearchTerm(e.target.value)}
-              className="stay-search-input"
-            />
+          <div className="stay-roster-secondary-row">
+            <div className="stay-filter-pills">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'scheduled', label: 'Scheduled' },
+                { id: 'pending', label: 'Not Set' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`stay-filter-pill ${statusFilter === tab.id ? 'active' : ''}`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
 
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="stay-sort-select"
-            >
-              <option value="id">Sort: ID (#)</option>
-              <option value="name">Sort: Name</option>
-              <option value="district">Sort: District</option>
-            </select>
+            <div className="stay-toolbar-actions">
+              {(rosterCourseFilter !== 'ALL' ||
+                rosterBatchFilter !== 'ALL' ||
+                rosterSelectedStudentId ||
+                statusFilter !== 'all') && (
+                <button
+                  type="button"
+                  className="stay-reset-filters-btn"
+                  onClick={() => {
+                    setRosterCourseFilter('ALL');
+                    setRosterBatchFilter('ALL');
+                    setRosterSelectedStudentId('');
+                    setStatusFilter('all');
+                  }}
+                >
+                  Reset Filters
+                </button>
+              )}
 
-            <button type="button" onClick={exportSectionToPDF} className="stay-pdf-btn">
-              📥 Export PDF
-            </button>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="stay-sort-select"
+              >
+                <option value="id">Sort: ID (#)</option>
+                <option value="name">Sort: Name</option>
+                <option value="district">Sort: District</option>
+              </select>
+            </div>
           </div>
         </div>
 
