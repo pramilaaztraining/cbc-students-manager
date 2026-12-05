@@ -1,19 +1,99 @@
 /**
  * @file backend/academicEvaluations.js
  * @description Handles student academic evaluations (`students.evaluations` JSONB)
+ * with automatic read-only locking for subjects submitted in `exam_submissions`,
  * and Morning Devotion records (`public.student_devotions`).
  */
 
 const { pool } = require('./db');
 const { authorizeRoles } = require('./auth');
 
+const normalizeCourseToTrackKey = (courseName) => {
+  const compact = String(courseName || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+  if (!compact) return null;
+  if (compact === 'BTC') return 'btc';
+  if (['D.TH', 'DTH', 'B.TH', 'BTH'].includes(compact)) return 'dth_bth';
+  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.TH', 'MTH'].includes(compact)) return 'mdiv_mth';
+  return null;
+};
+
 /**
- * Verifies whether the authenticated user can read or update a student's
- * academic evaluations and Morning Devotion record:
- *  - 'admin' and 'faculty' can read and update any student record.
- *  - 'student' can read and update ONLY their own batch-admitted student record
- *    (matched by created_by_user_id or email).
+ * Finds all `course_subjects` rows for which this student has already submitted
+ * an exam in `exam_submissions` (matched by `student_id` or `email`).
  */
+const getSubmittedExamSubjectsForStudent = async (studentRow) => {
+  const trackKey = normalizeCourseToTrackKey(studentRow.course);
+  const subRes = await pool.query(
+    `SELECT DISTINCT UPPER(TRIM(subject)) AS subject
+     FROM exam_submissions
+     WHERE student_id = $1
+        OR ($2 <> '' AND LOWER(TRIM(email)) = LOWER(TRIM($2)))`,
+    [studentRow.id, String(studentRow.email || '').trim()]
+  );
+
+  if (subRes.rows.length === 0) return [];
+
+  const submittedNames = subRes.rows.map((r) => r.subject.toLowerCase());
+  const matchedSubjectsRes = await pool.query(
+    `SELECT id, subject_key, subject_name, track_key
+     FROM public.course_subjects
+     WHERE (
+       LOWER(TRIM(subject_name)) = ANY($1::text[])
+       OR LOWER(TRIM(subject_key)) = ANY($1::text[])
+       OR aliases && $1::text[]
+     )
+     AND ($2 = '' OR track_key = $2)`,
+    [submittedNames, trackKey || '']
+  );
+
+  return matchedSubjectsRes.rows;
+};
+
+/**
+ * Merges `exam_submissions` into a student's evaluations array so submitted
+ * exams always have `exam: true` and `exam_locked: true`.
+ */
+const mergeExamSubmissionsIntoEvaluations = (evaluationsList, submittedSubjects) => {
+  const list = Array.isArray(evaluationsList) ? [...evaluationsList] : [];
+
+  submittedSubjects.forEach((sub) => {
+    const idx = list.findIndex(
+      (item) =>
+        Number(item?.subject_id) === Number(sub.id) ||
+        String(item?.subject_key || '').trim().toLowerCase() ===
+          String(sub.subject_key || '').trim().toLowerCase()
+    );
+
+    if (idx >= 0) {
+      list[idx] = {
+        ...list[idx],
+        subject_id: Number(sub.id),
+        subject_key: sub.subject_key,
+        subject_label: sub.subject_name,
+        exam: true,
+        exam_locked: true,
+      };
+    } else {
+      list.push({
+        subject_id: Number(sub.id),
+        subject_key: sub.subject_key,
+        subject_label: sub.subject_name,
+        exam: true,
+        exam_locked: true,
+        notes: false,
+        classes: false,
+        permissions: '0',
+        video_file_name: '',
+      });
+    }
+  });
+
+  return list;
+};
+
 const canAccessStudentAcademics = async (authorizedUser, studentId) => {
   if (['admin', 'faculty'].includes(authorizedUser.role)) {
     return true;
@@ -44,14 +124,10 @@ const canAccessStudentAcademics = async (authorizedUser, studentId) => {
   return false;
 };
 
-/**
- * Handles routes for:
- * - GET & PUT /api/evaluations/:studentId
- * - GET & PUT /api/student-devotions/:studentId
- */
 const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
-  // 1. Fetch evaluations for a specific student ID
   const evalMatch = url.pathname.match(/^\/api\/evaluations\/(\d+)$/);
+
+  // 1. Fetch evaluations for a specific student ID
   if (evalMatch && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
     if (!authorized) return true;
@@ -65,7 +141,7 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     }
 
     const studentRes = await pool.query(
-      `SELECT id, evaluations FROM public.students WHERE id = $1 LIMIT 1;`,
+      `SELECT id, email, course, evaluations FROM public.students WHERE id = $1 LIMIT 1;`,
       [studentId]
     );
 
@@ -75,7 +151,8 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    const rawEvals = studentRes.rows[0].evaluations;
+    const studentRow = studentRes.rows[0];
+    const rawEvals = studentRow.evaluations;
     let evaluations = [];
     if (Array.isArray(rawEvals)) {
       evaluations = rawEvals;
@@ -87,12 +164,18 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
       }
     }
 
+    const submittedSubjects = await getSubmittedExamSubjectsForStudent(studentRow);
+    const mergedEvaluations = mergeExamSubmissionsIntoEvaluations(
+      evaluations,
+      submittedSubjects
+    );
+
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(evaluations));
+    res.end(JSON.stringify(mergedEvaluations));
     return true;
   }
 
-  // 2. Save/update evaluations for a specific student ID (Admin, Faculty, or Student Owner)
+  // 2. Save/update evaluations for a specific student ID
   if (evalMatch && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
     if (!authorized) return true;
@@ -109,22 +192,33 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
+    const studentRes = await pool.query(
+      `SELECT id, email, course FROM public.students WHERE id = $1 LIMIT 1;`,
+      [studentId]
+    );
+    if (studentRes.rows.length === 0) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Student not found' }));
+      return true;
+    }
+
     const body = await parseBody(req);
-    const evaluationsArray = Array.isArray(body.evaluations) ? body.evaluations : [];
+    const incomingEvaluations = Array.isArray(body.evaluations) ? body.evaluations : [];
+
+    // Enforce read-only lock: any subject with an exam submission stays exam = true
+    const submittedSubjects = await getSubmittedExamSubjectsForStudent(studentRes.rows[0]);
+    const enforcedEvaluations = mergeExamSubmissionsIntoEvaluations(
+      incomingEvaluations,
+      submittedSubjects
+    );
 
     const updated = await pool.query(
       `UPDATE public.students
        SET evaluations = $1::jsonb
        WHERE id = $2
        RETURNING id, evaluations;`,
-      [JSON.stringify(evaluationsArray), studentId]
+      [JSON.stringify(enforcedEvaluations), studentId]
     );
-
-    if (updated.rows.length === 0) {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Student not found' }));
-      return true;
-    }
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true, evaluations: updated.rows[0].evaluations }));
@@ -168,7 +262,7 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 4. Save/update Morning Devotion record for a specific student ID (Admin, Faculty, or Student Owner)
+  // 4. Save/update Morning Devotion record for a specific student ID
   if (devMatch && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
     if (!authorized) return true;

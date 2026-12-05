@@ -2,7 +2,8 @@
  * @file backend/examination.js
  * @description Native Node HTTP route handler for Examiner Batch Schedules,
  * Question Bank CRUD (with Correct Answer keys), Student Exam Submissions
- * with per-question DB verification & stored answer sheets, and Test Reset.
+ * with per-question DB verification, automatic Academic Evaluation "Exam Written"
+ * synchronization, and Test Reset.
  */
 
 const { pool } = require('./db');
@@ -12,6 +13,107 @@ const sendJson = (res, statusCode, payload) => {
     res.writeHead(statusCode, { 'Content-Type': 'application/json' });
   }
   res.end(JSON.stringify(payload));
+};
+
+const normalizeCourseToTrackKey = (courseName) => {
+  const compact = String(courseName || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+  if (!compact) return null;
+  if (compact === 'BTC') return 'btc';
+  if (['D.TH', 'DTH', 'B.TH', 'BTH'].includes(compact)) return 'dth_bth';
+  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.TH', 'MTH'].includes(compact)) return 'mdiv_mth';
+  return null;
+};
+
+/**
+ * Syncs `students.evaluations` so that `exam: true` (or `false` on reset)
+ * is persisted in PostgreSQL for the matching `course_subjects` row.
+ */
+const syncStudentExamWrittenEvaluation = async ({ studentId, email, subjectName, isWritten }) => {
+  if (!subjectName) return;
+
+  let studentRow = null;
+  if (studentId) {
+    const sRes = await pool.query(
+      `SELECT id, course, evaluations FROM public.students WHERE id = $1 LIMIT 1`,
+      [Number(studentId)]
+    );
+    studentRow = sRes.rows[0] || null;
+  } else if (email) {
+    const sRes = await pool.query(
+      `SELECT id, course, evaluations FROM public.students WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) ORDER BY id DESC LIMIT 1`,
+      [String(email).trim()]
+    );
+    studentRow = sRes.rows[0] || null;
+  }
+
+  if (!studentRow) return;
+
+  const trackKey = normalizeCourseToTrackKey(studentRow.course);
+  const cleanSubject = String(subjectName).trim().toLowerCase();
+
+  // Match subject in course_subjects (prefer student's own course track first)
+  const subRes = await pool.query(
+    `SELECT id, subject_key, subject_name, track_key
+     FROM public.course_subjects
+     WHERE (
+       LOWER(TRIM(subject_name)) = $1
+       OR LOWER(TRIM(subject_key)) = $1
+       OR $1 = ANY(aliases)
+     )
+     ORDER BY CASE WHEN track_key = $2 THEN 0 ELSE 1 END, id ASC
+     LIMIT 1`,
+    [cleanSubject, trackKey || '']
+  );
+
+  if (subRes.rows.length === 0) return;
+  const matchedSub = subRes.rows[0];
+
+  let evalList = [];
+  if (Array.isArray(studentRow.evaluations)) {
+    evalList = [...studentRow.evaluations];
+  } else if (typeof studentRow.evaluations === 'string' && studentRow.evaluations.trim()) {
+    try {
+      evalList = JSON.parse(studentRow.evaluations);
+    } catch {
+      evalList = [];
+    }
+  }
+
+  const existingIdx = evalList.findIndex(
+    (item) =>
+      Number(item?.subject_id) === Number(matchedSub.id) ||
+      String(item?.subject_key || '').trim().toLowerCase() ===
+      String(matchedSub.subject_key || '').trim().toLowerCase()
+  );
+
+  if (existingIdx >= 0) {
+    evalList[existingIdx] = {
+      ...evalList[existingIdx],
+      subject_id: Number(matchedSub.id),
+      subject_key: matchedSub.subject_key,
+      subject_label: matchedSub.subject_name,
+      exam: Boolean(isWritten),
+    };
+  } else if (isWritten) {
+    evalList.push({
+      subject_id: Number(matchedSub.id),
+      subject_key: matchedSub.subject_key,
+      subject_label: matchedSub.subject_name,
+      exam: true,
+      notes: false,
+      classes: false,
+      permissions: '0',
+      video_file_name: '',
+    });
+  }
+
+  await pool.query(
+    `UPDATE public.students SET evaluations = $1::jsonb WHERE id = $2`,
+    [JSON.stringify(evalList), studentRow.id]
+  );
 };
 
 let examTablesReady = false;
@@ -66,7 +168,6 @@ const ensureExamTables = async () => {
       ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
   `);
 
-  // Clean up any pre-existing case/whitespace duplicate rows before ensuring unique constraints
   await pool.query(`
     DELETE FROM exam_schedules a
     USING exam_schedules b
@@ -130,10 +231,6 @@ const ensureExamTables = async () => {
   examTablesReady = true;
 };
 
-/**
- * Safely upserts an exam schedule row without violating either
- * `uq_exam_schedule_batch_subject_date` or `(subject, batch, exam_date)`.
- */
 const upsertExamScheduleRow = async ({
   subject,
   subjectKey,
@@ -147,7 +244,6 @@ const upsertExamScheduleRow = async ({
   try {
     await client.query('BEGIN');
 
-    // 1. Update existing row case-insensitively across batch, subject, and exam_date
     const updateRes = await client.query(
       `UPDATE exam_schedules
        SET is_enabled = $1,
@@ -171,7 +267,6 @@ const upsertExamScheduleRow = async ({
       return updateRes.rows[0];
     }
 
-    // 2. Insert new schedule row with savepoint fallback for any unique constraint name
     await client.query('SAVEPOINT insert_schedule_sp');
     try {
       const insertRes = await client.query(
@@ -368,7 +463,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 5. POST /api/exams/submit (Grade against DB & store full answers_breakdown)
+    // 5. POST /api/exams/submit (Grade against DB, store breakdown & mark Exam Written = true)
     if (pathname === '/api/exams/submit' && req.method === 'POST') {
       const body = await parseBody(req);
       const { studentName, studentId, email, subject, answers, examDate } = body;
@@ -467,6 +562,14 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
         ]
       );
 
+      // Automatically mark "Exam Written" in Academic Evaluations
+      await syncStudentExamWrittenEvaluation({
+        studentId: resolvedStudentId,
+        email,
+        subjectName: cleanSubject,
+        isWritten: true,
+      });
+
       sendJson(res, 200, {
         success: true,
         submission: subResult.rows[0],
@@ -503,6 +606,16 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       query += ' RETURNING id';
       const result = await pool.query(query, params);
 
+      // Unlock / clear "Exam Written" when an admin resets the student's exam attempt
+      if (result.rowCount > 0 && (studentId || email)) {
+        await syncStudentExamWrittenEvaluation({
+          studentId,
+          email,
+          subjectName: cleanSubject,
+          isWritten: false,
+        });
+      }
+
       sendJson(res, 200, {
         success: true,
         deletedCount: result.rowCount,
@@ -511,7 +624,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 7. GET /api/exams/submissions (Includes answers_breakdown for PDF export)
+    // 7. GET /api/exams/submissions
     if (pathname === '/api/exams/submissions' && req.method === 'GET') {
       const result = await pool.query(
         `SELECT id, student_id, student_name, email, subject,
@@ -524,7 +637,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 8. GET /api/exams/schedule (also accepts /api/exams/schedules)
+    // 8. GET /api/exams/schedule
     if (
       (pathname === '/api/exams/schedule' || pathname === '/api/exams/schedules') &&
       req.method === 'GET'
@@ -561,7 +674,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 9. POST / PUT /api/exams/schedule (handles Enable & Disable toggles safely)
+    // 9. POST / PUT /api/exams/schedule
     if (
       (pathname === '/api/exams/schedule' ||
         pathname === '/api/exams/schedules' ||

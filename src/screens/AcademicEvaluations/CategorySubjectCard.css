@@ -324,6 +324,12 @@
   font-weight: 700;
 }
 
+.csc-check-pill.is-locked,
+.csc-check-pill.is-locked input[type='checkbox'] {
+  cursor: not-allowed;
+  opacity: 0.92;
+}
+
 .csc-check-pill input[type='checkbox'] {
   accent-color: #16a34a;
   margin: 0;

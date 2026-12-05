@@ -14,6 +14,7 @@
  *  - ./backend/examination.js         -> Exam Schedules, Questions & Scores
  *  - ./backend/feePayments.js         -> Semester Fee Plans & Installment Tracking
  *  - ./backend/curriculum.js          -> Complete Curriculum Hierarchy (`GET /api/curriculum`)
+ *  - ./backend/facultyDocuments.js    -> Faculty Resource Uploads & SMTP Email Distribution
  *  - ./backend/chatbot.js             -> Portal Help Assistant (`POST /api/chatbot`)
  * ============================================================================
  */
@@ -30,6 +31,7 @@ const { handleAcademicEvaluationRoutes } = require('./backend/academicEvaluation
 const { handleCampusStayRoutes } = require('./backend/campusStay');
 const { handleExaminationRoutes } = require('./backend/examination');
 const { handleCurriculumRoutes } = require('./backend/curriculum');
+const { handleFacultyDocumentRoutes } = require('./backend/facultyDocuments');
 const { handleChatbotRoutes } = require('./backend/chatbot');
 const {
   getSemesterFees,
@@ -359,6 +361,7 @@ const requestHandler = async (req, res) => {
     if (await handleAcademicEvaluationRoutes(req, res, url, parseBody)) return;
     if (await handleCampusStayRoutes(req, res, url, parseBody)) return;
     if (await handleExaminationRoutes(req, res, url, parseBody)) return;
+    if (await handleFacultyDocumentRoutes(req, res, url, parseBody)) return;
     if (await handleChatbotRoutes(req, res, url, parseBody)) return;
 
     // Fallback 404 JSON response for unmatched API/server paths

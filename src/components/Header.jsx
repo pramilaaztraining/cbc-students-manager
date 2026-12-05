@@ -78,6 +78,16 @@ export default function Header({
               5. Fee Payments
             </button>
           )}
+
+          {isStaff && (
+            <button
+              type="button"
+              className={`cbc-mgmt-tab ${activeScreen === 'facultyResources' ? 'active' : ''}`}
+              onClick={() => setActiveScreen('facultyResources')}
+            >
+              6. Faculty Resources
+            </button>
+          )}
         </nav>
 
         {showPendingBanner && (

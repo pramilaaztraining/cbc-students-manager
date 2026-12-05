@@ -48,157 +48,102 @@ body {
 }
 
 /* ========================================== */
-/* HEADER STYLING                             */
+/* LOGGED-IN SESSION BAR                      */
 /* ========================================== */
-.app-header {
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-  color: #fff;
-  padding: 30px 20px 20px 20px;
-  text-align: center;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-}
-
-.header-content h1 {
-  margin: 0;
-  font-size: 2.2rem;
-  letter-spacing: 0.5px;
-  font-weight: 700;
-  color: #f8fafc;
-}
-
-.header-subtitle {
-  color: #94a3b8;
-  margin: 8px 0 20px 0;
-  font-size: 1rem;
-}
-
-/* Navigation Tabs */
-.app-nav-menu {
-  display: flex;
-  gap: 10px;
-  justify-content: center;
-  align-items: center;
-  margin-top: 15px;
-  flex-wrap: wrap;
-}
-
-.app-nav-menu button {
-  transition: all 0.2s ease-in-out;
-  font-size: 0.9rem;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-}
-
-.app-nav-menu button:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
-}
-
-/* ========================================== */
-/* FOOTER STYLING                             */
-/* ========================================== */
-.church-footer {
-  background: #0b0f19;
-  color: #94a3b8;
-  padding: 50px 20px 30px 20px;
-  margin-top: auto;
-  border-top: 4px solid #0284c7;
-}
-
-.footer-container {
-  max-width: 1200px;
-  margin: 0 auto;
+.cbc-session-bar {
+  background-color: #1e3a8a;
+  color: #ffffff;
+  padding: 6px 20px;
   display: flex;
   justify-content: space-between;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 40px;
+  gap: 8px;
+  font-size: 13px;
 }
 
-.footer-col {
-  flex: 1;
-  min-width: 280px;
+.cbc-session-bar.is-anonymous {
+  background-color: #334155;
 }
 
-.footer-logo-row {
+.cbc-session-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 15px;
+  gap: 8px;
 }
 
-.footer-logo-img {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 2px solid #f59e0b;
-  flex-shrink: 0;
-}
-
-.footer-brand-title {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.brand-main {
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.4px;
+.cbc-session-upgrade-btn {
+  background-color: #059669;
   color: #ffffff;
-  line-height: 1.25;
-}
-
-.brand-sub {
-  font-size: 13px;
-  font-style: italic;
-  font-family: serif;
-  color: #cbd5e1;
-}
-
-.footer-desc {
-  font-size: 0.9rem;
-  line-height: 1.6;
-  color: #94a3b8;
-  margin-bottom: 15px;
-}
-
-.footer-copy {
-  font-size: 0.8rem;
-  color: #64748b;
-}
-
-.footer-heading {
-  color: #fff;
-  font-size: 1rem;
-  font-weight: 700;
-  margin-bottom: 15px;
-  letter-spacing: 0.5px;
-  border-bottom: 2px solid #1e293b;
-  padding-bottom: 8px;
-  display: inline-block;
-}
-
-.footer-gathering-info {
-  font-size: 0.9rem;
-}
-
-.gathering-title {
-  color: #38bdf8;
+  border: none;
+  padding: 3px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
   font-weight: 600;
-  margin: 0 0 4px 0;
+  transition: background-color 0.15s ease;
 }
 
-.gathering-time {
-  color: #f8fafc;
-  font-size: 1.1rem;
-  font-weight: bold;
-  margin: 0;
+.cbc-session-upgrade-btn:hover {
+  background-color: #047857;
 }
 
-.gathering-address {
-  color: #94a3b8;
-  margin: 4px 0 0 0;
-  line-height: 1.4;
+.cbc-session-logout-btn {
+  background-color: #dc2626;
+  color: #ffffff;
+  border: none;
+  padding: 3px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 0.15s ease;
+}
+
+.cbc-session-logout-btn:hover {
+  background-color: #b91c1c;
+}
+
+/* ========================================== */
+/* ACCESS RESTRICTED CARD                     */
+/* ========================================== */
+.cbc-access-denied-card {
+  max-width: 560px;
+  margin: 3rem auto;
+  padding: 2rem;
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  text-align: center;
+  color: #991b1b;
+}
+
+.cbc-access-denied-title {
+  margin-top: 0;
+}
+
+.cbc-access-denied-btn {
+  margin-top: 0.75rem;
+  background-color: #1e3a8a;
+  color: #ffffff;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  transition: background-color 0.15s ease;
+}
+
+.cbc-access-denied-btn:hover {
+  background-color: #1e40af;
+}
+
+.cbc-access-denied-btn.is-guest {
+  background-color: #1d4ed8;
+}
+
+.cbc-access-denied-btn.is-guest:hover {
+  background-color: #2563eb;
 }
 
 /* ========================================== */

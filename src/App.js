@@ -28,6 +28,8 @@
  *       and sets/records Semester Fee Plans & Installment Payments (`fees`).
  *     - Faculty & Admin can submit/update Academic Evaluations and Devotions;
  *       Admin can also admit students into batches and delete records.
+ *     - Faculty & Admin can upload study resources organized by Course, Year &
+ *       Semester and share with students via SMTP Email or WhatsApp (`facultyResources`).
  * ============================================================================
  */
 
@@ -46,6 +48,7 @@ import LeadershipScreen from './screens/Leadership/LeadershipScreen';
 import DonateScreen from './screens/Donate/DonateScreen';
 import StayCalendarScreen from './screens/CampusAccomodationDetails/CampusAccomodationCalendarScreen';
 import FeePaymentsScreen from './screens/FeePayments/FeePaymentsScreen';
+import FacultyResourcesScreen from './screens/FacultyResources/FacultyResourcesScreen';
 
 // Shell chrome, authentication, chatbot, and public info components
 import Header from './components/Header';
@@ -196,9 +199,14 @@ function App() {
       if (!currentUser) return false;
 
       if (['admin', 'faculty'].includes(userRole)) {
-        return ['creation', 'academics', 'examinationScore', 'stayCalendar', 'fees'].includes(
-          screenName
-        );
+        return [
+          'creation',
+          'academics',
+          'examinationScore',
+          'stayCalendar',
+          'fees',
+          'facultyResources',
+        ].includes(screenName);
       }
 
       if (userRole === 'student') {
@@ -867,19 +875,8 @@ function App() {
 
   // Reusable restricted-access view for roles or admission states lacking screen access
   const renderAccessDenied = (requiredRolesLabel) => (
-    <div
-      style={{
-        maxWidth: '560px',
-        margin: '3rem auto',
-        padding: '2rem',
-        background: '#fef2f2',
-        border: '1px solid #fecaca',
-        borderRadius: '10px',
-        textAlign: 'center',
-        color: '#991b1b',
-      }}
-    >
-      <h2 style={{ marginTop: 0 }}>Access Restricted</h2>
+    <div className="cbc-access-denied-card">
+      <h2 className="cbc-access-denied-title">Access Restricted</h2>
       <p>
         Your current role is <strong>{userRole.toUpperCase()}</strong>
         {userRole === 'student' && !isBatchAdmitted ? ' (Pending Admin Batch Admission)' : ''}.
@@ -887,32 +884,18 @@ function App() {
       </p>
       {userRole === 'student' && !isBatchAdmitted && (
         <button
+          type="button"
+          className="cbc-access-denied-btn"
           onClick={() => setActiveScreen('creation')}
-          style={{
-            marginTop: '0.75rem',
-            background: '#1e3a8a',
-            color: '#fff',
-            border: 'none',
-            padding: '8px 16px',
-            borderRadius: '6px',
-            cursor: 'pointer',
-          }}
         >
           Go to Student Details Creation
         </button>
       )}
       {userRole === 'anonymous' && (
         <button
+          type="button"
+          className="cbc-access-denied-btn is-guest"
           onClick={() => setActiveScreen('login')}
-          style={{
-            marginTop: '0.75rem',
-            background: '#1d4ed8',
-            color: '#fff',
-            border: 'none',
-            padding: '8px 16px',
-            borderRadius: '6px',
-            cursor: 'pointer',
-          }}
         >
           Upgrade Guest Account to Registered User
         </button>
@@ -937,17 +920,8 @@ function App() {
 
         {currentUser && (
           <div
-            style={{
-              background: currentUser.is_anonymous ? '#334155' : '#1e3a8a',
-              color: '#fff',
-              padding: '6px 20px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: '8px',
-              fontSize: '13px',
-            }}
+            className={`cbc-session-bar ${currentUser.is_anonymous ? 'is-anonymous' : ''
+              }`}
           >
             <span>
               👤 Logged in as:{' '}
@@ -966,36 +940,21 @@ function App() {
               )
             </span>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div className="cbc-session-actions">
               {currentUser.is_anonymous && (
                 <button
+                  type="button"
+                  className="cbc-session-upgrade-btn"
                   onClick={() => setActiveScreen('login')}
-                  style={{
-                    background: '#059669',
-                    color: '#fff',
-                    border: 'none',
-                    padding: '3px 10px',
-                    borderRadius: '4px',
-                    cursor: 'pointer',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                  }}
                 >
                   Upgrade to Registered Account
                 </button>
               )}
 
               <button
+                type="button"
+                className="cbc-session-logout-btn"
                 onClick={handleLogout}
-                style={{
-                  background: '#dc2626',
-                  color: '#fff',
-                  border: 'none',
-                  padding: '3px 10px',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                  fontSize: '12px',
-                }}
               >
                 Logout
               </button>
@@ -1106,6 +1065,17 @@ function App() {
                 />
               ) : (
                 renderAccessDenied('Admin, Faculty, Batch-Admitted Students, or Guests')
+              ))}
+
+            {activeScreen === 'facultyResources' &&
+              (canAccessScreen('facultyResources') ? (
+                <FacultyResourcesScreen
+                  rows={rows}
+                  currentUser={currentUser}
+                  authorizedApiFetch={authorizedApiFetch}
+                />
+              ) : (
+                renderAccessDenied('Faculty or Admin')
               ))}
           </>
         ) : (

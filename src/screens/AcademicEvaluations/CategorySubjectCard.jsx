@@ -84,7 +84,8 @@ export default function CategorySubjectCard({
               const teluguSub = String(sub?.teluguName || sub?.telugu_name || '');
 
               const ev = evaluationsMap?.[subjectId] || {};
-              const examChecked = Boolean(ev.exam);
+              const examLocked = Boolean(ev.exam_locked);
+              const examChecked = Boolean(ev.exam || examLocked);
               const notesChecked = Boolean(ev.notes);
               const classesChecked = Boolean(ev.classes);
               const checkedCount =
@@ -147,17 +148,25 @@ export default function CategorySubjectCard({
                     <div className="csc-box-caption">Evaluation Milestones</div>
                     <div className="csc-checks-grid">
                       <label
-                        className={`csc-check-pill ${examChecked ? 'is-checked' : ''}`}
+                        className={`csc-check-pill ${examChecked ? 'is-checked' : ''} ${
+                          examLocked ? 'is-locked' : ''
+                        }`}
+                        title={
+                          examLocked
+                            ? 'Automatically marked and locked because the online exam has been submitted.'
+                            : undefined
+                        }
                       >
                         <input
                           type="checkbox"
                           checked={examChecked}
-                          disabled={readOnly}
-                          onChange={(e) =>
-                            onChange && onChange(subjectId, 'exam', e.target.checked)
-                          }
+                          disabled={readOnly || examLocked}
+                          onChange={(e) => {
+                            if (examLocked) return;
+                            onChange && onChange(subjectId, 'exam', e.target.checked);
+                          }}
                         />
-                        <span>Exam Written</span>
+                        <span>Exam Written{examLocked ? ' 🔒' : ''}</span>
                       </label>
 
                       <label
