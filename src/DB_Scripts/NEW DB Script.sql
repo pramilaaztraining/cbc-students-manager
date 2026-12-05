@@ -1110,3 +1110,43 @@ VALUES
   ('mdiv_practical_preaching', 'Practical Preaching'),
   ('mdiv_thesis_writing', 'Thesis Writing')
 ON CONFLICT (subject_key) DO NOTHING;
+
+
+SELECT id, first_name, course, batch, roll_no
+FROM public.students
+WHERE roll_no = 'BTC_09_12';
+
+-- 1. Add and commit the column + populated values first
+ALTER TABLE public.students
+ADD COLUMN IF NOT EXISTS roll_no VARCHAR(50);
+
+WITH base_students AS (
+  SELECT
+    ctid AS row_ctid,
+    id,
+    CASE
+      WHEN UPPER(TRIM(COALESCE(course, ''))) = 'BTC' THEN
+        'BTC_' || LPAD(COALESCE(NULLIF(SUBSTRING(COALESCE(batch, '') FROM '(\d+)'), ''), '0'), 2, '0')
+      WHEN UPPER(TRIM(COALESCE(course, ''))) LIKE '%M.DIV%'
+        OR UPPER(TRIM(COALESCE(course, ''))) LIKE '%MDIV%' THEN
+        'CBC_MDIV_' || EXTRACT(YEAR FROM COALESCE(admitted_at, created_at, CURRENT_TIMESTAMP))::INT
+      ELSE
+        'CBC_' || UPPER(COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(course, ''), '[^A-Za-z0-9]', '', 'g'), ''), 'STU'))
+        || '_' || EXTRACT(YEAR FROM COALESCE(admitted_at, created_at, CURRENT_TIMESTAMP))::INT
+    END AS prefix
+  FROM public.students
+),
+numbered_students AS (
+  SELECT
+    row_ctid,
+    prefix || '_' || LPAD(
+      ROW_NUMBER() OVER (PARTITION BY prefix ORDER BY id ASC NULLS LAST, row_ctid ASC)::TEXT,
+      2,
+      '0'
+    ) AS generated_roll_no
+  FROM base_students
+)
+UPDATE public.students s
+SET roll_no = n.generated_roll_no
+FROM numbered_students n
+WHERE s.ctid = n.row_ctid;

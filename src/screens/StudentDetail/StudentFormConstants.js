@@ -2,8 +2,9 @@
  * ============================================================================
  * @file StudentFormConstants.js
  * @description Shared constants, batch/course helpers, age calculation,
- *              admission decision normalization, dynamic spouse labels, and
- *              initial/reset state for student registration and directory management.
+ *              admission decision normalization, dynamic spouse labels, roll
+ *              number / ID formatting, and initial/reset state for student
+ *              registration and directory management.
  * ============================================================================
  */
 
@@ -130,9 +131,71 @@ export const getSpouseFieldLabels = (genderValue) => {
   };
 };
 
+// Joins title prefix, first name, and last name into a single display name
+export const formatStudentFullName = (student = {}) =>
+  [student.title_prefix, student.first_name, student.last_name]
+    .map((part) => String(part || '').trim())
+    .filter(Boolean)
+    .join(' ');
+
+/**
+ * Formats a student's roll number / ID:
+ * - Prefers the persisted database `roll_no` (which resets to _01 per new batch).
+ * - Fallback format if `roll_no` is not yet populated:
+ *   - BTC:           BTC_<BATCH2>_<SEQ2>          -> e.g., BTC_08_01
+ *   - Other courses: CBC_<COURSE>_<YEAR4>_<SEQ2>  -> e.g., CBC_DTH_2026_01
+ */
+export const formatStudentRollNo = (student = {}, options = {}) => {
+  if (!student || typeof student !== 'object') return '';
+
+  // Prefer the database-persisted roll_no when available
+  const storedRollNo = String(student.roll_no || '').trim();
+  if (storedRollNo) {
+    return storedRollNo.toUpperCase();
+  }
+
+  const { useYearForNonBtc = true } = options;
+  const rawCourse = String(student.course || '').trim().toUpperCase();
+  const isBtc = rawCourse === 'BTC';
+
+  // Normalize course tokens (e.g., "M.Min / M.Div" -> "MDIV", "D.Th" -> "DTH")
+  const courseToken =
+    rawCourse
+      .replace(/M\.MIN\s*\/\s*M\.DIV/i, 'MDIV')
+      .replace(/[^A-Z0-9]/g, '') || 'STU';
+
+  // Extract numeric batch portion and pad to 2 digits (e.g., "Batch 8" -> "08")
+  const batchMatch = String(student.batch || '').match(/(\d+)/);
+  const batchToken = batchMatch
+    ? String(Number(batchMatch[1])).padStart(2, '0')
+    : '00';
+
+  // Derive 4-digit year token from admission/creation timestamp or current year
+  const dateSource =
+    student.admitted_at || student.created_at || new Date().toISOString();
+  const parsedDate = new Date(dateSource);
+  const yearToken = Number.isNaN(parsedDate.getTime())
+    ? String(new Date().getFullYear())
+    : String(parsedDate.getFullYear());
+
+  // Use batch sequence if available, defaulting to 01 for a new batch
+  const rawSeq = student.batch_serial ?? student.roll_seq ?? 1;
+  const seqDigits = String(rawSeq).replace(/\D/g, '');
+  const seqToken = seqDigits ? String(Number(seqDigits)).padStart(2, '0') : '01';
+
+  if (isBtc) {
+    return `BTC_${batchToken}_${seqToken}`;
+  }
+
+  return useYearForNonBtc
+    ? `CBC_${courseToken}_${yearToken}_${seqToken}`
+    : `CBC_${courseToken}_${batchToken}_${seqToken}`;
+};
+
 // Clean default state used when creating a new student record or canceling an edit
 export const EMPTY_RESET_STATE = {
   id: null,
+  roll_no: '',
   title_prefix: '',
   first_name: '',
   last_name: '',

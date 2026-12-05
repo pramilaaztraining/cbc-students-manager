@@ -2,8 +2,9 @@
  * ============================================================================
  * @file StudentDirectoryTable.jsx
  * @description Renders the student management directory table with searchable
- *              StudentSearchSelect, batch/course/status filtering, self-record
- *              lookup for students, single-line batch admission/update controls,
+ *              StudentSearchSelect, formatted roll numbers (CBC_<COURSE>_<YEAR>_<IDNO>
+ *              for non-BTC), batch/course/status filtering, self-record lookup
+ *              for students, single-line batch admission/update controls,
  *              row editing/deletion, and PDF report export.
  * ============================================================================
  */
@@ -16,12 +17,18 @@ import {
   isBatchBlocked,
   resolveEffectiveOfficeDecision,
   resolveMediaUrl,
+  formatStudentRollNo,
+  formatStudentFullName,
 } from './StudentFormConstants';
 import {
   downloadStudentDirectoryPdf,
   downloadSingleStudentPdf,
 } from './StudentDirectoryPdfExport';
 import './StudentDirectoryTable.css';
+
+// Resolves a student record's formatted roll number / ID
+const resolveDisplayRollNo = (student = {}) =>
+  formatStudentRollNo(student, { useYearForNonBtc: true }) || String(student.id ?? '—');
 
 // Evaluates whether a student record matches the selected Admission or Office Review status
 const matchesStudentStatus = (row, statusFilter) => {
@@ -64,6 +71,8 @@ export default function StudentDirectoryTable({
   const [courseFilter, setCourseFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
+  const safeRows = useMemo(() => (Array.isArray(rows) ? rows : []), [rows]);
+
   // Reset selected student filter to ALL if batch, course, or status filter changes
   useEffect(() => {
     setSelectedStudentId('ALL');
@@ -83,31 +92,41 @@ export default function StudentDirectoryTable({
   // Records matching batch, course, and status filters (feeds StudentSearchSelect)
   const filteredByFacetRows = useMemo(() => {
     if (!canManageDirectory) {
-      return Array.isArray(rows) ? rows : [];
+      return safeRows;
     }
 
-    return rows.filter((row) => {
+    return safeRows.filter((row) => {
       if (batchFilter !== 'ALL' && (row.batch || '') !== batchFilter) return false;
       if (courseFilter !== 'ALL' && (row.course || '') !== courseFilter) return false;
       if (!matchesStudentStatus(row, statusFilter)) return false;
       return true;
     });
-  }, [rows, canManageDirectory, batchFilter, courseFilter, statusFilter]);
+  }, [safeRows, canManageDirectory, batchFilter, courseFilter, statusFilter]);
+
+  // Enrich filtered rows with formatted roll_no for searching and display
+  const enrichedFacetRows = useMemo(
+    () =>
+      filteredByFacetRows.map((row) => ({
+        ...row,
+        roll_no: resolveDisplayRollNo(row),
+      })),
+    [filteredByFacetRows]
+  );
 
   // Final rows displayed in the table (either ALL matching rows or the selected student)
   const displayedRows = useMemo(() => {
     if (!canManageDirectory) {
-      return filteredByFacetRows;
+      return enrichedFacetRows;
     }
 
     if (!selectedStudentId || String(selectedStudentId).toUpperCase() === 'ALL') {
-      return filteredByFacetRows;
+      return enrichedFacetRows;
     }
 
-    return filteredByFacetRows.filter(
+    return enrichedFacetRows.filter(
       (row) => String(row.id) === String(selectedStudentId)
     );
-  }, [canManageDirectory, filteredByFacetRows, selectedStudentId]);
+  }, [canManageDirectory, enrichedFacetRows, selectedStudentId]);
 
   return (
     <div className="sfs-directory-card">
@@ -133,11 +152,11 @@ export default function StudentDirectoryTable({
               <StudentSearchSelect
                 inputId="directory-student-search"
                 label=""
-                placeholder="Type ID, name, phone, district, state, or country..."
-                students={filteredByFacetRows}
+                placeholder="Type Roll No, name, phone, district, state, or country..."
+                students={enrichedFacetRows}
                 selectedStudentId={selectedStudentId}
                 allowAllOption={true}
-                allOptionLabel={`ALL STUDENTS (${filteredByFacetRows.length})`}
+                allOptionLabel={`ALL STUDENTS (${enrichedFacetRows.length})`}
                 onSelectStudent={(id) => setSelectedStudentId(id || 'ALL')}
               />
             </div>
@@ -239,7 +258,7 @@ export default function StudentDirectoryTable({
         <table className="sfs-table">
           <thead>
             <tr>
-              <th className="sfs-col-id">ID</th>
+              <th className="sfs-col-id">Roll No / ID</th>
               <th>Photo</th>
               <th>Full Name</th>
               <th>Phone</th>
@@ -264,10 +283,8 @@ export default function StudentDirectoryTable({
               </tr>
             ) : (
               displayedRows.map((row) => {
-                const fullName = [row.title_prefix, row.first_name, row.last_name]
-                  .filter(Boolean)
-                  .join(' ')
-                  .trim();
+                const rollNo = resolveDisplayRollNo(row);
+                const fullName = formatStudentFullName(row);
                 const rowPhoto = resolveMediaUrl(row.photo_url);
                 const singleDocLink = resolveMediaUrl(
                   row.aadhar_card_url || row.education_doc_url
@@ -290,7 +307,7 @@ export default function StudentDirectoryTable({
                     key={row.id}
                     className={Number(activeStudentId) === Number(row.id) ? 'sfs-active-row' : ''}
                   >
-                    <td className="sfs-col-id">{row.id}</td>
+                    <td className="sfs-col-id">{rollNo}</td>
                     <td>
                       {rowPhoto ? (
                         <img src={rowPhoto} alt={fullName} className="sfs-table-avatar" />

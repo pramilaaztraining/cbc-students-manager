@@ -2,11 +2,14 @@
  * ============================================================================
  * @file StudentDirectoryPdfExport.js
  * @description Printable PDF export helpers for the Student Management directory
- *              (filtered student list) and individual student admission profiles.
+ *              (filtered student list) and individual student admission profiles,
+ *              formatting non-BTC roll numbers as CBC_<COURSE>_<YEAR>_<IDNO>.
  * ============================================================================
  */
 
 import {
+  formatStudentRollNo,
+  formatStudentFullName,
   resolveEffectiveOfficeDecision,
   resolveMediaUrl,
 } from './StudentFormConstants';
@@ -48,6 +51,10 @@ const getTodayDateSegment = () => {
   const dd = String(now.getDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
 };
+
+// Resolve formatted roll number (<COURSE>_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> otherwise)
+const resolveDisplayRollNo = (student = {}) =>
+  formatStudentRollNo(student, { useYearForNonBtc: true }) || String(student.id ?? '—');
 
 // Build a descriptive filename reflecting active batch, course, and status filters
 const buildDirectoryPdfFilename = ({
@@ -105,7 +112,8 @@ const openPdfPrintWindow = (htmlContent, documentTitle) => {
 };
 
 /**
- * Exports the currently filtered student directory table as a landscape A4 PDF.
+ * Exports the currently filtered student directory table as a landscape A4 PDF
+ * using formatted roll numbers (CBC_<COURSE>_<YEAR>_<IDNO> for non-BTC).
  */
 export function downloadStudentDirectoryPdf({
   rows = [],
@@ -145,10 +153,8 @@ export function downloadStudentDirectoryPdf({
       ? `<tr><td colspan="${isAdmin ? 10 : 9}" class="empty">No student records match the current filters.</td></tr>`
       : rows
         .map((row, idx) => {
-          const fullName = [row.title_prefix, row.first_name, row.last_name]
-            .filter(Boolean)
-            .join(' ')
-            .trim();
+          const rollNo = resolveDisplayRollNo(row);
+          const fullName = formatStudentFullName(row);
           const location = [row.district, row.city, row.state]
             .filter(Boolean)
             .join(', ');
@@ -160,7 +166,7 @@ export function downloadStudentDirectoryPdf({
           return `
               <tr>
                 <td>${idx + 1}</td>
-                <td>${escapeHtml(row.id)}</td>
+                <td><strong>${escapeHtml(rollNo)}</strong></td>
                 <td>
                   <strong>${escapeHtml(fullName || '—')}</strong>
                   ${row.gender || row.age
@@ -310,7 +316,7 @@ export function downloadStudentDirectoryPdf({
           <thead>
             <tr>
               <th>#</th>
-              <th>ID</th>
+              <th>Roll No / ID</th>
               <th>Full Name</th>
               <th>Phone</th>
               <th>Email</th>
@@ -333,21 +339,20 @@ export function downloadStudentDirectoryPdf({
 }
 
 /**
- * Exports a single student's complete profile, qualifications, and optional
- * office-use review block as a portrait A4 PDF.
+ * Exports a single student's complete profile, formatted roll number,
+ * qualifications, and optional office-use review block as a portrait A4 PDF.
  */
 export function downloadSingleStudentPdf(row, isAdmin = false) {
   if (!row) return;
 
-  const fullName = [row.title_prefix, row.first_name, row.last_name]
-    .filter(Boolean)
-    .join(' ')
-    .trim();
+  const rollNo = resolveDisplayRollNo(row);
+  const fullName = formatStudentFullName(row);
+  const safeRollNo = sanitizeFileSegment(rollNo);
   const safeName = sanitizeFileSegment(fullName || 'Student');
   const safeBatch = sanitizeFileSegment(row.batch || 'No-Batch');
   const safeCourse = sanitizeFileSegment(row.course || 'No-Course');
   const datePart = getTodayDateSegment();
-  const singlePdfFilename = `Student_Profile_${row.id}_${safeName}_${safeBatch}_${safeCourse}_${datePart}`;
+  const singlePdfFilename = `Student_Profile_${safeRollNo}_${safeName}_${safeBatch}_${safeCourse}_${datePart}`;
 
   const photoUrl = resolveMediaUrl(row.photo_url);
   const effectiveDecision = resolveEffectiveOfficeDecision(row);
@@ -503,7 +508,7 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
         <div class="top">
           <div>
             <h1>Student Registration Profile</h1>
-            <div><strong>ID:</strong> ${escapeHtml(row.id)} &nbsp;|&nbsp; <strong>Course:</strong> ${escapeHtml(
+            <div><strong>Roll No / ID:</strong> ${escapeHtml(rollNo)} &nbsp;|&nbsp; <strong>Course:</strong> ${escapeHtml(
     row.course || '—'
   )} &nbsp;|&nbsp; <strong>Batch:</strong> ${escapeHtml(row.batch || '—')}</div>
           </div>

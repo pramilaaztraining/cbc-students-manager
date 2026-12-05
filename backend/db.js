@@ -70,10 +70,11 @@ const initDatabase = async () => {
     );
   `);
 
-  // 2. Core student profiles table (includes extended fields & Admin-only Office Use fields)
+  // 2. Core student profiles table (includes roll_no, extended fields & Admin-only Office Use fields)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS students (
       id SERIAL PRIMARY KEY,
+      roll_no VARCHAR(50) UNIQUE,
       title_prefix VARCHAR(20),
       first_name VARCHAR(100) NOT NULL,
       last_name VARCHAR(100),
@@ -121,6 +122,12 @@ const initDatabase = async () => {
   `);
 
   // Ensure newer columns exist on pre-existing databases
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS roll_no VARCHAR(50);`);
+  await pool.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_students_roll_no_unique
+    ON students (roll_no)
+    WHERE roll_no IS NOT NULL AND roll_no <> '';
+  `);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS title_prefix VARCHAR(20);`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS date_of_birth DATE;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS age INTEGER;`);
@@ -159,6 +166,44 @@ const initDatabase = async () => {
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS is_batch_admitted BOOLEAN DEFAULT FALSE;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS admitted_at TIMESTAMP;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER;`);
+
+  // Backfill roll_no for existing rows where roll_no is NULL/empty, restarting at 01 per (course, batch)
+  await pool.query(`
+    WITH ranked_students AS (
+      SELECT
+        id,
+        UPPER(TRIM(COALESCE(course, ''))) AS raw_course,
+        COALESCE(
+          NULLIF(REGEXP_REPLACE(COALESCE(course, ''), '[^A-Za-z0-9]', '', 'g'), ''),
+          'STU'
+        ) AS course_code,
+        LPAD(
+          COALESCE(NULLIF(SUBSTRING(COALESCE(batch, '') FROM '(\\d+)'), ''), '0'),
+          2,
+          '0'
+        ) AS batch_no,
+        EXTRACT(YEAR FROM COALESCE(admitted_at, created_at, CURRENT_TIMESTAMP))::INT AS adm_year,
+        ROW_NUMBER() OVER (
+          PARTITION BY
+            UPPER(TRIM(COALESCE(course, ''))),
+            UPPER(TRIM(COALESCE(batch, '')))
+          ORDER BY id ASC
+        ) AS batch_seq
+      FROM students
+      WHERE roll_no IS NULL OR TRIM(roll_no) = ''
+    )
+    UPDATE students s
+    SET roll_no = CASE
+      WHEN r.raw_course = 'BTC' THEN
+        'BTC_' || r.batch_no || '_' || LPAD(r.batch_seq::TEXT, 2, '0')
+      WHEN r.raw_course LIKE '%M.DIV%' OR r.raw_course LIKE '%MDIV%' THEN
+        'CBC_MDIV_' || r.adm_year || '_' || LPAD(r.batch_seq::TEXT, 2, '0')
+      ELSE
+        'CBC_' || UPPER(r.course_code) || '_' || r.adm_year || '_' || LPAD(r.batch_seq::TEXT, 2, '0')
+    END
+    FROM ranked_students r
+    WHERE s.id = r.id;
+  `);
 
   // 3. Student Morning Devotion practical tracking table
   await pool.query(`

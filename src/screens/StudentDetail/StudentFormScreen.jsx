@@ -1,7 +1,9 @@
 /**
  * ============================================================================
  * @file StudentFormScreen.jsx
- * @description Section 1: Initial Student Detail Creation & Directory Screen.
+ * @description Section 1: Initial Student Detail Creation & Directory Screen,
+ *              displaying formatted roll numbers (CBC_<COURSE>_<YEAR>_<IDNO> for
+ *              non-BTC courses) when editing existing records.
  * ============================================================================
  */
 
@@ -32,6 +34,7 @@ import {
   resolveMediaUrl,
   getSpouseFieldLabels,
   resolveEffectiveOfficeDecision,
+  formatStudentRollNo,
   EMPTY_RESET_STATE,
 } from './StudentFormConstants';
 import './StudentFormScreen.css';
@@ -75,6 +78,14 @@ export default function StudentFormScreen({
   const canSubmitEdit = canManageDirectory || Boolean(isEditing && formData.id);
   const isAdmin = userRole === 'admin';
   const isExistingRecord = Boolean(isEditing && formData.id);
+
+  // Formatted roll number / ID for existing student records being edited
+  const activeRollNo = useMemo(() => {
+    if (!isExistingRecord) return '';
+    return (
+      formatStudentRollNo(formData, { useYearForNonBtc: true }) || String(formData.id)
+    );
+  }, [isExistingRecord, formData]);
 
   const selectedCountryName = formData.country || 'India';
   const activeDialCode = formData.phone_country_code || '+91';
@@ -149,9 +160,9 @@ export default function StudentFormScreen({
 
   const hasPhotoSelected = Boolean(
     formData.photo instanceof File ||
-      formData.photoUrl ||
-      formData.photo_url ||
-      formData.photoLink
+    formData.photoUrl ||
+    formData.photo_url ||
+    formData.photoLink
   );
 
   // Enforce India (+91) as the default country & phone dial code
@@ -406,9 +417,9 @@ export default function StudentFormScreen({
 
     const hasDocument = Boolean(
       data.aadhar_card instanceof File ||
-        data.aadhar_card_url ||
-        data.education_document instanceof File ||
-        data.education_doc_url
+      data.aadhar_card_url ||
+      data.education_document instanceof File ||
+      data.education_doc_url
     );
     if (!hasDocument) {
       nextErrors.document =
@@ -442,14 +453,14 @@ export default function StudentFormScreen({
     setFormData((prev) =>
       !prev.id
         ? {
-            ...prev,
-            email: '',
-            country: 'India',
-            phone_country_code: '+91',
-            office_application_received: todayIso,
-            office_decision_date: todayIso,
-            office_photograph_received: '',
-          }
+          ...prev,
+          email: '',
+          country: 'India',
+          phone_country_code: '+91',
+          office_application_received: todayIso,
+          office_decision_date: todayIso,
+          office_photograph_received: '',
+        }
         : prev
     );
   };
@@ -515,7 +526,7 @@ export default function StudentFormScreen({
           <div className="sfs-card-title-group">
             <h2 className="sfs-card-title">
               {isEditing && canSubmitEdit
-                ? `Edit Student Profile (ID: ${formData.id})`
+                ? `Edit Student Profile (Roll No / ID: ${activeRollNo})`
                 : 'Create New Student Profile'}
             </h2>
             {isEditing && canSubmitEdit && (
@@ -685,9 +696,8 @@ export default function StudentFormScreen({
                     value={formData.age || ''}
                     readOnly
                     placeholder="Select Date of Birth"
-                    className={`sfs-input sfs-input-readonly ${
-                      errors.age ? 'sfs-input-error' : ''
-                    }`}
+                    className={`sfs-input sfs-input-readonly ${errors.age ? 'sfs-input-error' : ''
+                      }`}
                   />
                   {errors.age && <span className="sfs-error-text">{errors.age}</span>}
                 </div>
