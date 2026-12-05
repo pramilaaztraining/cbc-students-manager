@@ -1,7 +1,8 @@
 /**
  * @file src/screens/FeePayments/FeeSeedForm.jsx
- * @description Admin 4-semester fee plan seed/update form with academic year picker
- *              (renders identically across all fee-applicable courses).
+ * @description Admin 4-semester fee plan seed/update form with academic year picker.
+ *              Defaults Total Course Fee to the CBC Rule total as readOnly, and
+ *              unlocks editing when clicked so the admin can override and save.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -9,8 +10,10 @@ import {
     APPLICATION_ADMISSION_FEE,
     COURSE_MONTHS,
     MONTHLY_TUITION_FEE,
+    getDefaultTotalFeeForCourse,
     getGraduationCertFeeByCourse,
 } from './feeStructure';
+import './FeeSeedForm.css';
 
 const CURRENT_YEAR = new Date().getFullYear();
 const MIN_YEAR = CURRENT_YEAR - 10;
@@ -28,7 +31,21 @@ export default function FeeSeedForm({
 }) {
     const [showYearPicker, setShowYearPicker] = useState(false);
     const [yearPageStart, setYearPageStart] = useState(CURRENT_YEAR - 2);
+    const [isFeeEditable, setIsFeeEditable] = useState(false);
+
     const yearPickerRef = useRef(null);
+    const feeInputRef = useRef(null);
+
+    const cbcRuleTotal = getDefaultTotalFeeForCourse(activeCourseLabel);
+
+    // Always display the CBC Rule total as readOnly when student or course changes
+    useEffect(() => {
+        setIsFeeEditable(false);
+        setSeedForm((prev) => ({
+            ...prev,
+            total_course_fee: String(cbcRuleTotal),
+        }));
+    }, [student?.id, activeCourseLabel, cbcRuleTotal, setSeedForm]);
 
     useEffect(() => {
         if (!showYearPicker) return undefined;
@@ -53,6 +70,17 @@ export default function FeeSeedForm({
         };
     }, [showYearPicker]);
 
+    const handleUnlockFeeInput = () => {
+        if (!student || isFeeEditable) return;
+        setIsFeeEditable(true);
+        requestAnimationFrame(() => {
+            if (feeInputRef.current) {
+                feeInputRef.current.focus();
+                feeInputRef.current.select();
+            }
+        });
+    };
+
     const studentFullName = student
         ? [student.title_prefix, student.first_name, student.last_name].filter(Boolean).join(' ')
         : '';
@@ -65,6 +93,7 @@ export default function FeeSeedForm({
             className="lms-seed-box"
             onSubmit={(e) => {
                 setShowYearPicker(false);
+                setIsFeeEditable(false);
                 onSubmit(e);
             }}
         >
@@ -144,14 +173,32 @@ export default function FeeSeedForm({
                 </div>
 
                 <label>
-                    Total Course Fee (Rs.)
+                    <span>
+                        Total Course Fee (Rs.){' '}
+                        <em className="lms-seed-lock-hint">
+                            {isFeeEditable ? '(Editing)' : '(Click to edit)'}
+                        </em>
+                    </span>
                     <input
+                        ref={feeInputRef}
                         type="number"
                         min="1"
                         required
                         disabled={!student}
+                        readOnly={!isFeeEditable}
+                        className={isFeeEditable ? 'lms-fee-input--editable' : 'lms-fee-input--readonly'}
                         value={seedForm.total_course_fee}
-                        onChange={(e) => setSeedForm({ ...seedForm, total_course_fee: e.target.value })}
+                        onClick={handleUnlockFeeInput}
+                        onChange={(e) => {
+                            if (isFeeEditable) {
+                                setSeedForm({ ...seedForm, total_course_fee: e.target.value });
+                            }
+                        }}
+                        title={
+                            isFeeEditable
+                                ? 'Enter custom total fee and click Update 4-Semester Plan'
+                                : 'Auto-calculated from CBC Rule. Click to edit.'
+                        }
                     />
                 </label>
 
@@ -173,13 +220,12 @@ export default function FeeSeedForm({
                 </button>
             </div>
 
-            <div className="lms-seed-split-preview">
-                <span>
-                    CBC Rule ({activeCourseLabel}): App &amp; Admission Rs.{' '}
-                    {APPLICATION_ADMISSION_FEE.toLocaleString('en-IN')} + Tuition (Rs.{' '}
-                    {MONTHLY_TUITION_FEE}/mo × {COURSE_MONTHS}m = Rs. {tuitionTotal.toLocaleString('en-IN')}
-                    ) + Grad/Cert/Memo Rs. {certFee.toLocaleString('en-IN')}
-                </span>
+            <div className="lms-seed-rule-line">
+                CBC Rule ({activeCourseLabel}): App &amp; Admission Rs.{' '}
+                {APPLICATION_ADMISSION_FEE.toLocaleString('en-IN')} + Tuition (Rs.{' '}
+                {MONTHLY_TUITION_FEE}/mo × {COURSE_MONTHS}m = Rs. {tuitionTotal.toLocaleString('en-IN')}
+                ) + Grad/Cert/Memo Rs. {certFee.toLocaleString('en-IN')} ={' '}
+                <strong>Rs. {cbcRuleTotal.toLocaleString('en-IN')}/-</strong>
             </div>
 
             <div className="lms-seed-split-preview">

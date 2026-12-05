@@ -1,0 +1,232 @@
+/* ==========================================================================
+   FeeSeedForm.css — Admin 4-Semester Fee Schedule & Academic Year Picker
+   ========================================================================== */
+
+.lms-seed-box {
+    background: linear-gradient(180deg, #fffdf5 0%, #fffbeb 100%);
+    border: 1px solid #fcd34d;
+    border-radius: 16px;
+    padding: 20px 24px;
+    box-shadow: 0 4px 18px rgba(180, 83, 9, 0.06);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.lms-seed-box>h4 {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 800;
+    color: #78350f;
+}
+
+.lms-seed-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(160px, 1fr)) auto;
+    gap: 16px;
+    align-items: end;
+}
+
+.lms-year-picker-field,
+.lms-seed-row>label {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: #78350f;
+}
+
+.lms-seed-field-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: #78350f;
+}
+
+.lms-seed-lock-hint {
+    font-style: normal;
+    font-size: 11px;
+    font-weight: 600;
+    color: #b45309;
+    margin-left: 4px;
+}
+
+/* Academic Year Trigger & Popover */
+.lms-year-picker-trigger {
+    width: 100%;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid #f59e0b;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+
+.lms-year-picker-trigger:hover {
+    border-color: #d97706;
+    background: #fffbeb;
+}
+
+.lms-year-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 60;
+    width: 260px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 12px;
+    box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.lms-year-popover-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: #0f172a;
+}
+
+.lms-year-nav-btn {
+    width: 28px;
+    height: 28px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #f8fafc;
+    color: #0f172a;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.lms-year-nav-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.lms-year-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.lms-year-cell {
+    padding: 7px 8px;
+    border: 1px solid #e2e8f0;
+    border-radius: 7px;
+    background: #ffffff;
+    color: #334155;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s ease;
+}
+
+.lms-year-cell:hover {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #1d4ed8;
+}
+
+.lms-year-cell.current {
+    border-color: #93c5fd;
+}
+
+.lms-year-cell.selected {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #ffffff;
+}
+
+/* Fee & Installments Inputs (ReadOnly vs Click-to-Edit) */
+.lms-seed-row input {
+    width: 100%;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid #f59e0b;
+    border-radius: 8px;
+    background-color: #ffffff;
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 700;
+    box-sizing: border-box;
+    transition: all 0.15s ease;
+}
+
+.lms-seed-row input:focus {
+    outline: none;
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+.lms-seed-row input.lms-fee-input--readonly {
+    background-color: #fef3c7;
+    border-color: #f59e0b;
+    color: #78350f;
+    cursor: pointer;
+}
+
+.lms-seed-row input.lms-fee-input--readonly:hover {
+    background-color: #fde68a;
+}
+
+.lms-seed-row input.lms-fee-input--editable {
+    background-color: #ffffff;
+    border-color: #2563eb;
+    color: #0f172a;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+    cursor: text;
+}
+
+/* CBC Rule Breakdown & Semester Split Chips */
+.lms-seed-rule-line {
+    padding-top: 12px;
+    border-top: 1px dashed #f59e0b;
+    font-size: 12.5px;
+    color: #92400e;
+    line-height: 1.5;
+}
+
+.lms-seed-split-preview {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #78350f;
+}
+
+.lms-seed-split-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #ffffff;
+    border: 1px solid #fbbf24;
+    color: #78350f;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 999px;
+    box-shadow: 0 1px 3px rgba(180, 83, 9, 0.06);
+}
+
+@media (max-width: 900px) {
+    .lms-seed-row {
+        grid-template-columns: 1fr;
+    }
+}

@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import './FeeStatusOverviewTable.css';
 
 export default function FeeStatusOverviewTable({
     activeSemester,

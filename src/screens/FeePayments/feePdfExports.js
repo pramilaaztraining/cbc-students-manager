@@ -4,26 +4,26 @@
  */
 
 const escapeHtml = (value) =>
-    String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 
 export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId, selectedCourse }) {
-    const studentName = studentObj
-        ? `${studentObj.title_prefix || ''} ${studentObj.first_name || ''} ${studentObj.last_name || ''}`.trim()
-        : 'Student';
+  const studentName = studentObj
+    ? `${studentObj.title_prefix || ''} ${studentObj.first_name || ''} ${studentObj.last_name || ''}`.trim()
+    : 'Student';
 
-    const printWin = window.open('', '_blank', 'width=820,height=680');
-    if (!printWin) {
-        return {
-            ok: false,
-            message: 'Pop-up blocked by browser. Please allow pop-ups to export PDF.',
-        };
-    }
+  const printWin = window.open('', '_blank', 'width=820,height=680');
+  if (!printWin) {
+    return {
+      ok: false,
+      message: 'Pop-up blocked by browser. Please allow pop-ups to export PDF.',
+    };
+  }
 
-    const html = `<!doctype html>
+  const html = `<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
@@ -71,62 +71,62 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
 </body>
 </html>`;
 
-    printWin.document.open();
-    printWin.document.write(html);
-    printWin.document.close();
-    return { ok: true };
+  printWin.document.open();
+  printWin.document.write(html);
+  printWin.document.close();
+  return { ok: true };
 }
 
 export function openFeeOverviewPdf({
-    rows,
-    activeSemester,
-    selectedCourse,
-    selectedBatch,
-    overviewStatusFilter,
+  rows,
+  activeSemester,
+  selectedCourse,
+  selectedBatch,
+  overviewStatusFilter,
 }) {
-    if (!Array.isArray(rows) || rows.length === 0) {
-        return { ok: false, message: 'No student records available to export.' };
-    }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { ok: false, message: 'No student records available to export.' };
+  }
 
-    const printWin = window.open('', '_blank', 'width=1020,height=740');
-    if (!printWin) {
-        return {
-            ok: false,
-            message: 'Pop-up blocked by browser. Please allow pop-ups to export PDF.',
-        };
-    }
+  const printWin = window.open('', '_blank', 'width=1020,height=740');
+  if (!printWin) {
+    return {
+      ok: false,
+      message: 'Pop-up blocked by browser. Please allow pop-ups to export PDF.',
+    };
+  }
 
-    const scopeLabel = activeSemester === 0 ? 'All 4 Semesters' : `Semester ${activeSemester}`;
-    const courseLabel = selectedCourse === 'ALL' ? 'All Fee-Applicable Courses' : selectedCourse;
-    const batchLabel = selectedBatch === 'ALL' ? 'All Batches' : selectedBatch;
-    const filterLabel =
-        overviewStatusFilter === 'all'
-            ? 'All Statuses'
-            : overviewStatusFilter === 'pending'
-                ? 'Pending Only'
-                : overviewStatusFilter === 'paid'
-                    ? 'Fully Paid Only'
-                    : 'Plan Not Set';
+  const scopeLabel = activeSemester === 0 ? 'All 4 Semesters' : `Semester ${activeSemester}`;
+  const courseLabel = selectedCourse === 'ALL' ? 'All Fee-Applicable Courses' : selectedCourse;
+  const batchLabel = selectedBatch === 'ALL' ? 'All Batches' : selectedBatch;
+  const filterLabel =
+    overviewStatusFilter === 'all'
+      ? 'All Statuses'
+      : overviewStatusFilter === 'pending'
+        ? 'Pending Only'
+        : overviewStatusFilter === 'paid'
+          ? 'Fully Paid Only'
+          : 'Plan Not Set';
 
-    const grandTotals = rows.reduce(
-        (acc, r) => {
-            acc.total += r.total;
-            acc.paid += r.paid;
-            acc.balance += r.balance;
-            return acc;
-        },
-        { total: 0, paid: 0, balance: 0 }
-    );
+  const grandTotals = rows.reduce(
+    (acc, r) => {
+      acc.total += r.total;
+      acc.paid += r.paid;
+      acc.balance += r.balance;
+      return acc;
+    },
+    { total: 0, paid: 0, balance: 0 }
+  );
 
-    const rowsHtml = rows
-        .map((row, idx) => {
-            const statusText =
-                row.paymentState === 'paid'
-                    ? 'Fully Paid'
-                    : row.paymentState === 'pending'
-                        ? 'Pending'
-                        : 'Plan Not Set';
-            return `<tr>
+  const rowsHtml = rows
+    .map((row, idx) => {
+      const statusText =
+        row.paymentState === 'paid'
+          ? 'Fully Paid'
+          : row.paymentState === 'pending'
+            ? 'Pending'
+            : 'Plan Not Set';
+      return `<tr>
         <td>${idx + 1}</td>
         <td>${escapeHtml(row.id)}</td>
         <td>${escapeHtml(row.fullName)}</td>
@@ -138,10 +138,10 @@ export function openFeeOverviewPdf({
         <td class="num">Rs. ${row.balance.toLocaleString('en-IN')}</td>
         <td>${statusText}</td>
       </tr>`;
-        })
-        .join('');
+    })
+    .join('');
 
-    const html = `<!doctype html>
+  const html = `<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
@@ -205,8 +205,8 @@ export function openFeeOverviewPdf({
 </body>
 </html>`;
 
-    printWin.document.open();
-    printWin.document.write(html);
-    printWin.document.close();
-    return { ok: true };
+  printWin.document.open();
+  printWin.document.write(html);
+  printWin.document.close();
+  return { ok: true };
 }

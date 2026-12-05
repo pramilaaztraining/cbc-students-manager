@@ -1,10 +1,7 @@
 /**
  * @file src/screens/FeePayments/FeePaymentsScreen.jsx
  * @description Orchestrates the 4-Semester Student Course Fee & Installment Portal
- *              with identical UI and uniform fee structure across D.Th, B.Th,
- *              M.Min / M.Div, and M.Th (BTC and C.Th excluded as free).
- *              Accessible in read-only view mode for guest/anonymous users while
- *              keeping plan creation/updates and installment recording admin-only.
+ *              across D.Th, B.Th, M.Min / M.Div, and M.Th (BTC and C.Th excluded as free).
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -30,13 +27,35 @@ import { openFeeOverviewPdf, openInstallmentReceiptPdf } from './feePdfExports';
 const CURRENT_YEAR = new Date().getFullYear();
 const DEFAULT_ACADEMIC_YEAR = `${CURRENT_YEAR}-${CURRENT_YEAR + 1}`;
 
+const UPI_PAYEE_VPA = 'cbc4abc@sbi';
+const UPI_PAYEE_NAME = 'BOLLE SURESH BABU';
+
+function buildUpiIntentUrl({ amount, transactionNote, transactionRef }) {
+  const numericAmount = Number(amount);
+  const safeAmount =
+    Number.isFinite(numericAmount) && numericAmount > 0 ? numericAmount.toFixed(2) : '0.00';
+
+  const parts = [
+    `pa=${encodeURIComponent(UPI_PAYEE_VPA)}`,
+    `pn=${encodeURIComponent(UPI_PAYEE_NAME)}`,
+    `am=${encodeURIComponent(safeAmount)}`,
+    'cu=INR',
+    `tn=${encodeURIComponent(transactionNote || 'CBC Fee Payment')}`,
+  ];
+
+  if (transactionRef) {
+    parts.push(`tr=${encodeURIComponent(String(transactionRef))}`);
+  }
+
+  return `upi://pay?${parts.join('&')}`;
+}
+
 export default function FeePaymentsScreen({
   userRole = 'guest',
   currentUser = null,
   ownStudentRecord = null,
   authorizedApiFetch = fetch,
 }) {
-  // Normalize role so 'guest', 'anonymous', or empty defaults to a safe read-only guest view
   const normalizedRole = String(userRole || 'guest').trim().toLowerCase();
   const isAdmin = normalizedRole === 'admin';
   const isStaff = ['admin', 'faculty'].includes(normalizedRole);
@@ -60,12 +79,9 @@ export default function FeePaymentsScreen({
       : ''
   );
 
-  // Semester tab: 0 = All 4 Semesters, 1..4 = Specific Semester
   const [activeSemester, setActiveSemester] = useState(1);
-  // Payment history tab: 'Course Fee' | 'Other'
   const [historyTab, setHistoryTab] = useState('Course Fee');
 
-  // Overview table filters for staff ('all' | 'pending' | 'paid' | 'uninitialized')
   const [overviewStatusFilter, setOverviewStatusFilter] = useState('all');
   const [overviewSearch, setOverviewSearch] = useState('');
   const [allFeeRecords, setAllFeeRecords] = useState([]);
@@ -75,11 +91,13 @@ export default function FeePaymentsScreen({
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
 
   const [showPayModal, setShowPayModal] = useState(false);
+
   const [seedForm, setSeedForm] = useState({
     academic_year: DEFAULT_ACADEMIC_YEAR,
     total_course_fee: String(getDefaultTotalFeeForCourse('D.Th')),
     installments_per_sem: '6',
   });
+
   const [installmentForm, setInstallmentForm] = useState({
     semester_number: '1',
     amount: String(MONTHLY_TUITION_FEE),
@@ -96,22 +114,18 @@ export default function FeePaymentsScreen({
     [seedForm.total_course_fee]
   );
 
-  // Load fee-applicable students list for staff, or try loading public/accessible list for guests
   useEffect(() => {
-    if (!isStaff) {
-      if (ownStudentRecord && !isTuitionFreeCourse(ownStudentRecord.course)) {
-        setStudents([ownStudentRecord]);
-        setSelectedStudentId(String(ownStudentRecord.id));
-        if (ownStudentRecord.course) setSelectedCourse(ownStudentRecord.course);
-        return;
-      }
+    if (!isStaff && ownStudentRecord && !isTuitionFreeCourse(ownStudentRecord.course)) {
+      setStudents([ownStudentRecord]);
+      setSelectedStudentId(String(ownStudentRecord.id));
+      if (ownStudentRecord.course) setSelectedCourse(ownStudentRecord.course);
+      return;
     }
 
     let isMounted = true;
     (async () => {
       try {
         const res = await authorizedApiFetch('/api/students');
-        // Guests may not have permission to list all student records; keep UI functional without error
         if (!res.ok) {
           if (isMounted && !isStaff) {
             setStudents([]);
@@ -201,28 +215,23 @@ export default function FeePaymentsScreen({
   const activeCourseLabel =
     selectedStudentObj?.course || (selectedCourse !== 'ALL' ? selectedCourse : 'D.Th');
 
-  // Keep seedForm synced with existing record if initialized, or uniform Rs. 18,000 default
+  // Always default Total Course Fee in seedForm to the CBC Rule total
   useEffect(() => {
     if (isTuitionFreeCourse(activeCourseLabel)) return;
 
-    if (feeRecords.length > 0) {
-      const existingTotal = feeRecords.reduce((sum, r) => sum + Number(r.total_fee || 0), 0);
-      const existingInst = Number(feeRecords[0]?.total_installments || 6);
-      const existingYear = feeRecords[0]?.academic_year || DEFAULT_ACADEMIC_YEAR;
-      setSeedForm({
-        academic_year: existingYear,
-        total_course_fee: String(existingTotal || getDefaultTotalFeeForCourse(activeCourseLabel)),
-        installments_per_sem: String(existingInst || 6),
-      });
-      return;
-    }
-
     const defaultTotal = getDefaultTotalFeeForCourse(activeCourseLabel);
-    setSeedForm((prev) => ({
-      ...prev,
+    const existingInst =
+      feeRecords.length > 0 ? Number(feeRecords[0]?.total_installments || 6) : 6;
+    const existingYear =
+      feeRecords.length > 0 && feeRecords[0]?.academic_year
+        ? feeRecords[0].academic_year
+        : DEFAULT_ACADEMIC_YEAR;
+
+    setSeedForm({
+      academic_year: existingYear,
       total_course_fee: String(defaultTotal),
-      installments_per_sem: prev.installments_per_sem || '6',
-    }));
+      installments_per_sem: String(existingInst || 6),
+    });
   }, [activeCourseLabel, feeRecords]);
 
   const loadPortalData = useCallback(async () => {
@@ -245,7 +254,6 @@ export default function FeePaymentsScreen({
       const feeUrl = `/api/fees?studentId=${encodeURIComponent(selectedStudentId)}`;
       const feesRes = await authorizedApiFetch(feeUrl);
 
-      // Guest users hitting protected endpoints gracefully fall back to the course fee structure preview
       if (!isStaff && (feesRes.status === 401 || feesRes.status === 403)) {
         setFeeRecords([]);
         setStatusMsg((prev) => (prev.type === 'error' ? { type: '', text: '' } : prev));
@@ -289,7 +297,7 @@ export default function FeePaymentsScreen({
       academic_year: seedForm.academic_year,
       total_fee: item.amount,
       amount_paid: 0,
-      pending_fee: 0,
+      pending_fee: item.amount,
       installments_paid: 0,
       installments_pending: instCount,
       installments: [],
@@ -321,9 +329,9 @@ export default function FeePaymentsScreen({
       (acc, r) => {
         acc.total += Number(r.total_fee || 0);
         acc.paid += Number(r.amount_paid || 0);
-        acc.balance += r.isPreview ? 0 : Number(r.pending_fee || 0);
+        acc.balance += Number(r.pending_fee || 0);
         acc.instPaid += Number(r.installments_paid || 0);
-        acc.instPending += r.isPreview ? 0 : Number(r.installments_pending || 0);
+        acc.instPending += Number(r.installments_pending || 0);
         return acc;
       },
       { total: 0, paid: 0, balance: 0, instPaid: 0, instPending: 0 }
@@ -332,6 +340,54 @@ export default function FeePaymentsScreen({
       totals.total > 0 ? Math.min(100, Math.round((totals.paid / totals.total) * 100)) : 0;
     return { ...totals, pct };
   }, [activeFeeRecords]);
+
+  const upiPayload = useMemo(() => {
+    const payableAmount = Number(paymentSummary.balance || 0);
+    if (!Number.isFinite(payableAmount) || payableAmount <= 0) {
+      return {
+        vpa: UPI_PAYEE_VPA,
+        payeeName: UPI_PAYEE_NAME,
+        amount: 0,
+        upiUrl: '',
+      };
+    }
+
+    const studentLabel = selectedStudentObj
+      ? [
+        selectedStudentObj.title_prefix,
+        selectedStudentObj.first_name,
+        selectedStudentObj.last_name,
+      ]
+        .filter(Boolean)
+        .join(' ')
+      : '';
+
+    const semLabel = activeSemester === 0 ? 'All 4 Semesters' : `Sem ${activeSemester}`;
+    const note = [activeCourseLabel, semLabel, studentLabel || selectedStudentId || '']
+      .filter(Boolean)
+      .join(' - ');
+
+    const refId = selectedStudentObj?.id
+      ? `CBC-${selectedStudentObj.id}-S${activeSemester}`
+      : `CBC-FEE-S${activeSemester}`;
+
+    return {
+      vpa: UPI_PAYEE_VPA,
+      payeeName: UPI_PAYEE_NAME,
+      amount: payableAmount,
+      upiUrl: buildUpiIntentUrl({
+        amount: payableAmount,
+        transactionNote: note,
+        transactionRef: refId,
+      }),
+    };
+  }, [
+    paymentSummary.balance,
+    selectedStudentObj,
+    activeSemester,
+    activeCourseLabel,
+    selectedStudentId,
+  ]);
 
   const getSuggestedInstallmentAmount = useCallback(
     (semNumber) => {
@@ -565,7 +621,6 @@ export default function FeePaymentsScreen({
 
   return (
     <div className="lms-portal-wrapper">
-      {/* Single-Line Course + Batch + Student Selector Bar (BTC & C.Th excluded; visible to guests) */}
       <div className="lms-picker-card">
         <div className="lms-picker-single-row">
           <div className="lms-picker-col lms-picker-col--course">
@@ -575,7 +630,9 @@ export default function FeePaymentsScreen({
             <select
               id="lms-course-select"
               value={selectedCourse}
-              disabled={!isStaff && normalizedRole === 'student' && Boolean(ownStudentRecord?.course)}
+              disabled={
+                !isStaff && normalizedRole === 'student' && Boolean(ownStudentRecord?.course)
+              }
               onChange={(e) => {
                 setStatusMsg({ type: '', text: '' });
                 setSelectedCourse(e.target.value);
@@ -656,7 +713,6 @@ export default function FeePaymentsScreen({
         </div>
       </div>
 
-      {/* Semester Navigation Card */}
       <div className="lms-nav-card">
         <div className="lms-nav-card-top">
           <div
@@ -716,17 +772,7 @@ export default function FeePaymentsScreen({
           sortedFeeRecords={sortedFeeRecords}
           isFeePlanInitialized={isFeePlanInitialized}
           selectedStudentId={selectedStudentId}
-          isAdmin={isAdmin}
-          onTogglePayModal={() => {
-            if (!isAdmin) return;
-            const targetSem = activeSemester === 0 ? 1 : activeSemester;
-            setInstallmentForm((prev) => ({
-              ...prev,
-              semester_number: String(targetSem),
-              amount: getSuggestedInstallmentAmount(targetSem),
-            }));
-            setShowPayModal((prev) => !prev);
-          }}
+          upiPayload={upiPayload}
         />
 
         {showPayModal && isAdmin && (

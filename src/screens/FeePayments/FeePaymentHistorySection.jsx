@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import './FeePaymentHistorySection.css';
 
 export default function FeePaymentHistorySection({
     historyTab,

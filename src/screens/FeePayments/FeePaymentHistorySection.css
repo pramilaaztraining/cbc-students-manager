@@ -1,0 +1,160 @@
+/* ==========================================================================
+   FeePaymentHistorySection.css — Payment History Tabs & Installment Cards
+   ========================================================================== */
+
+.lms-history-section {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 22px 24px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lms-history-section>h3 {
+  margin: 0;
+  font-size: 17.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.lms-history-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 10px;
+  width: fit-content;
+}
+
+.lms-history-tab {
+  padding: 7px 16px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lms-history-tab:hover {
+  color: #0f172a;
+}
+
+.lms-history-tab.active {
+  background: #ffffff;
+  color: #1d4ed8;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+
+.lms-empty-note {
+  margin: 0;
+  padding: 20px 16px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 13.5px;
+  text-align: center;
+}
+
+.lms-installment-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.lms-inst-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 15px 16px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lms-inst-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lms-status-dot {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.lms-status-dot--paid {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.lms-status-dot--pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.lms-status-dot--failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.lms-inst-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lms-sem-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.lms-inst-card-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lms-inst-card-bottom p {
+  margin: 2px 0;
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.lms-receipt-btn {
+  width: 34px;
+  height: 34px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1d4ed8;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lms-receipt-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}

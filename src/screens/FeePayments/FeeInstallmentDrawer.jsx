@@ -7,6 +7,7 @@
 import React from 'react';
 import { ProfStefenSureshPhonepeQr } from '../../assets/images';
 import { SEMESTERS } from './feeStructure';
+import './FeeInstallmentDrawer.css';
 
 export default function FeeInstallmentDrawer({
     isAdmin,
