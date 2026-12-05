@@ -46,7 +46,6 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
     [curriculumRaw]
   );
 
-  // Ensure activeTab stays valid if role or tabs change
   useEffect(() => {
     if (!isStaff && activeTab === 'schedule') {
       setActiveTab('portal');

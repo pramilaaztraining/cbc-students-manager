@@ -2,8 +2,8 @@
  * @file backend/examination.js
  * @description Native Node HTTP route handler for Examiner Batch Schedules,
  * Question Bank CRUD (with Correct Answer keys), Student Exam Submissions
- * with per-question DB verification, automatic Academic Evaluation "Exam Written"
- * synchronization, and Test Reset.
+ * with mandatory full-question completion check & per-question DB verification,
+ * automatic Academic Evaluation "Exam Written" synchronization, and Test Reset.
  */
 
 const { pool } = require('./db');
@@ -35,15 +35,18 @@ const syncStudentExamWrittenEvaluation = async ({ studentId, email, subjectName,
   if (!subjectName) return;
 
   let studentRow = null;
-  if (studentId) {
+  if (studentId !== undefined && studentId !== null && String(studentId).trim() !== '') {
     const sRes = await pool.query(
-      `SELECT id, course, evaluations FROM public.students WHERE id = $1 LIMIT 1`,
+      `SELECT id, course, evaluations FROM public.students WHERE id = $1::int LIMIT 1`,
       [Number(studentId)]
     );
     studentRow = sRes.rows[0] || null;
-  } else if (email) {
+  } else if (email && String(email).trim() !== '') {
     const sRes = await pool.query(
-      `SELECT id, course, evaluations FROM public.students WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) ORDER BY id DESC LIMIT 1`,
+      `SELECT id, course, evaluations
+       FROM public.students
+       WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))
+       ORDER BY id DESC LIMIT 1`,
       [String(email).trim()]
     );
     studentRow = sRes.rows[0] || null;
@@ -54,14 +57,16 @@ const syncStudentExamWrittenEvaluation = async ({ studentId, email, subjectName,
   const trackKey = normalizeCourseToTrackKey(studentRow.course);
   const cleanSubject = String(subjectName).trim().toLowerCase();
 
-  // Match subject in course_subjects (prefer student's own course track first)
   const subRes = await pool.query(
     `SELECT id, subject_key, subject_name, track_key
      FROM public.course_subjects
      WHERE (
        LOWER(TRIM(subject_name)) = $1
        OR LOWER(TRIM(subject_key)) = $1
-       OR $1 = ANY(aliases)
+       OR EXISTS (
+         SELECT 1 FROM unnest(COALESCE(aliases, ARRAY[]::text[])) AS al
+         WHERE LOWER(TRIM(al)) = $1
+       )
      )
      ORDER BY CASE WHEN track_key = $2 THEN 0 ELSE 1 END, id ASC
      LIMIT 1`,
@@ -86,7 +91,7 @@ const syncStudentExamWrittenEvaluation = async ({ studentId, email, subjectName,
     (item) =>
       Number(item?.subject_id) === Number(matchedSub.id) ||
       String(item?.subject_key || '').trim().toLowerCase() ===
-      String(matchedSub.subject_key || '').trim().toLowerCase()
+        String(matchedSub.subject_key || '').trim().toLowerCase()
   );
 
   if (existingIdx >= 0) {
@@ -463,13 +468,14 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 5. POST /api/exams/submit (Grade against DB, store breakdown & mark Exam Written = true)
+    // 5. POST /api/exams/submit (Require all questions answered, grade against DB, store breakdown & mark Exam Written)
     if (pathname === '/api/exams/submit' && req.method === 'POST') {
       const body = await parseBody(req);
       const { studentName, studentId, email, subject, answers, examDate } = body;
       const cleanSubject = String(subject || '').trim().toUpperCase();
+      const cleanEmail = String(email || '').trim();
 
-      if (!cleanSubject || !answers || typeof answers !== 'object') {
+      if (!cleanSubject || !answers || typeof answers !== 'object' || Array.isArray(answers)) {
         sendJson(res, 400, { error: 'Subject and answers are required.' });
         return true;
       }
@@ -487,6 +493,67 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
         return true;
       }
 
+      // Enforce that every active question has a valid option selected before grading
+      const unansweredNumbers = [];
+      const unansweredQuestionIds = [];
+      qRes.rows.forEach((q, idx) => {
+        const rawChoice = answers[q.id] ?? answers[String(q.id)];
+        const normalizedChoice = String(rawChoice || '').trim().toUpperCase();
+        if (!['A', 'B', 'C', 'D'].includes(normalizedChoice)) {
+          unansweredNumbers.push(idx + 1);
+          unansweredQuestionIds.push(q.id);
+        }
+      });
+
+      if (unansweredNumbers.length > 0) {
+        sendJson(res, 400, {
+          error: `Please answer all ${qRes.rows.length} questions before submitting. Unanswered (${unansweredNumbers.length}): ${unansweredNumbers
+            .map((n) => `Q${n}`)
+            .join(', ')}.`,
+          unansweredNumbers,
+          unansweredQuestionIds,
+        });
+        return true;
+      }
+
+      let resolvedStudentId =
+        studentId !== undefined && studentId !== null && String(studentId).trim() !== ''
+          ? Number(studentId)
+          : null;
+
+      if (!resolvedStudentId && cleanEmail) {
+        const stuLookup = await pool.query(
+          `SELECT id FROM students WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1`,
+          [cleanEmail]
+        );
+        if (stuLookup.rows.length > 0) {
+          resolvedStudentId = stuLookup.rows[0].id;
+        }
+      }
+
+      if (resolvedStudentId || cleanEmail) {
+        const existingSub = resolvedStudentId
+          ? await pool.query(
+              `SELECT id FROM exam_submissions
+               WHERE UPPER(TRIM(subject)) = $1 AND student_id = $2::int
+               LIMIT 1`,
+              [cleanSubject, resolvedStudentId]
+            )
+          : await pool.query(
+              `SELECT id FROM exam_submissions
+               WHERE UPPER(TRIM(subject)) = $1 AND LOWER(TRIM(email)) = LOWER(TRIM($2))
+               LIMIT 1`,
+              [cleanSubject, cleanEmail]
+            );
+
+        if (existingSub.rows.length > 0) {
+          sendJson(res, 409, {
+            error: `You have already submitted ${cleanSubject}. Ask an examiner to reset your test to reattempt.`,
+          });
+          return true;
+        }
+      }
+
       let score = 0;
       let totalMarks = 0;
 
@@ -494,7 +561,8 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
         const qMarks = Number(q.marks) || 1;
         totalMarks += qMarks;
 
-        const selectedOption = String(answers[q.id] || '').trim().toUpperCase();
+        const rawChoice = answers[q.id] ?? answers[String(q.id)];
+        const selectedOption = String(rawChoice || '').trim().toUpperCase();
         const correctOption = String(q.correct_option || '').trim().toUpperCase();
         const isCorrect = Boolean(
           selectedOption && correctOption && selectedOption === correctOption
@@ -524,21 +592,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
         };
       });
 
-      let resolvedStudentId =
-        studentId !== undefined && studentId !== null && String(studentId).trim() !== ''
-          ? Number(studentId)
-          : null;
-
-      if (!resolvedStudentId && email) {
-        const stuLookup = await pool.query(
-          `SELECT id FROM students WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1`,
-          [String(email).trim()]
-        );
-        if (stuLookup.rows.length > 0) {
-          resolvedStudentId = stuLookup.rows[0].id;
-        }
-      }
-
       const resolvedExamDate =
         examDate && /^\d{4}-\d{2}-\d{2}$/.test(String(examDate).trim())
           ? String(examDate).trim()
@@ -553,7 +606,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
         [
           resolvedStudentId,
           String(studentName || 'Student').trim(),
-          String(email || '').trim(),
+          cleanEmail,
           cleanSubject,
           resolvedExamDate,
           score,
@@ -562,10 +615,9 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
         ]
       );
 
-      // Automatically mark "Exam Written" in Academic Evaluations
       await syncStudentExamWrittenEvaluation({
         studentId: resolvedStudentId,
-        email,
+        email: cleanEmail,
         subjectName: cleanSubject,
         isWritten: true,
       });
@@ -592,21 +644,30 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
         return true;
       }
 
-      let query = 'DELETE FROM exam_submissions WHERE UPPER(TRIM(subject)) = $1';
-      const params = [cleanSubject];
-
-      if (studentId) {
-        query += ' AND student_id = $2::int';
-        params.push(Number(studentId));
-      } else if (email) {
-        query += ' AND LOWER(TRIM(email)) = LOWER(TRIM($2))';
-        params.push(String(email).trim());
+      let result;
+      if (studentId && String(studentId).trim() !== '') {
+        result = await pool.query(
+          `DELETE FROM exam_submissions
+           WHERE UPPER(TRIM(subject)) = $1 AND student_id = $2::int
+           RETURNING id`,
+          [cleanSubject, Number(studentId)]
+        );
+      } else if (email && String(email).trim() !== '') {
+        result = await pool.query(
+          `DELETE FROM exam_submissions
+           WHERE UPPER(TRIM(subject)) = $1 AND LOWER(TRIM(email)) = LOWER(TRIM($2))
+           RETURNING id`,
+          [cleanSubject, String(email).trim()]
+        );
+      } else {
+        result = await pool.query(
+          `DELETE FROM exam_submissions
+           WHERE UPPER(TRIM(subject)) = $1
+           RETURNING id`,
+          [cleanSubject]
+        );
       }
 
-      query += ' RETURNING id';
-      const result = await pool.query(query, params);
-
-      // Unlock / clear "Exam Written" when an admin resets the student's exam attempt
       if (result.rowCount > 0 && (studentId || email)) {
         await syncStudentExamWrittenEvaluation({
           studentId,
@@ -693,7 +754,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       const rawEnabled =
         body.is_enabled !== undefined ? body.is_enabled : body.isEnabled;
       const isEnabled = Boolean(rawEnabled);
-      const updatedBy = String(body.updated_by || body.updatedBy || '').trim();
+      const updatedBy = String(body.updated_by || body.updatedBy || body.enabledBy || '').trim();
 
       if (!subject) {
         sendJson(res, 400, { error: 'Subject is required.' });

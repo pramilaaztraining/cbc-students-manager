@@ -30,6 +30,12 @@
  *       Admin can also admit students into batches and delete records.
  *     - Faculty & Admin can upload study resources organized by Course, Year &
  *       Semester and share with students via SMTP Email or WhatsApp (`facultyResources`).
+ *
+ *  3. DATABASE-DRIVEN CURRICULUM CATALOG (`CurriculumProvider`):
+ *     - Wraps the entire application so every screen (Faculty Resources, Exam Scores,
+ *       Student Form, etc.) reads courses, sections, and subjects dynamically from
+ *       PostgreSQL (`courses`, `course_sections`, `course_subjects`,
+ *       `course_semester_subjects`) with zero hardcoded lists.
  * ============================================================================
  */
 
@@ -60,7 +66,9 @@ import BatchesScreen from './screens/Batches/BatchesScreen';
 import AdmissionsPopup from './components/AdmissionsPopup';
 import CbcChatbot from './components/CbcChatbot';
 
+// Application-wide Authentication & Database Curriculum Providers
 import { AuthProvider } from './context/AuthContext';
+import { CurriculumProvider } from './context/CurriculumContext';
 import { apiFetch } from './utils/api';
 
 // Screens accessible without signing into a CBC Manager session
@@ -920,8 +928,7 @@ function App() {
 
         {currentUser && (
           <div
-            className={`cbc-session-bar ${currentUser.is_anonymous ? 'is-anonymous' : ''
-              }`}
+            className={`cbc-session-bar ${currentUser.is_anonymous ? 'is-anonymous' : ''}`}
           >
             <span>
               👤 Logged in as:{' '}
@@ -993,6 +1000,7 @@ function App() {
           />
         ) : currentUser ? (
           <>
+            {/* Section 1: Student Profile Creation & Directory */}
             {activeScreen === 'creation' &&
               (canAccessScreen('creation') ? (
                 <StudentFormScreen
@@ -1014,6 +1022,7 @@ function App() {
                 renderAccessDenied('Admin, Faculty, Registered Students, or Guests')
               ))}
 
+            {/* Section 2: Academic Evaluations & Devotions */}
             {activeScreen === 'academics' &&
               (canAccessScreen('academics') ? (
                 <AcademicEvaluationsScreen
@@ -1029,6 +1038,7 @@ function App() {
                 renderAccessDenied('Admin, Faculty, or Batch-Admitted Students')
               ))}
 
+            {/* Section 3: Examination Scores & Online Exam Portal */}
             {activeScreen === 'examinationScore' &&
               (canAccessScreen('examinationScore') ? (
                 <ExaminationScoreScreen
@@ -1039,6 +1049,7 @@ function App() {
                 renderAccessDenied('Admin, Faculty, or Registered Students')
               ))}
 
+            {/* Section 4: Campus Accommodation & Stay Calendar */}
             {activeScreen === 'stayCalendar' &&
               (canAccessScreen('stayCalendar') ? (
                 <StayCalendarScreen
@@ -1055,6 +1066,7 @@ function App() {
                 renderAccessDenied('Admin, Faculty, or Batch-Admitted Students')
               ))}
 
+            {/* Section 5: Semester Fee Plans & Installment Payments */}
             {activeScreen === 'fees' &&
               (canAccessScreen('fees') ? (
                 <FeePaymentsScreen
@@ -1067,6 +1079,7 @@ function App() {
                 renderAccessDenied('Admin, Faculty, Batch-Admitted Students, or Guests')
               ))}
 
+            {/* Section 6: Faculty Resources & Student Distribution (DB-driven Courses & Subjects) */}
             {activeScreen === 'facultyResources' &&
               (canAccessScreen('facultyResources') ? (
                 <FacultyResourcesScreen
@@ -1106,10 +1119,17 @@ function App() {
   );
 }
 
+/**
+ * Root Application Wrapper
+ * Provides global Authentication (`AuthProvider`) and Database-Driven
+ * Courses/Sections/Subjects (`CurriculumProvider`) to all screens.
+ */
 export default function AppWithAuth() {
   return (
     <AuthProvider>
-      <App />
+      <CurriculumProvider>
+        <App />
+      </CurriculumProvider>
     </AuthProvider>
   );
 }

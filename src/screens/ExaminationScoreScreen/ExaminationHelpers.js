@@ -2,7 +2,7 @@
  * @file ExaminationHelpers.js
  * @description Curriculum hierarchy normalizers, Year & Semester column groupers,
  * alias matchers, 7:00 AM – 10:00 PM IST exam availability & scheduling validation checks,
- * and score/date helpers.
+ * completion checks, and score/date helpers.
  */
 
 export const EXAM_WINDOW_START_HOUR = 7;  // 7:00 AM (07:00)
@@ -202,6 +202,36 @@ export const getExamWindowStatus = (scheduledDate, isEnabled, now = new Date()) 
     reason: 'OPEN',
     badgeText: '✓ Enabled Today (Auto-disables at 10:00 PM)',
     buttonText: 'Start Exam (Closes 10:00 PM)',
+  };
+};
+
+/**
+ * Checks all active questions against `answers` map and returns 1-based unanswered
+ * question numbers and question keys/IDs.
+ */
+export const findUnansweredQuestions = (questions = [], answers = {}) => {
+  const list = Array.isArray(questions) ? questions : [];
+  const ansMap = answers && typeof answers === 'object' ? answers : {};
+
+  const unansweredNumbers = [];
+  const unansweredKeys = [];
+
+  list.forEach((q, idx) => {
+    const key = q?.id ?? q?.question_number ?? idx;
+    const rawVal = ansMap[key] ?? ansMap[String(key)];
+    const cleaned = String(rawVal ?? '').trim();
+    if (!cleaned) {
+      unansweredNumbers.push(idx + 1);
+      unansweredKeys.push(key);
+    }
+  });
+
+  return {
+    totalQuestions: list.length,
+    answeredCount: list.length - unansweredNumbers.length,
+    unansweredNumbers,
+    unansweredKeys,
+    allAnswered: list.length > 0 && unansweredNumbers.length === 0,
   };
 };
 

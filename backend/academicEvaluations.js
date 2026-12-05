@@ -27,7 +27,7 @@ const normalizeCourseToTrackKey = (courseName) => {
 const getSubmittedExamSubjectsForStudent = async (studentRow) => {
   const trackKey = normalizeCourseToTrackKey(studentRow.course);
   const subRes = await pool.query(
-    `SELECT DISTINCT UPPER(TRIM(subject)) AS subject
+    `SELECT DISTINCT LOWER(TRIM(subject)) AS subject
      FROM exam_submissions
      WHERE student_id = $1
         OR ($2 <> '' AND LOWER(TRIM(email)) = LOWER(TRIM($2)))`,
@@ -36,20 +36,33 @@ const getSubmittedExamSubjectsForStudent = async (studentRow) => {
 
   if (subRes.rows.length === 0) return [];
 
-  const submittedNames = subRes.rows.map((r) => r.subject.toLowerCase());
+  const submittedNames = subRes.rows.map((r) => r.subject).filter(Boolean);
+  if (submittedNames.length === 0) return [];
+
   const matchedSubjectsRes = await pool.query(
     `SELECT id, subject_key, subject_name, track_key
      FROM public.course_subjects
      WHERE (
        LOWER(TRIM(subject_name)) = ANY($1::text[])
        OR LOWER(TRIM(subject_key)) = ANY($1::text[])
-       OR aliases && $1::text[]
+       OR EXISTS (
+         SELECT 1 FROM unnest(COALESCE(aliases, ARRAY[]::text[])) AS al
+         WHERE LOWER(TRIM(al)) = ANY($1::text[])
+       )
      )
-     AND ($2 = '' OR track_key = $2)`,
+     ORDER BY CASE WHEN track_key = $2 THEN 0 ELSE 1 END, id ASC`,
     [submittedNames, trackKey || '']
   );
 
-  return matchedSubjectsRes.rows;
+  const byKey = new Map();
+  matchedSubjectsRes.rows.forEach((row) => {
+    const k = String(row.subject_key || row.id).toLowerCase();
+    if (!byKey.has(k)) {
+      byKey.set(k, row);
+    }
+  });
+
+  return Array.from(byKey.values());
 };
 
 /**
@@ -205,7 +218,6 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     const body = await parseBody(req);
     const incomingEvaluations = Array.isArray(body.evaluations) ? body.evaluations : [];
 
-    // Enforce read-only lock: any subject with an exam submission stays exam = true
     const submittedSubjects = await getSubmittedExamSubjectsForStudent(studentRes.rows[0]);
     const enforcedEvaluations = mergeExamSubmissionsIntoEvaluations(
       incomingEvaluations,

@@ -672,3 +672,10 @@ INSERT INTO exam_questions (
   1,
   TRUE
 );
+
+
+
+
+SELECT COUNT(*) AS total_questions, SUM(marks) AS total_marks
+FROM exam_questions
+WHERE subject = 'MAJOR PROPHETS' AND is_active = TRUE;

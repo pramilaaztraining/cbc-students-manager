@@ -266,9 +266,10 @@ export default function EnableExamsControl({
 
                             <button
                               type="button"
+                              disabled={isEnableBlocked}
                               aria-disabled={isEnableBlocked}
                               className={`exam-toggle-btn ${
-                                exam.isEnabled ? 'disable' : 'enable'
+                                exam.isEnabled ? 'disable' : isEnableBlocked ? 'disabled' : 'enable'
                               }`}
                               onClick={() =>
                                 handleToggleClick(exam, courseGroup.label)

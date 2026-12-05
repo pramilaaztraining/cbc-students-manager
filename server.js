@@ -24,7 +24,10 @@ const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
 
+// Database connection pool, schema initializer, and local upload directory path
 const { pool, initDatabase, UPLOADS_DIR } = require('./backend/db');
+
+// Modular domain route handlers
 const { handleAuthRoutes } = require('./backend/auth');
 const { handleStudentRoutes } = require('./backend/studentDetails');
 const { handleAcademicEvaluationRoutes } = require('./backend/academicEvaluations');
@@ -33,6 +36,8 @@ const { handleExaminationRoutes } = require('./backend/examination');
 const { handleCurriculumRoutes } = require('./backend/curriculum');
 const { handleFacultyDocumentRoutes } = require('./backend/facultyDocuments');
 const { handleChatbotRoutes } = require('./backend/chatbot');
+
+// Semester fee and legacy course curriculum handlers
 const {
   getSemesterFees,
   upsertSemesterFeePlan,
@@ -41,9 +46,11 @@ const {
   getCourseCurriculum,
 } = require('./backend/feePayments');
 
+// Server runtime configuration
 const PORT = Number(process.env.PORT || 5000);
 const MAX_BODY_BYTES = 25 * 1024 * 1024; // 25 MB limit for JSON payloads (including base64 uploads)
 
+// Optional comma-separated CORS allowlist (defaults to `*` when unset)
 const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((o) => o.trim())
@@ -124,6 +131,8 @@ const parseBody = (req) =>
 /**
  * Attaches Express-compatible `res.status()` and `res.json()` helpers
  * onto Node's native `http.ServerResponse`.
+ *
+ * @param {import('http').ServerResponse} res - Outgoing HTTP response
  */
 const attachResponseHelpers = (res) => {
   res.status = (code) => {
@@ -141,8 +150,8 @@ const attachResponseHelpers = (res) => {
 /**
  * Applies CORS headers safely for browser and API clients.
  *
- * @param {import('http').IncomingMessage} req
- * @param {import('http').ServerResponse} res
+ * @param {import('http').IncomingMessage} req - Incoming HTTP request
+ * @param {import('http').ServerResponse} res - Outgoing HTTP response
  */
 const applyCorsHeaders = (req, res) => {
   const origin = req.headers.origin;
@@ -185,6 +194,7 @@ const serveStaticUpload = (req, res, pathname) => {
   const normalizedRoot = path.resolve(UPLOADS_DIR);
   const candidatePath = path.resolve(normalizedRoot, decodedRelative);
 
+  // Guard against `../` path traversal outside UPLOADS_DIR
   if (
     candidatePath !== normalizedRoot &&
     !candidatePath.startsWith(`${normalizedRoot}${path.sep}`)
@@ -222,6 +232,9 @@ const serveStaticUpload = (req, res, pathname) => {
 /**
  * Normalizes Multer / upload / PostgreSQL / payload errors into clean HTTP status codes
  * so invalid or duplicate requests return structured JSON instead of crashing the server.
+ *
+ * @param {import('http').ServerResponse} res - Outgoing HTTP response
+ * @param {Error & { code?: string, field?: string, statusCode?: number, detail?: string }} err
  */
 const sendFormattedError = (res, err) => {
   if (err?.code === 'LIMIT_FILE_SIZE') {
@@ -251,7 +264,7 @@ const sendFormattedError = (res, err) => {
     return;
   }
 
-  // PostgreSQL unique violation or invalid input syntax
+  // PostgreSQL unique violation (`23505`) or invalid input syntax (`22P02`)
   let statusCode = err?.statusCode || 500;
   let message = err?.message || 'Internal server error';
 
@@ -270,6 +283,89 @@ const sendFormattedError = (res, err) => {
 };
 
 /**
+ * Serves `GET /api/curriculum/catalog` directly from PostgreSQL tables:
+ *  - `public.courses` (linked via `track_key`, `course_name`, `course_aliases`)
+ *  - `public.course_sections` (linked via `track_key` + `section_key`, `badge_code`, `label`, `telugu_label`)
+ *  - `public.course_subjects` (linked via `track_key` + `section_key`, `subject_name`, `semester`, `credit_hours`)
+ *
+ * @param {import('http').ServerResponse} res - Outgoing HTTP response
+ * @returns {Promise<void>}
+ */
+const handleCurriculumCatalog = async (res) => {
+  const [coursesRes, sectionsRes, subjectsRes] = await Promise.all([
+    pool.query(`
+      SELECT id, track_key, course_name, title, subtitle, course_aliases, display_order, is_active
+      FROM public.courses
+      WHERE COALESCE(is_active, TRUE) = TRUE
+      ORDER BY display_order ASC, id ASC
+    `),
+    pool.query(`
+      SELECT id, track_key, section_key, badge_code, label, telugu_label, display_order
+      FROM public.course_sections
+      ORDER BY display_order ASC, id ASC
+    `),
+    pool.query(`
+      SELECT id, track_key, section_key, subject_key, subject_name, semester, credit_hours, aliases, display_order, is_active
+      FROM public.course_subjects
+      WHERE COALESCE(is_active, TRUE) = TRUE
+      ORDER BY display_order ASC, id ASC
+    `),
+  ]);
+
+  // Build lookup map: track_key (e.g., 'dth_bth') -> course_name (e.g., 'D.Th & B.Th')
+  const trackToCourseName = new Map();
+  const courses = coursesRes.rows.map((c) => {
+    const code = String(c.course_name || c.track_key || '').trim();
+    trackToCourseName.set(String(c.track_key || '').trim().toLowerCase(), code);
+    return {
+      ...c,
+      code,
+      course_code: code,
+      title: String(c.title || code).trim(),
+      subtitle: String(c.subtitle || '').trim(),
+      aliases: Array.isArray(c.course_aliases) ? c.course_aliases : [],
+    };
+  });
+
+  // Normalize sections (e.g., BTC, Y1-S1, Y1-S2, Y2-S1, Y2-S2)
+  const sections = sectionsRes.rows.map((sec) => {
+    const tKey = String(sec.track_key || '').trim().toLowerCase();
+    const courseCode = trackToCourseName.get(tKey) || sec.track_key;
+    return {
+      ...sec,
+      course_code: courseCode,
+      code: String(sec.badge_code || sec.section_key || '').trim(),
+      title: String(sec.label || sec.section_key || '').trim(),
+      subtitle: String(sec.telugu_label || '').trim(),
+    };
+  });
+
+  // Normalize subjects linked to track_key and section_key
+  const subjects = subjectsRes.rows.map((sub) => {
+    const tKey = String(sub.track_key || '').trim().toLowerCase();
+    const courseCode = trackToCourseName.get(tKey) || sub.track_key;
+    return {
+      ...sub,
+      source_table: 'course_subjects',
+      course_code: courseCode,
+      section_code: String(sub.section_key || '').trim(),
+      subject_name: String(sub.subject_name || '').trim(),
+      year_semester: String(sub.semester || 'General / All Semesters').trim(),
+      credits: sub.credit_hours ?? null,
+    };
+  });
+
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(
+    JSON.stringify({
+      courses,
+      sections,
+      subjects,
+    })
+  );
+};
+
+/**
  * Unified HTTP and Vercel Serverless request handler.
  * Applies CORS headers, initializes PostgreSQL, handles public/health endpoints,
  * and delegates feature routes to modular handlers in `./backend/`.
@@ -281,6 +377,7 @@ const sendFormattedError = (res, err) => {
 const requestHandler = async (req, res) => {
   applyCorsHeaders(req, res);
 
+  // Respond immediately to CORS preflight checks
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
@@ -302,7 +399,7 @@ const requestHandler = async (req, res) => {
     // Initialize database schema/seed once before database-backed routes
     await ensureDbInitialized();
 
-    // Public active announcements endpoint
+    // Public active announcements banner endpoint
     if (url.pathname === '/api/announcements' && req.method === 'GET') {
       const annRes = await pool.query(`
         SELECT id, message, is_active, created_at
@@ -316,7 +413,7 @@ const requestHandler = async (req, res) => {
       return;
     }
 
-    // Local static uploads
+    // Local static uploads (`/uploads/*`)
     if (serveStaticUpload(req, res, url.pathname)) {
       return;
     }
@@ -346,16 +443,22 @@ const requestHandler = async (req, res) => {
       return recordInstallmentPayment(req, res);
     }
 
+    // Legacy course curriculum endpoint
     if (url.pathname === '/api/course-curriculum' && req.method === 'GET') {
       req.query = Object.fromEntries(url.searchParams.entries());
       attachResponseHelpers(res);
       return getCourseCurriculum(req, res);
     }
 
+    // Normalized flat curriculum catalog (`GET /api/curriculum/catalog`)
+    if (url.pathname === '/api/curriculum/catalog' && req.method === 'GET') {
+      return handleCurriculumCatalog(res);
+    }
+
     // Complete Curriculum Hierarchy endpoint (`GET /api/curriculum`)
     if (await handleCurriculumRoutes(req, res, url)) return;
 
-    // Modular backend route handlers
+    // Modular backend domain route handlers
     if (await handleAuthRoutes(req, res, url, parseBody)) return;
     if (await handleStudentRoutes(req, res, url, parseBody)) return;
     if (await handleAcademicEvaluationRoutes(req, res, url, parseBody)) return;

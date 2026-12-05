@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import StudentSearchSelect from '../../components/CommonScreenComponents/StudentSearchSelect';
+import StudentSearchSelect from '../../components/common/StudentSearchSelect';
 import MorningDevotionSection from './MorningDevotionSection';
 import CategorySubjectCard from './CategorySubjectCard';
 import './AcademicEvaluationsScreen.css';

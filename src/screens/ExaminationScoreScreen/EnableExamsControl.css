@@ -246,7 +246,7 @@
   color: #ffffff;
 }
 
-.exam-toggle-btn.enable:hover {
+.exam-toggle-btn.enable:hover:not(:disabled) {
   background: #15803d;
 }
 
@@ -255,6 +255,13 @@
   color: #ffffff;
 }
 
-.exam-toggle-btn.disable:hover {
+.exam-toggle-btn.disable:hover:not(:disabled) {
   background: #b91c1c;
+}
+
+.exam-toggle-btn.disabled,
+.exam-toggle-btn:disabled {
+  background: #94a3b8;
+  color: #ffffff;
+  cursor: not-allowed;
 }

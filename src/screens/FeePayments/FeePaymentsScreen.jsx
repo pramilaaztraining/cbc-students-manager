@@ -5,7 +5,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import StudentSearchSelect from '../../components/CommonScreenComponents/StudentSearchSelect';
+import StudentSearchSelect from '../../components/common/StudentSearchSelect';
 import './FeePaymentsScreen.css';
 import {
   COURSES,

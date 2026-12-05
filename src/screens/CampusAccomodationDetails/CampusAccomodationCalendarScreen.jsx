@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import StudentSearchSelect from '../../components/CommonScreenComponents/StudentSearchSelect';
+import StudentSearchSelect from '../../components/common/StudentSearchSelect';
 import { apiFetch } from '../../utils/api';
 import './CampusAccomodationCalendarScreen.css';
 

@@ -9,7 +9,7 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
-import StudentSearchSelect from '../../components/CommonScreenComponents/StudentSearchSelect';
+import StudentSearchSelect from '../../components/common/StudentSearchSelect';
 import {
   ALL_BATCH_ITEMS,
   COURSE_OPTIONS,
