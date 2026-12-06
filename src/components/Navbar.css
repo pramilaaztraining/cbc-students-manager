@@ -1,32 +1,35 @@
 .floating-navbar-wrapper {
-  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
-  padding: 20px 15px;
+  background: linear-gradient(135deg, #0b1220 0%, #172554 55%, #1e3a8a 100%);
+  padding: 16px 15px;
   display: flex;
   justify-content: center;
   align-items: center;
   position: sticky;
   top: 0;
   z-index: 1000;
+  box-shadow: 0 6px 24px rgba(11, 18, 32, 0.25);
 }
 
 .floating-nav-container {
-  background: #ffffff;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
   max-width: 1350px;
   width: 100%;
   border-radius: 50px;
-  padding: 12px 30px;
+  padding: 11px 28px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 12px 30px rgba(2, 6, 23, 0.28);
   flex-wrap: wrap;
-  gap: 20px;
+  gap: 18px;
 }
 
 .nav-brand-section {
   display: flex;
   align-items: center;
   gap: 12px;
+  cursor: pointer;
 }
 
 .nav-logo-img {
@@ -34,21 +37,9 @@
   height: 44px;
   border-radius: 50%;
   object-fit: cover;
-  border: 2px solid #1e3a8a;
+  border: 2px solid #f59e0b;
+  box-shadow: 0 2px 8px rgba(30, 58, 138, 0.2);
   flex-shrink: 0;
-}
-
-.nav-logo-crest {
-  font-size: 20px;
-  color: #1e3a8a;
-  border: 2px solid #1e3a8a;
-  width: 38px;
-  height: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  font-weight: bold;
 }
 
 .nav-brand-titles {
@@ -59,70 +50,81 @@
 .nav-brand-main {
   font-size: 14px;
   font-weight: 800;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
   color: #0f172a;
 }
 
 .nav-brand-sub {
-  font-size: 11px;
+  font-size: 11.5px;
   font-style: italic;
-  color: #64748b;
-  font-family: serif;
+  color: #b45309;
+  font-family: Georgia, serif;
 }
 
 .nav-links-section {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
   flex-wrap: wrap;
+}
+
+.nav-btn-reset {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
 }
 
 .nav-links-section .nav-item {
   position: relative;
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   text-decoration: none;
   font-size: 12px;
   font-weight: 700;
   color: #0f172a;
-  letter-spacing: 0.8px;
-  padding-bottom: 2px;
-  transition: color 0.2s;
+  letter-spacing: 0.7px;
+  padding: 4px 2px;
+  transition: color 0.18s ease;
 }
 
 .nav-links-section .nav-item:hover {
-  color: #2563eb;
+  color: #1d4ed8;
 }
 
 .nav-links-section .nav-item.active-nav-item {
-  color: #2563eb !important;
+  color: #1d4ed8 !important;
   font-weight: 800 !important;
-  border-bottom: 2px solid #2563eb !important;
-  padding-bottom: 2px !important;
+  border-bottom: 2px solid #1d4ed8 !important;
 }
 
-/* CBC Manager link at the end of the navbar */
+/* CBC Manager CTA pill at the end of the navbar */
 .nav-links-section .nav-manager-btn {
-  margin-left: 2px;
-  padding: 7px 14px;
+  margin-left: 4px;
+  padding: 7px 15px;
   border-radius: 999px;
   border: 1.5px solid #1e3a8a !important;
+  background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%) !important;
   color: #1e3a8a !important;
   font-weight: 800;
-  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: 0 2px 8px rgba(30, 58, 138, 0.14);
+  transition: all 0.18s ease;
 }
 
 .nav-links-section .nav-manager-btn:hover {
-  background: #eff6ff !important;
-  color: #1d4ed8 !important;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%) !important;
+  color: #ffffff !important;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(30, 58, 138, 0.28);
 }
 
 .nav-links-section .nav-manager-btn.active-nav-item {
-  background: #1e3a8a !important;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%) !important;
   color: #ffffff !important;
+  border-color: #1e3a8a !important;
   border-bottom: 1.5px solid #1e3a8a !important;
-  padding-bottom: 7px !important;
-  box-shadow: 0 4px 10px rgba(30, 58, 138, 0.25);
+  box-shadow: 0 5px 14px rgba(30, 58, 138, 0.32);
 }
 
 /* Donate Pill Button */
@@ -136,17 +138,18 @@
   font-weight: 800;
   letter-spacing: 0.9px;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(217, 119, 6, 0.28);
-  transition: transform 0.15s ease, box-shadow 0.18s ease, background 0.18s ease;
+  box-shadow: 0 4px 12px rgba(217, 119, 6, 0.3);
+  transition: transform 0.15s ease, box-shadow 0.18s ease, filter 0.15s ease;
 }
 
 .nav-donate-btn:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(217, 119, 6, 0.38);
+  filter: brightness(1.04);
+  box-shadow: 0 6px 16px rgba(217, 119, 6, 0.4);
 }
 
 .nav-donate-btn.active-donate-btn {
-  background: #162a56;
+  background: #0f172a;
   color: #fbbf24;
   box-shadow: 0 0 0 2px #fbbf24;
 }
@@ -159,19 +162,18 @@
   padding: 7px 14px;
   border-radius: 999px;
   border: 1.5px solid #fbbf24;
-  background: #0f295c;
+  background: linear-gradient(135deg, #0f295c 0%, #1e3a8a 100%);
   color: #ffffff;
   font-size: 11.5px;
   font-weight: 800;
   letter-spacing: 0.6px;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.18);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.22);
   transition: background-color 0.18s ease, transform 0.15s ease;
 }
 
 .nav-admissions-pill:hover {
-  background: #1e3a8a;
   transform: translateY(-1px);
 }
 
@@ -185,9 +187,12 @@
 }
 
 @keyframes cbcNavDotPulse {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 1;
   }
+
   50% {
     opacity: 0.35;
   }
@@ -203,11 +208,11 @@
   left: 0;
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
-  padding: 8px 0;
+  border-radius: 10px;
+  box-shadow: 0 12px 24px -4px rgba(15, 23, 42, 0.16);
+  padding: 6px 0;
   display: none;
-  min-width: 160px;
+  min-width: 170px;
   z-index: 100;
 }
 
@@ -216,25 +221,33 @@
 }
 
 .dropdown-link {
-  padding: 8px 16px;
+  padding: 9px 16px;
   font-size: 13px;
+  font-weight: 600;
   color: #334155;
   display: block;
   text-decoration: none;
+  text-align: left;
+  width: 100%;
 }
 
 .dropdown-link:hover {
-  background: #f8fafc;
-  color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
 }
 
 @media (max-width: 900px) {
+  .floating-navbar-wrapper {
+    padding: 12px;
+  }
+
   .floating-nav-container {
-    border-radius: 20px;
-    padding: 15px 20px;
+    border-radius: 22px;
+    padding: 14px 18px;
     justify-content: center;
     text-align: center;
   }
+
   .nav-links-section {
     justify-content: center;
     gap: 12px;

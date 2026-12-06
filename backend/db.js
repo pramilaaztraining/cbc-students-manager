@@ -3,8 +3,9 @@
  * @file backend/db.js
  * @description PostgreSQL connection pool with fast connection/query timeouts,
  * upload directory resolution, idempotent schema creation (including `roles`,
- * `app_users`, `user_profiles`, `students`, and normalized curriculum tables),
- * and safe non-blocking initialization.
+ * `app_users`, `user_profiles`, `students` with educational qualifications &
+ * referral source columns, and normalized curriculum tables), and safe
+ * non-blocking initialization.
  * ============================================================================
  */
 
@@ -35,22 +36,22 @@ try {
 // so stalled connections fail fast instead of hanging requests in `(pending)`
 const isProductionDb = Boolean(
   process.env.DATABASE_URL &&
-    !process.env.DATABASE_URL.includes('localhost') &&
-    !process.env.DATABASE_URL.includes('127.0.0.1')
+  !process.env.DATABASE_URL.includes('localhost') &&
+  !process.env.DATABASE_URL.includes('127.0.0.1')
 );
 
 const poolConfig = process.env.DATABASE_URL
   ? {
-      connectionString: process.env.DATABASE_URL,
-      ssl: isProductionDb ? { rejectUnauthorized: false } : false,
-    }
+    connectionString: process.env.DATABASE_URL,
+    ssl: isProductionDb ? { rejectUnauthorized: false } : false,
+  }
   : {
-      host: process.env.PGHOST || 'localhost',
-      port: Number(process.env.PGPORT || 5432),
-      user: process.env.PGUSER || 'postgres',
-      password: process.env.PGPASSWORD || 'postgres',
-      database: process.env.PGDATABASE || 'cbc_db',
-    };
+    host: process.env.PGHOST || 'localhost',
+    port: Number(process.env.PGPORT || 5432),
+    user: process.env.PGUSER || 'postgres',
+    password: process.env.PGPASSWORD || 'postgres',
+    database: process.env.PGDATABASE || 'cbc_db',
+  };
 
 const pool = new Pool({
   ...poolConfig,
@@ -159,6 +160,8 @@ const initDatabase = async () => {
       spouse_occupation VARCHAR(150),
       children_count INTEGER DEFAULT 0,
       occupation VARCHAR(150),
+      qualifications JSONB DEFAULT '[]'::jsonb,
+      how_did_you_know_cbc VARCHAR(255),
       office_application_received VARCHAR(150),
       office_application_fee_received VARCHAR(150),
       office_photograph_received VARCHAR(150),
@@ -200,6 +203,8 @@ const initDatabase = async () => {
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS spouse_occupation VARCHAR(150);`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS children_count INTEGER DEFAULT 0;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS occupation VARCHAR(150);`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS qualifications JSONB DEFAULT '[]'::jsonb;`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS how_did_you_know_cbc VARCHAR(255);`);
 
   // Admin-only "FOR OFFICE USE ONLY" columns
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_application_received VARCHAR(150);`);

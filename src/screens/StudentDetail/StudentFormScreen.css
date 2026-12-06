@@ -1,7 +1,8 @@
 /* ==========================================================================
  * StudentFormScreen.css
- * Page layout, student registration form sections, filterable dropdowns,
- * admin-only Office Use review panel, uploads, and action button styles.
+ * Page layout, clickable section tabs with per-tab validation badges,
+ * student registration form sections, filterable dropdowns, admin-only
+ * Office Use review panel, uploads, and step/submit action button styles.
  * ========================================================================== */
 
 /* Main student management container */
@@ -56,9 +57,9 @@
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 14px;
-  padding: 1.75rem 2rem;
+  padding: 1.5rem 1.85rem;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
-  margin-bottom: 2rem;
+  margin-bottom: 1.75rem;
 }
 
 .sfs-card-header {
@@ -68,8 +69,8 @@
   flex-wrap: wrap;
   gap: 10px;
   border-bottom: 1px solid #e2e8f0;
-  padding-bottom: 14px;
-  margin-bottom: 1.4rem;
+  padding-bottom: 12px;
+  margin-bottom: 1.15rem;
 }
 
 .sfs-card-title-group {
@@ -123,6 +124,93 @@
   font-weight: 700;
 }
 
+/* ==========================================================================
+ * Clickable Section Tabs Bar (Sections 1–6) & Per-Tab Validation Badges
+ * ========================================================================== */
+
+.sfs-section-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 1.15rem;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+}
+
+.sfs-section-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.sfs-section-tab-btn:hover {
+  border-color: #1e3a8a;
+  color: #1e3a8a;
+  background: #eff6ff;
+}
+
+.sfs-section-tab-btn.is-active {
+  background: #1e3a8a;
+  border-color: #1e3a8a;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(30, 58, 138, 0.24);
+}
+
+.sfs-section-tab-btn.has-error {
+  border-color: #dc2626;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.sfs-section-tab-btn.is-active.has-error {
+  background: #b91c1c;
+  border-color: #b91c1c;
+  color: #ffffff;
+}
+
+.sfs-section-tab-btn.is-valid:not(.is-active) {
+  border-color: #86efac;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.sfs-tab-error-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.sfs-section-tab-btn.is-active.has-error .sfs-tab-error-badge {
+  background: #ffffff;
+  color: #b91c1c;
+}
+
+.sfs-tab-valid-check {
+  font-size: 12px;
+  font-weight: 800;
+}
+
 /* Form-level validation error summary banner */
 .sfs-validation-banner {
   background: #fef2f2;
@@ -130,8 +218,8 @@
   border-left: 4px solid #dc2626;
   color: #991b1b;
   border-radius: 8px;
-  padding: 12px 16px;
-  margin-bottom: 1.25rem;
+  padding: 11px 15px;
+  margin-bottom: 1.15rem;
   font-size: 13px;
 }
 
@@ -149,8 +237,8 @@
   background: #f8fafc;
   border: 1.5px solid #e2e8f0;
   border-radius: 12px;
-  padding: 1.2rem 1.35rem 0.55rem;
-  margin-bottom: 1.25rem;
+  padding: 1.15rem 1.35rem 0.65rem;
+  margin-bottom: 1.1rem;
 }
 
 .sfs-category-header {
@@ -211,6 +299,7 @@
 .sfs-field {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .sfs-label {
@@ -303,6 +392,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
 }
 
 .sfs-filter-placeholder {
@@ -310,6 +400,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
+}
+
+.sfs-filter-clear {
+  margin-left: 6px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: #64748b;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.sfs-filter-clear:hover {
+  color: #dc2626;
+  background: #fef2f2;
 }
 
 .sfs-filter-arrow {
@@ -398,7 +503,7 @@
   background: #f8fafc;
   border-radius: 8px;
   padding: 1.25rem 1.4rem;
-  margin: 8px 0 22px;
+  margin: 8px 0 18px;
 }
 
 .sfs-office-use-header {
@@ -566,12 +671,49 @@
   flex-shrink: 0;
 }
 
-/* Form submit and cancel buttons */
+/* ==========================================================================
+ * Step Navigation & Form Submit / Cancel Buttons
+ * ========================================================================== */
+
 .sfs-actions-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
-  padding-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.sfs-step-nav-group,
+.sfs-submit-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sfs-step-btn {
+  background: #f8fafc;
+  color: #1e3a8a;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 9px;
+  padding: 10px 18px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.sfs-step-btn:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #1e3a8a;
+}
+
+.sfs-step-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .sfs-submit-btn {
@@ -579,7 +721,8 @@
   color: #ffffff;
   border: none;
   border-radius: 9px;
-  padding: 12px 26px;
+  padding: 11px 24px;
+  font-family: inherit;
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
@@ -587,9 +730,14 @@
   transition: transform 0.14s ease, box-shadow 0.18s ease;
 }
 
-.sfs-submit-btn:hover {
+.sfs-submit-btn:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 6px 16px rgba(30, 58, 138, 0.34);
+}
+
+.sfs-submit-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .sfs-submit-btn.update-mode {
@@ -602,7 +750,8 @@
   color: #1e293b;
   border: none;
   border-radius: 9px;
-  padding: 12px 20px;
+  padding: 11px 18px;
+  font-family: inherit;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -610,10 +759,4 @@
 
 .sfs-cancel-btn:hover {
   background: #cbd5e1;
-}
-
-.sfs-field {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
 }

@@ -3,8 +3,10 @@
  * @file StudentDirectoryPdfExport.js
  * @description Printable PDF export helpers for the Student Management directory
  *              (filtered student list) and individual student admission profiles,
- *              displaying persisted or formatted roll numbers (BTC_<BATCH>_<SEQ>
- *              for BTC; CBC_<COURSE>_<YEAR>_<SEQ> for other courses).
+ *              displaying the "Student Registration Profile" heading, formatted
+ *              roll numbers (BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ>
+ *              for other courses), Generated date & time, and a concise non-
+ *              repeating PDF filename (Student_Profile_<ROLL_NO>_<FULL_NAME>_<DATE>).
  * ============================================================================
  */
 
@@ -52,6 +54,13 @@ const getTodayDateSegment = () => {
   const dd = String(now.getDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
 };
+
+// Format readable Generated date and time string (e.g., "6 Dec 2026, 6:02 pm")
+const getFormattedGeneratedTimestamp = () =>
+  new Date().toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
 
 // Resolve formatted roll number (BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> otherwise)
 const resolveDisplayRollNo = (student = {}) =>
@@ -133,10 +142,7 @@ export function downloadStudentDirectoryPdf({
     statusFilter,
   });
 
-  const generatedOn = new Date().toLocaleString('en-IN', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const generatedOn = getFormattedGeneratedTimestamp();
 
   const activeFilters = [
     batchFilter !== 'ALL' ? `Batch: ${batchFilter}` : 'Batch: All Batches',
@@ -319,7 +325,7 @@ export function downloadStudentDirectoryPdf({
           <thead>
             <tr>
               <th>#</th>
-              <th>Roll No / ID</th>
+              <th>Roll No</th>
               <th>Full Name</th>
               <th>Phone</th>
               <th>Email</th>
@@ -342,8 +348,9 @@ export function downloadStudentDirectoryPdf({
 }
 
 /**
- * Exports a single student's complete profile, formatted roll number,
- * qualifications, and optional office-use review block as a portrait A4 PDF.
+ * Exports a single student's complete profile as a portrait A4 PDF with the
+ * "Student Registration Profile" heading, formatted Roll No, Generated timestamp,
+ * and filename format Student_Profile_<ROLL_NO>_<FULL_NAME>_<DATE>.
  */
 export function downloadSingleStudentPdf(row, isAdmin = false) {
   if (!row) return;
@@ -352,10 +359,9 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
   const fullName = formatStudentFullName(row);
   const safeRollNo = sanitizeFileSegment(rollNo);
   const safeName = sanitizeFileSegment(fullName || 'Student');
-  const safeBatch = sanitizeFileSegment(row.batch || 'No-Batch');
-  const safeCourse = sanitizeFileSegment(row.course || 'No-Course');
   const datePart = getTodayDateSegment();
-  const singlePdfFilename = `Student_Profile_${safeRollNo}_${safeName}_${safeBatch}_${safeCourse}_${datePart}`;
+  const singlePdfFilename = `Student_Profile_${safeRollNo}_${safeName}_${datePart}`;
+  const generatedOn = getFormattedGeneratedTimestamp();
 
   const photoUrl = resolveMediaUrl(row.photo_url);
   const effectiveDecision = resolveEffectiveOfficeDecision(row);
@@ -415,15 +421,18 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
         <meta charset="utf-8" />
         <title>${escapeHtml(singlePdfFilename)}</title>
         <style>
+          /* Zero @page margin disables browser default print header (title/URL) & footer */
           @page {
             size: A4 portrait;
-            margin: 14mm;
+            margin: 0;
           }
           body {
             font-family: 'Segoe UI', Arial, sans-serif;
             color: #0f172a;
             font-size: 12px;
             margin: 0;
+            padding: 14mm;
+            box-sizing: border-box;
           }
           .top {
             display: flex;
@@ -434,9 +443,18 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             margin-bottom: 14px;
           }
           .top h1 {
-            margin: 0 0 4px;
+            margin: 0 0 5px;
             font-size: 19px;
             color: #1e3a8a;
+          }
+          .top-meta {
+            font-size: 13px;
+            color: #0f172a;
+          }
+          .generated-meta {
+            margin-top: 4px;
+            font-size: 11px;
+            color: #475569;
           }
           .photo {
             width: 74px;
@@ -511,9 +529,14 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
         <div class="top">
           <div>
             <h1>Student Registration Profile</h1>
-            <div><strong>Roll No / ID:</strong> ${escapeHtml(rollNo)} &nbsp;|&nbsp; <strong>Course:</strong> ${escapeHtml(
-              row.course || '—'
-            )} &nbsp;|&nbsp; <strong>Batch:</strong> ${escapeHtml(row.batch || '—')}</div>
+            <div class="top-meta">
+              <strong>Roll No:</strong> ${escapeHtml(rollNo)} &nbsp;|&nbsp;
+              <strong>Course:</strong> ${escapeHtml(row.course || '—')} &nbsp;|&nbsp;
+              <strong>Batch:</strong> ${escapeHtml(row.batch || '—')}
+            </div>
+            <div class="generated-meta">
+              <strong>Generated On:</strong> ${escapeHtml(generatedOn)}
+            </div>
           </div>
           ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" class="photo" alt="Photo" />` : ''}
         </div>

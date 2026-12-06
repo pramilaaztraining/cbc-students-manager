@@ -28,7 +28,7 @@ const QUICK_LINKS = [
     label: 'Free Registration For Bible Training Course',
     externalUrl: REGISTRATION_FORM_URL,
   },
-  // Placed at the end; App.js routes to Login if user is not logged in
+  // Placed at the end; parent routes to Login if user is not logged in
   { label: 'CBC Manager Portal', screen: 'creation', hash: '', isManagerLink: true },
 ];
 
@@ -141,7 +141,7 @@ export default function Footer({ setActiveScreen, onNavigate }) {
           <div className="footer-gathering-info">
             <p className="gathering-title">Sunday Worship Gathering:</p>
             <p className="gathering-time">9:00 AM</p>
-            <p className="gathering-title mt-15">Service Location Chapel: </p>
+            <p className="gathering-title mt-15">Service Location Chapel:</p>
             <p className="gathering-address">
               #521, Alkapura Gate, Gauribidanur, Karnataka, India
             </p>

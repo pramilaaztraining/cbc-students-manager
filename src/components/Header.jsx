@@ -1,7 +1,10 @@
 /**
+ * ============================================================================
  * @file src/components/Header.jsx
- * @description CBC Management sub-navigation header bar preserving the dark navy
- * rounded pill buttons, blue active tab highlight, and pending admission banner.
+ * @description Compact CBC Management sub-navigation header bar preserving the
+ *              dark navy rounded pill buttons, blue active tab highlight, and
+ *              pending admission banner without redundant top headings/subtitles.
+ * ============================================================================
  */
 
 import React from 'react';
@@ -25,11 +28,6 @@ export default function Header({
   return (
     <header className="cbc-mgmt-header">
       <div className="cbc-mgmt-header-inner">
-        <h1 className="cbc-mgmt-title">CBC Management</h1>
-        <p className="cbc-mgmt-subtitle">
-          Student Academic Records &amp; Campus Accommodation Management (విద్యార్థుల రికార్డుల నిర్వహణ)
-        </p>
-
         <nav className="cbc-mgmt-tabs" aria-label="CBC Management Navigation">
           <button
             type="button"

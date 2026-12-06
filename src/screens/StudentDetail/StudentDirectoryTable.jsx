@@ -2,7 +2,7 @@
  * ============================================================================
  * @file StudentDirectoryTable.jsx
  * @description Renders the student directory table (full directory for Admin/
- *              Faculty; strictly self-only record for Students/Guests) with
+ *              Faculty; self-only profile card for Students/Guests) with
  *              searchable StudentSearchSelect, formatted roll numbers
  *              (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>), batch/course/
  *              status filters, inline batch admission, and PDF export.
@@ -26,7 +26,7 @@ import {
 } from './StudentDirectoryPdfExport';
 import './StudentDirectoryTable.css';
 
-// Resolves a student record's formatted roll number / ID
+// Resolves a student record's formatted roll number
 const resolveDisplayRollNo = (student = {}) =>
   formatStudentRollNo(student, { useYearForNonBtc: true }) || String(student.id ?? '—');
 
@@ -135,13 +135,12 @@ export default function StudentDirectoryTable({
         <div>
           <h3 className="sfs-directory-title">
             {canManageDirectory
-              ? `Registered Student Directory (${displayedRows.length})`
-              : `Your Student Record (${displayedRows.length})`}
+              ? `Registered Students (${displayedRows.length})`
+              : 'My Student Profile'}
           </h3>
           {!canManageDirectory && (
             <p className="sfs-directory-subnote">
-              Your saved record appears below. Click <strong>Edit</strong> to load it into the form
-              above and update your details.
+              Review your submitted profile below or click <strong>Edit</strong> to make changes.
             </p>
           )}
         </div>
@@ -258,7 +257,7 @@ export default function StudentDirectoryTable({
         <table className="sfs-table">
           <thead>
             <tr>
-              <th className="sfs-col-id">Roll No / ID</th>
+              <th className="sfs-col-id">Roll No</th>
               <th>Photo</th>
               <th>Full Name</th>
               <th>Phone</th>

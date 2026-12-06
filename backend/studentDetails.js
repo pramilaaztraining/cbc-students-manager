@@ -1,9 +1,12 @@
 /**
+ * ============================================================================
  * @file backend/studentDetails.js
  * @description Student profile creation, validation, deduplication, file upload
- * handling, self-lookup (supporting un-admitted/pending students and username
- * logins like "Test_Student"), Admin-only "FOR OFFICE USE ONLY" review fields,
- * and batch admission endpoints.
+ * handling, educational qualifications & referral source persistence, strict
+ * role-based data isolation (Admin & Faculty see all students; Student &
+ * Anonymous roles are strictly restricted to their own record), Admin-only
+ * "FOR OFFICE USE ONLY" review fields, and batch admission endpoints.
+ * ============================================================================
  */
 
 const fs = require('fs');
@@ -85,7 +88,7 @@ const STUDENT_SELECT_COLUMNS = `
   age, mother_tongue, other_languages, gender,
   permanent_address, town, city, state, country, pin_code, nationality,
   father_name, mother_name, marital_status, spouse_name, spouse_occupation,
-  children_count, occupation,
+  children_count, occupation, qualifications, how_did_you_know_cbc,
   office_application_received, office_application_fee_received, office_photograph_received,
   office_reviewed_by, office_decision,
   TO_CHAR(office_decision_date, 'YYYY-MM-DD') AS office_decision_date,
@@ -297,6 +300,27 @@ const formatInterestForDb = (interest) => {
 };
 
 /**
+ * Serializes educational qualifications array or JSON string into a valid JSON array
+ * string for PostgreSQL JSONB storage.
+ *
+ * @param {Array|string} qualifications - Raw qualifications input from FormData or JSON body.
+ * @returns {string} Valid JSON array string.
+ */
+const formatQualificationsForDb = (qualifications) => {
+  if (!qualifications) return JSON.stringify([]);
+  if (Array.isArray(qualifications)) return JSON.stringify(qualifications);
+  if (typeof qualifications === 'string' && qualifications.trim()) {
+    try {
+      const parsed = JSON.parse(qualifications);
+      if (Array.isArray(parsed)) return JSON.stringify(parsed);
+    } catch {
+      return JSON.stringify([]);
+    }
+  }
+  return JSON.stringify([]);
+};
+
+/**
  * Normalizes extended admission form fields (returns null/default values for BTC).
  *
  * @param {object} data - Request payload.
@@ -304,6 +328,9 @@ const formatInterestForDb = (interest) => {
  */
 const normalizeExtendedFields = (data) => {
   const isExtended = requiresExtendedDetails(data.course);
+  const qualificationsJson = formatQualificationsForDb(data.qualifications);
+  const howDidYouKnowCbc = String(data.how_did_you_know_cbc || '').trim() || null;
+
   if (!isExtended) {
     return {
       date_of_birth: null,
@@ -311,12 +338,12 @@ const normalizeExtendedFields = (data) => {
       mother_tongue: null,
       other_languages: null,
       gender: null,
-      permanent_address: null,
-      town: null,
-      city: null,
-      state: null,
-      country: null,
-      pin_code: null,
+      permanent_address: String(data.permanent_address || '').trim() || null,
+      town: String(data.town || '').trim() || null,
+      city: String(data.city || '').trim() || null,
+      state: String(data.state || '').trim() || null,
+      country: String(data.country || '').trim() || null,
+      pin_code: String(data.pin_code || '').trim() || null,
       nationality: null,
       father_name: null,
       mother_name: null,
@@ -325,6 +352,8 @@ const normalizeExtendedFields = (data) => {
       spouse_occupation: null,
       children_count: 0,
       occupation: null,
+      qualifications: qualificationsJson,
+      how_did_you_know_cbc: howDidYouKnowCbc,
     };
   }
 
@@ -338,7 +367,7 @@ const normalizeExtendedFields = (data) => {
   const finalAge = derivedAge !== null ? derivedAge : fallbackAge;
 
   const maritalStatus = String(data.marital_status || '').trim();
-  const hasSpouse = ['Married', 'Engaged'].includes(maritalStatus);
+  const hasSpouse = ['Married', 'Engaged', 'Widowed'].includes(maritalStatus);
 
   const parsedChildren =
     data.children_count !== undefined &&
@@ -367,6 +396,8 @@ const normalizeExtendedFields = (data) => {
     spouse_occupation: hasSpouse ? String(data.spouse_occupation || '').trim() || null : null,
     children_count: parsedChildren,
     occupation: String(data.occupation || '').trim() || null,
+    qualifications: qualificationsJson,
+    how_did_you_know_cbc: howDidYouKnowCbc,
   };
 };
 
@@ -570,80 +601,46 @@ const findExistingStudentByNameAndPhone = async ({
 };
 
 /**
- * Resolves all student records owned by the currently authenticated student or anonymous guest,
- * regardless of whether `is_batch_admitted` is TRUE or FALSE (Pending Office Approval).
+ * Strictly resolves ONLY the student record(s) owned by the authenticated user
+ * (`created_by_user_id` or verified `email`). Never matches by arbitrary phone
+ * numbers or shared first names so students can never view another student's data.
  *
  * @param {object} authorized - Decoded auth payload ({ userId, role, email }).
- * @param {object} [hints={}] - Optional query hints ({ phoneParam, firstNameParam }).
- * @returns {Promise<Array<object>>} Matching student profile rows ordered newest first.
+ * @returns {Promise<Array<object>>} Owned student profile rows ordered newest first.
  */
-const findOwnStudentRecords = async (authorized, { phoneParam = '', firstNameParam = '' } = {}) => {
+const findOwnStudentRecords = async (authorized) => {
   const userId = Number(authorized.userId) || 0;
   let authEmail = String(authorized.email || '').trim().toLowerCase();
-  const cleanPhone = String(phoneParam || '').replace(/\D/g, '');
-  const cleanFirstName = String(firstNameParam || '')
-    .replace(/[_.-]+/g, ' ')
-    .trim()
-    .toLowerCase();
 
-  let accountFullName = '';
-  let accountFirstToken = '';
-  if (userId > 0) {
+  if (userId > 0 && !authEmail) {
     const uRes = await pool.query(
-      `SELECT full_name, email, anonymous_id FROM app_users WHERE id = $1 LIMIT 1`,
+      `SELECT email FROM app_users WHERE id = $1 LIMIT 1`,
       [userId]
     );
-    const uRow = uRes.rows[0];
-    if (uRow) {
-      if (!authEmail && uRow.email) {
-        authEmail = String(uRow.email).trim().toLowerCase();
-      }
-      const rawName = uRow.full_name || (uRow.email ? uRow.email.split('@')[0] : '');
-      if (rawName) {
-        accountFullName = String(rawName)
-          .replace(/[_.-]+/g, ' ')
-          .trim()
-          .replace(/\s+/g, ' ')
-          .toLowerCase();
-        accountFirstToken = accountFullName.split(' ')[0] || '';
-      }
+    if (uRes.rows[0]?.email) {
+      authEmail = String(uRes.rows[0].email).trim().toLowerCase();
     }
   }
 
-  const effectiveFirst = cleanFirstName || accountFirstToken;
+  if (userId <= 0 && !authEmail) {
+    return [];
+  }
 
   const result = await pool.query(
     `SELECT ${STUDENT_SELECT_COLUMNS}
      FROM students
      WHERE ($1 > 0 AND created_by_user_id = $1)
         OR ($2 <> '' AND LOWER(TRIM(COALESCE(email, ''))) = $2)
-        OR ($3 <> '' AND LENGTH($3) >= 7 AND REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g') = $3)
-        OR (
-          $4 <> ''
-          AND (
-            LOWER(TRIM(REGEXP_REPLACE(CONCAT_WS(' ', first_name, last_name), '[_\\s]+', ' ', 'g'))) = $4
-            OR LOWER(TRIM(REGEXP_REPLACE(CONCAT_WS(' ', title_prefix, first_name, last_name), '[_\\s]+', ' ', 'g'))) = $4
-          )
-        )
-        OR (
-          $5 <> ''
-          AND LENGTH($5) >= 3
-          AND LOWER(TRIM(REGEXP_REPLACE(COALESCE(first_name, ''), '[_\\s]+', ' ', 'g'))) = $5
-        )
      ORDER BY id DESC`,
-    [userId, authEmail, cleanPhone, accountFullName, effectiveFirst]
+    [userId, authEmail]
   );
 
   if (result.rows.length > 0 && userId > 0 && !result.rows[0].created_by_user_id) {
     await pool.query(
       `UPDATE students
-       SET created_by_user_id = $1,
-           email = CASE
-             WHEN COALESCE(TRIM(email), '') = '' AND $2 <> '' THEN $2
-             ELSE email
-           END
-       WHERE id = $3`,
-      [userId, authEmail, result.rows[0].id]
+       SET created_by_user_id = $1
+       WHERE id = $2 AND created_by_user_id IS NULL`,
+      [userId, result.rows[0].id]
     );
     result.rows[0].created_by_user_id = userId;
   }
@@ -654,7 +651,7 @@ const findOwnStudentRecords = async (authorized, { phoneParam = '', firstNamePar
 // ==================== STUDENT ROUTES HANDLER ====================
 
 /**
- * Handles all `/api/students` HTTP routes.
+ * Handles all `/api/students` HTTP routes with strict RBAC isolation.
  *
  * @param {object} req - Node HTTP request.
  * @param {object} res - Node HTTP response.
@@ -673,15 +670,12 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return { data: jsonData, files: {} };
   };
 
-  // 1. Fetch current logged-in student or anonymous user's own profile (admitted OR pending approval)
+  // 1. Fetch current logged-in student or anonymous user's own profile ONLY
   if (url.pathname === '/api/students/me' && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
 
-    const phoneParam = url.searchParams.get('phone') || '';
-    const firstNameParam = url.searchParams.get('first_name') || '';
-
-    const rows = await findOwnStudentRecords(authorized, { phoneParam, firstNameParam });
+    const rows = await findOwnStudentRecords(authorized);
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
@@ -836,7 +830,9 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 4. Check if student exists by Full Name + Phone Number (or Phone Number alone via ?phone=)
+  // 4. Duplicate check by Full Name + Phone Number
+  // Admin & Faculty receive the full record; Student & Anonymous only receive boolean `exists`
+  // (or their own record if they already own it) so another student's PII is never leaked.
   if (url.pathname === '/api/students/check-exists' && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -846,6 +842,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     const last_name = url.searchParams.get('last_name') || '';
     const phone = url.searchParams.get('phone') || '';
     const normalizedPhone = String(phone).replace(/\D/g, '');
+    const isStaff = ['admin', 'faculty'].includes(authorized.role);
 
     if (normalizedPhone.length < 7) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -861,9 +858,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         last_name,
         phone,
       });
-    }
-
-    if (!existing) {
+    } else if (isStaff) {
       const phoneRes = await pool.query(
         `SELECT ${STUDENT_SELECT_COLUMNS}
          FROM students
@@ -875,44 +870,41 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       existing = phoneRes.rows[0] || null;
     }
 
-    if (
+    const isOwnRecord =
       existing &&
-      ['student', 'anonymous'].includes(authorized.role) &&
-      !existing.created_by_user_id &&
-      authorized.userId
-    ) {
-      const linked = await pool.query(
-        `UPDATE students
-         SET created_by_user_id = $1,
-             email = CASE
-               WHEN COALESCE(TRIM(email), '') = '' AND $2 <> '' THEN $2
-               ELSE email
-             END
-         WHERE id = $3
-         RETURNING ${STUDENT_SELECT_COLUMNS}`,
-        [authorized.userId, authorized.email || '', existing.id]
-      );
-      if (linked.rows[0]) {
-        existing = linked.rows[0];
-      }
-    }
+      ((authorized.userId && Number(existing.created_by_user_id) === Number(authorized.userId)) ||
+        (authorized.email &&
+          String(existing.email || '').trim().toLowerCase() ===
+            String(authorized.email).trim().toLowerCase()));
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
         exists: Boolean(existing),
-        student: existing,
+        student: isStaff || isOwnRecord ? existing : null,
       })
     );
     return true;
   }
 
-  // 5. Lookup single student profile by email (includes un-admitted students)
+  // 5. Lookup single student profile by email (Admin/Faculty can query any email;
+  // Student/Anonymous can ONLY query their own authenticated email)
   if (url.pathname === '/api/students/by-email' && req.method === 'GET') {
+    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
+    if (!authorized) return true;
+
     const email = url.searchParams.get('email');
     if (!email || email.trim() === '') {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Email query parameter is required' }));
+      return true;
+    }
+
+    const isStaff = ['admin', 'faculty'].includes(authorized.role);
+    const callerEmail = String(authorized.email || '').trim().toLowerCase();
+    if (!isStaff && callerEmail !== email.trim().toLowerCase()) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'You can only view your own student profile.' }));
       return true;
     }
 
@@ -971,15 +963,14 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 6. List students: Admin & Faculty get all records; Student & Anonymous get their own record(s)
+  // 6. List students: ONLY Admin & Faculty receive all records;
+  // Student & Anonymous strictly receive ONLY their own record(s)
   if (url.pathname === '/api/students' && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
 
     if (authorized.role === 'student' || authorized.role === 'anonymous') {
-      const phoneParam = url.searchParams.get('phone') || '';
-      const firstNameParam = url.searchParams.get('first_name') || '';
-      const ownRows = await findOwnStudentRecords(authorized, { phoneParam, firstNameParam });
+      const ownRows = await findOwnStudentRecords(authorized);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(ownRows));
       return true;
@@ -1000,6 +991,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     if (!authorized) return true;
 
     const { data, files } = await parseStudentPayload();
+    const isStaff = ['admin', 'faculty'].includes(authorized.role);
 
     const validationError = validateStudentMandatoryFields(data, files);
     if (validationError) {
@@ -1025,12 +1017,22 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         .join(' ')
         .trim();
 
+      const isOwnRecord =
+        (authorized.userId &&
+          Number(existingByNameAndPhone.created_by_user_id) === Number(authorized.userId)) ||
+        (authorized.email &&
+          String(existingByNameAndPhone.email || '').trim().toLowerCase() ===
+            String(authorized.email).trim().toLowerCase());
+
       res.writeHead(409, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          error: `Student profile already exists for "${existingName}" with phone "${existingByNameAndPhone.phone}" (ID: ${existingByNameAndPhone.id}, Batch: ${existingByNameAndPhone.batch || 'N/A'}).`,
+          error:
+            isStaff || isOwnRecord
+              ? `Student profile already exists for "${existingName}" with phone "${existingByNameAndPhone.phone}" (ID: ${existingByNameAndPhone.id}, Batch: ${existingByNameAndPhone.batch || 'N/A'}).`
+              : 'A student profile with this Full Name and Phone Number already exists. Please contact the CBC office if you need assistance.',
           alreadyExists: true,
-          existingStudent: existingByNameAndPhone,
+          existingStudent: isStaff || isOwnRecord ? existingByNameAndPhone : null,
         })
       );
       return true;
@@ -1134,7 +1136,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
            date_of_birth, age, mother_tongue, other_languages, gender,
            permanent_address, town, city, state, country, pin_code, nationality,
            father_name, mother_name, marital_status, spouse_name, spouse_occupation,
-           children_count, occupation,
+           children_count, occupation, qualifications, how_did_you_know_cbc,
            office_application_received, office_application_fee_received, office_photograph_received,
            office_reviewed_by, office_decision, office_decision_date, office_remarks,
            interest, photo_url, aadhar_card_url, education_doc_url, is_batch_admitted, created_by_user_id
@@ -1144,10 +1146,10 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
            $10, $11, $12, $13, $14,
            $15, $16, $17, $18, $19, $20, $21,
            $22, $23, $24, $25, $26,
-           $27, $28,
-           $29, $30, $31,
-           $32, $33, $34, $35,
-           $36::jsonb, $37, $38, $39, FALSE, $40
+           $27, $28, $29::jsonb, $30,
+           $31, $32, $33,
+           $34, $35, $36, $37,
+           $38::jsonb, $39, $40, $41, FALSE, $42
          )
          RETURNING ${STUDENT_SELECT_COLUMNS};`,
         [
@@ -1179,6 +1181,8 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
           extFields.spouse_occupation,
           extFields.children_count,
           extFields.occupation,
+          extFields.qualifications,
+          extFields.how_did_you_know_cbc,
           officeFields.office_application_received,
           officeFields.office_application_fee_received,
           officeFields.office_photograph_received,
@@ -1200,7 +1204,8 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 8. Update student profile (Students/Anonymous can edit their own record whether admitted or pending)
+  // 8. Update student profile (Admin & Faculty can edit any student;
+  // Student & Anonymous can ONLY edit their own record)
   if (url.pathname.startsWith('/api/students/') && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -1239,31 +1244,12 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    const existingName = [existing.first_name, existing.last_name]
-      .filter(Boolean)
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .toLowerCase();
-    const incomingName = [data.first_name, data.last_name]
-      .filter(Boolean)
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .toLowerCase();
-    const existingPhone = String(existing.phone || '').replace(/\D/g, '');
-    const incomingPhone = String(data.phone || '').replace(/\D/g, '');
-
-    const isNamePhoneOwner =
-      existingName &&
-      existingName === incomingName &&
-      existingPhone.length >= 7 &&
-      existingPhone === incomingPhone;
-
     const isSessionOwner =
       existing.created_by_user_id &&
       Number(existing.created_by_user_id) === Number(authorized.userId);
 
     if (authorized.role === 'anonymous') {
-      if (!isSessionOwner && !isNamePhoneOwner) {
+      if (!isSessionOwner) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
@@ -1278,7 +1264,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         String(existing.email || '').trim().toLowerCase() ===
           String(authorized.email).trim().toLowerCase();
 
-      if (!isSessionOwner && !isEmailOwner && !isNamePhoneOwner) {
+      if (!isSessionOwner && !isEmailOwner) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
@@ -1300,7 +1286,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       res.writeHead(409, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          error: `Another student profile (ID: ${conflictOtherStudent.id}) already uses this Full Name and Phone Number.`,
+          error: 'Another student profile already uses this Full Name and Phone Number.',
         })
       );
       return true;
@@ -1380,13 +1366,13 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
              date_of_birth = $10, age = $11, mother_tongue = $12, other_languages = $13, gender = $14,
              permanent_address = $15, town = $16, city = $17, state = $18, country = $19, pin_code = $20, nationality = $21,
              father_name = $22, mother_name = $23, marital_status = $24, spouse_name = $25, spouse_occupation = $26,
-             children_count = $27, occupation = $28,
-             office_application_received = $29, office_application_fee_received = $30, office_photograph_received = $31,
-             office_reviewed_by = $32, office_decision = $33, office_decision_date = $34, office_remarks = $35,
-             interest = $36::jsonb, photo_url = $37,
-             aadhar_card_url = $38, education_doc_url = $39,
-             created_by_user_id = COALESCE($40, created_by_user_id)
-         WHERE id = $41
+             children_count = $27, occupation = $28, qualifications = $29::jsonb, how_did_you_know_cbc = $30,
+             office_application_received = $31, office_application_fee_received = $32, office_photograph_received = $33,
+             office_reviewed_by = $34, office_decision = $35, office_decision_date = $36, office_remarks = $37,
+             interest = $38::jsonb, photo_url = $39,
+             aadhar_card_url = $40, education_doc_url = $41,
+             created_by_user_id = COALESCE($42, created_by_user_id)
+         WHERE id = $43
          RETURNING ${STUDENT_SELECT_COLUMNS};`,
         [
           resolvedRollNo,
@@ -1417,6 +1403,8 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
           extFields.spouse_occupation,
           extFields.children_count,
           extFields.occupation,
+          extFields.qualifications,
+          extFields.how_did_you_know_cbc,
           officeFields.office_application_received,
           officeFields.office_application_fee_received,
           officeFields.office_photograph_received,

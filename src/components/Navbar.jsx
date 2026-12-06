@@ -32,8 +32,15 @@ export default function Navbar({
     'examinationScore',
     'stayCalendar',
     'fees',
+    'facultyResources',
     'login',
   ].includes(activeScreen);
+
+  const handleManagerClick = () => {
+    if (typeof setCurrentScreen === 'function') {
+      setCurrentScreen(currentUser ? 'creation' : 'login');
+    }
+  };
 
   return (
     <header className="floating-navbar-wrapper">
@@ -42,7 +49,14 @@ export default function Navbar({
         <div
           className="nav-brand-section"
           onClick={() => setCurrentScreen('home')}
-          style={{ cursor: 'pointer' }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setCurrentScreen('home');
+            }
+          }}
         >
           <img
             src={cbcLogo}
@@ -56,23 +70,19 @@ export default function Navbar({
         </div>
 
         {/* Navigation Menu Links (CBC MANAGER placed at the end) */}
-        <nav className="nav-links-section">
-          {/* HOME */}
+        <nav className="nav-links-section" aria-label="Primary Navigation">
           <button
             type="button"
             onClick={() => setCurrentScreen('home')}
-            className={`nav-item ${activeScreen === 'home' ? 'active-nav-item' : ''}`}
-            style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+            className={`nav-item nav-btn-reset ${activeScreen === 'home' ? 'active-nav-item' : ''}`}
           >
             HOME
           </button>
 
-          {/* ABOUT DROPDOWN */}
           <div className="nav-dropdown-wrapper">
             <button
               type="button"
-              className={`nav-item ${activeScreen === 'leadership' ? 'active-nav-item' : ''}`}
-              style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+              className={`nav-item nav-btn-reset ${activeScreen === 'leadership' ? 'active-nav-item' : ''}`}
             >
               ABOUT <span>▾</span>
             </button>
@@ -80,51 +90,37 @@ export default function Navbar({
               <button
                 type="button"
                 onClick={() => setCurrentScreen('leadership')}
-                className="dropdown-link"
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  width: '100%',
-                }}
+                className="dropdown-link nav-btn-reset"
               >
                 Our Leadership
               </button>
             </div>
           </div>
 
-          {/* COURSES */}
           <button
             type="button"
             onClick={() => setCurrentScreen('courses')}
-            className={`nav-item ${activeScreen === 'courses' ? 'active-nav-item' : ''}`}
-            style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+            className={`nav-item nav-btn-reset ${activeScreen === 'courses' ? 'active-nav-item' : ''}`}
           >
             COURSES
           </button>
 
-          {/* BATCHES */}
           <button
             type="button"
             onClick={() => setCurrentScreen('batches')}
-            className={`nav-item ${activeScreen === 'batches' ? 'active-nav-item' : ''}`}
-            style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+            className={`nav-item nav-btn-reset ${activeScreen === 'batches' ? 'active-nav-item' : ''}`}
           >
             BATCHES
           </button>
 
-          {/* CONTACT */}
           <button
             type="button"
             onClick={() => setCurrentScreen('contact')}
-            className={`nav-item ${activeScreen === 'contact' ? 'active-nav-item' : ''}`}
-            style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+            className={`nav-item nav-btn-reset ${activeScreen === 'contact' ? 'active-nav-item' : ''}`}
           >
             CONTACT
           </button>
 
-          {/* DONATE CTA */}
           <button
             type="button"
             onClick={() => setCurrentScreen('donate')}
@@ -133,7 +129,6 @@ export default function Navbar({
             DONATE
           </button>
 
-          {/* MINIMIZED ADMISSIONS PILL (Docked right next to DONATE when minimized) */}
           {isAdmissionsMinimized && (
             <button
               type="button"
@@ -147,12 +142,10 @@ export default function Navbar({
             </button>
           )}
 
-          {/* CBC MANAGER (Placed at the end; triggers Login if not authenticated) */}
           <button
             type="button"
-            onClick={() => setCurrentScreen(currentUser ? 'creation' : 'login')}
-            className={`nav-item nav-manager-btn ${isManagerActive ? 'active-nav-item' : ''}`}
-            style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+            onClick={handleManagerClick}
+            className={`nav-item nav-btn-reset nav-manager-btn ${isManagerActive ? 'active-nav-item' : ''}`}
           >
             CBC MANAGER
           </button>

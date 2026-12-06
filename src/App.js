@@ -11,9 +11,9 @@
  *
  *  1. ANONYMOUS (Guest User) & REGISTERED STUDENT (`student`):
  *     - Routed directly to StudentFormScreen (`creation`) after login/registration
- *       or starting a guest session, with `rows` strictly isolated to their own
- *       student record (never exposing any other student's data), whether admitted
- *       or Pending Office Approval (`is_batch_admitted === false`).
+ *       or starting a guest session, with `scopedStudentRows` strictly isolated
+ *       to their own student record (`created_by_user_id` or account `email`),
+ *       never exposing or looking up any other student's data.
  *     - Guest users (`anonymous`) can also open Fee Payments (`fees`) in read-only
  *       mode to browse course fee schedules and semester breakdowns.
  *     - Once `office_decision` is `'Approved'` (or `is_batch_admitted === true`),
@@ -39,7 +39,7 @@
  * ============================================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import './App.css';
 
 // Top-level public and CBC Manager screen components
@@ -123,6 +123,8 @@ function AppContent() {
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
   ).toLowerCase();
 
+  const isStaffRole = userRole === 'admin' || userRole === 'faculty';
+
   // A student is batch-admitted only after Admin sets is_batch_admitted = true and assigns a batch
   const isBatchAdmitted = Boolean(
     ownStudentRecord?.is_batch_admitted &&
@@ -142,7 +144,7 @@ function AppContent() {
       if (PUBLIC_SCREENS.includes(screenName)) return true;
       if (!currentUser) return false;
 
-      if (['admin', 'faculty'].includes(userRole)) {
+      if (isStaffRole) {
         return [
           'creation',
           'academics',
@@ -166,7 +168,7 @@ function AppContent() {
 
       return false;
     },
-    [currentUser, userRole, isStudentApproved, isBatchAdmitted]
+    [currentUser, isStaffRole, userRole, isStudentApproved, isBatchAdmitted]
   );
 
   // Wrapper around apiFetch that attaches the active JWT Bearer token and timeout protection
@@ -196,6 +198,15 @@ function AppContent() {
           .split(',')
           .map((i) => i.trim())
           .filter(Boolean);
+      }
+    }
+
+    let rawQualifications = existingStudent.qualifications;
+    if (typeof rawQualifications === 'string' && rawQualifications.trim()) {
+      try {
+        rawQualifications = JSON.parse(rawQualifications);
+      } catch {
+        rawQualifications = [];
       }
     }
 
@@ -251,7 +262,7 @@ function AppContent() {
           ? String(existingStudent.children_count)
           : '0',
       occupation: existingStudent.occupation || '',
-      qualifications: normalizeQualifications(existingStudent.qualifications),
+      qualifications: normalizeQualifications(rawQualifications),
       how_did_you_know_cbc: existingStudent.how_did_you_know_cbc || '',
       office_application_received: existingStudent.office_application_received || '',
       office_application_fee_received: existingStudent.office_application_fee_received || '',
@@ -274,8 +285,8 @@ function AppContent() {
     });
   }, []);
 
-  // Fetch all students for Admin/Faculty, or fetch ONLY the logged-in user's own student profile
-  // (works whether is_batch_admitted is true OR false / Pending Office Approval)
+  // Fetch all students ONLY for Admin/Faculty; for Student/Anonymous, fetch strictly
+  // their own authenticated profile via `/api/students/me` (never matching by phone/name).
   const fetchStudents = useCallback(async () => {
     if (!currentUser) {
       setRows([]);
@@ -283,7 +294,7 @@ function AppContent() {
       return;
     }
 
-    if (['admin', 'faculty'].includes(userRole)) {
+    if (isStaffRole) {
       try {
         const res = await authorizedApiFetch('/api/students');
         if (!res.ok) throw new Error('Failed to fetch students');
@@ -296,26 +307,17 @@ function AppContent() {
     }
 
     try {
-      const params = new URLSearchParams();
-      if (currentUser?.full_name) {
-        params.set('first_name', currentUser.full_name);
-      }
-      const queryStr = params.toString();
-      const res = await authorizedApiFetch(
-        `/api/students/me${queryStr ? `?${queryStr}` : ''}`
-      );
+      const res = await authorizedApiFetch('/api/students/me');
       if (res.ok) {
         const data = await res.json();
-        const matchedRecords = Array.isArray(data.students) && data.students.length > 0
-          ? data.students
-          : data.student
-            ? [data.student]
-            : [];
+        const ownRecord =
+          data.student ||
+          (Array.isArray(data.students) && data.students.length > 0 ? data.students[0] : null);
 
-        if (matchedRecords.length > 0) {
-          setOwnStudentRecord(matchedRecords[0]);
-          setRows(matchedRecords);
-          loadExistingProfileForEdit(matchedRecords[0]);
+        if (ownRecord) {
+          setOwnStudentRecord(ownRecord);
+          setRows([ownRecord]);
+          loadExistingProfileForEdit(ownRecord);
         } else {
           setOwnStudentRecord(null);
           setRows([]);
@@ -324,59 +326,40 @@ function AppContent() {
     } catch (err) {
       console.error('Error fetching own student profile:', err);
     }
-  }, [currentUser, userRole, authorizedApiFetch, loadExistingProfileForEdit]);
+  }, [currentUser, isStaffRole, authorizedApiFetch, loadExistingProfileForEdit]);
 
   // Refresh student records whenever the logged-in user changes
   useEffect(() => {
     if (currentUser) {
       fetchStudents();
+    } else {
+      setRows([]);
+      setOwnStudentRecord(null);
     }
   }, [currentUser, fetchStudents]);
 
-  // Look up a student's/guest's existing profile by phone and/or first name
-  const lookupOwnProfile = useCallback(
-    async ({ phone = '', first_name = '' } = {}) => {
-      if (!currentUser || ['admin', 'faculty'].includes(userRole)) return null;
-      try {
-        const params = new URLSearchParams();
-        if (phone) params.set('phone', phone);
-        if (first_name || currentUser?.full_name) {
-          params.set('first_name', first_name || currentUser.full_name);
-        }
-        const queryStr = params.toString();
-        const res = await authorizedApiFetch(
-          `/api/students/me${queryStr ? `?${queryStr}` : ''}`
-        );
-        if (!res.ok) return null;
-        const data = await res.json();
-        const matchedRecords = Array.isArray(data.students) && data.students.length > 0
-          ? data.students
-          : data.student
-            ? [data.student]
-            : [];
+  // Reload the logged-in student's own saved record from `/api/students/me`
+  const lookupOwnProfile = useCallback(async () => {
+    if (!currentUser || isStaffRole) return null;
+    try {
+      const res = await authorizedApiFetch('/api/students/me');
+      if (!res.ok) return null;
+      const data = await res.json();
+      const ownRecord =
+        data.student ||
+        (Array.isArray(data.students) && data.students.length > 0 ? data.students[0] : null);
 
-        if (matchedRecords.length > 0) {
-          setOwnStudentRecord(matchedRecords[0]);
-          setRows(matchedRecords);
-          return matchedRecords[0];
-        }
-        return null;
-      } catch (err) {
-        console.error('Error looking up student profile:', err);
-        return null;
+      if (ownRecord) {
+        setOwnStudentRecord(ownRecord);
+        setRows([ownRecord]);
+        return ownRecord;
       }
-    },
-    [currentUser, userRole, authorizedApiFetch]
-  );
-
-  // Auto-lookup an existing profile once a 10-digit phone number is entered
-  useEffect(() => {
-    if (!currentUser || ['admin', 'faculty'].includes(userRole)) return;
-    const digits = String(formData.phone || '').replace(/\D/g, '');
-    if (digits.length === 10 && rows.length === 0) {
-      lookupOwnProfile({ phone: digits, first_name: formData.first_name || '' });
+      return null;
+    } catch (err) {
+      console.error('Error looking up own student profile:', err);
+      return null;
     }
-  }, [formData.phone, formData.first_name, currentUser, userRole, rows.length, lookupOwnProfile]);
+  }, [currentUser, isStaffRole, authorizedApiFetch]);
 
   // Admin action: admit a registered student into a batch (and optional course)
   const handleAdmitStudentToBatch = async (studentId, { batch, course }) => {
@@ -424,9 +407,10 @@ function AppContent() {
     const activeToken = jwtToken || localStorage.getItem('cbc_token') || '';
     localStorage.removeItem('cbc_token');
     localStorage.removeItem('cbc_user');
+    setRows([]);
+    setOwnStudentRecord(null);
     setToken(activeToken);
     setCurrentUser(user);
-    setOwnStudentRecord(null);
     authContext?.login?.(user, activeToken);
 
     const role = (
@@ -552,7 +536,7 @@ function AppContent() {
       };
     }
 
-    const hasSpouse = ['Married', 'Widowed'].includes(
+    const hasSpouse = ['Married', 'Engaged', 'Widowed'].includes(
       String(targetData.marital_status || '').trim()
     );
     const derivedAge = calculateAgeFromDob(targetData.date_of_birth);
@@ -618,7 +602,7 @@ function AppContent() {
     // Prevent a student from submitting an update for any ID other than their own record
     if (
       isUpdate &&
-      ['student', 'anonymous'].includes(userRole) &&
+      !isStaffRole &&
       ownStudentRecord &&
       Number(targetData.id) !== Number(ownStudentRecord.id)
     ) {
@@ -669,26 +653,30 @@ function AppContent() {
         );
         if (checkRes.ok) {
           const checkData = await checkRes.json();
-          if (checkData.exists && checkData.student) {
-            const existingName = [
-              checkData.student.title_prefix,
-              checkData.student.first_name,
-              checkData.student.last_name,
-            ]
-              .filter(Boolean)
-              .join(' ')
-              .trim();
+          if (checkData.exists) {
+            if (isStaffRole && checkData.student) {
+              const existingName = [
+                checkData.student.title_prefix,
+                checkData.student.first_name,
+                checkData.student.last_name,
+              ]
+                .filter(Boolean)
+                .join(' ')
+                .trim();
 
-            if (['anonymous', 'student'].includes(userRole)) {
+              alert(
+                `Student profile already exists for "${existingName}" with phone "${checkData.student.phone}" (ID: ${checkData.student.id}, Batch: ${checkData.student.batch || 'N/A'}).`
+              );
+            } else if (checkData.student) {
               setOwnStudentRecord(checkData.student);
               setRows([checkData.student]);
               loadExistingProfileForEdit(checkData.student);
               alert(
-                `Existing profile found for "${existingName}" (Phone: ${checkData.student.phone}). Your saved record is now shown in the grid below and loaded into the form for editing.`
+                'Your existing saved profile was found and loaded into the form for editing.'
               );
             } else {
               alert(
-                `Student profile already exists for "${existingName}" with phone "${checkData.student.phone}" (ID: ${checkData.student.id}, Batch: ${checkData.student.batch || 'N/A'}).`
+                'A student profile with this Full Name and Phone Number already exists. Please contact the CBC office if you need assistance.'
               );
             }
             return;
@@ -721,7 +709,7 @@ function AppContent() {
         fd.append('batch', targetData.batch || '');
         fd.append('interest', JSON.stringify(targetData.interest || []));
 
-        // Append extended Admission Details fields
+        // Append extended Admission Details & Education/Reference fields
         Object.entries(extendedFields).forEach(([key, val]) => {
           fd.append(key, val ?? '');
         });
@@ -782,11 +770,7 @@ function AppContent() {
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
-        if (
-          response.status === 409 &&
-          errData.existingStudent &&
-          ['anonymous', 'student'].includes(userRole)
-        ) {
+        if (response.status === 409 && errData.existingStudent && !isStaffRole) {
           setOwnStudentRecord(errData.existingStudent);
           setRows([errData.existingStudent]);
           loadExistingProfileForEdit(errData.existingStudent);
@@ -800,7 +784,7 @@ function AppContent() {
 
       const savedRecord = await response.json();
 
-      if (['anonymous', 'student'].includes(userRole)) {
+      if (!isStaffRole) {
         setOwnStudentRecord(savedRecord);
         setRows([savedRecord]);
         loadExistingProfileForEdit(savedRecord);
@@ -830,7 +814,7 @@ function AppContent() {
 
     // Enforce strict self-only access for students & guests
     if (
-      ['student', 'anonymous'].includes(userRole) &&
+      !isStaffRole &&
       ownStudentRecord &&
       Number(row?.id) !== Number(ownStudentRecord.id)
     ) {
@@ -874,12 +858,42 @@ function AppContent() {
 
   const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
 
-  // Strictly scope student rows passed into child screens so students never see other records
-  const scopedStudentRows = ['student', 'anonymous'].includes(userRole)
-    ? ownStudentRecord
-      ? [ownStudentRecord]
-      : []
-    : rows;
+  // Strictly scope student rows so Admin & Faculty see all students, while Student & Anonymous
+  // ONLY ever see their own record (verified by record ID, created_by_user_id, or account email).
+  const scopedStudentRows = useMemo(() => {
+    if (isStaffRole) {
+      return rows;
+    }
+    if (!currentUser) {
+      return [];
+    }
+
+    const authUserId = Number(currentUser.userId || currentUser.id) || 0;
+    const authEmail = String(currentUser.email || '').trim().toLowerCase();
+
+    const filtered = rows.filter((student) => {
+      if (!student) return false;
+      if (ownStudentRecord && Number(student.id) === Number(ownStudentRecord.id)) {
+        return true;
+      }
+      if (authUserId > 0 && Number(student.created_by_user_id) === authUserId) {
+        return true;
+      }
+      if (
+        authEmail &&
+        student.email &&
+        String(student.email).trim().toLowerCase() === authEmail
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    if (filtered.length > 0) {
+      return filtered;
+    }
+    return ownStudentRecord ? [ownStudentRecord] : [];
+  }, [isStaffRole, currentUser, rows, ownStudentRecord]);
 
   // Reusable restricted-access view for roles or admission states lacking screen access
   const renderAccessDenied = (requiredRolesLabel) => (
@@ -1008,7 +1022,7 @@ function AppContent() {
             />
           ) : currentUser ? (
             <>
-              {/* Section 1: Student Profile Creation & Directory */}
+              {/* Section 1: Student Profile Creation & Role-Scoped Directory */}
               {activeScreen === 'creation' &&
                 (canAccessScreen('creation') ? (
                   <StudentFormScreen
@@ -1091,7 +1105,7 @@ function AppContent() {
               {activeScreen === 'facultyResources' &&
                 (canAccessScreen('facultyResources') ? (
                   <FacultyResourcesScreen
-                    rows={rows}
+                    rows={scopedStudentRows}
                     currentUser={currentUser}
                     authorizedApiFetch={authorizedApiFetch}
                   />

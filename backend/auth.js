@@ -4,7 +4,8 @@
  * @description Authentication, JWT signing/verification, RBAC middleware,
  * guest sessions, registration, login (with user-friendly guidance when no
  * accounts exist yet or an email is unregistered), OTP verification, and
- * admin user management.
+ * admin user management. Enforces strict ownership matching (`created_by_user_id`
+ * or `email`) so students never get linked to another student's profile.
  * ============================================================================
  */
 
@@ -156,24 +157,19 @@ const authorizeRoles = (req, res, ...allowedRoles) => {
 };
 
 /**
- * Looks up and safely links an existing `students` record (whether admitted or
- * Pending Office Approval) to the authenticated `app_users` account.
- * Never inserts a new `students` row and swallows any non-critical DB error
- * so login/registration never fails with a `roll_no` conflict.
+ * Looks up and safely links an existing `students` record strictly owned by
+ * the authenticated `app_users` account (`created_by_user_id` or `email`).
+ * Never matches by display name alone so students with similar names never
+ * get linked to another student's profile.
  *
  * @param {Object} params - User identity parameters
  * @returns {Promise<Object|null>} Matching student record or null
  */
-const findAndLinkExistingStudent = async ({ userId, email, fullName }) => {
+const findAndLinkExistingStudent = async ({ userId, email }) => {
   const numericUserId = Number(userId) || 0;
   const cleanEmail = String(email || '').trim().toLowerCase();
-  const normalizedName = String(fullName || '')
-    .replace(/[_.-]+/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
 
-  if (numericUserId <= 0 && !cleanEmail && !normalizedName) {
+  if (numericUserId <= 0 && !cleanEmail) {
     return null;
   }
 
@@ -184,16 +180,9 @@ const findAndLinkExistingStudent = async ({ userId, email, fullName }) => {
        FROM students
        WHERE ($1 > 0 AND created_by_user_id = $1)
           OR ($2 <> '' AND LOWER(TRIM(COALESCE(email, ''))) = $2)
-          OR (
-            $3 <> ''
-            AND (
-              LOWER(TRIM(REGEXP_REPLACE(CONCAT_WS(' ', first_name, last_name), '[_\\s]+', ' ', 'g'))) = $3
-              OR LOWER(TRIM(REGEXP_REPLACE(CONCAT_WS(' ', title_prefix, first_name, last_name), '[_\\s]+', ' ', 'g'))) = $3
-            )
-          )
        ORDER BY id DESC
        LIMIT 1`,
-      [numericUserId, cleanEmail, normalizedName]
+      [numericUserId, cleanEmail]
     );
 
     if (existingRes.rows.length === 0) {
@@ -355,7 +344,6 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     const linkedStudent = await findAndLinkExistingStudent({
       userId: userRow.id,
       email: userRow.email,
-      fullName: userRow.full_name,
     });
 
     const tokenPayload = {
@@ -475,7 +463,6 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
         ? await findAndLinkExistingStudent({
             userId: user.id,
             email: user.email,
-            fullName: user.full_name,
           })
         : null;
 
@@ -580,7 +567,6 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
           ? await findAndLinkExistingStudent({
               userId: u.id,
               email: u.email,
-              fullName: u.full_name,
             })
           : null;
 
