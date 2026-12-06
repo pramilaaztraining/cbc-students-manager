@@ -1,814 +1,476 @@
 /**
- * @file src/screens/FeePayments/FeePaymentsScreen.jsx
- * @description Orchestrates the 4-Semester Student Course Fee & Installment Portal
- *              across D.Th, B.Th, M.Min / M.Div, and M.Th (BTC and C.Th excluded as free).
+ * ============================================================================
+ * @file FeePaymentsScreen.jsx
+ * @description Clean, unified Fee Payments screen for Tab 6 ("6. Fee Payments").
+ *              Features a simple, uncluttered header bar with Course selector,
+ *              Student Name & Roll Number (without DB IDs or heavy banners),
+ *              segmented semester tabs, Payment Details, and Payment History.
+ * ============================================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import StudentSearchSelect from '../../components/common/StudentSearchSelect';
-import './FeePaymentsScreen.css';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   COURSES,
-  MONTHLY_TUITION_FEE,
   SEMESTERS,
-  getDefaultTotalFeeForCourse,
-  isTuitionFreeCourse,
-  normalizeCourseKey,
+  normalizeFeePlan,
   normalizeSemesterSplitRecords,
-  splitTotalFeeAcrossSemesters,
 } from './feeStructure';
-import FeeSeedForm from './FeeSeedForm';
 import FeePaymentDetailsCard from './FeePaymentDetailsCard';
-import FeeInstallmentDrawer from './FeeInstallmentDrawer';
 import FeePaymentHistorySection from './FeePaymentHistorySection';
-import FeeStatusOverviewTable from './FeeStatusOverviewTable';
-import { openFeeOverviewPdf, openInstallmentReceiptPdf } from './feePdfExports';
+import FeeInstallmentDrawer from './FeeInstallmentDrawer';
+import './FeePaymentsScreen.css';
 
-const CURRENT_YEAR = new Date().getFullYear();
-const DEFAULT_ACADEMIC_YEAR = `${CURRENT_YEAR}-${CURRENT_YEAR + 1}`;
+// Base API URL (falls back to relative path in production / Vercel)
+const API_BASE = process.env.REACT_APP_API_URL || '';
 
-const UPI_PAYEE_VPA = 'cbc4abc@sbi';
-const UPI_PAYEE_NAME = 'BOLLE SURESH BABU';
+/**
+ * Formats a student's full display name (e.g., "Sis. Pramila Devacharana")
+ * without including internal numeric database IDs or generic placeholders.
+ */
+function formatStudentDisplayName(student) {
+  if (!student) return '';
+  const prefix = student.title_prefix ? `${student.title_prefix.trim()} ` : '';
+  const first = (
+    student.first_name ||
+    student.firstName ||
+    student.full_name ||
+    student.fullName ||
+    student.name ||
+    ''
+  ).trim();
+  const last = (student.last_name || student.lastName || '').trim();
+  const combined = `${prefix}${first} ${last}`.replace(/\s+/g, ' ').trim();
 
-function buildUpiIntentUrl({ amount, transactionNote, transactionRef }) {
-  const numericAmount = Number(amount);
-  const safeAmount =
-    Number.isFinite(numericAmount) && numericAmount > 0 ? numericAmount.toFixed(2) : '0.00';
-
-  const parts = [
-    `pa=${encodeURIComponent(UPI_PAYEE_VPA)}`,
-    `pn=${encodeURIComponent(UPI_PAYEE_NAME)}`,
-    `am=${encodeURIComponent(safeAmount)}`,
-    'cu=INR',
-    `tn=${encodeURIComponent(transactionNote || 'CBC Fee Payment')}`,
-  ];
-
-  if (transactionRef) {
-    parts.push(`tr=${encodeURIComponent(String(transactionRef))}`);
+  // Ignore generic placeholder names so we fall back cleanly
+  if (
+    !combined ||
+    combined.toLowerCase() === 'cbc college' ||
+    combined.toLowerCase() === 'student' ||
+    combined.toLowerCase() === 'student profile'
+  ) {
+    return '';
   }
+  return combined;
+}
 
-  return `upi://pay?${parts.join('&')}`;
+/**
+ * Extracts the student's Roll Number across common backend field aliases.
+ */
+function getStudentRollNumber(student) {
+  if (!student) return '';
+  return String(
+    student.roll_number ||
+    student.roll_no ||
+    student.rollNumber ||
+    student.batch_roll_number ||
+    ''
+  ).trim();
+}
+
+/**
+ * Reads persisted user/student session info from localStorage if currentUser prop
+ * was not passed down by the parent shell.
+ */
+function readStoredUserFallback() {
+  const keys = ['cbc_user', 'user', 'currentUser', 'loggedInUser', 'authUser'];
+  for (const key of keys) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // Ignore malformed storage entries
+    }
+  }
+  return null;
 }
 
 export default function FeePaymentsScreen({
-  userRole = 'guest',
   currentUser = null,
-  ownStudentRecord = null,
-  authorizedApiFetch = fetch,
+  students = [],
 }) {
-  const normalizedRole = String(userRole || 'guest').trim().toLowerCase();
-  const isAdmin = normalizedRole === 'admin';
-  const isStaff = ['admin', 'faculty'].includes(normalizedRole);
-  const isGuestOrStudent = !isStaff;
-
-  const isOwnStudentFreeCourse =
-    normalizedRole === 'student' && isTuitionFreeCourse(ownStudentRecord?.course);
-
-  const [students, setStudents] = useState([]);
-  const [selectedCourse, setSelectedCourse] = useState(
-    isStaff
-      ? 'ALL'
-      : ownStudentRecord?.course && !isTuitionFreeCourse(ownStudentRecord.course)
-        ? ownStudentRecord.course
-        : 'D.Th'
-  );
-  const [selectedBatch, setSelectedBatch] = useState('ALL');
-  const [selectedStudentId, setSelectedStudentId] = useState(
-    ownStudentRecord?.id && !isTuitionFreeCourse(ownStudentRecord?.course)
-      ? String(ownStudentRecord.id)
-      : ''
+  const effectiveUser = useMemo(
+    () => currentUser || readStoredUserFallback(),
+    [currentUser]
   );
 
-  const [activeSemester, setActiveSemester] = useState(1);
-  const [historyTab, setHistoryTab] = useState('Course Fee');
+  // Determine whether the logged-in user is a student or an admin/staff member
+  const userRole = String(effectiveUser?.role || '').toLowerCase();
+  const isStudentUser = userRole === 'student';
 
-  const [overviewStatusFilter, setOverviewStatusFilter] = useState('all');
-  const [overviewSearch, setOverviewSearch] = useState('');
-  const [allFeeRecords, setAllFeeRecords] = useState([]);
-
-  const [feeRecords, setFeeRecords] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
-
-  const [showPayModal, setShowPayModal] = useState(false);
-
-  const [seedForm, setSeedForm] = useState({
-    academic_year: DEFAULT_ACADEMIC_YEAR,
-    total_course_fee: String(getDefaultTotalFeeForCourse('D.Th')),
-    installments_per_sem: '6',
-  });
-
-  const [installmentForm, setInstallmentForm] = useState({
-    semester_number: '1',
-    amount: String(MONTHLY_TUITION_FEE),
-    payment_mode: 'UPI / PhonePe',
-    transaction_ref: '',
-    payment_date: new Date().toISOString().slice(0, 10),
-    fee_category: 'Course Fee',
-    status: 'Paid',
-    remarks: '',
-  });
-
-  const seedSemesterPreview = useMemo(
-    () => splitTotalFeeAcrossSemesters(seedForm.total_course_fee, 4),
-    [seedForm.total_course_fee]
-  );
+  // Local fallback list when parent does not pass `students` prop
+  const [fetchedStudents, setFetchedStudents] = useState([]);
 
   useEffect(() => {
-    if (!isStaff && ownStudentRecord && !isTuitionFreeCourse(ownStudentRecord.course)) {
-      setStudents([ownStudentRecord]);
-      setSelectedStudentId(String(ownStudentRecord.id));
-      if (ownStudentRecord.course) setSelectedCourse(ownStudentRecord.course);
-      return;
-    }
-
+    if (Array.isArray(students) && students.length > 0) return undefined;
     let isMounted = true;
-    (async () => {
-      try {
-        const res = await authorizedApiFetch('/api/students');
-        if (!res.ok) {
-          if (isMounted && !isStaff) {
-            setStudents([]);
-          }
-          return;
-        }
-        const data = await res.json();
-        const rawList = Array.isArray(data) ? data : data.students || [];
-        const feeApplicableStudents = rawList.filter(
-          (stu) => !isTuitionFreeCourse(stu.course)
-        );
-        if (isMounted) {
-          setStudents(feeApplicableStudents);
-        }
-      } catch (err) {
-        if (isStaff) {
-          console.error('Failed to load students:', err);
-        }
-      }
-    })();
-
+    fetch(`${API_BASE}/api/students`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (!isMounted) return;
+        const list = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.students)
+            ? data.students
+            : [];
+        setFetchedStudents(list);
+      })
+      .catch(() => {
+        if (isMounted) setFetchedStudents([]);
+      });
     return () => {
       isMounted = false;
     };
-  }, [isStaff, ownStudentRecord, authorizedApiFetch]);
-
-  const availableCourses = useMemo(() => {
-    const map = new Map();
-    COURSES.forEach((c) => map.set(normalizeCourseKey(c), c));
-    students.forEach((s) => {
-      const courseName = String(s.course || '').trim();
-      const key = normalizeCourseKey(courseName);
-      if (key && !isTuitionFreeCourse(courseName) && !map.has(key)) {
-        map.set(key, courseName);
-      }
-    });
-    return Array.from(map.values());
   }, [students]);
 
-  const courseMatchedStudents = useMemo(() => {
-    if (selectedCourse === 'ALL') return students;
-    const targetKey = normalizeCourseKey(selectedCourse);
-    return students.filter((s) => normalizeCourseKey(s.course) === targetKey);
-  }, [students, selectedCourse]);
+  // Unified student records list
+  const allStudents = useMemo(
+    () =>
+      Array.isArray(students) && students.length > 0
+        ? students
+        : fetchedStudents,
+    [students, fetchedStudents]
+  );
 
-  const availableBatches = useMemo(() => {
-    const set = new Set();
-    courseMatchedStudents.forEach((s) => {
-      if (s.batch && String(s.batch).trim()) {
-        set.add(String(s.batch).trim());
-      }
-    });
-    return Array.from(set).sort();
-  }, [courseMatchedStudents]);
-
-  useEffect(() => {
-    if (selectedBatch === 'ALL') return;
-    if (!availableBatches.includes(selectedBatch)) {
-      setSelectedBatch('ALL');
+  // Resolve the student record tied to a logged-in student account
+  const ownStudentRecord = useMemo(() => {
+    if (!isStudentUser) return null;
+    const matched = allStudents.find(
+      (s) =>
+        (effectiveUser?.student_id &&
+          Number(s.id) === Number(effectiveUser.student_id)) ||
+        (effectiveUser?.id && Number(s.id) === Number(effectiveUser.id)) ||
+        (effectiveUser?.email &&
+          String(s.email || '').toLowerCase() ===
+          String(effectiveUser.email).toLowerCase()) ||
+        (effectiveUser?.roll_number &&
+          getStudentRollNumber(s) === String(effectiveUser.roll_number).trim())
+    );
+    if (matched) return matched;
+    if (
+      effectiveUser?.first_name ||
+      effectiveUser?.full_name ||
+      effectiveUser?.name
+    ) {
+      return effectiveUser;
     }
-  }, [availableBatches, selectedBatch]);
+    return allStudents[0] || null;
+  }, [isStudentUser, allStudents, effectiveUser]);
 
-  const courseStudents = useMemo(() => {
-    return courseMatchedStudents.filter((s) => {
-      if (selectedBatch !== 'ALL' && String(s.batch || '').trim() !== selectedBatch) {
-        return false;
-      }
-      return true;
-    });
-  }, [courseMatchedStudents, selectedBatch]);
+  // Active filter states: Course, Student ID, and Semester ('all' or '1'..'4')
+  const [selectedCourse, setSelectedCourse] = useState(
+    () => ownStudentRecord?.course || effectiveUser?.course || 'B.Th'
+  );
+  const [selectedStudentId, setSelectedStudentId] = useState(() =>
+    ownStudentRecord?.id ? String(ownStudentRecord.id) : ''
+  );
+  const [selectedSemester, setSelectedSemester] = useState('all');
 
+  // Persisted fee plan & installment payment rows for the active student
+  const [feePlan, setFeePlan] = useState(() =>
+    normalizeFeePlan(null, ownStudentRecord?.course || 'B.Th')
+  );
+  const [installments, setInstallments] = useState([]);
+  const [loadingFees, setLoadingFees] = useState(false);
+
+  // Admin installment payment drawer state
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerPreset, setDrawerPreset] = useState({
+    semester: 1,
+    suggestedAmount: 0,
+  });
+
+  // Sync course and student selection when student profile loads
   useEffect(() => {
-    if (!isStaff) return;
-    if (courseStudents.length > 0) {
-      const exists = courseStudents.some((s) => String(s.id) === String(selectedStudentId));
-      if (!exists) setSelectedStudentId(String(courseStudents[0].id));
-    } else {
+    if (ownStudentRecord) {
+      if (ownStudentRecord.course) {
+        setSelectedCourse(ownStudentRecord.course);
+      }
+      if (ownStudentRecord.id) {
+        setSelectedStudentId(String(ownStudentRecord.id));
+      }
+    }
+  }, [ownStudentRecord]);
+
+  // Filter available students by the selected course
+  const filteredStudents = useMemo(() => {
+    if (!selectedCourse || selectedCourse === 'ALL') return allStudents;
+    return allStudents.filter(
+      (s) =>
+        String(s.course || '').trim().toLowerCase() ===
+        String(selectedCourse).trim().toLowerCase()
+    );
+  }, [allStudents, selectedCourse]);
+
+  // Auto-select the first student in the chosen course if none selected
+  useEffect(() => {
+    if (isStudentUser) return;
+    if (filteredStudents.length === 0) {
       setSelectedStudentId('');
+      return;
     }
-  }, [courseStudents, selectedStudentId, isStaff]);
+    const stillValid = filteredStudents.some(
+      (s) => String(s.id) === String(selectedStudentId)
+    );
+    if (!stillValid) {
+      setSelectedStudentId(String(filteredStudents[0].id));
+    }
+  }, [isStudentUser, filteredStudents, selectedStudentId]);
 
-  const selectedStudentObj = useMemo(
-    () => students.find((s) => String(s.id) === String(selectedStudentId)) || null,
-    [students, selectedStudentId]
+  // Active student object
+  const activeStudent = useMemo(() => {
+    if (ownStudentRecord) return ownStudentRecord;
+    return (
+      filteredStudents.find(
+        (s) => String(s.id) === String(selectedStudentId)
+      ) || null
+    );
+  }, [ownStudentRecord, filteredStudents, selectedStudentId]);
+
+  // Formatted Name and Roll Number for the active student
+  const activeStudentName = useMemo(
+    () =>
+      formatStudentDisplayName(activeStudent) ||
+      formatStudentDisplayName(effectiveUser),
+    [activeStudent, effectiveUser]
+  );
+  const activeStudentRoll = useMemo(
+    () =>
+      getStudentRollNumber(activeStudent) ||
+      getStudentRollNumber(effectiveUser),
+    [activeStudent, effectiveUser]
   );
 
-  const activeCourseLabel =
-    selectedStudentObj?.course || (selectedCourse !== 'ALL' ? selectedCourse : 'D.Th');
-
-  // Always default Total Course Fee in seedForm to the CBC Rule total
-  useEffect(() => {
-    if (isTuitionFreeCourse(activeCourseLabel)) return;
-
-    const defaultTotal = getDefaultTotalFeeForCourse(activeCourseLabel);
-    const existingInst =
-      feeRecords.length > 0 ? Number(feeRecords[0]?.total_installments || 6) : 6;
-    const existingYear =
-      feeRecords.length > 0 && feeRecords[0]?.academic_year
-        ? feeRecords[0].academic_year
-        : DEFAULT_ACADEMIC_YEAR;
-
-    setSeedForm({
-      academic_year: existingYear,
-      total_course_fee: String(defaultTotal),
-      installments_per_sem: String(existingInst || 6),
-    });
-  }, [activeCourseLabel, feeRecords]);
-
-  const loadPortalData = useCallback(async () => {
-    setLoading(true);
-    try {
-      if (isStaff) {
-        const allRes = await authorizedApiFetch('/api/fees');
-        if (allRes.ok) {
-          const allData = await allRes.json();
-          setAllFeeRecords(Array.isArray(allData.records) ? allData.records : []);
-        }
-      }
-
-      if (!selectedStudentId) {
-        setFeeRecords([]);
-        setStatusMsg((prev) => (prev.type === 'error' ? { type: '', text: '' } : prev));
-        return;
-      }
-
-      const feeUrl = `/api/fees?studentId=${encodeURIComponent(selectedStudentId)}`;
-      const feesRes = await authorizedApiFetch(feeUrl);
-
-      if (!isStaff && (feesRes.status === 401 || feesRes.status === 403)) {
-        setFeeRecords([]);
-        setStatusMsg((prev) => (prev.type === 'error' ? { type: '', text: '' } : prev));
-        return;
-      }
-
-      if (!feesRes.ok) {
-        const errBody = await feesRes.json().catch(() => ({}));
-        throw new Error(errBody.error || `Failed to load fee records (HTTP ${feesRes.status})`);
-      }
-
-      const feesData = await feesRes.json();
-      const rawRecords = Array.isArray(feesData.records) ? feesData.records : [];
-      setFeeRecords(normalizeSemesterSplitRecords(rawRecords));
-      setStatusMsg((prev) => (prev.type === 'error' ? { type: '', text: '' } : prev));
-    } catch (err) {
-      console.error('Error loading 4-semester fee records:', err);
-      setFeeRecords([]);
-      if (isStaff) {
-        setStatusMsg({
-          type: 'error',
-          text: err.message || 'Unable to load 4-semester fee records.',
-        });
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedStudentId, isStaff, authorizedApiFetch]);
-
-  useEffect(() => {
-    loadPortalData();
-  }, [loadPortalData]);
-
-  const isFeePlanInitialized = Boolean(selectedStudentId) && feeRecords.length > 0;
-
-  const previewSemesterRecords = useMemo(() => {
-    const instCount = Math.max(1, Number(seedForm.installments_per_sem) || 6);
-    return splitTotalFeeAcrossSemesters(seedForm.total_course_fee, 4).map((item) => ({
-      id: `preview-${item.semester_number}`,
-      semester_number: item.semester_number,
-      academic_year: seedForm.academic_year,
-      total_fee: item.amount,
-      amount_paid: 0,
-      pending_fee: item.amount,
-      installments_paid: 0,
-      installments_pending: instCount,
-      installments: [],
-      isPreview: true,
-    }));
-  }, [seedForm.total_course_fee, seedForm.installments_per_sem, seedForm.academic_year]);
-
-  const sortedFeeRecords = useMemo(() => {
-    const baseList = isFeePlanInitialized ? feeRecords : previewSemesterRecords;
-    return [...baseList].sort(
-      (a, b) => Number(a.semester_number || 0) - Number(b.semester_number || 0)
-    );
-  }, [feeRecords, isFeePlanInitialized, previewSemesterRecords]);
-
-  const fullCourseTotal = useMemo(
-    () => sortedFeeRecords.reduce((sum, r) => sum + Number(r.total_fee || 0), 0),
-    [sortedFeeRecords]
-  );
-
-  const activeFeeRecords = useMemo(() => {
-    if (activeSemester === 0) return sortedFeeRecords;
-    return sortedFeeRecords.filter(
-      (r) => Number(r.semester_number) === Number(activeSemester)
-    );
-  }, [sortedFeeRecords, activeSemester]);
-
-  const paymentSummary = useMemo(() => {
-    const totals = activeFeeRecords.reduce(
-      (acc, r) => {
-        acc.total += Number(r.total_fee || 0);
-        acc.paid += Number(r.amount_paid || 0);
-        acc.balance += Number(r.pending_fee || 0);
-        acc.instPaid += Number(r.installments_paid || 0);
-        acc.instPending += Number(r.installments_pending || 0);
-        return acc;
-      },
-      { total: 0, paid: 0, balance: 0, instPaid: 0, instPending: 0 }
-    );
-    const pct =
-      totals.total > 0 ? Math.min(100, Math.round((totals.paid / totals.total) * 100)) : 0;
-    return { ...totals, pct };
-  }, [activeFeeRecords]);
-
-  const upiPayload = useMemo(() => {
-    const payableAmount = Number(paymentSummary.balance || 0);
-    if (!Number.isFinite(payableAmount) || payableAmount <= 0) {
-      return {
-        vpa: UPI_PAYEE_VPA,
-        payeeName: UPI_PAYEE_NAME,
-        amount: 0,
-        upiUrl: '',
-      };
-    }
-
-    const studentLabel = selectedStudentObj
-      ? [
-        selectedStudentObj.title_prefix,
-        selectedStudentObj.first_name,
-        selectedStudentObj.last_name,
-      ]
-        .filter(Boolean)
-        .join(' ')
-      : '';
-
-    const semLabel = activeSemester === 0 ? 'All 4 Semesters' : `Sem ${activeSemester}`;
-    const note = [activeCourseLabel, semLabel, studentLabel || selectedStudentId || '']
-      .filter(Boolean)
-      .join(' - ');
-
-    const refId = selectedStudentObj?.id
-      ? `CBC-${selectedStudentObj.id}-S${activeSemester}`
-      : `CBC-FEE-S${activeSemester}`;
-
-    return {
-      vpa: UPI_PAYEE_VPA,
-      payeeName: UPI_PAYEE_NAME,
-      amount: payableAmount,
-      upiUrl: buildUpiIntentUrl({
-        amount: payableAmount,
-        transactionNote: note,
-        transactionRef: refId,
-      }),
-    };
-  }, [
-    paymentSummary.balance,
-    selectedStudentObj,
-    activeSemester,
-    activeCourseLabel,
-    selectedStudentId,
-  ]);
-
-  const getSuggestedInstallmentAmount = useCallback(
-    (semNumber) => {
-      const semRec = sortedFeeRecords.find(
-        (r) => Number(r.semester_number) === Number(semNumber)
-      );
-      if (!semRec) return String(MONTHLY_TUITION_FEE);
-      const semTotal = Number(semRec.total_fee || 0);
-      const pending = Number(semRec.pending_fee || 0);
-      const totalInst =
-        Number(semRec.installments_paid || 0) + Number(semRec.installments_pending || 0) || 6;
-      const perInst = Math.round((semTotal / totalInst) * 100) / 100;
-      if (pending > 0 && pending < perInst) return String(pending);
-      return String(perInst || pending || MONTHLY_TUITION_FEE);
-    },
-    [sortedFeeRecords]
-  );
-
-  const visibleInstallments = useMemo(() => {
-    const all = activeFeeRecords.flatMap((rec) =>
-      (rec.installments || []).map((inst) => ({
-        ...inst,
-        semester_number: rec.semester_number,
-      }))
-    );
-    return all.filter((inst) => (inst.fee_category || 'Course Fee') === historyTab);
-  }, [activeFeeRecords, historyTab]);
-
-  const studentOverviewRows = useMemo(() => {
-    if (!isStaff) return [];
-
-    const recordsByStudent = new Map();
-    allFeeRecords.forEach((rec) => {
-      const sid = String(rec.student_id);
-      if (!recordsByStudent.has(sid)) recordsByStudent.set(sid, []);
-      recordsByStudent.get(sid).push(rec);
-    });
-
-    return courseStudents.map((stu) => {
-      const rawStuRecs = recordsByStudent.get(String(stu.id)) || [];
-      const stuRecs = normalizeSemesterSplitRecords(rawStuRecs);
-      const scopedRecs =
-        activeSemester === 0
-          ? stuRecs
-          : stuRecs.filter((r) => Number(r.semester_number) === Number(activeSemester));
-
-      const totals = scopedRecs.reduce(
-        (acc, r) => {
-          acc.total += Number(r.total_fee || 0);
-          acc.paid += Number(r.amount_paid || 0);
-          acc.balance += Number(r.pending_fee || 0);
-          acc.instPaid += Number(r.installments_paid || 0);
-          acc.instPending += Number(r.installments_pending || 0);
-          return acc;
-        },
-        { total: 0, paid: 0, balance: 0, instPaid: 0, instPending: 0 }
-      );
-
-      let paymentState = 'uninitialized';
-      if (scopedRecs.length > 0 && totals.total > 0) {
-        paymentState = totals.balance <= 0 ? 'paid' : 'pending';
-      }
-
-      const fullName =
-        [stu.title_prefix, stu.first_name, stu.last_name].filter(Boolean).join(' ').trim() ||
-        `Student #${stu.id}`;
-
-      return {
-        student: stu,
-        id: stu.id,
-        fullName,
-        course: stu.course || '—',
-        batch: stu.batch || '—',
-        district: stu.district || '—',
-        phone: stu.phone || '—',
-        ...totals,
-        paymentState,
-      };
-    });
-  }, [isStaff, allFeeRecords, courseStudents, activeSemester]);
-
-  const overviewCounts = useMemo(() => {
-    return studentOverviewRows.reduce(
-      (acc, row) => {
-        acc.all += 1;
-        if (row.paymentState === 'paid') acc.paid += 1;
-        else if (row.paymentState === 'pending') acc.pending += 1;
-        else acc.uninitialized += 1;
-        return acc;
-      },
-      { all: 0, pending: 0, paid: 0, uninitialized: 0 }
-    );
-  }, [studentOverviewRows]);
-
-  const filteredOverviewRows = useMemo(() => {
-    const q = overviewSearch.trim().toLowerCase();
-    return studentOverviewRows.filter((row) => {
-      if (overviewStatusFilter === 'paid' && row.paymentState !== 'paid') return false;
-      if (overviewStatusFilter === 'pending' && row.paymentState !== 'pending') return false;
-      if (overviewStatusFilter === 'uninitialized' && row.paymentState !== 'uninitialized') {
-        return false;
-      }
-      if (q) {
-        const hay = `${row.id} ${row.fullName} ${row.course} ${row.batch} ${row.district} ${row.phone}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [studentOverviewRows, overviewStatusFilter, overviewSearch]);
-
-  const handleSelectStudentFromOverview = (stu) => {
-    setStatusMsg({ type: '', text: '' });
-    setSelectedStudentId(String(stu.id));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleInitialize4Semesters = async (e) => {
-    e.preventDefault();
-    if (!isAdmin || !selectedStudentId || isTuitionFreeCourse(selectedStudentObj?.course)) return;
-    setStatusMsg({ type: '', text: '' });
-
-    const totalFeeNum = Math.max(0, Number(seedForm.total_course_fee || 0));
-    const semesterSplits = splitTotalFeeAcrossSemesters(totalFeeNum, 4);
-    const perSemBase = semesterSplits[0]?.amount || 0;
-
-    try {
-      const res = await authorizedApiFetch('/api/fees/seed-4-semesters', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          student_id: selectedStudentId,
-          academic_year: seedForm.academic_year,
-          total_course_fee: totalFeeNum,
-          per_semester_fee: perSemBase,
-          semester_fees: semesterSplits,
-          installments_per_sem: seedForm.installments_per_sem,
-        }),
-      });
-      const data = await res.json();
-      if (!data.success) {
-        setStatusMsg({ type: 'error', text: data.message || 'Could not generate fee plan.' });
-        return;
-      }
-      setStatusMsg({
-        type: 'success',
-        text: `Total Rs. ${totalFeeNum.toLocaleString('en-IN')}/- split across 4 semesters (Rs. ${perSemBase.toLocaleString('en-IN')}/sem)!`,
-      });
-      loadPortalData();
-    } catch (err) {
-      setStatusMsg({ type: 'error', text: 'Failed to generate 4-semester plan.' });
-    }
-  };
-
-  const handleRecordInstallment = async (e) => {
-    e.preventDefault();
-    if (!isAdmin) return;
-    const targetSem = Number(installmentForm.semester_number);
-    const semRecord = sortedFeeRecords.find((r) => Number(r.semester_number) === targetSem);
-    if (!semRecord || semRecord.isPreview) {
-      setStatusMsg({
-        type: 'error',
-        text: `Semester ${targetSem} fee plan not initialized yet. Click "Generate 4-Semester Plan" first.`,
-      });
+  // Fetch fee plan and recorded installments for the active student
+  const loadStudentFeeData = useCallback(async () => {
+    const targetId = activeStudent?.id || effectiveUser?.student_id;
+    if (!targetId) {
+      setFeePlan(normalizeFeePlan(null, selectedCourse));
+      setInstallments([]);
       return;
     }
 
+    setLoadingFees(true);
     try {
-      const res = await authorizedApiFetch('/api/fees/installment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          semester_fee_id: semRecord.id,
-          ...installmentForm,
-          recorded_by: currentUser?.full_name || currentUser?.email || 'Admin',
-        }),
-      });
-      const data = await res.json();
-      if (!data.success) {
-        setStatusMsg({ type: 'error', text: data.message || 'Could not save installment.' });
-        return;
+      const res = await fetch(`${API_BASE}/api/fees/student/${targetId}`);
+      if (res.ok) {
+        const data = await res.json();
+        setFeePlan(
+          normalizeFeePlan(
+            data?.feePlan || data?.plan || null,
+            activeStudent?.course || selectedCourse
+          )
+        );
+        setInstallments(
+          Array.isArray(data?.installments) ? data.installments : []
+        );
+      } else {
+        setFeePlan(
+          normalizeFeePlan(null, activeStudent?.course || selectedCourse)
+        );
+        setInstallments([]);
       }
-      setStatusMsg({
-        type: 'success',
-        text: `Installment recorded for Semester ${targetSem}!`,
-      });
-      setShowPayModal(false);
-      loadPortalData();
-    } catch (err) {
-      setStatusMsg({ type: 'error', text: 'Failed to record installment.' });
+    } catch {
+      setFeePlan(
+        normalizeFeePlan(null, activeStudent?.course || selectedCourse)
+      );
+      setInstallments([]);
+    } finally {
+      setLoadingFees(false);
     }
-  };
+  }, [activeStudent, effectiveUser, selectedCourse]);
 
-  const handleDownloadReceiptPdf = (inst) => {
-    const result = openInstallmentReceiptPdf({
-      inst,
-      studentObj: selectedStudentObj,
-      selectedStudentId,
-      selectedCourse,
+  useEffect(() => {
+    loadStudentFeeData();
+  }, [loadStudentFeeData]);
+
+  // Normalized 4-semester split records passed to history/export sections
+  const semesterSplitRecords = useMemo(
+    () =>
+      normalizeSemesterSplitRecords(
+        feePlan,
+        activeStudent?.course || selectedCourse,
+        installments
+      ),
+    [feePlan, activeStudent, selectedCourse, installments]
+  );
+
+  // Open the admin installment recording drawer
+  const handleOpenPayDrawer = (preset = {}) => {
+    setDrawerPreset({
+      semester: preset.semester || 1,
+      suggestedAmount: preset.suggestedAmount || 0,
     });
-    if (!result.ok) {
-      setStatusMsg({ type: 'error', text: result.message });
-    }
+    setDrawerOpen(true);
   };
 
-  const handleExportOverviewPdf = () => {
-    const result = openFeeOverviewPdf({
-      rows: filteredOverviewRows,
-      activeSemester,
-      selectedCourse,
-      selectedBatch,
-      overviewStatusFilter,
-    });
-    if (!result.ok) {
-      setStatusMsg({ type: 'error', text: result.message });
-    }
-  };
-
-  if (isOwnStudentFreeCourse) {
-    return (
-      <div className="lms-portal-wrapper">
-        <div className="lms-alert lms-alert--success">
-          The <strong>{ownStudentRecord?.course || 'BTC'}</strong> course is offered{' '}
-          <strong>free of cost</strong> at Christ Bible College. No semester fee schedule applies
-          to your enrollment.
-        </div>
-      </div>
-    );
-  }
-
-  const showSeedForm = isAdmin && !isTuitionFreeCourse(activeCourseLabel);
+  const safeInstallments = Array.isArray(installments) ? installments : [];
 
   return (
-    <div className="lms-portal-wrapper">
-      <div className="lms-picker-card">
-        <div className="lms-picker-single-row">
-          <div className="lms-picker-col lms-picker-col--course">
-            <label htmlFor="lms-course-select" className="lms-picker-label">
-              Course
-            </label>
-            <select
-              id="lms-course-select"
-              value={selectedCourse}
-              disabled={
-                !isStaff && normalizedRole === 'student' && Boolean(ownStudentRecord?.course)
-              }
-              onChange={(e) => {
-                setStatusMsg({ type: '', text: '' });
-                setSelectedCourse(e.target.value);
-              }}
-              className="lms-picker-select"
-            >
-              {(isStaff || isGuestOrStudent) && <option value="ALL">All Courses</option>}
-              {availableCourses.map((course) => (
-                <option key={course} value={course}>
-                  {course}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="lms-picker-col lms-picker-col--batch">
-            <label htmlFor="lms-batch-select" className="lms-picker-label">
-              Batch
-            </label>
-            <select
-              id="lms-batch-select"
-              value={selectedBatch}
-              disabled={!isStaff && availableBatches.length === 0}
-              onChange={(e) => {
-                setStatusMsg({ type: '', text: '' });
-                setSelectedBatch(e.target.value);
-              }}
-              className="lms-picker-select"
-            >
-              <option value="ALL">All Batches</option>
-              {availableBatches.map((batch) => (
-                <option key={batch} value={batch}>
-                  {batch}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="lms-picker-col lms-picker-col--student">
-            {isStaff ? (
-              <StudentSearchSelect
-                inputId="lms-student-select"
-                label={<span className="lms-picker-label">Student Name</span>}
-                placeholder={
-                  courseStudents.length === 0
-                    ? selectedCourse === 'ALL'
-                      ? 'No fee-applicable students found'
-                      : `No students enrolled in ${selectedCourse} yet`
-                    : `Search student (${courseStudents.length})...`
-                }
-                searchPlaceholder="Search student name, ID, or district..."
-                students={courseStudents}
-                selectedStudentId={selectedStudentId}
-                onSelectStudent={(id) => {
-                  setStatusMsg({ type: '', text: '' });
-                  setSelectedStudentId(id ? String(id) : '');
-                }}
-              />
-            ) : (
-              <>
-                <span className="lms-picker-label">Student Name</span>
-                <div className="lms-readonly-student-box">
-                  {ownStudentRecord
-                    ? `ID: ${ownStudentRecord.id} - ${[
-                      ownStudentRecord.title_prefix,
-                      ownStudentRecord.first_name,
-                      ownStudentRecord.last_name,
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}`
-                    : normalizedRole === 'guest'
-                      ? 'Guest View (Standard Course Fee Schedule)'
-                      : 'Student Record'}
-                </div>
-              </>
+    <div className="fp-screen-container">
+      {/* ====================================================================
+          UNIFIED SINGLE-GROUP FEE MANAGEMENT CONTAINER
+          ==================================================================== */}
+      <div className="fp-unified-group-card">
+        {/* Band 1: Clean, Simple Header Bar */}
+        <div className="fp-simple-header-band">
+          <div className="fp-simple-title-group">
+            <h2 className="fp-simple-main-title">
+              {activeStudentName || 'Fee Payments'}
+            </h2>
+            {activeStudentRoll && (
+              <span className="fp-simple-roll-badge">
+                Roll No: {activeStudentRoll}
+              </span>
             )}
           </div>
-        </div>
-      </div>
 
-      <div className="lms-nav-card">
-        <div className="lms-nav-card-top">
-          <div
-            className="lms-semester-tabs lms-semester-tabs--header"
-            role="tablist"
-            aria-label="Select Semester"
-          >
+          {/* Right Controls: Student Switcher (if multiple) + Course Selector */}
+          <div className="fp-simple-controls">
+            {!isStudentUser && filteredStudents.length > 0 && (
+              <div className="fp-simple-control-item">
+                <label
+                  className="fp-simple-control-label"
+                  htmlFor="fp-student-select"
+                >
+                  Student
+                </label>
+                <select
+                  id="fp-student-select"
+                  className="fp-simple-select"
+                  value={selectedStudentId}
+                  onChange={(e) => setSelectedStudentId(e.target.value)}
+                >
+                  {filteredStudents.map((stu) => {
+                    const nameOnly = formatStudentDisplayName(stu);
+                    const rollNo = getStudentRollNumber(stu);
+                    return (
+                      <option key={stu.id} value={stu.id}>
+                        {rollNo ? `${nameOnly} (${rollNo})` : nameOnly}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+
+            <div className="fp-simple-control-item">
+              <label
+                className="fp-simple-control-label"
+                htmlFor="fp-course-select"
+              >
+                Course
+              </label>
+              <select
+                id="fp-course-select"
+                className="fp-simple-select"
+                value={selectedCourse}
+                disabled={isStudentUser}
+                onChange={(e) => {
+                  setSelectedCourse(e.target.value);
+                  setSelectedSemester('all');
+                }}
+              >
+                {COURSES.map((course) => (
+                  <option key={course} value={course}>
+                    {course}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Band 2: Segmented Semester Navigation Bar */}
+        <div className="fp-group-semester-band">
+          <div className="fp-semester-tabs" role="tablist">
             <button
               type="button"
-              className={`lms-sem-tab ${activeSemester === 0 ? 'active' : ''}`}
-              onClick={() => setActiveSemester(0)}
+              role="tab"
+              aria-selected={selectedSemester === 'all'}
+              className={`fp-sem-tab ${selectedSemester === 'all' ? 'is-active' : ''
+                }`}
+              onClick={() => setSelectedSemester('all')}
             >
               All 4 Semesters
             </button>
-            {SEMESTERS.map((sem) => (
-              <button
-                key={sem}
-                type="button"
-                className={`lms-sem-tab ${activeSemester === sem ? 'active' : ''}`}
-                onClick={() => setActiveSemester(sem)}
-              >
-                Semester {sem}
-              </button>
-            ))}
+
+            {SEMESTERS.map((semNum) => {
+              const semKey = String(semNum);
+              return (
+                <button
+                  key={semKey}
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedSemester === semKey}
+                  className={`fp-sem-tab ${selectedSemester === semKey ? 'is-active' : ''
+                    }`}
+                  onClick={() => setSelectedSemester(semKey)}
+                >
+                  Semester {semNum}
+                </button>
+              );
+            })}
           </div>
 
-          <span className="lms-nav-context-badge">
-            {selectedCourse === 'ALL' ? 'All Courses' : selectedCourse} •{' '}
-            {activeSemester === 0 ? 'All 4 Semesters' : `Semester ${activeSemester}`}
+          <span className="fp-active-scope-pill">
+            {activeStudent?.course || selectedCourse} •{' '}
+            {selectedSemester === 'all'
+              ? 'All 4 Semesters'
+              : `Semester ${selectedSemester}`}
           </span>
+        </div>
+
+        {/* Band 3: Main Payment Details & Semester Breakdown */}
+        <div className="fp-group-section-band">
+          <FeePaymentDetailsCard
+            selectedStudent={activeStudent}
+            selectedCourse={selectedCourse}
+            selectedSemester={selectedSemester}
+            onSelectSemester={setSelectedSemester}
+            feePlan={feePlan}
+            installments={safeInstallments}
+            onOpenPayDrawer={handleOpenPayDrawer}
+            canRecordPayments={!isStudentUser}
+          />
+        </div>
+
+        {/* Band 4: Payment History & Installment Schedule */}
+        <div className="fp-group-section-band is-last">
+          <FeePaymentHistorySection
+            selectedStudent={activeStudent}
+            student={activeStudent}
+            selectedCourse={selectedCourse}
+            course={selectedCourse}
+            selectedSemester={selectedSemester}
+            feePlan={feePlan}
+            semesterSplitRecords={semesterSplitRecords}
+            semesterSplits={semesterSplitRecords}
+            installments={safeInstallments}
+            payments={safeInstallments}
+            entries={safeInstallments}
+            records={safeInstallments}
+            loading={loadingFees}
+            canEdit={!isStudentUser}
+            onRefresh={loadStudentFeeData}
+            onOpenPayDrawer={handleOpenPayDrawer}
+          />
         </div>
       </div>
 
-      {statusMsg.text && (
-        <div className={`lms-alert lms-alert--${statusMsg.type}`}>{statusMsg.text}</div>
-      )}
-
-      <div className="lms-payment-view">
-        {showSeedForm && (
-          <FeeSeedForm
-            student={selectedStudentObj}
-            activeCourseLabel={activeCourseLabel}
-            seedForm={seedForm}
-            setSeedForm={setSeedForm}
-            seedSemesterPreview={seedSemesterPreview}
-            isPlanInitialized={isFeePlanInitialized}
-            onSubmit={handleInitialize4Semesters}
-          />
-        )}
-
-        <FeePaymentDetailsCard
-          selectedStudentObj={selectedStudentObj}
-          activeSemester={activeSemester}
-          onSelectSemester={setActiveSemester}
-          paymentSummary={paymentSummary}
-          fullCourseTotal={fullCourseTotal}
-          sortedFeeRecords={sortedFeeRecords}
-          isFeePlanInitialized={isFeePlanInitialized}
-          selectedStudentId={selectedStudentId}
-          upiPayload={upiPayload}
-        />
-
-        {showPayModal && isAdmin && (
-          <FeeInstallmentDrawer
-            isAdmin={isAdmin}
-            installmentForm={installmentForm}
-            setInstallmentForm={setInstallmentForm}
-            getSuggestedInstallmentAmount={getSuggestedInstallmentAmount}
-            onSubmit={handleRecordInstallment}
-            onClose={() => setShowPayModal(false)}
-          />
-        )}
-
-        <FeePaymentHistorySection
-          historyTab={historyTab}
-          onSelectHistoryTab={setHistoryTab}
-          loading={loading}
-          visibleInstallments={visibleInstallments}
-          onDownloadReceiptPdf={handleDownloadReceiptPdf}
-        />
-      </div>
-
-      {isStaff && (
-        <FeeStatusOverviewTable
-          activeSemester={activeSemester}
-          selectedCourse={selectedCourse}
-          selectedBatch={selectedBatch}
-          overviewSearch={overviewSearch}
-          setOverviewSearch={setOverviewSearch}
-          overviewStatusFilter={overviewStatusFilter}
-          setOverviewStatusFilter={setOverviewStatusFilter}
-          overviewCounts={overviewCounts}
-          filteredOverviewRows={filteredOverviewRows}
-          selectedStudentId={selectedStudentId}
-          onSelectStudent={handleSelectStudentFromOverview}
-          onExportOverviewPdf={handleExportOverviewPdf}
+      {/* Admin Installment Recording Drawer */}
+      {!isStudentUser && drawerOpen && (
+        <FeeInstallmentDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          student={activeStudent}
+          course={activeStudent?.course || selectedCourse}
+          defaultSemester={drawerPreset.semester}
+          suggestedAmount={drawerPreset.suggestedAmount}
+          feePlan={feePlan}
+          onSaved={loadStudentFeeData}
         />
       )}
     </div>

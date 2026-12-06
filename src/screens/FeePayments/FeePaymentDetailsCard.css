@@ -1,8 +1,10 @@
 /* ============================================================================
  * @file FeePaymentDetailsCard.css
- * @description External stylesheet for FeePaymentDetailsCard (progress ring,
- *              shaded summary bars, 4-semester split cards, single-line course
- *              fee breakdown strip, and the floating 3-Window Payment Modal).
+ * @description Complete external stylesheet for FeePaymentDetailsCard
+ *              (single-line color-coded fee category breakdown strip,
+ *              executive KPI stat cards, circular progress ring, 4-semester
+ *              split cards with mini progress bars, and the floating 3-Window
+ *              Payment Options Modal).
  * ============================================================================ */
 
 .fp-details-card {
@@ -10,7 +12,6 @@
   border: 1px solid #e2e8f0;
   border-radius: 16px;
   padding: 22px 24px;
-  box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.06);
   margin-bottom: 20px;
 }
 
@@ -26,7 +27,7 @@
 
 .fp-details-title {
   margin: 0;
-  font-size: 1.12rem;
+  font-size: 1.15rem;
   font-weight: 800;
   color: #0f172a;
 }
@@ -50,63 +51,213 @@
   gap: 5px;
   padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid #dbeafe;
-  background-color: #f8fafc;
-  font-size: 0.82rem;
-  color: #475569;
+  border: 1px solid #bfdbfe;
+  background-color: #eff6ff;
+  font-size: 0.8rem;
+  color: #1e3a8a;
 }
 
 .fp-plan-type-pill strong {
-  color: #1d4ed8;
   font-weight: 800;
 }
 
-/* Single-Line Course Fee Breakdown Strip (Right Below Header) */
-.cbc-fee-single-line {
-  margin-top: 0;
-  margin-bottom: 18px;
-  padding: 10px 16px;
-  background-color: #f8fafc;
-  border: 1px solid #cbd5e1;
-  border-left: 4px solid #1e40af;
-  border-radius: 10px;
-  font-size: 0.86rem;
-  color: #1e293b;
-  line-height: 1.45;
-  white-space: nowrap;
+/* ============================================================================
+ * Single-Line High-Attention Fee Category Breakdown Strip (Guaranteed 1 Row)
+ * ============================================================================ */
+.cbc-fee-category-banner {
+  margin: 0 0 20px;
+  padding: 9px 12px;
+  background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 55%, #f0fdf4 100%);
+  border: 1.5px solid #cbd5e1;
+  border-left: 5px solid #1d4ed8;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px -6px rgba(15, 23, 42, 0.1);
+  width: 100%;
+  box-sizing: border-box;
   overflow-x: auto;
 }
 
-.cbc-fee-single-total {
-  color: #1e3a8a;
-  font-size: 0.92rem;
+.cbc-cat-pills-row {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: space-between;
+  gap: 5px !important;
+  width: 100%;
 }
 
-.cbc-fee-single-sem {
-  color: #475569;
-  font-weight: 600;
-}
-
-/* Circular Progress Ring + 3 Summary Bars Row */
-.fp-summary-layout {
-  display: flex;
+.cbc-cat-free-row {
+  display: flex !important;
+  flex-wrap: nowrap !important;
   align-items: center;
-  gap: 24px;
+  gap: 10px;
+}
+
+.cbc-cat-free-text {
+  font-size: 0.85rem;
+  color: #166534;
+  white-space: nowrap;
+}
+
+/* Course Tag */
+.cbc-cat-course-tag {
+  padding: 4px 8px;
+  border-radius: 7px;
+  background-color: #0f172a;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Individual Color-Coded Category Chips */
+.cbc-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 0.73rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cbc-cat-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.cbc-cat-name {
+  font-weight: 700;
+}
+
+.cbc-cat-amt {
+  font-weight: 900;
+  font-size: 0.76rem;
+}
+
+/* Admission Chip (Indigo / Blue Accent) */
+.cbc-cat-chip.is-admission {
+  background-color: #eef2ff;
+  border-color: #c7d2fe;
+  color: #312e81;
+}
+
+.cbc-cat-chip.is-admission .cbc-cat-dot {
+  background-color: #4f46e5;
+}
+
+.cbc-cat-chip.is-admission .cbc-cat-amt {
+  color: #3730a3;
+}
+
+/* Tuition Chip (Emerald / Teal Accent) */
+.cbc-cat-chip.is-tuition {
+  background-color: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #064e3b;
+}
+
+.cbc-cat-chip.is-tuition .cbc-cat-dot {
+  background-color: #059669;
+}
+
+.cbc-cat-chip.is-tuition .cbc-cat-amt {
+  color: #047857;
+}
+
+/* Graduation / Cert Chip (Amber / Gold Accent) */
+.cbc-cat-chip.is-graduation {
+  background-color: #fffbeb;
+  border-color: #fde68a;
+  color: #78350f;
+}
+
+.cbc-cat-chip.is-graduation .cbc-cat-dot {
+  background-color: #d97706;
+}
+
+.cbc-cat-chip.is-graduation .cbc-cat-amt {
+  color: #b45309;
+}
+
+.cbc-cat-operator {
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+/* Total Fee Highlight Pill */
+.cbc-cat-total-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.45);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cbc-cat-total-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #bfdbfe;
+}
+
+.cbc-cat-total-amt {
+  font-size: 0.8rem;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.cbc-cat-sem-sub {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #dbeafe;
+}
+
+/* Progress Ring Card + 3 Executive KPI Stat Cards */
+.fp-kpi-overview-row {
+  display: grid;
+  grid-template-columns: 132px 1fr;
+  gap: 16px;
+  align-items: stretch;
   margin-bottom: 20px;
+}
+
+.fp-progress-ring-card {
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
 .fp-progress-ring-wrap {
   position: relative;
-  width: 98px;
-  height: 98px;
-  flex-shrink: 0;
+  width: 94px;
+  height: 94px;
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.fp-progress-ring-svg {
-  display: block;
 }
 
 .fp-ring-track {
@@ -114,7 +265,7 @@
 }
 
 .fp-ring-fill {
-  stroke: #1d4ed8;
+  stroke: #2563eb;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.35s ease;
 }
@@ -127,117 +278,125 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  pointer-events: none;
 }
 
 .fp-ring-label {
-  font-size: 0.68rem;
-  font-weight: 600;
-  line-height: 1.15;
+  font-size: 0.66rem;
+  font-weight: 700;
   color: #64748b;
+  text-transform: uppercase;
 }
 
 .fp-ring-percent {
-  margin-top: 2px;
-  font-size: 0.95rem;
-  font-weight: 800;
+  font-size: 1.05rem;
+  font-weight: 900;
   color: #0f172a;
 }
 
-/* Shaded Summary Bars */
-.fp-summary-bars {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.fp-ring-caption {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #475569;
 }
 
-.fp-summary-bar {
+/* 3 KPI Stat Cards */
+.fp-kpi-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.fp-kpi-box {
+  border-radius: 14px;
+  padding: 16px 18px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
-  padding: 13px 18px;
-  border-radius: 12px;
+  gap: 4px;
   border: 1px solid #e2e8f0;
 }
 
-.fp-summary-bar.is-target {
-  background-color: #f8fafc;
-  border-color: #e2e8f0;
+.fp-kpi-box.is-total {
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  border-top: 3px solid #475569;
 }
 
-.fp-summary-bar.is-paid {
-  background-color: #f0fdf4;
+.fp-kpi-box.is-paid {
+  background: linear-gradient(180deg, #f0fdf4 0%, #dcfce7 100%);
   border-color: #bbf7d0;
+  border-top: 3px solid #16a34a;
 }
 
-.fp-summary-bar.is-balance {
-  background-color: #eff6ff;
-  border-color: #bfdbfe;
+.fp-kpi-box.is-balance {
+  background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
+  border-color: #93c5fd;
+  border-top: 3px solid #2563eb;
 }
 
-.fp-balance-left {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.fp-bar-label {
-  font-size: 0.86rem;
-  font-weight: 600;
-  color: #334155;
-}
-
-.fp-bar-amount {
-  font-size: 1.08rem;
+.fp-kpi-eyebrow {
+  display: block;
+  font-size: 0.68rem;
   font-weight: 800;
-  color: #0f172a;
-  white-space: nowrap;
+  letter-spacing: 0.06em;
+  color: #475569;
 }
 
-.fp-bar-amount.is-paid {
+.fp-kpi-value {
+  display: block;
+  margin: 4px 0 2px;
+  font-size: 1.32rem;
+  font-weight: 900;
+  color: #0f172a;
+  letter-spacing: -0.02em;
+}
+
+.fp-kpi-value.is-green {
   color: #15803d;
 }
 
-.fp-bar-amount.is-balance {
-  font-size: 1.18rem;
-  color: #0f172a;
+.fp-kpi-value.is-navy {
+  color: #1e3a8a;
 }
 
-.fp-balance-actions {
+.fp-kpi-subtext {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.fp-kpi-balance-top {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .fp-pay-btn {
   appearance: none;
-  padding: 10px 28px;
+  padding: 10px 24px;
   border: none;
   border-radius: 10px;
-  background-color: #2563eb;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
   color: #ffffff;
   font-family: inherit;
   font-size: 0.92rem;
-  font-weight: 700;
+  font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
-  transition: background-color 0.15s ease, transform 0.12s ease;
+  box-shadow: 0 6px 16px -4px rgba(37, 99, 235, 0.5);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .fp-pay-btn:hover {
-  background-color: #1d4ed8;
   transform: translateY(-1px);
+  box-shadow: 0 8px 20px -4px rgba(29, 78, 216, 0.6);
 }
 
 /* 4-Semester Split Cards Grid */
 .fp-semesters-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 
 .fp-sem-card {
@@ -245,29 +404,36 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 5px;
-  padding: 14px 16px;
+  gap: 8px;
+  padding: 15px 16px;
   border: 1.5px solid #e2e8f0;
-  border-radius: 12px;
+  border-top: 3px solid #94a3b8;
+  border-radius: 14px;
   background-color: #ffffff;
   text-align: left;
   font-family: inherit;
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+  box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.08);
+  transition: all 0.16s ease;
 }
 
 .fp-sem-card:hover {
   border-color: #93c5fd;
-  transform: translateY(-1px);
+  border-top-color: #2563eb;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 20px -8px rgba(37, 99, 235, 0.22);
 }
 
 .fp-sem-card.is-selected {
   border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+  border-top-color: #1d4ed8;
+  background-color: #f8faff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
 }
 
 .fp-sem-card.is-cleared {
   border-color: #86efac;
+  border-top-color: #16a34a;
   background-color: #f0fdf4;
 }
 
@@ -280,18 +446,18 @@
 }
 
 .fp-sem-card-name {
-  font-size: 0.86rem;
-  font-weight: 700;
+  font-size: 0.88rem;
+  font-weight: 800;
   color: #1e293b;
 }
 
 .fp-sem-due-badge {
-  padding: 2px 9px;
+  padding: 3px 9px;
   border-radius: 999px;
   background-color: #fef3c7;
   color: #92400e;
   font-size: 0.72rem;
-  font-weight: 700;
+  font-weight: 800;
   white-space: nowrap;
 }
 
@@ -301,60 +467,76 @@
 }
 
 .fp-sem-card-amount {
-  font-size: 1.05rem;
-  font-weight: 800;
+  font-size: 1.15rem;
+  font-weight: 900;
   color: #0f172a;
+}
+
+.fp-sem-mini-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background-color: #e2e8f0;
+  overflow: hidden;
+}
+
+.fp-sem-mini-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: #16a34a;
+  transition: width 0.3s ease;
 }
 
 .fp-sem-card-paid {
   font-size: 0.78rem;
-  font-weight: 500;
+  font-weight: 600;
   color: #64748b;
 }
 
 /* ============================================================================
- * Floating 3-Window Fee Payment Modal
+ * Floating 3-Window Payment Modal Styles
  * ============================================================================ */
+
 .cbc-pay-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 9999;
-  background-color: rgba(15, 23, 42, 0.65);
+  z-index: 1200;
+  background-color: rgba(15, 23, 42, 0.62);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 18px;
+  animation: cbcFadeIn 0.18s ease-out;
+}
+
+@keyframes cbcFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .cbc-pay-window {
   width: 100%;
   max-width: 780px;
+  max-height: 92vh;
+  overflow-y: auto;
   background-color: #ffffff;
   border-radius: 20px;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 28px 60px -12px rgba(15, 23, 42, 0.38);
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.45);
   overflow: hidden;
-  animation: cbcWindowPop 0.18s ease-out;
 }
 
-@keyframes cbcWindowPop {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-/* Window Top Header */
 .cbc-pay-window-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 12px;
   padding: 18px 24px;
   background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
   color: #ffffff;
@@ -362,14 +544,15 @@
 
 .cbc-pay-window-kicker {
   display: block;
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: #93c5fd;
+  margin-bottom: 3px;
 }
 
 .cbc-pay-window-title {
-  margin: 3px 0 0;
+  margin: 0;
   font-size: 1.12rem;
   font-weight: 800;
   color: #ffffff;
@@ -378,7 +561,7 @@
 .cbc-pay-window-header-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
 .cbc-pay-due-chip {
@@ -388,18 +571,18 @@
   padding: 6px 12px;
   border-radius: 10px;
   background-color: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 .cbc-pay-due-chip span {
-  font-size: 0.66rem;
+  font-size: 0.68rem;
+  color: #bfdbfe;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #cbd5e1;
 }
 
 .cbc-pay-due-chip strong {
-  font-size: 0.96rem;
+  font-size: 0.98rem;
   font-weight: 800;
   color: #fbbf24;
 }
@@ -408,27 +591,29 @@
   appearance: none;
   width: 34px;
   height: 34px;
+  border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 10px;
   background-color: rgba(255, 255, 255, 0.1);
   color: #ffffff;
-  font-size: 0.95rem;
-  font-weight: 800;
+  font-size: 1rem;
+  font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .cbc-pay-window-close:hover {
-  background-color: rgba(255, 255, 255, 0.24);
+  background-color: rgba(255, 255, 255, 0.22);
 }
 
-/* 3 Option Switcher Tabs */
+/* 3 Option Window Tabs */
 .cbc-pay-option-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
-  padding: 14px 24px;
-  background-color: #f8fafc;
+  padding: 14px 22px;
+  background-color: #f1f5f9;
   border-bottom: 1px solid #e2e8f0;
 }
 
@@ -438,8 +623,8 @@
   align-items: center;
   gap: 10px;
   padding: 11px 14px;
-  border: 1.5px solid #e2e8f0;
   border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
   background-color: #ffffff;
   text-align: left;
   font-family: inherit;
@@ -453,27 +638,27 @@
 }
 
 .cbc-pay-tab-btn.is-active {
-  border-color: #1d4ed8;
+  border-color: #2563eb;
   background-color: #eff6ff;
-  box-shadow: 0 4px 12px -4px rgba(29, 78, 216, 0.25);
+  box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.25);
 }
 
 .cbc-pay-tab-num {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background-color: #f1f5f9;
-  color: #475569;
+  background-color: #e2e8f0;
+  color: #334155;
   font-size: 0.78rem;
   font-weight: 800;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
 .cbc-pay-tab-btn.is-active .cbc-pay-tab-num {
-  background-color: #1d4ed8;
+  background-color: #2563eb;
   color: #ffffff;
 }
 
@@ -484,57 +669,56 @@
 }
 
 .cbc-pay-tab-info strong {
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   font-weight: 800;
   color: #0f172a;
 }
 
 .cbc-pay-tab-info small {
-  font-size: 0.7rem;
+  font-size: 0.73rem;
   color: #64748b;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Active Window Body Container */
+/* Active Window Body */
 .cbc-pay-window-body {
-  padding: 22px 24px 24px;
-  background-color: #ffffff;
+  padding: 22px 24px;
+  overflow-y: auto;
 }
 
-/* Window 01: UPI / PhonePe QR */
+/* Window 01: PhonePe / UPI QR Layout */
 .cbc-win-upi-layout {
   display: grid;
-  grid-template-columns: 230px 1fr;
+  grid-template-columns: 260px 1fr;
   gap: 24px;
   align-items: center;
 }
 
 .cbc-phonepe-card {
-  padding: 14px 12px 12px;
-  border: 1.5px solid #d8b4fe;
-  border-radius: 14px;
-  background-color: #faf5ff;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 16px 14px;
+  background-color: #ffffff;
   text-align: center;
+  box-shadow: 0 6px 20px -8px rgba(15, 23, 42, 0.14);
 }
 
 .cbc-phonepe-brand-row {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  margin-bottom: 4px;
 }
 
 .cbc-phonepe-logo-circle {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background-color: #5f259f;
   color: #ffffff;
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -542,53 +726,54 @@
 }
 
 .cbc-phonepe-brand-text {
-  font-size: 0.95rem;
+  font-size: 1.15rem;
   font-weight: 800;
-  color: #1e293b;
+  color: #0f172a;
 }
 
 .cbc-phonepe-accepted {
-  margin-top: 4px;
-  font-size: 0.68rem;
+  font-size: 0.74rem;
   font-weight: 800;
-  letter-spacing: 0.05em;
-  color: #6b21a8;
+  letter-spacing: 0.08em;
+  color: #5f259f;
+  margin-bottom: 3px;
 }
 
 .cbc-phonepe-scan-hint {
-  margin-top: 2px;
-  font-size: 0.64rem;
-  color: #64748b;
+  font-size: 0.72rem;
+  color: #475569;
+  margin-bottom: 10px;
 }
 
 .cbc-phonepe-qr-frame {
   position: relative;
-  margin-top: 8px;
-  width: 154px;
-  height: 154px;
-  padding: 6px;
+  width: 192px;
+  height: 192px;
+  margin: 0 auto 10px;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
   background-color: #ffffff;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .cbc-phonepe-qr-img {
-  width: 142px;
-  height: 142px;
+  width: 100%;
+  height: 100%;
   display: block;
 }
 
 .cbc-phonepe-qr-center-badge {
   position: absolute;
-  width: 28px;
-  height: 28px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   background-color: #0f172a;
-  border: 2px solid #ffffff;
   color: #ffffff;
-  font-size: 0.85rem;
+  border: 3px solid #ffffff;
+  font-size: 0.95rem;
   font-weight: 800;
   display: flex;
   align-items: center;
@@ -596,22 +781,22 @@
 }
 
 .cbc-phonepe-payee-caption {
-  margin-top: 8px;
-  font-size: 0.68rem;
+  font-size: 0.78rem;
   font-weight: 800;
-  color: #334155;
-  letter-spacing: 0.03em;
+  color: #1e293b;
+  letter-spacing: 0.04em;
 }
 
 .cbc-win-badge {
   display: inline-block;
-  padding: 3px 10px;
+  padding: 4px 10px;
   border-radius: 999px;
-  background-color: #dbeafe;
-  color: #1e40af;
-  font-size: 0.68rem;
+  background-color: #ede9fe;
+  color: #5b21b6;
+  font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 0.05em;
+  margin-bottom: 8px;
 }
 
 .cbc-win-badge.is-amber {
@@ -620,8 +805,8 @@
 }
 
 .cbc-win-heading {
-  margin: 8px 0 6px;
-  font-size: 1.15rem;
+  margin: 0 0 8px;
+  font-size: 1.08rem;
   font-weight: 800;
   color: #0f172a;
 }
@@ -638,24 +823,23 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 12px 14px;
   border-radius: 12px;
   background-color: #f8fafc;
-  border: 1px solid #cbd5e1;
+  border: 1.5px solid #cbd5e1;
   margin-bottom: 16px;
 }
 
 .cbc-upi-panel-label {
   display: block;
-  font-size: 0.65rem;
+  font-size: 0.68rem;
   font-weight: 700;
-  letter-spacing: 0.05em;
   color: #64748b;
+  letter-spacing: 0.06em;
 }
 
 .cbc-upi-panel-value {
-  margin-top: 2px;
-  font-size: 1rem;
+  font-size: 1.02rem;
   font-weight: 800;
   color: #0f172a;
 }
@@ -663,13 +847,13 @@
 .cbc-copy-pill-btn {
   appearance: none;
   padding: 7px 14px;
-  border: 1px solid #cbd5e1;
   border-radius: 8px;
+  border: 1px solid #cbd5e1;
   background-color: #ffffff;
-  color: #1e293b;
   font-family: inherit;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 700;
+  color: #1e293b;
   cursor: pointer;
 }
 
@@ -685,7 +869,7 @@
 
 .cbc-purple-action-btn {
   appearance: none;
-  padding: 10px 18px;
+  padding: 10px 16px;
   border: none;
   border-radius: 10px;
   background-color: #5f259f;
@@ -697,7 +881,7 @@
 }
 
 .cbc-purple-action-btn:hover {
-  background-color: #4c1d95;
+  background-color: #4c1d82;
 }
 
 .cbc-navy-action-btn {
@@ -705,7 +889,7 @@
   padding: 10px 18px;
   border: none;
   border-radius: 10px;
-  background-color: #102542;
+  background-color: #1e3a8a;
   color: #ffffff;
   font-family: inherit;
   font-size: 0.84rem;
@@ -714,100 +898,101 @@
 }
 
 .cbc-navy-action-btn:hover {
-  background-color: #1e3a8a;
+  background-color: #1d4ed8;
 }
 
 .cbc-navy-action-btn.is-full {
   width: 100%;
 }
 
-/* Window 02: Bank Transfer & DD */
+/* Window 02: Indian Bank Transfer Layout */
 .cbc-win-bank-layout {
   display: grid;
-  grid-template-columns: 1.4fr 1fr;
+  grid-template-columns: 1.3fr 1fr;
   gap: 18px;
-  align-items: stretch;
 }
 
 .cbc-bank-navy-panel {
-  background-color: #102542;
+  border-radius: 16px;
+  padding: 20px;
+  background: linear-gradient(155deg, #0f172a 0%, #1e3a8a 100%);
   color: #ffffff;
-  border-radius: 14px;
-  padding: 18px 20px;
 }
 
 .cbc-bank-navy-top {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
 .cbc-bank-navy-title {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: 1.1rem;
   font-weight: 800;
-  color: #fbbf24;
 }
 
 .cbc-bank-navy-sub {
-  font-size: 0.74rem;
-  color: #cbd5e1;
+  font-size: 0.8rem;
+  color: #93c5fd;
 }
 
 .cbc-bank-tag-pill {
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
-  background-color: rgba(255, 255, 255, 0.12);
-  color: #93c5fd;
-  font-size: 0.66rem;
-  font-weight: 800;
+  background-color: rgba(255, 255, 255, 0.14);
+  font-size: 0.72rem;
+  font-weight: 700;
 }
 
 .cbc-bank-spec-list {
   display: flex;
   flex-direction: column;
+  gap: 10px;
 }
 
 .cbc-bank-spec-row {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.08);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-  font-size: 0.76rem;
-  color: #94a3b8;
 }
 
-.cbc-bank-spec-row:last-child {
-  border-bottom: none;
+.cbc-bank-spec-row span {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #bfdbfe;
+  letter-spacing: 0.05em;
 }
 
 .cbc-bank-spec-row strong {
-  font-size: 0.86rem;
+  font-size: 0.88rem;
   color: #ffffff;
 }
 
 .cbc-bank-spec-row strong.is-gold {
   color: #fbbf24;
+  letter-spacing: 0.03em;
 }
 
 .cbc-bank-copy-group {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
 }
 
 .cbc-bank-copy-mini {
   appearance: none;
-  padding: 3px 8px;
+  padding: 3px 9px;
+  border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 5px;
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.14);
   color: #ffffff;
-  font-family: inherit;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   font-weight: 700;
   cursor: pointer;
 }
@@ -820,34 +1005,33 @@
 
 .cbc-bank-info-box {
   padding: 14px 16px;
-  border-radius: 12px;
-  background-color: #f8fafc;
+  border-radius: 14px;
   border: 1px solid #e2e8f0;
+  background-color: #f8fafc;
 }
 
 .cbc-bank-box-label {
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 0.06em;
-  color: #1d4ed8;
-  margin-bottom: 5px;
+  color: #475569;
+  margin-bottom: 6px;
 }
 
 .cbc-bank-box-line {
-  font-size: 0.8rem;
+  font-size: 0.84rem;
+  color: #334155;
   line-height: 1.45;
-  color: #475569;
 }
 
 .cbc-bank-dd-strong {
   display: block;
-  margin-top: 3px;
-  font-size: 0.88rem;
-  font-weight: 800;
+  margin-top: 4px;
+  font-size: 0.92rem;
   color: #0f172a;
 }
 
-/* Window 03: Online & International */
+/* Window 03: Online & International Layout */
 .cbc-win-online-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -855,69 +1039,58 @@
 }
 
 .cbc-online-subcard {
-  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px;
   border-radius: 14px;
   border: 1px solid #e2e8f0;
   background-color: #f8fafc;
-  display: flex;
-  flex-direction: column;
 }
 
 .cbc-online-card-actions {
-  margin-top: auto;
-  padding-top: 12px;
+  margin-top: 12px;
 }
 
 .cbc-email-outline-btn {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   box-sizing: border-box;
   padding: 10px 12px;
   border-radius: 10px;
-  background-color: #102542;
-  color: #ffffff;
-  text-align: center;
-  text-decoration: none;
-  font-size: 0.72rem;
+  border: 1.5px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #1e3a8a;
+  font-size: 0.78rem;
   font-weight: 800;
+  text-decoration: none;
   word-break: break-all;
 }
 
 .cbc-email-outline-btn:hover {
-  background-color: #1e3a8a;
+  border-color: #2563eb;
+  background-color: #eff6ff;
 }
 
-/* Responsive Breakpoints */
-@media (max-width: 900px) {
+@media (max-width: 960px) {
+  .fp-kpi-overview-row,
+  .fp-kpi-cards-grid {
+    grid-template-columns: 1fr;
+  }
+
   .fp-semesters-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 768px) {
-  .cbc-fee-single-line {
-    white-space: normal;
-  }
-
+@media (max-width: 720px) {
+  .fp-semesters-grid,
   .cbc-pay-option-tabs,
   .cbc-win-upi-layout,
   .cbc-win-bank-layout,
   .cbc-win-online-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 640px) {
-  .fp-summary-layout {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .fp-summary-bars {
-    width: 100%;
-  }
-
-  .fp-semesters-grid {
     grid-template-columns: 1fr;
   }
 }

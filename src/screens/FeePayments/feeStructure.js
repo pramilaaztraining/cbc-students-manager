@@ -40,7 +40,7 @@ export const TOTAL_TUITION_FEE = CBC_TOTAL_TUITION_FEE;
 
 export const CBC_SEMESTER_COUNT = 4;
 export const SEMESTER_COUNT = 4;
-export const DEFAULT_INSTALLMENTS_PER_SEMESTER = 6;
+export const DEFAULT_INSTALLMENTS_PER_SEMESTER = 4;
 export const DEFAULT_TOTAL_FEE = 21000; // Default B.Th total (1,000 + 12,000 + 8,000)
 
 export const GRADUATION_FEE_CTH_DTH = 5000;

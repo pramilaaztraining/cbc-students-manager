@@ -1,10 +1,15 @@
 /**
  * ============================================================================
  * @file FeePaymentDetailsCard.jsx
- * @description Displays student fee summary, a single-line total fee formula
- *              strip right below the header, circular completion progress
- *              ring, clickable 4-semester breakdown cards, and a floating
- *              3-Option Payment Window Modal triggered by clicking "Pay".
+ * @description Complete Fee Payment Details component with:
+ *              - Color-coded high-attention fee category breakdown strip
+ *                (Admission Rs. 1,000 + Tuition Rs. 12,000 [500/mo × 24 mos]
+ *                + Graduation/Cert Rs. 8,000 = Rs. 21,000/-)
+ *              - 3-column executive KPI stat cards (Total Course Fee, Paid
+ *                Amount, and Balance Due with prominent Pay button)
+ *              - Circular completion progress ring + 4 clickable Semester cards
+ *                with individual mini progress bars
+ *              - Floating 3-Option Payment Window Modal (UPI QR, Bank/DD, Online)
  * ============================================================================
  */
 
@@ -32,6 +37,9 @@ const BANK_DETAILS = {
   ],
   ddPayee: 'Christ Bible College (CBC), Bangalore',
 };
+
+// Legacy totals that should auto-upgrade to the updated 24-month CBC fee structure
+const LEGACY_FEE_TOTALS = new Set([4000, 12700, 14500, 15700, 17700, 19000, 19700]);
 
 export default function FeePaymentDetailsCard({
   selectedStudent,
@@ -63,17 +71,21 @@ export default function FeePaymentDetailsCard({
   // Resolve the active course from the selected student or top filter bar
   const activeCourse = selectedStudent?.course || selectedCourse || 'B.Th';
 
-  // Compute official CBC fee breakdown (Admission + Tuition + Graduation)
+  // Compute official CBC fee breakdown (Rs. 1,000 Admission + Rs. 12,000 Tuition + Graduation)
   const feeBreakdown = useMemo(
     () => getCourseFeeBreakdown(activeCourse),
     [activeCourse]
   );
 
-  // Use persisted custom plan total if set (> 0 and not legacy 4000), else CBC default
+  // Use persisted custom plan total only if explicitly customized, else updated CBC total
   const effectiveTotalCourseFee = useMemo(() => {
     if (feeBreakdown.isFree) return 0;
     const planTotal = Number(feePlan?.total_fee);
-    if (Number.isFinite(planTotal) && planTotal > 0 && planTotal !== 4000) {
+    if (
+      Number.isFinite(planTotal) &&
+      planTotal > 0 &&
+      !LEGACY_FEE_TOTALS.has(planTotal)
+    ) {
       return Math.round(planTotal);
     }
     return feeBreakdown.totalCourseFee;
@@ -193,15 +205,14 @@ export default function FeePaymentDetailsCard({
   }, [displayedTargetFee, displayedPaidAmount, feeBreakdown.isFree]);
 
   // SVG Ring Geometry calculations
-  const ringRadius = 40;
+  const ringRadius = 38;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringDashOffset =
     ringCircumference - (completionPercent / 100) * ringCircumference;
 
   // Format header title for either a specific student or course-wide schedule
   const studentDisplayName = selectedStudent
-    ? `${selectedStudent.title_prefix ? `${selectedStudent.title_prefix} ` : ''}${
-        selectedStudent.first_name || ''
+    ? `${selectedStudent.title_prefix ? `${selectedStudent.title_prefix} ` : ''}${selectedStudent.first_name || selectedStudent.name || ''
       } ${selectedStudent.last_name || ''}`.trim()
     : `${activeCourse} Course Fee Schedule`;
 
@@ -265,7 +276,7 @@ export default function FeePaymentDetailsCard({
       <div className="fp-details-header">
         <div>
           <h3 className="fp-details-title">
-            Payment Details — {studentDisplayName}
+            Payment Details — {activeCourse} Course Fee Schedule
           </h3>
           {feePlan?.academic_year && (
             <span className="fp-academic-year-sub">
@@ -286,121 +297,167 @@ export default function FeePaymentDetailsCard({
         </div>
       </div>
 
-      {/* Single-Line Total Fee Breakdown Strip (Right Below Header) */}
-      <div className="cbc-fee-single-line" role="note">
+      {/* High-Attention Color-Coded Fee Category Breakdown Strip */}
+      <div className="cbc-fee-category-banner" role="note">
         {feeBreakdown.isFree ? (
-          <span>
-            <strong>{feeBreakdown.courseLabel} Fee Structure:</strong>{' '}
-            Admission, Tuition &amp; Study Books are{' '}
-            <strong>Free (Rs. 0/-)</strong>
-          </span>
+          <div className="cbc-cat-free-row">
+            <span className="cbc-cat-course-tag">
+              {feeBreakdown.courseLabel}
+            </span>
+            <span className="cbc-cat-free-text">
+              Admission, Tuition &amp; Study Books are{' '}
+              <strong>100% Free (Rs. 0/-)</strong>
+            </span>
+          </div>
         ) : (
-          <span>
-            <strong>{feeBreakdown.courseLabel} Total Fee:</strong> Admission{' '}
-            <strong>
-              Rs. {feeBreakdown.applicationFee.toLocaleString('en-IN')}
-            </strong>{' '}
-            + Tuition{' '}
-            <strong>
-              Rs. {feeBreakdown.totalTuitionFee.toLocaleString('en-IN')}
-            </strong>{' '}
-            (Rs. {feeBreakdown.monthlyTuitionFee}/mo × {feeBreakdown.monthsCount}{' '}
-            mos) + Graduation/Cert{' '}
-            <strong>
-              Rs. {feeBreakdown.graduationFee.toLocaleString('en-IN')}
-            </strong>{' '}
-            ={' '}
-            <strong className="cbc-fee-single-total">
-              Rs. {feeBreakdown.totalCourseFee.toLocaleString('en-IN')}/-
-            </strong>{' '}
-            <span className="cbc-fee-single-sem">
-              (Rs. {feeBreakdown.perSemesterFee.toLocaleString('en-IN')}/- per
-              Sem)
+          <div className="cbc-cat-pills-row">
+            {/* Course Badge */}
+            <span className="cbc-cat-course-tag">
+              {feeBreakdown.courseLabel} Breakdown
             </span>
-          </span>
-        )}
-      </div>
 
-      {/* Circular Progress Ring + 3 Shaded Summary Bars */}
-      <div className="fp-summary-layout">
-        {/* Circular Progress Ring */}
-        <div className="fp-progress-ring-wrap">
-          <svg
-            className="fp-progress-ring-svg"
-            width="98"
-            height="98"
-            viewBox="0 0 98 98"
-            aria-label={`${completionPercent}% fees paid`}
-          >
-            <circle
-              className="fp-ring-track"
-              cx="49"
-              cy="49"
-              r={ringRadius}
-              strokeWidth="9"
-              fill="transparent"
-            />
-            <circle
-              className="fp-ring-fill"
-              cx="49"
-              cy="49"
-              r={ringRadius}
-              strokeWidth="9"
-              fill="transparent"
-              strokeDasharray={ringCircumference}
-              strokeDashoffset={ringDashOffset}
-              transform="rotate(-90 49 49)"
-            />
-          </svg>
-          <div className="fp-ring-center-text">
-            <span className="fp-ring-label">
-              {activeSemIndex >= 0 ? `Sem ${activeSemIndex + 1}` : 'Total'}
-              <br />
-              Fees
-            </span>
-            <strong className="fp-ring-percent">{completionPercent}%</strong>
-          </div>
-        </div>
-
-        {/* Summary Bars Stack */}
-        <div className="fp-summary-bars">
-          {/* Bar 1: Target Fee */}
-          <div className="fp-summary-bar is-target">
-            <span className="fp-bar-label">
-              {activeSemIndex >= 0
-                ? `Semester ${activeSemIndex + 1} Fee (of Rs. ${effectiveTotalCourseFee.toLocaleString(
-                    'en-IN'
-                  )}/- Total Course Fee)`
-                : `Total 4-Semester Course Fee (${activeCourse})`}
-            </span>
-            <strong className="fp-bar-amount">
-              Rs. {displayedTargetFee.toLocaleString('en-IN')}/-
-            </strong>
-          </div>
-
-          {/* Bar 2: Paid Amount */}
-          <div className="fp-summary-bar is-paid">
-            <span className="fp-bar-label">
-              Paid Amount ({completedInstallments} Installment(s) Paid)
-            </span>
-            <strong className="fp-bar-amount is-paid">
-              Rs. {displayedPaidAmount.toLocaleString('en-IN')}/-
-            </strong>
-          </div>
-
-          {/* Bar 3: Balance Amount & "Pay" Button */}
-          <div className="fp-summary-bar is-balance">
-            <div className="fp-balance-left">
-              <span className="fp-bar-label">
-                Balance Amount ({pendingInstallments} Installment(s) Pending)
-              </span>
-              <strong className="fp-bar-amount is-balance">
-                Rs. {displayedBalanceAmount.toLocaleString('en-IN')}/-
+            {/* Category 1: Admission */}
+            <div className="cbc-cat-chip is-admission">
+              <span className="cbc-cat-dot" aria-hidden="true" />
+              <span className="cbc-cat-name">Admission</span>
+              <strong className="cbc-cat-amt">
+                Rs. {feeBreakdown.applicationFee.toLocaleString('en-IN')}
               </strong>
             </div>
 
-            {!feeBreakdown.isFree && (
-              <div className="fp-balance-actions">
+            <span className="cbc-cat-operator" aria-hidden="true">
+              +
+            </span>
+
+            {/* Category 2: Tuition */}
+            <div className="cbc-cat-chip is-tuition">
+              <span className="cbc-cat-dot" aria-hidden="true" />
+              <span className="cbc-cat-name">
+                Tuition ({feeBreakdown.monthlyTuitionFee}/mo ×{' '}
+                {feeBreakdown.monthsCount} mos)
+              </span>
+              <strong className="cbc-cat-amt">
+                Rs. {feeBreakdown.totalTuitionFee.toLocaleString('en-IN')}
+              </strong>
+            </div>
+
+            <span className="cbc-cat-operator" aria-hidden="true">
+              +
+            </span>
+
+            {/* Category 3: Graduation / Cert */}
+            <div className="cbc-cat-chip is-graduation">
+              <span className="cbc-cat-dot" aria-hidden="true" />
+              <span className="cbc-cat-name">Graduation / Cert</span>
+              <strong className="cbc-cat-amt">
+                Rs. {feeBreakdown.graduationFee.toLocaleString('en-IN')}
+              </strong>
+            </div>
+
+            <span className="cbc-cat-operator" aria-hidden="true">
+              =
+            </span>
+
+            {/* Total Course Fee Highlight Pill */}
+            <div className="cbc-cat-total-pill">
+              <span className="cbc-cat-total-label">Total</span>
+              <strong className="cbc-cat-total-amt">
+                Rs. {feeBreakdown.totalCourseFee.toLocaleString('en-IN')}/-
+              </strong>
+              <span className="cbc-cat-sem-sub">
+                (Rs. {feeBreakdown.perSemesterFee.toLocaleString('en-IN')}/sem)
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Progress Ring + 3 Executive KPI Cards */}
+      <div className="fp-kpi-overview-row">
+        {/* Circular Progress Ring */}
+        <div className="fp-progress-ring-card">
+          <div className="fp-progress-ring-wrap">
+            <svg
+              className="fp-progress-ring-svg"
+              width="94"
+              height="94"
+              viewBox="0 0 94 94"
+              aria-label={`${completionPercent}% fees paid`}
+            >
+              <circle
+                className="fp-ring-track"
+                cx="47"
+                cy="47"
+                r={ringRadius}
+                strokeWidth="8"
+                fill="transparent"
+              />
+              <circle
+                className="fp-ring-fill"
+                cx="47"
+                cy="47"
+                r={ringRadius}
+                strokeWidth="8"
+                fill="transparent"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringDashOffset}
+                transform="rotate(-90 47 47)"
+              />
+            </svg>
+            <div className="fp-ring-center-text">
+              <span className="fp-ring-label">
+                {activeSemIndex >= 0 ? `Sem ${activeSemIndex + 1}` : 'Total'}
+              </span>
+              <strong className="fp-ring-percent">{completionPercent}%</strong>
+            </div>
+          </div>
+          <span className="fp-ring-caption">Paid Progress</span>
+        </div>
+
+        {/* 3 KPI Stat Cards Grid */}
+        <div className="fp-kpi-cards-grid">
+          {/* KPI 1: Total Target Fee */}
+          <div className="fp-kpi-box is-total">
+            <span className="fp-kpi-eyebrow">
+              {activeSemIndex >= 0
+                ? `SEMESTER ${activeSemIndex + 1} FEE`
+                : `TOTAL COURSE FEE (${activeCourse})`}
+            </span>
+            <strong className="fp-kpi-value">
+              Rs. {displayedTargetFee.toLocaleString('en-IN')}/-
+            </strong>
+            <span className="fp-kpi-subtext">
+              {activeSemIndex >= 0
+                ? `Of Rs. ${effectiveTotalCourseFee.toLocaleString('en-IN')}/- total`
+                : 'Split across 4 semesters'}
+            </span>
+          </div>
+
+          {/* KPI 2: Paid Amount */}
+          <div className="fp-kpi-box is-paid">
+            <span className="fp-kpi-eyebrow">PAID AMOUNT</span>
+            <strong className="fp-kpi-value is-green">
+              Rs. {displayedPaidAmount.toLocaleString('en-IN')}/-
+            </strong>
+            <span className="fp-kpi-subtext">
+              {completedInstallments} installment(s) completed
+            </span>
+          </div>
+
+          {/* KPI 3: Balance Due + Action Button */}
+          <div className="fp-kpi-box is-balance">
+            <div className="fp-kpi-balance-top">
+              <div>
+                <span className="fp-kpi-eyebrow">BALANCE DUE</span>
+                <strong className="fp-kpi-value is-navy">
+                  Rs. {displayedBalanceAmount.toLocaleString('en-IN')}/-
+                </strong>
+                <span className="fp-kpi-subtext">
+                  {pendingInstallments} installment(s) pending
+                </span>
+              </div>
+
+              {!feeBreakdown.isFree && (
                 <button
                   type="button"
                   className="fp-pay-btn"
@@ -408,8 +465,8 @@ export default function FeePaymentDetailsCard({
                 >
                   Pay
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -422,6 +479,10 @@ export default function FeePaymentDetailsCard({
             const semFee = semesterTotals[idx];
             const semPaid = paymentMetrics.paidBySem[idx];
             const semDue = Math.max(0, semFee - semPaid);
+            const semPercent =
+              semFee > 0
+                ? Math.min(100, Math.round((semPaid / semFee) * 100))
+                : 0;
             const isCardSelected = activeSemIndex === idx;
 
             return (
@@ -429,25 +490,31 @@ export default function FeePaymentDetailsCard({
                 key={semNumber}
                 type="button"
                 onClick={() => onSelectSemester?.(String(semNumber))}
-                className={`fp-sem-card ${isCardSelected ? 'is-selected' : ''} ${
-                  semDue === 0 && semFee > 0 ? 'is-cleared' : ''
-                }`}
+                className={`fp-sem-card ${isCardSelected ? 'is-selected' : ''} ${semDue === 0 && semFee > 0 ? 'is-cleared' : ''
+                  }`}
               >
                 <div className="fp-sem-card-top">
                   <span className="fp-sem-card-name">Semester {semNumber}</span>
                   <span
-                    className={`fp-sem-due-badge ${
-                      semDue === 0 && semFee > 0 ? 'is-paid' : ''
-                    }`}
+                    className={`fp-sem-due-badge ${semDue === 0 && semFee > 0 ? 'is-paid' : ''
+                      }`}
                   >
                     {semDue === 0 && semFee > 0
-                      ? 'Paid'
+                      ? '✓ Paid'
                       : `Due: Rs. ${semDue.toLocaleString('en-IN')}`}
                   </span>
                 </div>
 
                 <div className="fp-sem-card-amount">
                   Rs. {semFee.toLocaleString('en-IN')}/-
+                </div>
+
+                {/* Mini Semester Progress Track */}
+                <div className="fp-sem-mini-track" aria-hidden="true">
+                  <div
+                    className="fp-sem-mini-fill"
+                    style={{ width: `${semPercent}%` }}
+                  />
                 </div>
 
                 <div className="fp-sem-card-paid">
@@ -507,9 +574,8 @@ export default function FeePaymentDetailsCard({
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'upi'}
-                className={`cbc-pay-tab-btn ${
-                  activePayTab === 'upi' ? 'is-active' : ''
-                }`}
+                className={`cbc-pay-tab-btn ${activePayTab === 'upi' ? 'is-active' : ''
+                  }`}
                 onClick={() => setActivePayTab('upi')}
               >
                 <span className="cbc-pay-tab-num">01</span>
@@ -523,9 +589,8 @@ export default function FeePaymentDetailsCard({
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'bank'}
-                className={`cbc-pay-tab-btn ${
-                  activePayTab === 'bank' ? 'is-active' : ''
-                }`}
+                className={`cbc-pay-tab-btn ${activePayTab === 'bank' ? 'is-active' : ''
+                  }`}
                 onClick={() => setActivePayTab('bank')}
               >
                 <span className="cbc-pay-tab-num">02</span>
@@ -539,9 +604,8 @@ export default function FeePaymentDetailsCard({
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'online'}
-                className={`cbc-pay-tab-btn ${
-                  activePayTab === 'online' ? 'is-active' : ''
-                }`}
+                className={`cbc-pay-tab-btn ${activePayTab === 'online' ? 'is-active' : ''
+                  }`}
                 onClick={() => setActivePayTab('online')}
               >
                 <span className="cbc-pay-tab-num">03</span>
