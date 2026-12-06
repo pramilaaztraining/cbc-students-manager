@@ -106,9 +106,7 @@ export default function StudentFormScreen({
   // Formatted roll number for existing student records being edited
   const activeRollNo = useMemo(() => {
     if (!isExistingRecord) return '';
-    return (
-      formatStudentRollNo(formData, { useYearForNonBtc: true }) || String(formData.id)
-    );
+    return formatStudentRollNo(formData, { useYearForNonBtc: true }) || '—';
   }, [isExistingRecord, formData]);
 
   const selectedCountryName = formData.country || 'India';
@@ -156,7 +154,11 @@ export default function StudentFormScreen({
   const sectionTabs = useMemo(() => {
     if (showExtendedCourseFields) {
       return [
-        { key: 'course', num: 1, label: '1. Course & Batch' },
+        {
+          key: 'course',
+          num: 1,
+          label: showBatchField ? '1. Course & Batch' : '1. Course',
+        },
         { key: 'personal', num: 2, label: '2. Personal & Identity' },
         { key: 'family', num: 3, label: '3. Family & Marital' },
         { key: 'address', num: 4, label: '4. Contact & Address' },
@@ -165,13 +167,17 @@ export default function StudentFormScreen({
       ];
     }
     return [
-      { key: 'course', num: 1, label: '1. Course & Batch' },
+      {
+        key: 'course',
+        num: 1,
+        label: showBatchField ? '1. Course & Batch' : '1. Course',
+      },
       { key: 'personal', num: 2, label: '2. Personal & Identity' },
       { key: 'address', num: 3, label: '3. Contact & Address' },
       { key: 'education', num: 4, label: '4. Education & Reference' },
       { key: 'ministry', num: 5, label: '5. Ministry & Documents' },
     ];
-  }, [showExtendedCourseFields]);
+  }, [showExtendedCourseFields, showBatchField]);
 
   const [activeTabKey, setActiveTabKey] = useState('course');
   const [validatedTabs, setValidatedTabs] = useState({});
@@ -515,7 +521,10 @@ export default function StudentFormScreen({
         if (!mStatus) {
           sectionErrs.marital_status = 'Please select Marital Status.';
         }
-        if (['Married', 'Widowed'].includes(mStatus) && !String(data.spouse_name || '').trim()) {
+        if (
+          ['Married', 'Widowed'].includes(mStatus) &&
+          !String(data.spouse_name || '').trim()
+        ) {
           sectionErrs.spouse_name = getSpouseFieldLabels(data.gender).requiredMsg;
         }
       }
@@ -818,7 +827,7 @@ export default function StudentFormScreen({
                 </span>
                 {saveSuccessNotice.rollNo && (
                   <span className="sfs-inline-tag is-success">
-                    Reference / Roll No: {saveSuccessNotice.rollNo}
+                    Roll No: {saveSuccessNotice.rollNo}
                   </span>
                 )}
                 {saveSuccessNotice.course && (
@@ -1049,7 +1058,9 @@ export default function StudentFormScreen({
                     </label>
                     <select
                       name="batch"
-                      value={isBatchLockedForGuest ? PENDING_BATCH_VALUE : formData.batch || ''}
+                      value={
+                        isBatchLockedForGuest ? PENDING_BATCH_VALUE : formData.batch || ''
+                      }
                       onChange={onFieldChange}
                       disabled={isBatchLockedForGuest}
                       className={`sfs-input ${isBatchLockedForGuest ? 'sfs-input-readonly' : ''
@@ -1166,7 +1177,8 @@ export default function StudentFormScreen({
                         max={maxEligibleDob}
                         value={formData.date_of_birth || ''}
                         onChange={handleDobChange}
-                        className={`sfs-input ${errors.date_of_birth ? 'sfs-input-error' : ''}`}
+                        className={`sfs-input ${errors.date_of_birth ? 'sfs-input-error' : ''
+                          }`}
                       />
                       {errors.date_of_birth && (
                         <span className="sfs-error-text">{errors.date_of_birth}</span>
@@ -1194,7 +1206,8 @@ export default function StudentFormScreen({
                         Gender <span className="sfs-req">*</span>
                       </label>
                       <div
-                        className={`sfs-radio-group ${errors.gender ? 'sfs-input-error' : ''}`}
+                        className={`sfs-radio-group ${errors.gender ? 'sfs-input-error' : ''
+                          }`}
                       >
                         {GENDER_OPTIONS.map((g) => (
                           <label key={g} className="sfs-radio-option">
@@ -1224,7 +1237,8 @@ export default function StudentFormScreen({
                         value={formData.nationality ?? 'Indian'}
                         onChange={onFieldChange}
                         placeholder="Enter nationality..."
-                        className={`sfs-input ${errors.nationality ? 'sfs-input-error' : ''}`}
+                        className={`sfs-input ${errors.nationality ? 'sfs-input-error' : ''
+                          }`}
                       />
                       {errors.nationality && (
                         <span className="sfs-error-text">{errors.nationality}</span>
@@ -1273,7 +1287,8 @@ export default function StudentFormScreen({
                         value={formData.occupation || ''}
                         onChange={onFieldChange}
                         placeholder="e.g., Pastor, Evangelist, Teacher, Student..."
-                        className={`sfs-input ${errors.occupation ? 'sfs-input-error' : ''}`}
+                        className={`sfs-input ${errors.occupation ? 'sfs-input-error' : ''
+                          }`}
                       />
                       {errors.occupation && (
                         <span className="sfs-error-text">{errors.occupation}</span>
@@ -1304,7 +1319,8 @@ export default function StudentFormScreen({
                     value={formData.father_name || ''}
                     onChange={onFieldChange}
                     placeholder="Enter father's full name..."
-                    className={`sfs-input ${errors.father_name ? 'sfs-input-error' : ''}`}
+                    className={`sfs-input ${errors.father_name ? 'sfs-input-error' : ''
+                      }`}
                   />
                   {errors.father_name && (
                     <span className="sfs-error-text">{errors.father_name}</span>
@@ -1321,7 +1337,8 @@ export default function StudentFormScreen({
                     value={formData.mother_name || ''}
                     onChange={onFieldChange}
                     placeholder="Enter mother's full name..."
-                    className={`sfs-input ${errors.mother_name ? 'sfs-input-error' : ''}`}
+                    className={`sfs-input ${errors.mother_name ? 'sfs-input-error' : ''
+                      }`}
                   />
                   {errors.mother_name && (
                     <span className="sfs-error-text">{errors.mother_name}</span>
@@ -1336,7 +1353,8 @@ export default function StudentFormScreen({
                     name="marital_status"
                     value={formData.marital_status || ''}
                     onChange={handleMaritalStatusChange}
-                    className={`sfs-input ${errors.marital_status ? 'sfs-input-error' : ''}`}
+                    className={`sfs-input ${errors.marital_status ? 'sfs-input-error' : ''
+                      }`}
                   >
                     <option value="">Select Marital Status...</option>
                     {MARITAL_STATUS_OPTIONS.map((status) => (
@@ -1377,7 +1395,8 @@ export default function StudentFormScreen({
                       value={formData.spouse_name || ''}
                       onChange={onFieldChange}
                       placeholder={spouseLabels.namePlaceholder}
-                      className={`sfs-input ${errors.spouse_name ? 'sfs-input-error' : ''}`}
+                      className={`sfs-input ${errors.spouse_name ? 'sfs-input-error' : ''
+                        }`}
                     />
                     {errors.spouse_name && (
                       <span className="sfs-error-text">{errors.spouse_name}</span>
@@ -1688,7 +1707,8 @@ export default function StudentFormScreen({
                           />
                         </label>
                         <span className="sfs-file-status">
-                          {selectedDocName || 'No file chosen (ID proof or Education Document)'}
+                          {selectedDocName ||
+                            'No file chosen (ID proof or Education Document)'}
                         </span>
                       </div>
                     </div>

@@ -1,8 +1,18 @@
+/**
+ * ============================================================================
+ * @file EvaluationsScreen.jsx
+ * @description Standalone Practical Morning Devotion & Academic Evaluations
+ *              save view supporting bilingual labels and formatted Roll No /
+ *              Student ID display.
+ * ============================================================================
+ */
+
 import React from 'react';
 import './EvaluationsScreen.css';
 
 export default function EvaluationsScreen({
   selectedStudentId,
+  selectedRollNo = '',
   evalData,
   setEvalData,
   handleSubmit,
@@ -33,6 +43,8 @@ export default function EvaluationsScreen({
   };
 
   const scoreInputId = 'eval-screen-devotion-score';
+  const displayIdentifier =
+    selectedRollNo || (selectedStudentId ? `#${selectedStudentId}` : '');
 
   return (
     <div className="evaluations-container">
@@ -122,7 +134,7 @@ export default function EvaluationsScreen({
             {submitting
               ? 'Saving Evaluations...'
               : `Save Academic Evaluations ${
-                  selectedStudentId ? `[ID: ${selectedStudentId}]` : ''
+                  displayIdentifier ? `(${displayIdentifier})` : ''
                 }`}
           </button>
         </div>

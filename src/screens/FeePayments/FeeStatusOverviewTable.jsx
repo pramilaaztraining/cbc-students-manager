@@ -1,7 +1,13 @@
 /**
+ * ============================================================================
  * @file src/screens/FeePayments/FeeStatusOverviewTable.jsx
- * @description Staff overview table of student payment statuses (Pending, Fully Paid, Not Set).
- *              Uses courseBatchUtils so Batch labels/columns appear ONLY for BTC.
+ * @description Staff overview table of student payment statuses (Pending,
+ *              Fully Paid, Plan Not Set).
+ *
+ *              - Displays Roll Number instead of ID in the first column.
+ *              - Keeps Roll Number and Student Name in separate cells/elements.
+ *              - Shows Batch labels/columns exclusively for BTC records.
+ * ============================================================================
  */
 
 import React from 'react';
@@ -45,7 +51,7 @@ export default function FeeStatusOverviewTable({
                     <input
                         type="search"
                         className="lms-overview-search"
-                        placeholder="Filter list by name, ID, phone..."
+                        placeholder="Filter list by name, roll no, phone..."
                         value={overviewSearch}
                         onChange={(e) => setOverviewSearch(e.target.value)}
                         aria-label="Filter student fee overview list"
@@ -105,7 +111,7 @@ export default function FeeStatusOverviewTable({
                     <table className="lms-overview-table">
                         <thead>
                             <tr>
-                                <th>ID</th>
+                                <th>Roll No</th>
                                 <th>Student Name</th>
                                 <th>{showBatchInfo ? 'Course / Batch' : 'Course'}</th>
                                 <th>Total Fee</th>
@@ -125,7 +131,7 @@ export default function FeeStatusOverviewTable({
                                         className={`lms-overview-row ${isSelected ? 'selected' : ''}`}
                                         onClick={() => onSelectStudent(row.student)}
                                     >
-                                        <td className="lms-td-id">{row.id}</td>
+                                        <td className="lms-td-roll">{row.rollNumber}</td>
                                         <td className="lms-td-name">
                                             <strong>{row.fullName}</strong>
                                             <span>{row.phone}</span>

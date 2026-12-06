@@ -1,15 +1,27 @@
 /**
+ * ============================================================================
  * @file src/screens/FeePayments/feePdfExports.js
- * @description Printable PDF report and receipt generators for FeePaymentsScreen.
- *              Uses courseBatchUtils so Batch fields/columns appear ONLY for BTC.
+ * @description Printable PDF receipt and overview report generators for
+ *              FeePaymentsScreen.
+ *
+ *              - Uses studentIdentityUtils to display Roll Number instead of
+ *                ID and keep Student Name separate from Roll Number.
+ *              - Uses courseBatchUtils so Batch fields/columns appear ONLY for
+ *                BTC.
+ * ============================================================================
  */
 
 import {
-  formatCourseAndBatch,
   getDisplayBatch,
   isBtcCourse,
 } from '../../utils/courseBatchUtils';
+import {
+  getStudentBasicDetails,
+} from '../../utils/studentIdentityUtils';
 
+/**
+ * Escapes HTML special characters before interpolating into printable templates.
+ */
 const escapeHtml = (value) =>
   String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -17,14 +29,14 @@ const escapeHtml = (value) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
+/**
+ * Opens a printable payment receipt for a single paid installment.
+ */
 export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId, selectedCourse }) {
-  const studentName = studentObj
-    ? `${studentObj.title_prefix || ''} ${studentObj.first_name || ''} ${studentObj.last_name || ''}`.trim()
-    : 'Student';
-
-  const resolvedCourse = studentObj?.course || selectedCourse;
-  const showBatch = isBtcCourse(resolvedCourse);
-  const courseDisplay = formatCourseAndBatch(resolvedCourse, studentObj?.batch);
+  const details = getStudentBasicDetails(studentObj || { id: selectedStudentId }, {
+    fallbackCourse: selectedCourse,
+    nonBtcBatchFallback: '—',
+  });
 
   const printWin = window.open('', '_blank', 'width=820,height=680');
   if (!printWin) {
@@ -33,6 +45,10 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
       message: 'Pop-up blocked by browser. Please allow pop-ups to export PDF.',
     };
   }
+
+  const courseRowHtml = details.isBtc
+    ? `<tr><td class="label">Course &amp; Batch</td><td class="val">${escapeHtml(details.courseAndBatch)}</td></tr>`
+    : `<tr><td class="label">Course</td><td class="val">${escapeHtml(details.course)}</td></tr>`;
 
   const html = `<!doctype html>
 <html>
@@ -63,9 +79,9 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
       <span class="badge">${escapeHtml(inst.status || 'Paid')}</span>
     </div>
     <table>
-      <tr><td class="label">Student Name</td><td class="val">${escapeHtml(studentName)}</td></tr>
-      <tr><td class="label">Student ID</td><td class="val">${escapeHtml(studentObj?.id || selectedStudentId || '—')}</td></tr>
-      <tr><td class="label">${showBatch ? 'Course &amp; Batch' : 'Course'}</td><td class="val">${escapeHtml(courseDisplay)}</td></tr>
+      <tr><td class="label">Student Name</td><td class="val">${escapeHtml(details.fullName)}</td></tr>
+      <tr><td class="label">Roll No</td><td class="val">${escapeHtml(details.rollNumber)}</td></tr>
+      ${courseRowHtml}
       <tr><td class="label">Semester</td><td class="val">Semester ${escapeHtml(inst.semester_number)}</td></tr>
       <tr><td class="label">Installment</td><td class="val">Installment #${escapeHtml(inst.installment_no)} (${escapeHtml(inst.fee_category || 'Course Fee')})</td></tr>
       <tr><td class="label">Payment Date</td><td class="val">${escapeHtml(String(inst.payment_date).slice(0, 10))}</td></tr>
@@ -88,6 +104,10 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
   return { ok: true };
 }
 
+/**
+ * Opens a printable multi-student fee status report with Roll No and Name
+ * separated and Batch included only when BTC is present.
+ */
 export function openFeeOverviewPdf({
   rows,
   activeSemester,
@@ -135,6 +155,12 @@ export function openFeeOverviewPdf({
 
   const rowsHtml = rows
     .map((row, idx) => {
+      const details = getStudentBasicDetails(row.student || row, {
+        fallbackName: row.fullName,
+        fallbackRoll: row.rollNumber || row.id,
+        fallbackCourse: row.course,
+      });
+
       const statusText =
         row.paymentState === 'paid'
           ? 'Fully Paid'
@@ -142,16 +168,16 @@ export function openFeeOverviewPdf({
             ? 'Pending'
             : 'Plan Not Set';
       const batchCellHtml = showBatchColumn
-        ? `<td>${escapeHtml(getDisplayBatch(row.course, row.batch))}</td>`
+        ? `<td>${escapeHtml(getDisplayBatch(details.course, row.batch))}</td>`
         : '';
 
       return `<tr>
         <td>${idx + 1}</td>
-        <td>${escapeHtml(row.id)}</td>
-        <td>${escapeHtml(row.fullName)}</td>
-        <td>${escapeHtml(row.course)}</td>
+        <td>${escapeHtml(details.rollNumber)}</td>
+        <td>${escapeHtml(details.fullName)}</td>
+        <td>${escapeHtml(details.course)}</td>
         ${batchCellHtml}
-        <td>${escapeHtml(row.phone)}</td>
+        <td>${escapeHtml(details.phone)}</td>
         <td class="num">Rs. ${row.total.toLocaleString('en-IN')}</td>
         <td class="num">Rs. ${row.paid.toLocaleString('en-IN')}</td>
         <td class="num">Rs. ${row.balance.toLocaleString('en-IN')}</td>
@@ -198,7 +224,7 @@ export function openFeeOverviewPdf({
     <thead>
       <tr>
         <th>#</th>
-        <th>ID</th>
+        <th>Roll No</th>
         <th>Student Name</th>
         <th>Course</th>
         ${showBatchColumn ? '<th>Batch</th>' : ''}

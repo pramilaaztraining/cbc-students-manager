@@ -1,3 +1,12 @@
+/**
+ * ============================================================================
+ * @file MorningDevotionSection.jsx
+ * @description Renders bilingual English & Telugu checkboxes for Morning
+ *              Devotion duties (Preaching, Hosting, Singing) and a bounded
+ *              (0–20) attendance score input.
+ * ============================================================================
+ */
+
 import React from 'react';
 import './MorningDevotionSection.css';
 

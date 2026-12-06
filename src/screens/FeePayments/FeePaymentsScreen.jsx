@@ -1,8 +1,14 @@
 /**
+ * ============================================================================
  * @file src/screens/FeePayments/FeePaymentsScreen.jsx
- * @description Orchestrates the 4-Semester Student Course Fee & Installment Portal
- *              across D.Th, B.Th, M.Min / M.Div, and M.Th (BTC and C.Th excluded as free).
- *              Uses courseBatchUtils so Batch filters and tags apply ONLY to BTC.
+ * @description Orchestrates the 4-Semester Student Course Fee & Installment
+ *              Portal across D.Th, B.Th, M.Min / M.Div, and M.Th (BTC and C.Th
+ *              excluded as tuition-free).
+ *
+ *              - Uses courseBatchUtils so Batch filters/tags apply ONLY to BTC.
+ *              - Uses studentIdentityUtils so Roll Number is shown instead of
+ *                ID and Name is kept separate from Roll Number.
+ * ============================================================================
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -15,6 +21,10 @@ import {
   matchesBatchFilter,
   matchesCourseFilter,
 } from '../../utils/courseBatchUtils';
+import {
+  getStudentFullName,
+  getStudentRollNumber,
+} from '../../utils/studentIdentityUtils';
 import './FeePaymentsScreen.css';
 import {
   COURSES,
@@ -38,6 +48,9 @@ const DEFAULT_ACADEMIC_YEAR = `${CURRENT_YEAR}-${CURRENT_YEAR + 1}`;
 const UPI_PAYEE_VPA = 'cbc4abc@sbi';
 const UPI_PAYEE_NAME = 'BOLLE SURESH BABU';
 
+/**
+ * Builds a UPI payment intent deep-link for the active semester/course balance.
+ */
 function buildUpiIntentUrl({ amount, transactionNote, transactionRef }) {
   const numericAmount = Number(amount);
   const safeAmount =
@@ -117,6 +130,7 @@ export default function FeePaymentsScreen({
     remarks: '',
   });
 
+  // Batch controls and filters are enabled only when BTC is selected
   const showBatchControls = isBtcCourse(selectedCourse);
 
   const seedSemesterPreview = useMemo(
@@ -124,6 +138,7 @@ export default function FeePaymentsScreen({
     [seedForm.total_course_fee]
   );
 
+  // Load fee-applicable students (excludes tuition-free BTC and C.Th)
   useEffect(() => {
     if (!isStaff && ownStudentRecord && !isTuitionFreeCourse(ownStudentRecord.course)) {
       setStudents([ownStudentRecord]);
@@ -216,7 +231,7 @@ export default function FeePaymentsScreen({
   const activeCourseLabel =
     selectedStudentObj?.course || (selectedCourse !== 'ALL' ? selectedCourse : 'D.Th');
 
-  // Always default Total Course Fee in seedForm to the CBC Rule total
+  // Default Total Course Fee in seedForm to the CBC Rule total for the active course
   useEffect(() => {
     if (isTuitionFreeCourse(activeCourseLabel)) return;
 
@@ -235,6 +250,7 @@ export default function FeePaymentsScreen({
     });
   }, [activeCourseLabel, feeRecords]);
 
+  // Fetch semester fee schedules and installment records from the API
   const loadPortalData = useCallback(async () => {
     setLoading(true);
     try {
@@ -354,13 +370,7 @@ export default function FeePaymentsScreen({
     }
 
     const studentLabel = selectedStudentObj
-      ? [
-        selectedStudentObj.title_prefix,
-        selectedStudentObj.first_name,
-        selectedStudentObj.last_name,
-      ]
-        .filter(Boolean)
-        .join(' ')
+      ? getStudentFullName(selectedStudentObj, '')
       : '';
 
     const semLabel = activeSemester === 0 ? 'All 4 Semesters' : `Sem ${activeSemester}`;
@@ -417,6 +427,7 @@ export default function FeePaymentsScreen({
     return all.filter((inst) => (inst.fee_category || 'Course Fee') === historyTab);
   }, [activeFeeRecords, historyTab]);
 
+  // Build overview rows keeping rollNumber and fullName as separate fields
   const studentOverviewRows = useMemo(() => {
     if (!isStaff) return [];
 
@@ -452,14 +463,11 @@ export default function FeePaymentsScreen({
         paymentState = totals.balance <= 0 ? 'paid' : 'pending';
       }
 
-      const fullName =
-        [stu.title_prefix, stu.first_name, stu.last_name].filter(Boolean).join(' ').trim() ||
-        `Student #${stu.id}`;
-
       return {
         student: stu,
         id: stu.id,
-        fullName,
+        rollNumber: getStudentRollNumber(stu),
+        fullName: getStudentFullName(stu),
         course: stu.course || '—',
         batch: getDisplayBatch(stu.course, stu.batch, ''),
         district: stu.district || '—',
@@ -492,7 +500,7 @@ export default function FeePaymentsScreen({
         return false;
       }
       if (q) {
-        const hay = `${row.id} ${row.fullName} ${row.course} ${row.batch} ${row.district} ${row.phone}`.toLowerCase();
+        const hay = `${row.rollNumber} ${row.fullName} ${row.course} ${row.batch} ${row.district} ${row.phone}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -649,7 +657,7 @@ export default function FeePaymentsScreen({
             </select>
           </div>
 
-          {/* Batch dropdown rendered ONLY when BTC is selected */}
+          {/* Batch selector is rendered only when BTC is active */}
           {showBatchControls && (
             <div className="lms-picker-col lms-picker-col--batch">
               <label htmlFor="lms-batch-select" className="lms-picker-label">
@@ -687,7 +695,7 @@ export default function FeePaymentsScreen({
                       : `No students enrolled in ${selectedCourse} yet`
                     : `Search student (${courseStudents.length})...`
                 }
-                searchPlaceholder="Search student name, ID, or district..."
+                searchPlaceholder="Search student name, roll number, or district..."
                 students={courseStudents}
                 selectedStudentId={selectedStudentId}
                 onSelectStudent={(id) => {
@@ -699,17 +707,20 @@ export default function FeePaymentsScreen({
               <>
                 <span className="lms-picker-label">Student Name</span>
                 <div className="lms-readonly-student-box">
-                  {ownStudentRecord
-                    ? `ID: ${ownStudentRecord.id} - ${[
-                      ownStudentRecord.title_prefix,
-                      ownStudentRecord.first_name,
-                      ownStudentRecord.last_name,
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}`
-                    : normalizedRole === 'guest'
-                      ? 'Guest View (Standard Course Fee Schedule)'
-                      : 'Student Record'}
+                  {ownStudentRecord ? (
+                    <>
+                      <span className="lms-readonly-student-name">
+                        {getStudentFullName(ownStudentRecord)}
+                      </span>
+                      <span className="lms-readonly-student-roll">
+                        Roll No: {getStudentRollNumber(ownStudentRecord)}
+                      </span>
+                    </>
+                  ) : normalizedRole === 'guest' ? (
+                    'Guest View (Standard Course Fee Schedule)'
+                  ) : (
+                    'Student Record'
+                  )}
                 </div>
               </>
             )}

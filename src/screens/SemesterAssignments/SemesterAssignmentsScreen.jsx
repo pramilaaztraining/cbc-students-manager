@@ -2,10 +2,11 @@
  * ============================================================================
  * @file src/screens/SemesterAssignments/SemesterAssignmentsScreen.jsx
  * @description Standalone screen for Course & Batch Semester Assignments &
- *              Assessments. Allows Admin/Faculty to filter by Course, Batch,
- *              and Semester (1–4) and view subject-wise objective assignments,
- *              question counts, duration, and due dates. Approved students see
- *              their enrolled Course & Batch assignments automatically.
+ *              Assessments. Allows Admin/Faculty to filter by Course, Batch
+ *              (shown only when BTC is selected), and Semester (1–4) and view
+ *              subject-wise objective assignments, question counts, duration,
+ *              and due dates. Approved students see their enrolled Course &
+ *              Batch assignments automatically.
  * ============================================================================
  */
 
@@ -25,6 +26,19 @@ const DEFAULT_BATCHES = [
   'Batch 14',
   'Batch 15',
 ];
+
+const normalizeCourseKey = (val) => {
+  const compact = String(val || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+  if (compact === 'M.MIN' || compact === 'M.DIV' || compact === 'M.MIN/M.DIV') {
+    return 'M.MIN/M.DIV';
+  }
+  return compact;
+};
+
+const isBtcCourse = (courseVal) => normalizeCourseKey(courseVal) === 'BTC';
 
 export default function SemesterAssignmentsScreen({
   currentUser,
@@ -52,7 +66,10 @@ export default function SemesterAssignmentsScreen({
   // Available batches derived from student directory rows + active batches
   const availableBatches = useMemo(() => {
     const fromRows = Array.isArray(rows)
-      ? rows.map((r) => String(r?.batch || '').trim()).filter(Boolean)
+      ? rows
+          .filter((r) => isBtcCourse(r?.course))
+          .map((r) => String(r?.batch || '').trim())
+          .filter(Boolean)
       : [];
     const merged = Array.from(new Set([...DEFAULT_BATCHES, ...fromRows]));
     return merged.sort((a, b) => {
@@ -72,6 +89,8 @@ export default function SemesterAssignmentsScreen({
   const [semesterSubjects, setSemesterSubjects] = useState([]);
   const [loading, setLoading] = useState(false);
 
+  const showBatchControls = isBtcCourse(selectedCourse);
+
   // Sync course & batch automatically when a student opens the page
   useEffect(() => {
     if (!isStaff && ownStudentRecord) {
@@ -80,17 +99,22 @@ export default function SemesterAssignmentsScreen({
     }
   }, [isStaff, ownStudentRecord]);
 
-  // Count enrolled students matching the selected Course & Batch
+  // Count enrolled students matching the selected Course (and Batch when BTC)
   const cohortStudentCount = useMemo(() => {
     if (!isStaff) return ownStudentRecord ? 1 : 0;
-    return rows.filter(
-      (s) =>
-        String(s?.course || '').trim().toLowerCase() ===
-          selectedCourse.trim().toLowerCase() &&
-        String(s?.batch || '').trim().toLowerCase() ===
+    const targetCourseKey = normalizeCourseKey(selectedCourse);
+    return rows.filter((s) => {
+      if (normalizeCourseKey(s?.course) !== targetCourseKey) return false;
+      if (
+        showBatchControls &&
+        String(s?.batch || '').trim().toLowerCase() !==
           selectedBatch.trim().toLowerCase()
-    ).length;
-  }, [isStaff, rows, ownStudentRecord, selectedCourse, selectedBatch]);
+      ) {
+        return false;
+      }
+      return true;
+    }).length;
+  }, [isStaff, rows, ownStudentRecord, selectedCourse, selectedBatch, showBatchControls]);
 
   // Fetch semester subjects & assignment metadata from PostgreSQL
   const fetchSemesterAssignments = useCallback(async () => {
@@ -148,7 +172,7 @@ export default function SemesterAssignmentsScreen({
         title: `Assignment ${aIdx + 1}`,
         type: 'Objective',
         course: selectedCourse,
-        batch: selectedBatch,
+        batch: showBatchControls ? selectedBatch : '',
         questionCount,
         durationMins,
         dueDate,
@@ -161,7 +185,7 @@ export default function SemesterAssignmentsScreen({
         assignments,
       };
     });
-  }, [semesterSubjects, activeSemester, selectedCourse, selectedBatch]);
+  }, [semesterSubjects, activeSemester, selectedCourse, selectedBatch, showBatchControls]);
 
   const totalAssignmentsCount = useMemo(
     () =>
@@ -175,7 +199,9 @@ export default function SemesterAssignmentsScreen({
         {/* Top Accent Strip & Header Controls */}
         <div className="sa-header-bar">
           <div>
-            <span className="sa-kicker">COURSE &amp; BATCH ASSIGNMENTS</span>
+            <span className="sa-kicker">
+              {showBatchControls ? 'COURSE & BATCH ASSIGNMENTS' : 'COURSE ASSIGNMENTS'}
+            </span>
             <h1 className="sa-title">Semester Assignments &amp; Assessments</h1>
           </div>
 
@@ -199,29 +225,32 @@ export default function SemesterAssignmentsScreen({
               </select>
             </div>
 
-            <div className="sa-control-group">
-              <label htmlFor="sa-batch-select" className="sa-control-label">
-                Batch
-              </label>
-              <select
-                id="sa-batch-select"
-                className="sa-select"
-                value={selectedBatch}
-                disabled={!isStaff}
-                onChange={(e) => setSelectedBatch(e.target.value)}
-              >
-                {availableBatches.map((batchName) => (
-                  <option key={batchName} value={batchName}>
-                    {batchName}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {showBatchControls && (
+              <div className="sa-control-group">
+                <label htmlFor="sa-batch-select" className="sa-control-label">
+                  Batch
+                </label>
+                <select
+                  id="sa-batch-select"
+                  className="sa-select"
+                  value={selectedBatch}
+                  disabled={!isStaff}
+                  onChange={(e) => setSelectedBatch(e.target.value)}
+                >
+                  {availableBatches.map((batchName) => (
+                    <option key={batchName} value={batchName}>
+                      {batchName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="sa-cohort-pill">
               Target Cohort:{' '}
               <strong>
-                {selectedCourse} • {selectedBatch} ({cohortStudentCount} Students)
+                {selectedCourse}
+                {showBatchControls ? ` • ${selectedBatch}` : ''} ({cohortStudentCount} Students)
               </strong>
             </div>
           </div>
@@ -248,7 +277,8 @@ export default function SemesterAssignmentsScreen({
           Showing <strong>{subjectGroups.length}</strong> subject(s) &amp;{' '}
           <strong>{totalAssignmentsCount}</strong> graded assignments for{' '}
           <strong>
-            {selectedCourse} ({selectedBatch})
+            {selectedCourse}
+            {showBatchControls ? ` (${selectedBatch})` : ''}
           </strong>
         </p>
 
@@ -295,7 +325,15 @@ export default function SemesterAssignmentsScreen({
 
                       <div className="sa-card-footer">
                         <span>
-                          Batch: <strong>{item.batch}</strong>
+                          {showBatchControls ? (
+                            <>
+                              Batch: <strong>{item.batch}</strong>
+                            </>
+                          ) : (
+                            <>
+                              Course: <strong>{item.course}</strong>
+                            </>
+                          )}
                         </span>
                         <span>
                           Due: <strong>{item.dueDate}</strong>

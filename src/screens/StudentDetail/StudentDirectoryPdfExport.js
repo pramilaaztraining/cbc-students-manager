@@ -65,7 +65,7 @@ const getFormattedGeneratedTimestamp = () =>
 
 // Resolve formatted roll number (BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> otherwise)
 const resolveDisplayRollNo = (student = {}) =>
-  formatStudentRollNo(student, { useYearForNonBtc: true }) || String(student.id ?? '—');
+  formatStudentRollNo(student, { useYearForNonBtc: true }) || '—';
 
 // Format course display (with batch only for BTC)
 const formatCourseLabel = (student = {}) => {
@@ -83,7 +83,7 @@ const buildDirectoryPdfFilename = ({
   statusFilter = 'ALL',
 }) => {
   const batchPart =
-    batchFilter && batchFilter !== 'ALL'
+    isBtcCourse(courseFilter) && batchFilter && batchFilter !== 'ALL'
       ? sanitizeFileSegment(batchFilter)
       : 'All-Batches';
 
@@ -155,7 +155,11 @@ export function downloadStudentDirectoryPdf({
   const generatedOn = getFormattedGeneratedTimestamp();
 
   const activeFilters = [
-    batchFilter !== 'ALL' ? `Batch: ${batchFilter}` : 'Batch: All Batches',
+    isBtcCourse(courseFilter)
+      ? batchFilter !== 'ALL'
+        ? `Batch: ${batchFilter}`
+        : 'Batch: All Batches'
+      : null,
     courseFilter !== 'ALL' ? `Course: ${courseFilter}` : 'Course: All Courses',
     statusFilter !== 'ALL'
       ? `Status: ${STATUS_FILTER_LABELS[statusFilter] || statusFilter}`

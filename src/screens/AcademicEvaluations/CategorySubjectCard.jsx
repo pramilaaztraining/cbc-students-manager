@@ -1,3 +1,12 @@
+/**
+ * ============================================================================
+ * @file CategorySubjectCard.jsx
+ * @description Renders expandable Year/Semester subject cards with Exam, Notes,
+ *              Classes milestone checkboxes, 0–20 Permissions scoring, and
+ *              size-validated file attachment upload controls.
+ * ============================================================================
+ */
+
 import React, { useState } from 'react';
 import './CategorySubjectCard.css';
 import {

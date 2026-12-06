@@ -30,7 +30,7 @@ import './StudentDirectoryTable.css';
 
 // Resolves a student record's formatted roll number
 const resolveDisplayRollNo = (student = {}) =>
-  formatStudentRollNo(student, { useYearForNonBtc: true }) || String(student.id ?? '—');
+  formatStudentRollNo(student, { useYearForNonBtc: true }) || '—';
 
 // Evaluates whether a student record matches the selected Admission or Office Review status
 const matchesStudentStatus = (row, statusFilter) => {
@@ -117,6 +117,15 @@ export default function StudentDirectoryTable({
     setSelectedStudentId('ALL');
   }, [batchFilter, courseFilter, statusFilter]);
 
+  // Reset batchFilter when courseFilter changes to a non-BTC course
+  useEffect(() => {
+    if (courseFilter !== 'ALL' && !isBtcCourse(courseFilter) && batchFilter !== 'ALL') {
+      setBatchFilter('ALL');
+    }
+  }, [courseFilter, batchFilter]);
+
+  const showBatchFilter = batchFilter !== 'ALL' || isBtcCourse(courseFilter);
+
   const handleAdmissionDraftChange = (row, field, value) => {
     setAdmissionDrafts((prev) => ({
       ...prev,
@@ -199,19 +208,21 @@ export default function StudentDirectoryTable({
               />
             </div>
 
-            <select
-              value={batchFilter}
-              onChange={(e) => setBatchFilter(e.target.value)}
-              className="sfs-input sfs-filter-select"
-              aria-label="Filter by Batch"
-            >
-              <option value="ALL">All Batches</option>
-              {ALL_BATCH_ITEMS.map((b) => (
-                <option key={b.value} value={b.value}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
+            {showBatchFilter && (
+              <select
+                value={batchFilter}
+                onChange={(e) => setBatchFilter(e.target.value)}
+                className="sfs-input sfs-filter-select"
+                aria-label="Filter by Batch"
+              >
+                <option value="ALL">All Batches</option>
+                {ALL_BATCH_ITEMS.map((b) => (
+                  <option key={b.value} value={b.value}>
+                    {b.label}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <select
               value={courseFilter}
@@ -347,7 +358,9 @@ export default function StudentDirectoryTable({
                 return (
                   <tr
                     key={row.id}
-                    className={Number(activeStudentId) === Number(row.id) ? 'sfs-active-row' : ''}
+                    className={
+                      Number(activeStudentId) === Number(row.id) ? 'sfs-active-row' : ''
+                    }
                   >
                     <td className="sfs-col-id">{rollNo}</td>
                     <td>

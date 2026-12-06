@@ -154,11 +154,11 @@ export const formatStudentFullName = (student = {}) =>
     .join(' ');
 
 /**
- * Formats a student's roll number / ID:
+ * Formats a student's roll number:
  * - Prefers the persisted database `roll_no` (which resets to _01 per new batch).
  * - Fallback format if `roll_no` is not yet populated:
- *   - BTC (pending batch): BTC_NEW_<SEQ2>        -> e.g., BTC_NEW_01
- *   - BTC (assigned):      BTC_<BATCH2>_<SEQ2>     -> e.g., BTC_08_01
+ *   - BTC (pending batch): BTC_NEW_<SEQ2>          -> e.g., BTC_NEW_01
+ *   - BTC (assigned):      BTC_<BATCH2>_<SEQ2>       -> e.g., BTC_08_01
  *   - Other courses:       CBC_<COURSE>_<YEAR4>_<SEQ2> -> e.g., CBC_DTH_2026_01
  */
 export const formatStudentRollNo = (student = {}, options = {}) => {
