@@ -1,10 +1,11 @@
 /**
  * ============================================================================
  * @file AcademicEvaluationsScreen.jsx
- * @description Academic Evaluations management screen displaying PostgreSQL
+ * @description Academic Evaluations management screen matching the centered
+ *              card & gradient header design of Screen 1. Displays PostgreSQL
  *              curriculum subjects by Year/Semester, Morning Devotion scoring,
- *              and a searchable summary table & PDF export. Batch selectors,
- *              badges, and columns are shown exclusively for BTC courses.
+ *              and a searchable summary table & PDF export with formatted Roll
+ *              Numbers (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>).
  * ============================================================================
  */
 
@@ -45,6 +46,41 @@ const normalizeCourseKey = (val) => {
 // Returns true only when the course is BTC (batches apply exclusively to BTC)
 const isBtcCourse = (courseVal) => normalizeCourseKey(courseVal) === 'BTC';
 
+// Formats Roll Number: BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> otherwise
+const formatStudentRollNo = (student = {}) => {
+  if (student.roll_no && String(student.roll_no).trim()) {
+    return String(student.roll_no).trim();
+  }
+  const course = String(student.course || '').trim().toUpperCase().replace(/\s+/g, '');
+  const seq = String(student.id ?? '').padStart(2, '0');
+  if (!seq) return '—';
+
+  if (course === 'BTC') {
+    const batchNum = String(student.batch || '').replace(/\D+/g, '').padStart(2, '0');
+    return batchNum ? `BTC_${batchNum}_${seq}` : `BTC_${seq}`;
+  }
+
+  const courseCode =
+    course === 'D.TH' || course === 'DTH'
+      ? 'DTH'
+      : course === 'B.TH' || course === 'BTH'
+        ? 'BTH'
+        : course.includes('M.MIN') || course.includes('M.DIV')
+          ? 'MMIN'
+          : course === 'M.TH' || course === 'MTH'
+            ? 'MTH'
+            : course.replace(/[^A-Z0-9]/g, '') || 'GEN';
+
+  const year = student.created_at
+    ? new Date(student.created_at).getFullYear()
+    : new Date().getFullYear();
+
+  return `CBC_${courseCode}_${year}_${seq}`;
+};
+
+// Resolves a student record's formatted Roll Number
+const resolveDisplayRollNo = (student = {}) => formatStudentRollNo(student) || '—';
+
 const clampScore = (val) => {
   const n = Number(val);
   if (Number.isNaN(n)) return 0;
@@ -64,6 +100,13 @@ export default function AcademicEvaluationsScreen({
 
   const isStaff = ['admin', 'faculty'].includes(userRole);
   const canEditEvaluations = ['admin', 'faculty', 'student'].includes(userRole);
+
+  const roleBadgeLabel =
+    userRole === 'admin'
+      ? 'ACCESS: ADMIN'
+      : userRole === 'faculty'
+        ? 'ACCESS: FACULTY'
+        : 'ACCESS: STUDENT';
 
   const formCardRef = useRef(null);
   const loadedSummaryIdsRef = useRef(new Set());
@@ -214,8 +257,16 @@ export default function AcademicEvaluationsScreen({
   }, [isStaff, fetchWithAuth]);
 
   const effectiveStudents = useMemo(() => {
-    if (isStaff && staffStudentsList.length > 0) return staffStudentsList;
-    return Array.isArray(rows) ? rows : [];
+    const base =
+      isStaff && staffStudentsList.length > 0
+        ? staffStudentsList
+        : Array.isArray(rows)
+          ? rows
+          : [];
+    return base.map((s) => ({
+      ...s,
+      roll_no: resolveDisplayRollNo(s),
+    }));
   }, [isStaff, staffStudentsList, rows]);
 
   const activeStudent = useMemo(() => {
@@ -653,9 +704,10 @@ export default function AcademicEvaluationsScreen({
           ...prev,
           [selectedStudentId]: devotionToSave,
         }));
+        const savedRollNo = activeStudent?.roll_no || `#${selectedStudentId}`;
         setStatusMessage({
           type: 'success',
-          text: `Saved evaluations and morning devotion for Student #${selectedStudentId}.`,
+          text: `Saved evaluations and morning devotion for Student ${savedRollNo}.`,
         });
       } else {
         setStatusMessage({
@@ -742,10 +794,12 @@ export default function AcademicEvaluationsScreen({
     const q = gridSearchTerm.trim().toLowerCase();
     return effectiveStudents.filter((row) => {
       if (q) {
-        const name = `${row.title_prefix || ''} ${row.first_name || ''} ${row.last_name || ''
-          }`.toLowerCase();
+        const name = `${row.title_prefix || ''} ${row.first_name || ''} ${
+          row.last_name || ''
+        }`.toLowerCase();
         const match =
           name.includes(q) ||
+          (row.roll_no || '').toLowerCase().includes(q) ||
           (row.district || '').toLowerCase().includes(q) ||
           (row.phone || '').toLowerCase().includes(q) ||
           String(row.id).includes(q);
@@ -800,46 +854,46 @@ export default function AcademicEvaluationsScreen({
       course.track_key === 'btc'
         ? yearIndex === 1
           ? [
-            {
-              title: 'First Year — First Semester',
-              items: allSubs.filter((s) => s.assignedSemester === 'Semester 1'),
-            },
-            {
-              title: 'First Year — Second Semester',
-              items: allSubs.filter((s) => s.assignedSemester === 'Semester 2'),
-            },
-          ]
+              {
+                title: 'First Year — First Semester',
+                items: allSubs.filter((s) => s.assignedSemester === 'Semester 1'),
+              },
+              {
+                title: 'First Year — Second Semester',
+                items: allSubs.filter((s) => s.assignedSemester === 'Semester 2'),
+              },
+            ]
           : [
-            {
-              title: 'Second Year — First Semester',
-              items: allSubs.filter((s) => s.assignedSemester === 'Semester 3'),
-            },
-            {
-              title: 'Second Year — Second Semester',
-              items: allSubs.filter((s) => s.assignedSemester === 'Semester 4'),
-            },
-          ]
+              {
+                title: 'Second Year — First Semester',
+                items: allSubs.filter((s) => s.assignedSemester === 'Semester 3'),
+              },
+              {
+                title: 'Second Year — Second Semester',
+                items: allSubs.filter((s) => s.assignedSemester === 'Semester 4'),
+              },
+            ]
         : yearIndex === 1
           ? [
-            {
-              title: 'First Year — First Semester',
-              items: allSubs.filter((s) => s.sectionKey === 'y1_s1'),
-            },
-            {
-              title: 'First Year — Second Semester',
-              items: allSubs.filter((s) => s.sectionKey === 'y1_s2'),
-            },
-          ]
+              {
+                title: 'First Year — First Semester',
+                items: allSubs.filter((s) => s.sectionKey === 'y1_s1'),
+              },
+              {
+                title: 'First Year — Second Semester',
+                items: allSubs.filter((s) => s.sectionKey === 'y1_s2'),
+              },
+            ]
           : [
-            {
-              title: 'Second Year — First Semester',
-              items: allSubs.filter((s) => s.sectionKey === 'y2_s1'),
-            },
-            {
-              title: 'Second Year — Second Semester',
-              items: allSubs.filter((s) => s.sectionKey === 'y2_s2'),
-            },
-          ];
+              {
+                title: 'Second Year — First Semester',
+                items: allSubs.filter((s) => s.sectionKey === 'y2_s1'),
+              },
+              {
+                title: 'Second Year — Second Semester',
+                items: allSubs.filter((s) => s.sectionKey === 'y2_s2'),
+              },
+            ];
 
     const nonEmptyGroups = semesterGroups.filter((g) => g.items.length > 0);
     if (!nonEmptyGroups.length) return <span className="no-data">No subjects</span>;
@@ -910,9 +964,11 @@ export default function AcademicEvaluationsScreen({
         const lines = items.map((sub, i) => {
           const ev =
             evals[sub.subject_id] || evals[normalizeToken(sub.subject_key)] || {};
-          return `  ${i + 1}. ${sub.subject_label}: Exam:[${ev.exam ? 'Yes' : 'No'}] Notes:[${ev.notes ? 'Yes' : 'No'
-            }] Classes:[${ev.classes ? 'Yes' : 'No'}] Perm:${ev.permissions || '0'} File:${ev.video_file_name || 'None'
-            }`;
+          return `  ${i + 1}. ${sub.subject_label}: Exam:[${ev.exam ? 'Yes' : 'No'}] Notes:[${
+            ev.notes ? 'Yes' : 'No'
+          }] Classes:[${ev.classes ? 'Yes' : 'No'}] Perm:${ev.permissions || '0'} File:${
+            ev.video_file_name || 'None'
+          }`;
         });
         return `${title}\n${lines.join('\n')}`;
       };
@@ -921,56 +977,56 @@ export default function AcademicEvaluationsScreen({
         if (course.track_key === 'btc') {
           return yrIdx === 1
             ? [
-              fmtSemesterBlock(
-                'FIRST YEAR — FIRST SEMESTER',
-                subs.filter((s) => s.assignedSemester === 'Semester 1')
-              ),
-              fmtSemesterBlock(
-                'FIRST YEAR — SECOND SEMESTER',
-                subs.filter((s) => s.assignedSemester === 'Semester 2')
-              ),
-            ]
-              .filter(Boolean)
-              .join('\n\n')
+                fmtSemesterBlock(
+                  'FIRST YEAR — FIRST SEMESTER',
+                  subs.filter((s) => s.assignedSemester === 'Semester 1')
+                ),
+                fmtSemesterBlock(
+                  'FIRST YEAR — SECOND SEMESTER',
+                  subs.filter((s) => s.assignedSemester === 'Semester 2')
+                ),
+              ]
+                .filter(Boolean)
+                .join('\n\n')
             : [
-              fmtSemesterBlock(
-                'SECOND YEAR — FIRST SEMESTER',
-                subs.filter((s) => s.assignedSemester === 'Semester 3')
-              ),
-              fmtSemesterBlock(
-                'SECOND YEAR — SECOND SEMESTER',
-                subs.filter((s) => s.assignedSemester === 'Semester 4')
-              ),
-            ]
-              .filter(Boolean)
-              .join('\n\n');
+                fmtSemesterBlock(
+                  'SECOND YEAR — FIRST SEMESTER',
+                  subs.filter((s) => s.assignedSemester === 'Semester 3')
+                ),
+                fmtSemesterBlock(
+                  'SECOND YEAR — SECOND SEMESTER',
+                  subs.filter((s) => s.assignedSemester === 'Semester 4')
+                ),
+              ]
+                .filter(Boolean)
+                .join('\n\n');
         }
 
         return yrIdx === 1
           ? [
-            fmtSemesterBlock(
-              'FIRST YEAR — FIRST SEMESTER',
-              subs.filter((s) => s.sectionKey === 'y1_s1')
-            ),
-            fmtSemesterBlock(
-              'FIRST YEAR — SECOND SEMESTER',
-              subs.filter((s) => s.sectionKey === 'y1_s2')
-            ),
-          ]
-            .filter(Boolean)
-            .join('\n\n')
+              fmtSemesterBlock(
+                'FIRST YEAR — FIRST SEMESTER',
+                subs.filter((s) => s.sectionKey === 'y1_s1')
+              ),
+              fmtSemesterBlock(
+                'FIRST YEAR — SECOND SEMESTER',
+                subs.filter((s) => s.sectionKey === 'y1_s2')
+              ),
+            ]
+              .filter(Boolean)
+              .join('\n\n')
           : [
-            fmtSemesterBlock(
-              'SECOND YEAR — FIRST SEMESTER',
-              subs.filter((s) => s.sectionKey === 'y2_s1')
-            ),
-            fmtSemesterBlock(
-              'SECOND YEAR — SECOND SEMESTER',
-              subs.filter((s) => s.sectionKey === 'y2_s2')
-            ),
-          ]
-            .filter(Boolean)
-            .join('\n\n');
+              fmtSemesterBlock(
+                'SECOND YEAR — FIRST SEMESTER',
+                subs.filter((s) => s.sectionKey === 'y2_s1')
+              ),
+              fmtSemesterBlock(
+                'SECOND YEAR — SECOND SEMESTER',
+                subs.filter((s) => s.sectionKey === 'y2_s2')
+              ),
+            ]
+              .filter(Boolean)
+              .join('\n\n');
       };
 
       const courseColumnText = rowIsBtc
@@ -978,11 +1034,12 @@ export default function AcademicEvaluationsScreen({
         : row.course || course.course_name;
 
       return [
-        row.id,
-        `${row.first_name || ''} ${row.last_name || ''}`,
+        row.roll_no,
+        `${row.first_name || ''} ${row.last_name || ''}`.trim(),
         courseColumnText,
-        `Preach: ${dev.preaching ? 'Yes' : 'No'}\nHost: ${dev.hosting ? 'Yes' : 'No'
-        }\nSing: ${dev.singing ? 'Yes' : 'No'}\nAttend: ${dev.attendance_score ?? 0}/20`,
+        `Preach: ${dev.preaching ? 'Yes' : 'No'}\nHost: ${dev.hosting ? 'Yes' : 'No'}\nSing: ${
+          dev.singing ? 'Yes' : 'No'
+        }\nAttend: ${dev.attendance_score ?? 0}/20`,
         fmtYear(1) || 'No subjects',
         fmtYear(2) || 'No subjects',
       ];
@@ -991,7 +1048,7 @@ export default function AcademicEvaluationsScreen({
     autoTable(doc, {
       head: [
         [
-          'ID',
+          'Roll No',
           'Student Name',
           'Course / Batch',
           'Morning Devotion',
@@ -1014,428 +1071,446 @@ export default function AcademicEvaluationsScreen({
   );
 
   return (
-    <div className="screen-section">
-      <div className="section-intro-bar">
-        <div className="section-intro">
-          <h2>Section 2: Academic Evaluations</h2>
-          <p className="subtitle">
-            Subjects fetched directly from PostgreSQL organized by Year and Semester for{' '}
-            {activeStudent?.course || resolvedCourse.course_name}.
-          </p>
+    <div className="ae-centered-page">
+      <div className="ae-main-shell-card">
+        {/* Top Blue Accent Bar + Gradient Header matching Screen 1 */}
+        <div className="ae-hero-header">
+          <div>
+            <h2 className="ae-hero-title">Academic Evaluations &amp; Devotions</h2>
+            <p className="ae-hero-subtitle">
+              Subjects fetched directly from PostgreSQL organized by Year and Semester for{' '}
+              {activeStudent?.course || resolvedCourse.course_name}.
+            </p>
+          </div>
+          <span className="ae-access-badge">{roleBadgeLabel}</span>
         </div>
-      </div>
 
-      <form ref={formCardRef} onSubmit={handleSubmit} className="form-card">
-        {isStaff && (
-          <div className="input-group student-select-group">
-            <div className="student-picker-card">
-              <div className="student-picker-single-row">
-                <div className="student-picker-col student-picker-col--course">
-                  <label htmlFor="picker-course-filter" className="student-select-label">
-                    Course
-                  </label>
-                  <select
-                    id="picker-course-filter"
-                    value={pickerCourseFilter}
-                    onChange={(e) => setPickerCourseFilter(e.target.value)}
-                    className="student-picker-select"
-                  >
-                    <option value="ALL">All Courses</option>
-                    {filterCourseOptions.map((opt) => (
-                      <option key={opt.key} value={opt.label}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Show Batch filter only when BTC is selected */}
-                {showPickerBatchFilter && (
-                  <div className="student-picker-col student-picker-col--batch">
-                    <label htmlFor="picker-batch-filter" className="student-select-label">
-                      Batch
+        <form ref={formCardRef} onSubmit={handleSubmit} className="form-card ae-inner-form">
+          {isStaff && (
+            <div className="input-group student-select-group">
+              <div className="student-picker-card">
+                <div className="student-picker-single-row">
+                  <div className="student-picker-col student-picker-col--course">
+                    <label htmlFor="picker-course-filter" className="student-select-label">
+                      Course
                     </label>
                     <select
-                      id="picker-batch-filter"
-                      value={pickerBatchFilter}
-                      onChange={(e) => setPickerBatchFilter(e.target.value)}
+                      id="picker-course-filter"
+                      value={pickerCourseFilter}
+                      onChange={(e) => setPickerCourseFilter(e.target.value)}
                       className="student-picker-select"
                     >
-                      <option value="ALL">All Batches</option>
-                      {pickerAvailableBatches.map((b) => (
-                        <option key={b} value={b}>
-                          {b}
+                      <option value="ALL">All Courses</option>
+                      {filterCourseOptions.map((opt) => (
+                        <option key={opt.key} value={opt.label}>
+                          {opt.label}
                         </option>
                       ))}
                     </select>
                   </div>
-                )}
 
-                <div className="student-picker-col student-picker-col--student">
-                  <StudentSearchSelect
-                    inputId="academic-student-select"
-                    label={
-                      <span className="student-select-label">
-                        Select Student{' '}
-                        <span className="telugu-label">
-                          జాబితా నుండి విద్యార్థిని ఎంచుకోండి
+                  {/* Show Batch filter only when BTC is selected */}
+                  {showPickerBatchFilter && (
+                    <div className="student-picker-col student-picker-col--batch">
+                      <label htmlFor="picker-batch-filter" className="student-select-label">
+                        Batch
+                      </label>
+                      <select
+                        id="picker-batch-filter"
+                        value={pickerBatchFilter}
+                        onChange={(e) => setPickerBatchFilter(e.target.value)}
+                        className="student-picker-select"
+                      >
+                        <option value="ALL">All Batches</option>
+                        {pickerAvailableBatches.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="student-picker-col student-picker-col--student">
+                    <StudentSearchSelect
+                      inputId="academic-student-select"
+                      label={
+                        <span className="student-select-label">
+                          Select Student{' '}
+                          <span className="telugu-label">
+                            జాబితా నుండి విద్యార్థిని ఎంచుకోండి
+                          </span>
                         </span>
+                      }
+                      placeholder="-- Choose student or search Roll No / name --"
+                      searchPlaceholder="Search Roll No, student name, or district..."
+                      students={pickerFilteredStudents}
+                      selectedStudentId={selectedStudentId || ''}
+                      onSelectStudent={(id) => handleStudentSelect(id)}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!selectedStudentId ? (
+            <div className="locked-card">
+              <h4>
+                {loadingStudents ? 'Loading Student Directory...' : 'Select a Student'}
+              </h4>
+            </div>
+          ) : (
+            <div className="eval-form-content">
+              {activeStudent && (
+                <>
+                  <div className="ae-record-title-row">
+                    <h3 className="ae-record-heading">
+                      Academic Record (Roll No: {activeStudent.roll_no})
+                    </h3>
+                    <span className="ae-record-status-pill">Active Student Record</span>
+                  </div>
+
+                  <div className="active-student-banner">
+                    <div className="banner-item">
+                      <span className="banner-label">Student</span>
+                      <span className="banner-value">
+                        {[
+                          activeStudent.title_prefix,
+                          activeStudent.first_name,
+                          activeStudent.last_name,
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}{' '}
+                        <span className="banner-id">({activeStudent.roll_no})</span>
                       </span>
-                    }
-                    placeholder="-- Choose student or search name --"
-                    searchPlaceholder="Search student name, ID, or district..."
-                    students={pickerFilteredStudents}
-                    selectedStudentId={selectedStudentId || ''}
-                    onSelectStudent={(id) => handleStudentSelect(id)}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+                    </div>
+                    <div className="banner-item">
+                      <span className="banner-label">
+                        {activeStudentIsBtc ? 'Course & Batch' : 'Course'}
+                      </span>
+                      <span className="banner-value">
+                        {activeStudent.course || resolvedCourse.course_name}
+                        {activeStudentIsBtc && activeStudent.batch
+                          ? ` • ${activeStudent.batch}`
+                          : ''}
+                      </span>
+                    </div>
+                    <div className="banner-item">
+                      <span className="banner-label">District</span>
+                      <span className="banner-value">{activeStudent.district || '—'}</span>
+                    </div>
+                    <div className="banner-item">
+                      <span className="banner-label">Phone</span>
+                      <span className="banner-value">{activeStudent.phone || '—'}</span>
+                    </div>
+                  </div>
+                </>
+              )}
 
-        {!selectedStudentId ? (
-          <div className="locked-card">
-            <h4>
-              {loadingStudents ? 'Loading Student Directory...' : 'Select a Student'}
-            </h4>
-          </div>
-        ) : (
-          <div className="eval-form-content">
-            {activeStudent && (
-              <div className="active-student-banner">
-                <div className="banner-item">
-                  <span className="banner-label">Student</span>
-                  <span className="banner-value">
-                    {[
-                      activeStudent.title_prefix,
-                      activeStudent.first_name,
-                      activeStudent.last_name,
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}{' '}
-                    <span className="banner-id">(#{activeStudent.id})</span>
-                  </span>
-                </div>
-                <div className="banner-item">
-                  <span className="banner-label">
-                    {activeStudentIsBtc ? 'Course & Batch' : 'Course'}
-                  </span>
-                  <span className="banner-value">
-                    {activeStudent.course || resolvedCourse.course_name}
-                    {activeStudentIsBtc && activeStudent.batch
-                      ? ` • ${activeStudent.batch}`
-                      : ''}
-                  </span>
-                </div>
-                <div className="banner-item">
-                  <span className="banner-label">District</span>
-                  <span className="banner-value">{activeStudent.district || '—'}</span>
-                </div>
-                <div className="banner-item">
-                  <span className="banner-label">Phone</span>
-                  <span className="banner-value">{activeStudent.phone || '—'}</span>
-                </div>
-              </div>
-            )}
+              {/* Single-line Year & Semester selector tabs */}
+              <div className="topic-group-tabs single-line-tabs" role="tablist">
+                {courseSections.map((sec) => {
+                  const count = activeCourseSubjects.filter(
+                    (s) => s.sectionKey === sec.section_key
+                  ).length;
+                  const compactLabel = sec.label
+                    .replace('First Year — First Semester', 'Year 1 • Sem 1')
+                    .replace('First Year — Second Semester', 'Year 1 • Sem 2')
+                    .replace('Second Year — First Semester', 'Year 2 • Sem 1')
+                    .replace('Second Year — Second Semester', 'Year 2 • Sem 2');
 
-            {/* Single-line Year & Semester selector tabs */}
-            <div className="topic-group-tabs single-line-tabs" role="tablist">
-              {courseSections.map((sec) => {
-                const count = activeCourseSubjects.filter(
-                  (s) => s.sectionKey === sec.section_key
-                ).length;
-                const compactLabel = sec.label
-                  .replace('First Year — First Semester', 'Year 1 • Sem 1')
-                  .replace('First Year — Second Semester', 'Year 1 • Sem 2')
-                  .replace('Second Year — First Semester', 'Year 2 • Sem 1')
-                  .replace('Second Year — Second Semester', 'Year 2 • Sem 2');
-
-                return (
-                  <button
-                    key={sec.section_key}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeSectionKey === sec.section_key}
-                    className={`topic-group-tab tab-ot single-line-tab-btn ${activeSectionKey === sec.section_key ? 'active' : ''
+                  return (
+                    <button
+                      key={sec.section_key}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeSectionKey === sec.section_key}
+                      className={`topic-group-tab tab-ot single-line-tab-btn ${
+                        activeSectionKey === sec.section_key ? 'active' : ''
                       }`}
-                    onClick={() => setActiveSectionKey(sec.section_key)}
-                  >
-                    <span className="topic-tab-badge">{sec.badge_code}</span>
-                    <span>{compactLabel}</span>
-                    <span className="topic-tab-count">({count})</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="eval-filter-toolbar">
-              <label htmlFor="eval-subject-status-filter" className="sr-only">
-                Filter subject status
-              </label>
-              <select
-                id="eval-subject-status-filter"
-                className="filter-select"
-                value={subjectStatusFilter}
-                onChange={(e) => setSubjectStatusFilter(e.target.value)}
-              >
-                <option value="ALL">All Subject Statuses</option>
-                <option value="EXAM_YES">Exam Written: Yes</option>
-                <option value="EXAM_NO">Exam Written: Pending</option>
-                <option value="NOTES_YES">Notes Submitted: Yes</option>
-                <option value="NOTES_NO">Notes Submitted: Pending</option>
-                <option value="VIDEO_YES">PDF / Video Uploaded</option>
-              </select>
-
-              <label htmlFor="eval-subject-keyword-filter" className="sr-only">
-                Filter subjects by keyword
-              </label>
-              <input
-                id="eval-subject-keyword-filter"
-                type="text"
-                className="filter-search-input"
-                placeholder={`Filter ${activeSectionCard.category.label} subjects...`}
-                value={subjectKeywordFilter}
-                onChange={(e) => setSubjectKeywordFilter(e.target.value)}
-              />
-            </div>
-
-            {curriculumError && (
-              <div className="locked-card error-card">
-                <strong>Database Error:</strong> {curriculumError}
+                      onClick={() => setActiveSectionKey(sec.section_key)}
+                    >
+                      <span className="topic-tab-badge">{sec.badge_code}</span>
+                      <span>{compactLabel}</span>
+                      <span className="topic-tab-count">({count})</span>
+                    </button>
+                  );
+                })}
               </div>
-            )}
 
-            {!loadingCurriculum && (
-              <CategorySubjectCard
-                key={activeSectionCard.category.key}
-                category={activeSectionCard.category}
-                subjects={activeSectionCard.subjects}
-                evaluationsMap={studentEvaluations}
-                onChange={handleFieldChange}
-                isCollapsed={!!collapsedSections[activeSectionCard.category.key]}
-                onToggle={(k) =>
-                  setCollapsedSections((prev) => ({ ...prev, [k]: !prev[k] }))
-                }
-                readOnly={!canEditEvaluations}
-              />
-            )}
-
-            <MorningDevotionSection
-              devotion={morningDevotion}
-              onChange={handleDevotionChange}
-              readOnly={!canEditEvaluations}
-            />
-
-            {statusMessage.text && (
-              <div
-                className={`eval-status-banner ${statusMessage.type === 'error' ? 'is-error' : 'is-success'
-                  }`}
-                role="status"
-              >
-                {statusMessage.text}
-              </div>
-            )}
-
-            {canEditEvaluations && (
-              <div className="submit-eval-footer">
-                <button type="submit" className="submit-eval-btn" disabled={saving}>
-                  <span className="submit-btn-icon">✓</span>
-                  <span>
-                    {saving
-                      ? 'Saving Evaluations...'
-                      : `Save Academic Evaluations & Devotions (Student #${selectedStudentId})`}
-                  </span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </form>
-
-      <div className="summary-section">
-        <div className="summary-header-wrapper">
-          <div>
-            <h3 className="summary-section-title">
-              Year, Semester &amp; Devotion Summary
-            </h3>
-            <p className="summary-section-sub">
-              Pulled from PostgreSQL `courses`, `course_sections`, and `course_subjects`.
-            </p>
-          </div>
-          <div className="summary-controls-group">
-            <span className="records-count-badge">
-              Showing {searchedGridRows.length} of {effectiveStudents.length}
-            </span>
-            <button
-              type="button"
-              onClick={exportSectionToPDF}
-              className="pdf-download-btn"
-            >
-              Download PDF
-            </button>
-          </div>
-        </div>
-
-        {isStaff && (
-          <div className="grid-filter-bar">
-            <label htmlFor="grid-student-search" className="sr-only">
-              Search students
-            </label>
-            <input
-              id="grid-student-search"
-              type="text"
-              placeholder="Search name, district, phone, or ID..."
-              value={gridSearchTerm}
-              onChange={(e) => setGridSearchTerm(e.target.value)}
-              className="grid-search-input"
-            />
-            <label htmlFor="grid-course-filter" className="sr-only">
-              Filter by course
-            </label>
-            <select
-              id="grid-course-filter"
-              value={gridCourseFilter}
-              onChange={(e) => setGridCourseFilter(e.target.value)}
-              className="grid-filter-select"
-            >
-              <option value="ALL">All Courses</option>
-              {filterCourseOptions.map((opt) => (
-                <option key={opt.key} value={opt.label}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-
-            {/* Show Batch filter only when BTC is selected */}
-            {showGridBatchFilter && (
-              <>
-                <label htmlFor="grid-batch-filter" className="sr-only">
-                  Filter by batch
+              <div className="eval-filter-toolbar">
+                <label htmlFor="eval-subject-status-filter" className="sr-only">
+                  Filter subject status
                 </label>
                 <select
-                  id="grid-batch-filter"
-                  value={gridBatchFilter}
-                  onChange={(e) => setGridBatchFilter(e.target.value)}
-                  className="grid-filter-select"
+                  id="eval-subject-status-filter"
+                  className="filter-select"
+                  value={subjectStatusFilter}
+                  onChange={(e) => setSubjectStatusFilter(e.target.value)}
                 >
-                  <option value="ALL">All Batches</option>
-                  {availableBatches.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
+                  <option value="ALL">All Subject Statuses</option>
+                  <option value="EXAM_YES">Exam Written: Yes</option>
+                  <option value="EXAM_NO">Exam Written: Pending</option>
+                  <option value="NOTES_YES">Notes Submitted: Yes</option>
+                  <option value="NOTES_NO">Notes Submitted: Pending</option>
+                  <option value="VIDEO_YES">PDF / Video Uploaded</option>
                 </select>
-              </>
-            )}
 
-            <label htmlFor="grid-status-filter" className="sr-only">
-              Filter by progress status
-            </label>
-            <select
-              id="grid-status-filter"
-              value={gridEvalStatusFilter}
-              onChange={(e) => setGridEvalStatusFilter(e.target.value)}
-              className="grid-filter-select"
-            >
-              <option value="ALL">All Progress Statuses</option>
-              <option value="EXAM_COMPLETED">Has Exam Written</option>
-              <option value="EXAM_PENDING">No Exam Written Yet</option>
-              <option value="NOTES_COMPLETED">Has Notes Submitted</option>
-              <option value="DEVOTION_RECORDED">Has Morning Devotion</option>
-            </select>
+                <label htmlFor="eval-subject-keyword-filter" className="sr-only">
+                  Filter subjects by keyword
+                </label>
+                <input
+                  id="eval-subject-keyword-filter"
+                  type="text"
+                  className="filter-search-input"
+                  placeholder={`Filter ${activeSectionCard.category.label} subjects...`}
+                  value={subjectKeywordFilter}
+                  onChange={(e) => setSubjectKeywordFilter(e.target.value)}
+                />
+              </div>
+
+              {curriculumError && (
+                <div className="locked-card error-card">
+                  <strong>Database Error:</strong> {curriculumError}
+                </div>
+              )}
+
+              {!loadingCurriculum && (
+                <CategorySubjectCard
+                  key={activeSectionCard.category.key}
+                  category={activeSectionCard.category}
+                  subjects={activeSectionCard.subjects}
+                  evaluationsMap={studentEvaluations}
+                  onChange={handleFieldChange}
+                  isCollapsed={!!collapsedSections[activeSectionCard.category.key]}
+                  onToggle={(k) =>
+                    setCollapsedSections((prev) => ({ ...prev, [k]: !prev[k] }))
+                  }
+                  readOnly={!canEditEvaluations}
+                />
+              )}
+
+              <MorningDevotionSection
+                devotion={morningDevotion}
+                onChange={handleDevotionChange}
+                readOnly={!canEditEvaluations}
+              />
+
+              {statusMessage.text && (
+                <div
+                  className={`eval-status-banner ${
+                    statusMessage.type === 'error' ? 'is-error' : 'is-success'
+                  }`}
+                  role="status"
+                >
+                  {statusMessage.text}
+                </div>
+              )}
+
+              {canEditEvaluations && (
+                <div className="submit-eval-footer">
+                  <button type="submit" className="submit-eval-btn" disabled={saving}>
+                    <span className="submit-btn-icon">✓</span>
+                    <span>
+                      {saving
+                        ? 'Saving Evaluations...'
+                        : `Save Academic Evaluations & Devotions (${
+                            activeStudent?.roll_no || `#${selectedStudentId}`
+                          })`}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </form>
+
+        <div className="summary-section">
+          <div className="summary-header-wrapper">
+            <div>
+              <h3 className="summary-section-title">
+                Year, Semester &amp; Devotion Summary
+              </h3>
+              <p className="summary-section-sub">
+                Pulled from PostgreSQL `courses`, `course_sections`, and `course_subjects`.
+              </p>
+            </div>
+            <div className="summary-controls-group">
+              <span className="records-count-badge">
+                Showing {searchedGridRows.length} of {effectiveStudents.length}
+              </span>
+              <button
+                type="button"
+                onClick={exportSectionToPDF}
+                className="pdf-download-btn"
+              >
+                Download PDF
+              </button>
+            </div>
           </div>
-        )}
 
-        <div className="summary-table-container">
-          <div className="table-wrapper">
-            <table className="summary-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Student Details</th>
-                  <th>Morning Devotion</th>
-                  <th>First Year</th>
-                  <th>Second Year</th>
-                  <th className="text-center-cell">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {searchedGridRows.length === 0 ? (
+          {isStaff && (
+            <div className="grid-filter-bar">
+              <label htmlFor="grid-student-search" className="sr-only">
+                Search students
+              </label>
+              <input
+                id="grid-student-search"
+                type="text"
+                placeholder="Search Roll No, name, district, or phone..."
+                value={gridSearchTerm}
+                onChange={(e) => setGridSearchTerm(e.target.value)}
+                className="grid-search-input"
+              />
+              <label htmlFor="grid-course-filter" className="sr-only">
+                Filter by course
+              </label>
+              <select
+                id="grid-course-filter"
+                value={gridCourseFilter}
+                onChange={(e) => setGridCourseFilter(e.target.value)}
+                className="grid-filter-select"
+              >
+                <option value="ALL">All Courses</option>
+                {filterCourseOptions.map((opt) => (
+                  <option key={opt.key} value={opt.label}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              {/* Show Batch filter only when BTC is selected */}
+              {showGridBatchFilter && (
+                <>
+                  <label htmlFor="grid-batch-filter" className="sr-only">
+                    Filter by batch
+                  </label>
+                  <select
+                    id="grid-batch-filter"
+                    value={gridBatchFilter}
+                    onChange={(e) => setGridBatchFilter(e.target.value)}
+                    className="grid-filter-select"
+                  >
+                    <option value="ALL">All Batches</option>
+                    {availableBatches.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
+
+              <label htmlFor="grid-status-filter" className="sr-only">
+                Filter by progress status
+              </label>
+              <select
+                id="grid-status-filter"
+                value={gridEvalStatusFilter}
+                onChange={(e) => setGridEvalStatusFilter(e.target.value)}
+                className="grid-filter-select"
+              >
+                <option value="ALL">All Progress Statuses</option>
+                <option value="EXAM_COMPLETED">Has Exam Written</option>
+                <option value="EXAM_PENDING">No Exam Written Yet</option>
+                <option value="NOTES_COMPLETED">Has Notes Submitted</option>
+                <option value="DEVOTION_RECORDED">Has Morning Devotion</option>
+              </select>
+            </div>
+          )}
+
+          <div className="summary-table-container">
+            <div className="table-wrapper">
+              <table className="summary-table">
+                <thead>
                   <tr>
-                    <td colSpan={6} className="no-data">
-                      {loadingStudents
-                        ? 'Loading student records...'
-                        : 'No matching student records.'}
-                    </td>
+                    <th>Roll No</th>
+                    <th>Student Details</th>
+                    <th>Morning Devotion</th>
+                    <th>First Year</th>
+                    <th>Second Year</th>
+                    <th className="text-center-cell">Action</th>
                   </tr>
-                ) : (
-                  searchedGridRows.map((row) => {
-                    const dev = allStudentsDevotionsMap[row.id] || {};
-                    const isCurrent = Number(selectedStudentId) === Number(row.id);
-                    const rowIsBtc = isBtcCourse(row.course);
-                    const courseLabel =
-                      row.course || resolveCourse(row.course).course_name;
+                </thead>
+                <tbody>
+                  {searchedGridRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="no-data">
+                        {loadingStudents
+                          ? 'Loading student records...'
+                          : 'No matching student records.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    searchedGridRows.map((row) => {
+                      const dev = allStudentsDevotionsMap[row.id] || {};
+                      const isCurrent = Number(selectedStudentId) === Number(row.id);
+                      const rowIsBtc = isBtcCourse(row.course);
+                      const courseLabel =
+                        row.course || resolveCourse(row.course).course_name;
 
-                    return (
-                      <tr key={row.id} className={isCurrent ? 'active-summary-row' : ''}>
-                        <td className="id-cell">#{row.id}</td>
-                        <td>
-                          <div className="student-name-primary">
-                            {[row.title_prefix, row.first_name, row.last_name]
-                              .filter(Boolean)
-                              .join(' ')}
-                          </div>
-                          <div className="student-meta-secondary">
-                            {rowIsBtc && row.batch
-                              ? `${row.batch} • ${courseLabel}`
-                              : courseLabel}
-                          </div>
-                        </td>
-                        <td className="devotion-summary-cell">
-                          <div>
-                            Preach: <strong>{dev.preaching ? 'Yes' : 'No'}</strong>
-                          </div>
-                          <div>
-                            Host: <strong>{dev.hosting ? 'Yes' : 'No'}</strong>
-                          </div>
-                          <div>
-                            Sing: <strong>{dev.singing ? 'Yes' : 'No'}</strong>
-                          </div>
-                          <div className="devotion-score-pill">
-                            Score: {dev.attendance_score ?? 0}/20
-                          </div>
-                        </td>
-                        <td>{renderYearSummaryJSX(row, 1)}</td>
-                        <td>{renderYearSummaryJSX(row, 2)}</td>
-                        <td className="text-center-cell">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleStudentSelect(row.id);
-                              if (typeof handleEdit === 'function')
-                                handleEdit(row, 'academics');
-                              formCardRef.current?.scrollIntoView({
-                                behavior: 'smooth',
-                                block: 'start',
-                              });
-                            }}
-                            className={`evaluate-action-btn ${isCurrent ? 'selected' : ''
+                      return (
+                        <tr key={row.id} className={isCurrent ? 'active-summary-row' : ''}>
+                          <td className="id-cell">{row.roll_no}</td>
+                          <td>
+                            <div className="student-name-primary">
+                              {[row.title_prefix, row.first_name, row.last_name]
+                                .filter(Boolean)
+                                .join(' ')}
+                            </div>
+                            <div className="student-meta-secondary">
+                              {rowIsBtc && row.batch
+                                ? `${row.batch} • ${courseLabel}`
+                                : courseLabel}
+                            </div>
+                          </td>
+                          <td className="devotion-summary-cell">
+                            <div>
+                              Preach: <strong>{dev.preaching ? 'Yes' : 'No'}</strong>
+                            </div>
+                            <div>
+                              Host: <strong>{dev.hosting ? 'Yes' : 'No'}</strong>
+                            </div>
+                            <div>
+                              Sing: <strong>{dev.singing ? 'Yes' : 'No'}</strong>
+                            </div>
+                            <div className="devotion-score-pill">
+                              Score: {dev.attendance_score ?? 0}/20
+                            </div>
+                          </td>
+                          <td>{renderYearSummaryJSX(row, 1)}</td>
+                          <td>{renderYearSummaryJSX(row, 2)}</td>
+                          <td className="text-center-cell">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleStudentSelect(row.id);
+                                if (typeof handleEdit === 'function')
+                                  handleEdit(row, 'academics');
+                                formCardRef.current?.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'start',
+                                });
+                              }}
+                              className={`evaluate-action-btn ${
+                                isCurrent ? 'selected' : ''
                               }`}
-                          >
-                            {isCurrent
-                              ? 'Selected'
-                              : canEditEvaluations
-                                ? 'Evaluate'
-                                : 'View'}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                            >
+                              {isCurrent
+                                ? 'Selected'
+                                : canEditEvaluations
+                                  ? 'Evaluate'
+                                  : 'View'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>

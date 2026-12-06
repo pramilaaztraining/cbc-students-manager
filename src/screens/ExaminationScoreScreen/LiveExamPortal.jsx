@@ -2,8 +2,8 @@
  * ============================================================================
  * @file LiveExamPortal.jsx
  * @description Student & Staff Live Examination Portal.
- *              Uses courseBatchUtils so batch tags and batch checks apply
- *              exclusively to BTC students/courses.
+ *              Displays all subjects in a horizontal row per Course, Year,
+ *              and Semester, and applies batch checks exclusively to BTC.
  * ============================================================================
  */
 
@@ -24,86 +24,6 @@ import {
 } from '../../utils/courseBatchUtils';
 import { exportStudentAnswerSheetPdf } from './ExamAnswerSheetPdf';
 import './LiveExamPortal.css';
-
-const BTC_SECTIONS = [
-  {
-    key: 'OT',
-    badge_code: 'OT',
-    label: 'Old Testament',
-    telugu_label: 'పాత నిబంధన',
-    tone: 'amber',
-  },
-  {
-    key: 'LIFE_OF_CHRIST',
-    badge_code: 'LIFE OF CHRIST',
-    label: 'Life of Christ',
-    telugu_label: 'క్రీస్తు జీవిత చరిత్ర',
-    tone: 'teal',
-  },
-  {
-    key: 'NT',
-    badge_code: 'NT',
-    label: 'New Testament',
-    telugu_label: 'కొత్త నిబంధన',
-    tone: 'blue',
-  },
-];
-
-const toCompactToken = (val) =>
-  String(val || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-
-const resolveBtcSectionKey = (sub) => {
-  const raw = `${sub?.subject_key || ''} ${sub?.subject_name || ''}`.toLowerCase();
-  const compact = toCompactToken(raw);
-
-  if (
-    compact.includes('lifeofchrist') ||
-    compact.includes('christlife') ||
-    compact.includes('evangelism') ||
-    (raw.includes('life') && raw.includes('christ'))
-  ) {
-    return 'LIFE_OF_CHRIST';
-  }
-
-  const otKeywords = [
-    'pentateuch',
-    'torah',
-    'historical',
-    'poetic',
-    'poetry',
-    'psalm',
-    'proverb',
-    'ecclesiastes',
-    'songofsolomon',
-    'majorprophet',
-    'minorprophet',
-    'isaiah',
-    'jeremiah',
-    'lamentation',
-    'ezekiel',
-    'daniel',
-    'hosea',
-    'joel',
-    'amos',
-    'obadiah',
-    'jonah',
-    'micah',
-    'nahum',
-    'habakkuk',
-    'zephaniah',
-    'haggai',
-    'zechariah',
-    'malachi',
-  ];
-
-  if (otKeywords.some((kw) => compact.includes(kw))) {
-    return 'OT';
-  }
-
-  return 'NT';
-};
 
 export default function LiveExamPortal({
   currentUser,
@@ -220,16 +140,19 @@ export default function LiveExamPortal({
       : [];
   }, [sectionsByTrack, effectiveTrackKey]);
 
+  // Group all subjects by Course Year & Semester so every semester renders its subjects in a single horizontal row
   const groupedSubjectSections = useMemo(() => {
-    if (isBtcProgram) {
-      return BTC_SECTIONS.map((sec) => {
+    const knownKeys = new Set(trackSections.map((s) => s.section_key));
+
+    const mappedSections = trackSections
+      .map((sec) => {
         const items = trackSubjects
-          .filter((sub) => resolveBtcSectionKey(sub) === sec.key)
+          .filter((sub) => sub.section_key === sec.section_key)
           .map((sub) => {
             const sched = findScheduleForSubject(
               schedules,
               sub,
-              studentBatch,
+              isBtcProgram ? studentBatch : 'ALL',
               todayDate
             );
             const submission = findSubmissionForSubject(studentSubmissions, sub);
@@ -247,40 +170,9 @@ export default function LiveExamPortal({
           });
 
         return {
-          key: sec.key,
-          badge_code: sec.badge_code,
-          label: sec.label,
-          telugu_label: sec.telugu_label,
-          tone: sec.tone,
-          items,
-        };
-      }).filter((sec) => sec.items.length > 0);
-    }
-
-    const knownKeys = new Set(trackSections.map((s) => s.section_key));
-    const mappedSections = trackSections
-      .map((sec) => {
-        const items = trackSubjects
-          .filter((sub) => sub.section_key === sec.section_key)
-          .map((sub) => {
-            const sched = findScheduleForSubject(schedules, sub, 'ALL', todayDate);
-            const submission = findSubmissionForSubject(studentSubmissions, sub);
-            const windowStatus = getExamWindowStatus(
-              sched?.exam_date || todayDate,
-              Boolean(sched?.is_enabled),
-              now
-            );
-            return {
-              ...sub,
-              scheduleRow: sched,
-              submissionRow: submission,
-              windowStatus,
-            };
-          });
-
-        return {
           key: sec.section_key,
-          badge_code: sec.badge_code || String(sec.section_key || 'SEC').toUpperCase(),
+          badge_code:
+            sec.badge_code || String(sec.section_key || 'SEC').toUpperCase(),
           label: sec.label || sec.section_key,
           telugu_label: sec.telugu_label || '',
           tone: 'blue',
@@ -289,10 +181,16 @@ export default function LiveExamPortal({
       })
       .filter((sec) => sec.items.length > 0);
 
+    // Fallback grouping for any subjects without a matching section_key
     const remaining = trackSubjects
       .filter((sub) => !knownKeys.has(sub.section_key))
       .map((sub) => {
-        const sched = findScheduleForSubject(schedules, sub, 'ALL', todayDate);
+        const sched = findScheduleForSubject(
+          schedules,
+          sub,
+          isBtcProgram ? studentBatch : 'ALL',
+          todayDate
+        );
         const submission = findSubmissionForSubject(studentSubmissions, sub);
         const windowStatus = getExamWindowStatus(
           sched?.exam_date || todayDate,
@@ -310,7 +208,7 @@ export default function LiveExamPortal({
     if (remaining.length > 0) {
       mappedSections.push({
         key: 'general_subjects',
-        badge_code: 'GEN',
+        badge_code: 'ALL',
         label: 'Course Subjects',
         telugu_label: '',
         tone: 'teal',
@@ -320,10 +218,10 @@ export default function LiveExamPortal({
 
     return mappedSections;
   }, [
-    isBtcProgram,
     trackSubjects,
     trackSections,
     schedules,
+    isBtcProgram,
     studentBatch,
     todayDate,
     studentSubmissions,
@@ -502,7 +400,12 @@ export default function LiveExamPortal({
                 { key: 'B', text: q.option_b },
                 { key: 'C', text: q.option_c },
                 { key: 'D', text: q.option_d },
-              ].filter((opt) => opt.text !== undefined && opt.text !== null && String(opt.text).trim() !== '');
+              ].filter(
+                (opt) =>
+                  opt.text !== undefined &&
+                  opt.text !== null &&
+                  String(opt.text).trim() !== ''
+              );
 
               return (
                 <div key={qKey} className="live-exam-question-card">
@@ -517,8 +420,9 @@ export default function LiveExamPortal({
                       return (
                         <label
                           key={opt.key}
-                          className={`live-exam-option-label ${isChecked ? 'selected' : ''
-                            }`}
+                          className={`live-exam-option-label ${
+                            isChecked ? 'selected' : ''
+                          }`}
                         >
                           <input
                             type="radio"
@@ -570,7 +474,8 @@ export default function LiveExamPortal({
           </span>
           <h3>Available Subject Examinations ({todayDate})</h3>
           <p className="live-exam-subtext">
-            Exam links remain active between <strong>7:00 AM – 10:00 PM IST</strong> when enabled by the examiner.
+            Exam links remain active between{' '}
+            <strong>7:00 AM – 10:00 PM IST</strong> when enabled by the examiner.
           </p>
         </div>
 
@@ -630,13 +535,14 @@ export default function LiveExamPortal({
         </div>
       )}
 
-      {/* Section Filter Pills */}
+      {/* Year / Semester Filter Pills */}
       {groupedSubjectSections.length > 1 && (
         <div className="live-exam-section-pills">
           <button
             type="button"
-            className={`live-exam-pill ${selectedSectionFilter === 'ALL' ? 'active' : ''
-              }`}
+            className={`live-exam-pill ${
+              selectedSectionFilter === 'ALL' ? 'active' : ''
+            }`}
             onClick={() => setSelectedSectionFilter('ALL')}
           >
             All Sections ({trackSubjects.length})
@@ -645,8 +551,9 @@ export default function LiveExamPortal({
             <button
               key={sec.key}
               type="button"
-              className={`live-exam-pill ${selectedSectionFilter === sec.key ? 'active' : ''
-                }`}
+              className={`live-exam-pill ${
+                selectedSectionFilter === sec.key ? 'active' : ''
+              }`}
               onClick={() => setSelectedSectionFilter(sec.key)}
             >
               {sec.label} ({sec.items.length})
@@ -664,13 +571,18 @@ export default function LiveExamPortal({
           {visibleSections.map((sec) => (
             <div key={sec.key} className="live-exam-section-block">
               <div className="live-exam-section-header">
-                <span className={`live-exam-section-pill tone-${sec.tone}`}>
-                  {sec.badge_code}
+                <div className="live-exam-section-header-left">
+                  <span className={`live-exam-section-pill tone-${sec.tone}`}>
+                    {sec.badge_code}
+                  </span>
+                  <h4>
+                    {sec.label}
+                    {sec.telugu_label ? ` (${sec.telugu_label})` : ''}
+                  </h4>
+                </div>
+                <span className="live-exam-section-count-pill">
+                  {sec.items.length} Subjects
                 </span>
-                <h4>
-                  {sec.label}
-                  {sec.telugu_label ? ` (${sec.telugu_label})` : ''}
-                </h4>
               </div>
 
               <div className="live-exam-subjects-grid">
@@ -682,12 +594,13 @@ export default function LiveExamPortal({
                   return (
                     <div
                       key={sub.subject_key}
-                      className={`live-exam-subject-card ${isCompleted
+                      className={`live-exam-subject-card ${
+                        isCompleted
                           ? 'is-completed'
                           : sub.windowStatus.isOpen
                             ? 'is-open'
                             : 'is-locked'
-                        }`}
+                      }`}
                     >
                       <div className="live-exam-card-top">
                         <strong>{sub.subject_name}</strong>
@@ -741,8 +654,9 @@ export default function LiveExamPortal({
                           <button
                             type="button"
                             disabled={!canStart}
-                            className={`live-exam-start-btn ${canStart ? 'enabled' : 'disabled'
-                              }`}
+                            className={`live-exam-start-btn ${
+                              canStart ? 'enabled' : 'disabled'
+                            }`}
                             onClick={() => handleStartExam(sub)}
                           >
                             {isStaff && !sub.windowStatus.isOpen
