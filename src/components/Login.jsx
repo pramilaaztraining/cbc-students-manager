@@ -6,15 +6,6 @@
  *  2. Student Account Registration & Guest-to-Student Upgrade (`mode === 'register'`)
  *  3. Passwordless 6-Digit Email OTP Sign In (`mode === 'otp'`)
  *  4. Anonymous Guest Session Creation for immediate student profile creation
- *
- * UX & Visual Behaviors:
- *  - Zero inline CSS: all presentation rules are defined in `Login.css`.
- *  - Aligns the Christ Bible College emblem and institution kicker horizontally.
- *  - Draws immediate user attention to login/account errors via a shake animation,
- *    high-contrast red/amber callout banners, auto-scroll, and field highlighting.
- *  - Preserves only the Email Address entered on the previous tab when switching
- *    to Register, keeping Full Name and Password completely empty and blocking
- *    browser autofill overrides.
  * ============================================================================
  */
 
@@ -23,10 +14,6 @@ import './Login.css';
 import { cbcLogo } from '../assets/images';
 import { apiFetch, parseJsonSafely } from '../utils/api';
 
-/**
- * Strips redundant "Welcome to CBC Manager!" prefixes from backend messages
- * when the callout header already displays the same title.
- */
 const formatCalloutBody = (title, message) => {
   const cleanMsg = String(message || '').trim();
   if (title === 'Welcome to CBC Manager!' && /^welcome to cbc manager!?\s*/i.test(cleanMsg)) {
@@ -36,10 +23,6 @@ const formatCalloutBody = (title, message) => {
   return cleanMsg;
 };
 
-/**
- * Renders the circular Christ Bible College emblem image with an inline SVG
- * fallback if the asset fails to load.
- */
 function CbcCollegeEmblem({ logoSrc }) {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -72,18 +55,15 @@ function CbcCollegeEmblem({ logoSrc }) {
   );
 }
 
-export default function Login({ currentUser, onLoginSuccess, logoSrc }) {
-  // Active auth mode: 'login' | 'register' | 'otp'
+export default function Login({ currentUser, onLoginSuccess, logoSrc, pendingCourse }) {
   const [mode, setMode] = useState('login');
 
-  // Form field states (email is shared across tabs; fullName & password reset on Register)
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
 
-  // Submission, feedback banner, and error-attention states
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
@@ -94,27 +74,17 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc }) {
   const alertRef = useRef(null);
   const resolvedLogoSrc = logoSrc || cbcLogo;
 
-  /**
-   * Highlights the offending input field and increments the animation key
-   * so repeated failed attempts replay the shake attention effect.
-   */
   const triggerErrorAttention = (field = '') => {
     setHighlightField(field);
     setAttentionPulseKey((prev) => prev + 1);
   };
 
-  // Ensure error or not-found banners stay visible in the viewport when triggered
   useEffect(() => {
     if ((errorMessage || onboardingCallout) && alertRef.current) {
       alertRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }, [errorMessage, onboardingCallout, attentionPulseKey]);
 
-  /**
-   * Switches between Login, Register, and Email OTP tabs:
-   *  - Keeps the `email` value typed in the previous screen.
-   *  - Clears `fullName`, `password`, and `otpCode` so all other fields start empty.
-   */
   const switchMode = (nextMode) => {
     setMode(nextMode);
     setErrorMessage('');
@@ -122,16 +92,13 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc }) {
     setOnboardingCallout(null);
     setHighlightField('');
 
-    // Clear all fields except the email entered on the previous screen
     setFullName('');
     setPassword('');
     setOtpSent(false);
     setOtpCode('');
   };
 
-  // --------------------------------------------------------------------------
   // 1. Standard Email + Password Sign In
-  // --------------------------------------------------------------------------
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
@@ -184,9 +151,7 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc }) {
     }
   };
 
-  // --------------------------------------------------------------------------
   // 2. Student Account Registration (or Anonymous Guest Upgrade)
-  // --------------------------------------------------------------------------
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
@@ -236,9 +201,7 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc }) {
     }
   };
 
-  // --------------------------------------------------------------------------
   // 3. Passwordless 6-Digit Email OTP Request & Verification
-  // --------------------------------------------------------------------------
   const handleOtpSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
@@ -313,9 +276,7 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc }) {
     }
   };
 
-  // --------------------------------------------------------------------------
   // 4. Anonymous Guest Session Creation
-  // --------------------------------------------------------------------------
   const handleGuestContinue = async () => {
     setErrorMessage('');
     setInfoMessage('');
@@ -363,6 +324,19 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc }) {
             Sign in or register to create your student profile and access CBC Manager
           </p>
         </div>
+
+        {/* Selected Course Notice when redirected from Courses -> Application Form -> View */}
+        {pendingCourse && !errorMessage && !onboardingCallout && (
+          <div className="login-alert login-alert-info" role="status">
+            <span className="login-alert-icon" aria-hidden="true">
+              📋
+            </span>
+            <span>
+              Selected Course: <strong>{pendingCourse}</strong>. Sign in, register, or click{' '}
+              <strong>Continue as Guest</strong> below to fill out your application form.
+            </span>
+          </div>
+        )}
 
         {/* Authentication Mode Switcher Tabs */}
         <div className="login-tabs" role="tablist">
@@ -507,9 +481,7 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc }) {
           </form>
         )}
 
-        {/* Mode 2: Student Registration Form
-            Keeps only the email entered in the previous screen; Full Name and Password
-            stay empty and block browser autofill from overwriting fields. */}
+        {/* Mode 2: Student Registration Form */}
         {mode === 'register' && (
           <form
             key="register-form"

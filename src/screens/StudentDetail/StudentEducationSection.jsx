@@ -1,13 +1,14 @@
 /**
  * ============================================================================
  * @file StudentEducationSection.jsx
- * @description Student educational qualification table (Degree, Institution,
- *              Year) and referral field ("How did you know about Christ Bible
- *              College?") for the student registration and admission workflow.
+ * @description Student educational qualification table (Qualification dropdown
+ *              and interactive Year Calendar picker) plus the referral source
+ *              field ("How did you know about Christ Bible College?") for the
+ *              student registration workflow.
  * ============================================================================
  */
 
-import React from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import './StudentEducationSection.css';
 
 // Default 4 blank qualification rows displayed on a new student form
@@ -17,6 +18,30 @@ export const DEFAULT_QUALIFICATION_ROWS = [
   { degree: '', institution: '', year: '' },
   { degree: '', institution: '', year: '' },
 ];
+
+// Standardized qualification options for the Degree / Qualification dropdown
+export const QUALIFICATION_OPTIONS = [
+  { value: '10th (SSC)', label: '10th (SSC)' },
+  { value: '12th (Intermediate / +2)', label: '12th (Intermediate / +2)' },
+  { value: 'Diploma', label: 'Diploma' },
+  {
+    value: 'Degree (Graduate)',
+    label: 'Degree (B.A. / B.Com / B.Sc / B.Tech / Graduate)',
+  },
+  {
+    value: 'Post Graduation',
+    label: 'Post Graduation (M.A. / M.Com / M.Sc / M.Tech / MBA)',
+  },
+  { value: 'B.Th / Theology Diploma', label: 'B.Th / Theology Diploma' },
+  { value: 'M.Div / M.Min / M.Th', label: 'M.Div / M.Min / M.Th' },
+  { value: 'Ph.D / Doctorate', label: 'Ph.D / Doctorate' },
+  { value: 'Other', label: 'Other' },
+];
+
+// Pure helper to compute the starting year of a 10-year decade block
+function getDecadeStart(year, fallbackYear) {
+  return Math.floor((year || fallbackYear) / 10) * 10;
+}
 
 /**
  * Normalizes student qualification records (array or JSON string from PostgreSQL)
@@ -54,24 +79,25 @@ export function normalizeQualifications(rawQualifications) {
 export function validateEducationDetails(data, { requireAtLeastOne = false } = {}) {
   const errors = {};
   const rows = normalizeQualifications(data.qualifications);
+  const currentYear = new Date().getFullYear();
 
   let completedCount = 0;
 
   rows.forEach((row, index) => {
     const degree = String(row.degree || '').trim();
-    const institution = String(row.institution || '').trim();
     const year = String(row.year || '').trim();
 
-    const hasAnyValue = Boolean(degree || institution || year);
+    const hasAnyValue = Boolean(degree || year);
     if (!hasAnyValue) return;
 
-    if (!degree || !institution || !year) {
-      errors.qualifications = `Row ${index + 1}: Please fill in Degree, Institution, and Year (or clear the row).`;
+    if (!degree || !year) {
+      errors.qualifications = `Row ${index + 1}: Please select both Qualification and Year (or clear the row).`;
       return;
     }
 
-    if (!/^(19|20)\d{2}$/.test(year)) {
-      errors.qualifications = `Row ${index + 1}: Enter a valid 4-digit Year (e.g., 2022).`;
+    const yearNum = Number(year);
+    if (!/^(19|20)\d{2}$/.test(year) || yearNum < 1950 || yearNum > currentYear) {
+      errors.qualifications = `Row ${index + 1}: Select a valid 4-digit Year between 1950 and ${currentYear}.`;
       return;
     }
 
@@ -80,10 +106,153 @@ export function validateEducationDetails(data, { requireAtLeastOne = false } = {
 
   if (requireAtLeastOne && completedCount === 0 && !errors.qualifications) {
     errors.qualifications =
-      'Please enter at least one Educational Qualification (Degree, Institution, and Year).';
+      'Please enter at least one Educational Qualification (Qualification and Year).';
   }
 
   return errors;
+}
+
+/**
+ * Interactive Decade-Based Calendar Year Picker
+ * Renders a button trigger inside the table cell and opens a 12-year calendar
+ * grid popover with previous/next decade controls, current-year shortcut, and clear.
+ */
+function YearCalendarPicker({ value, onChange, ariaLabel }) {
+  const currentYear = new Date().getFullYear();
+  const minYear = 1950;
+
+  const parsedSelected = /^\d{4}$/.test(String(value || '').trim())
+    ? Number(value)
+    : null;
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [decadeStart, setDecadeStart] = useState(() =>
+    getDecadeStart(parsedSelected, currentYear)
+  );
+  const pickerRef = useRef(null);
+
+  // Align the visible decade grid with the currently selected year whenever opened
+  useEffect(() => {
+    if (isOpen) {
+      setDecadeStart(getDecadeStart(parsedSelected, currentYear));
+    }
+  }, [isOpen, parsedSelected, currentYear]);
+
+  // Close the calendar popover when clicking outside the component
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
+    const handleOutsideClick = (event) => {
+      if (pickerRef.current && !pickerRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isOpen]);
+
+  const yearsGrid = Array.from({ length: 12 }, (_, idx) => decadeStart - 1 + idx);
+
+  const handleSelectYear = (yearValue) => {
+    onChange(String(yearValue));
+    setIsOpen(false);
+  };
+
+  return (
+    <div className="sfs-edu-year-picker" ref={pickerRef}>
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen((prev) => !prev)}
+        className={`sfs-edu-year-trigger ${parsedSelected ? 'has-value' : ''}`}
+      >
+        <span>{parsedSelected || 'YYYY'}</span>
+        <span className="sfs-edu-year-icon" aria-hidden="true">
+          📅
+        </span>
+      </button>
+
+      {isOpen && (
+        <div
+          className="sfs-edu-year-popover"
+          role="dialog"
+          aria-label="Select Year of Passing"
+        >
+          {/* Decade Navigation Header */}
+          <div className="sfs-edu-year-popover-header">
+            <button
+              type="button"
+              className="sfs-edu-year-nav-btn"
+              disabled={decadeStart - 10 < minYear}
+              onClick={() => setDecadeStart((d) => Math.max(minYear, d - 10))}
+              title="Previous Decade"
+            >
+              ‹
+            </button>
+            <span className="sfs-edu-year-range">
+              {decadeStart} – {Math.min(decadeStart + 9, currentYear)}
+            </span>
+            <button
+              type="button"
+              className="sfs-edu-year-nav-btn"
+              disabled={decadeStart + 10 > currentYear}
+              onClick={() => setDecadeStart((d) => d + 10)}
+              title="Next Decade"
+            >
+              ›
+            </button>
+          </div>
+
+          {/* 3x4 Year Selection Grid */}
+          <div className="sfs-edu-year-grid">
+            {yearsGrid.map((yr) => {
+              const isOutOfBounds = yr < minYear || yr > currentYear;
+              const isOutsideDecade = yr < decadeStart || yr > decadeStart + 9;
+              const isSelected = parsedSelected === yr;
+
+              return (
+                <button
+                  key={yr}
+                  type="button"
+                  disabled={isOutOfBounds}
+                  onClick={() => handleSelectYear(yr)}
+                  className={`sfs-edu-year-cell ${isSelected ? 'is-selected' : ''} ${isOutsideDecade ? 'is-muted' : ''
+                    }`}
+                >
+                  {yr}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Quick-Select Current Year & Clear Footer */}
+          <div className="sfs-edu-year-popover-footer">
+            <button
+              type="button"
+              className="sfs-edu-year-footer-btn"
+              onClick={() => handleSelectYear(currentYear)}
+            >
+              This Year ({currentYear})
+            </button>
+            {parsedSelected && (
+              <button
+                type="button"
+                className="sfs-edu-year-footer-btn is-clear"
+                onClick={() => {
+                  onChange('');
+                  setIsOpen(false);
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function StudentEducationSection({
@@ -142,7 +311,7 @@ export default function StudentEducationSection({
         </span>
       </div>
 
-      {/* Student Qualification Table */}
+      {/* Student Qualification Table (S. No, Qualification Dropdown, Year Calendar) */}
       <div className="sfs-edu-block">
         <div className="sfs-edu-label-row">
           <label className="sfs-label">
@@ -158,85 +327,80 @@ export default function StudentEducationSection({
         </div>
 
         <div
-          className={`sfs-edu-table-wrap ${
-            errors.qualifications ? 'sfs-input-error' : ''
-          }`}
+          className={`sfs-edu-table-wrap ${errors.qualifications ? 'sfs-input-error' : ''
+            }`}
         >
           <table className="sfs-edu-table">
             <thead>
               <tr>
                 <th className="col-sno">S. No</th>
                 <th className="col-degree">Degree / Qualification</th>
-                <th className="col-inst">Institution / Board / University</th>
                 <th className="col-year">Year</th>
                 {qualifications.length > 4 && <th className="col-act">Action</th>}
               </tr>
             </thead>
             <tbody>
-              {qualifications.map((row, index) => (
-                <tr key={index}>
-                  <td className="sfs-edu-sno">{index + 1}</td>
-                  <td>
-                    <input
-                      type="text"
-                      value={row.degree}
-                      onChange={(e) =>
-                        handleRowChange(index, 'degree', e.target.value)
-                      }
-                      placeholder={
-                        index === 0
-                          ? 'e.g., SSC / 10th'
-                          : index === 1
-                            ? 'e.g., Intermediate / +2'
-                            : index === 2
-                              ? 'e.g., B.A. / B.Com / B.Sc / B.Tech / M.Tech'
-                              : 'e.g., B.Th / M.Div / Other'
-                      }
-                      className="sfs-edu-cell-input"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="text"
-                      value={row.institution}
-                      onChange={(e) =>
-                        handleRowChange(index, 'institution', e.target.value)
-                      }
-                      placeholder="Enter school, college, or university name..."
-                      className="sfs-edu-cell-input"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={4}
-                      value={row.year}
-                      onChange={(e) =>
-                        handleRowChange(
-                          index,
-                          'year',
-                          e.target.value.replace(/\D/g, '').slice(0, 4)
-                        )
-                      }
-                      placeholder="YYYY"
-                      className="sfs-edu-cell-input sfs-edu-year-input"
-                    />
-                  </td>
-                  {qualifications.length > 4 && (
-                    <td className="sfs-edu-act-cell">
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveRow(index)}
-                        className="sfs-edu-remove-btn"
-                        title="Remove row"
+              {qualifications.map((row, index) => {
+                const currentDegree = String(row.degree || '').trim();
+                const hasLegacyCustomValue =
+                  currentDegree !== '' &&
+                  !QUALIFICATION_OPTIONS.some((opt) => opt.value === currentDegree);
+
+                return (
+                  <tr key={index}>
+                    <td className="sfs-edu-sno">{index + 1}</td>
+
+                    {/* Qualification Dropdown */}
+                    <td>
+                      <select
+                        aria-label={`Qualification Row ${index + 1}`}
+                        value={currentDegree}
+                        onChange={(e) =>
+                          handleRowChange(index, 'degree', e.target.value)
+                        }
+                        className="sfs-edu-cell-select"
                       >
-                        &times;
-                      </button>
+                        <option value="">
+                          Select Qualification (10th, 12th, Degree, PG)...
+                        </option>
+                        {hasLegacyCustomValue && (
+                          <option value={currentDegree}>{currentDegree}</option>
+                        )}
+                        {QUALIFICATION_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
                     </td>
-                  )}
-                </tr>
-              ))}
+
+                    {/* Interactive Year Calendar Picker */}
+                    <td className="sfs-edu-year-cell-wrap">
+                      <YearCalendarPicker
+                        ariaLabel={`Passing Year Row ${index + 1}`}
+                        value={row.year}
+                        onChange={(selectedYear) =>
+                          handleRowChange(index, 'year', selectedYear)
+                        }
+                      />
+                    </td>
+
+                    {/* Remove Button for Extra Rows (> 4) */}
+                    {qualifications.length > 4 && (
+                      <td className="sfs-edu-act-cell">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRow(index)}
+                          className="sfs-edu-remove-btn"
+                          title="Remove row"
+                        >
+                          &times;
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

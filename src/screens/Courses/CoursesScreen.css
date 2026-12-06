@@ -1,3 +1,11 @@
+/* ============================================================================
+ * @file src/screens/Courses/CoursesScreen.css
+ * @description Styles for Christ Bible College public Courses Offered page,
+ *              uniform prospectus document controls, full-width Application Form
+ *              CTA buttons, admissions contact cards, and poster lightbox modal
+ *              (zero inline CSS).
+ * ============================================================================ */
+
 .courses-screen-wrapper {
   max-width: 1180px;
   width: 94%;
@@ -60,17 +68,22 @@
 
 .course-item-box {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 24px;
   background: #f8fafc;
   border: 1px solid #cbd5e1;
   border-radius: 12px;
-  padding: 20px 22px;
+  padding: 20px 24px;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.course-item-box:hover {
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
 }
 
 .highlight-box {
-  background: #fefce8;
+  background: linear-gradient(180deg, #fefce8 0%, #fffdf5 100%);
   border-color: #f59e0b;
 }
 
@@ -83,34 +96,35 @@
 }
 
 .course-number {
-  background: #1e3a8a;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
   color: #ffffff;
   font-size: 15px;
   font-weight: 800;
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
   flex-shrink: 0;
   margin-top: 2px;
+  box-shadow: 0 3px 8px rgba(30, 58, 138, 0.22);
 }
 
 .course-details {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   flex: 1;
   min-width: 0;
 }
 
 .course-details h3 {
   font-size: 18px;
-  font-weight: 700;
+  font-weight: 800;
   color: #0f172a;
   margin: 0;
-  line-height: 1.3;
+  line-height: 1.32;
 }
 
 .course-meta-line {
@@ -145,10 +159,10 @@
   font-weight: 700;
   padding: 4px 10px;
   border-radius: 6px;
-  margin: 4px 0 0 0;
+  margin: 2px 0 0 0;
 }
 
-/* Course Document Actions */
+/* Uniform Right-Hand Column for Prospectus & Application Form Actions */
 .course-item-actions {
   display: flex;
   gap: 10px;
@@ -161,7 +175,8 @@
   flex-direction: column;
   align-items: stretch;
   gap: 10px;
-  min-width: 350px;
+  width: 390px;
+  flex-shrink: 0;
 }
 
 .course-doc-group {
@@ -169,10 +184,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: rgba(255, 255, 255, 0.72);
+  background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 8px 10px;
+  border-radius: 10px;
+  padding: 9px 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+.course-doc-group--application {
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
 }
 
 .course-doc-label {
@@ -180,6 +203,8 @@
   font-weight: 700;
   color: #1e293b;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .course-doc-buttons {
@@ -189,29 +214,43 @@
   flex-shrink: 0;
 }
 
+/* Shared button/anchor styling for Prospectus links and Application Form CTA */
 .doc-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   padding: 7px 12px;
-  border-radius: 7px;
+  border-radius: 8px;
+  font-family: inherit;
   font-size: 12.5px;
   font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease, opacity 0.15s ease;
 }
 
-.doc-btn:hover {
+.doc-btn:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12);
+}
+
+.doc-btn:disabled {
+  opacity: 0.68;
+  cursor: wait;
+  transform: none;
+  box-shadow: none;
 }
 
 .doc-btn--view {
   background: #ffffff;
   color: #1e3a8a;
   border: 1px solid #93c5fd;
+}
+
+.doc-btn--view:hover:not(:disabled) {
+  background: #eff6ff;
 }
 
 .doc-btn--download {
@@ -224,6 +263,25 @@
   background: #0f172a;
   color: #ffffff;
   border: 1px solid #0f172a;
+}
+
+/* Full-width primary CTA for Application Form (View & Apply directly as Guest) */
+.doc-btn--apply-full {
+  width: 100%;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  color: #ffffff;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+  border: 1px solid #1e40af;
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(30, 58, 138, 0.22);
+}
+
+.doc-btn--apply-full:hover:not(:disabled) {
+  filter: brightness(1.04);
+  box-shadow: 0 6px 16px rgba(30, 58, 138, 0.3);
 }
 
 /* Contact Footer */
@@ -424,7 +482,6 @@
   }
 
   .course-item-actions--stacked {
-    min-width: 0;
     width: 100%;
   }
 }

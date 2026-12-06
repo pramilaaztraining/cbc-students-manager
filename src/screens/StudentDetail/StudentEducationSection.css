@@ -1,7 +1,8 @@
 /* ==========================================================================
  * StudentEducationSection.css
- * Styles for the student Educational Qualification table (Degree, Institution,
- * Year, dynamic row controls) and college referral source input.
+ * Styles for the student Educational Qualification table (Qualification
+ * dropdown, interactive Year Calendar popover, dynamic row controls) and
+ * college referral source textarea.
  * ========================================================================== */
 
 /* Wrapper for the qualification label, add-row action, and table */
@@ -38,10 +39,10 @@
   border-color: #1d4ed8;
 }
 
-/* Scrollable container around the qualification table */
+/* Table wrapper allowing the Year Calendar popover to overflow cleanly */
 .sfs-edu-table-wrap {
   width: 100%;
-  overflow-x: auto;
+  overflow: visible;
   border: 1px solid #cbd5e1;
   border-radius: 10px;
   background: #ffffff;
@@ -71,8 +72,13 @@
   white-space: nowrap;
 }
 
+.sfs-edu-table th:first-child {
+  border-top-left-radius: 9px;
+}
+
 .sfs-edu-table th:last-child {
   border-right: none;
+  border-top-right-radius: 9px;
 }
 
 .sfs-edu-table td {
@@ -86,22 +92,18 @@
   border-right: none;
 }
 
-/* Column widths for S. No, Degree, Institution, Year, and optional Action column */
+/* Column widths for S. No, Degree/Qualification, Year, and optional Action */
 .sfs-edu-table .col-sno {
   width: 64px;
   text-align: center;
 }
 
 .sfs-edu-table .col-degree {
-  width: 34%;
-}
-
-.sfs-edu-table .col-inst {
-  width: 44%;
+  width: auto;
 }
 
 .sfs-edu-table .col-year {
-  width: 120px;
+  width: 190px;
 }
 
 .sfs-edu-table .col-act {
@@ -116,8 +118,8 @@
   background: #f8fafc;
 }
 
-/* Cell inputs inside each qualification row */
-.sfs-edu-cell-input {
+/* Dropdown select inside each qualification row */
+.sfs-edu-cell-select {
   width: 100%;
   box-sizing: border-box;
   padding: 7px 9px;
@@ -127,23 +129,206 @@
   font-family: inherit;
   font-size: 13px;
   color: #0f172a;
+  cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.sfs-edu-cell-input:hover {
+.sfs-edu-cell-select:hover {
   background: #f8fafc;
   border-color: #e2e8f0;
 }
 
-.sfs-edu-cell-input:focus {
+.sfs-edu-cell-select:focus {
   outline: none;
   background: #ffffff;
   border-color: #2563eb;
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
 }
 
-.sfs-edu-year-input {
-  text-align: center;
+/* ==================== YEAR CALENDAR PICKER CONTROL ==================== */
+.sfs-edu-year-cell-wrap {
+  position: relative;
+}
+
+.sfs-edu-year-picker {
+  position: relative;
+  width: 100%;
+}
+
+.sfs-edu-year-trigger {
+  appearance: none;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.sfs-edu-year-trigger.has-value {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.sfs-edu-year-trigger:hover {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+.sfs-edu-year-trigger:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
+.sfs-edu-year-icon {
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* Calendar Year Popover Dialog */
+.sfs-edu-year-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 80;
+  width: 244px;
+  padding: 12px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-shadow:
+    0 16px 32px -8px rgba(15, 23, 42, 0.2),
+    0 4px 10px rgba(15, 23, 42, 0.08);
+}
+
+.sfs-edu-year-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.sfs-edu-year-range {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #1e3a8a;
+}
+
+.sfs-edu-year-nav-btn {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sfs-edu-year-nav-btn:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.sfs-edu-year-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.sfs-edu-year-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sfs-edu-year-cell {
+  appearance: none;
+  padding: 7px 4px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: #f8fafc;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.sfs-edu-year-cell:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1e3a8a;
+}
+
+.sfs-edu-year-cell.is-muted {
+  color: #94a3b8;
+  background: #ffffff;
+}
+
+.sfs-edu-year-cell.is-selected {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #1d4ed8;
+}
+
+.sfs-edu-year-cell:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sfs-edu-year-popover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.sfs-edu-year-footer-btn {
+  appearance: none;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e3a8a;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sfs-edu-year-footer-btn:hover {
+  background: #eff6ff;
+}
+
+.sfs-edu-year-footer-btn.is-clear {
+  color: #dc2626;
+  border-color: #fecaca;
+  background: #fef2f2;
 }
 
 .sfs-edu-act-cell {
@@ -172,4 +357,19 @@
 /* Spacing above the referral source textarea */
 .sfs-edu-referral-field {
   margin-top: 14px;
+}
+
+/* Responsive adjustments for smaller viewports */
+@media (max-width: 720px) {
+  .sfs-edu-table-wrap {
+    overflow-x: auto;
+  }
+
+  .sfs-edu-table .col-year {
+    width: 140px;
+  }
+
+  .sfs-edu-year-popover {
+    width: 224px;
+  }
 }

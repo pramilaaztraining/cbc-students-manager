@@ -1,3 +1,17 @@
+/**
+ * ============================================================================
+ * @file src/screens/Courses/CoursesScreen.jsx
+ * @description Public Courses Offered screen for Christ Bible College:
+ *  - Displays all 5 theology programs (`BTC`, `D.Th`, `B.Th`, `M.Min / M.Div`, `M.Th`).
+ *  - Prospectus / Syllabus rows provide `👁️ View` (opens PDF in new tab) and
+ *    `⬇️ Download PDF` (downloads printable brochure).
+ *  - Application Form rows render a clean, full-width `📝 View Application Form`
+ *    action button (no PDF download button) that starts an anonymous Guest
+ *    session, shows a confirmation alert, and navigates directly to
+ *    `1. Student Details Creation` (`creation`) with that course pre-selected.
+ * ============================================================================
+ */
+
 import React, { useState } from 'react';
 import './CoursesScreen.css';
 import { cbcCoursesPoster } from '../../assets/images';
@@ -9,6 +23,7 @@ const buildDocUrl = (fileName) => `${DOCS_BASE_URL}/${encodeURIComponent(fileNam
 const COURSES = [
   {
     number: 1,
+    courseCode: 'BTC',
     title: 'BTC (Certificate in Bible Training Course)',
     duration: '1 Year',
     requirement: '2 Years of Ministry Experience',
@@ -20,12 +35,18 @@ const COURSES = [
         label: 'BTC Syllabus / Guide',
         fileName: 'Bible Training Course (BTC).pdf',
         downloadName: 'Bible Training Course (BTC).pdf',
-        variant: 'primary',
+        variant: 'secondary',
+        isApplicationForm: false,
+      },
+      {
+        label: 'BTC Application Form',
+        isApplicationForm: true,
       },
     ],
   },
   {
     number: 2,
+    courseCode: 'D.Th',
     title: 'D.Th (Diploma in Theology)',
     duration: '2 Years (1 Year Practical Ministry)',
     requirement: '10th Class',
@@ -37,17 +58,17 @@ const COURSES = [
         fileName: 'CBC_D.Th-Prospectus.pdf',
         downloadName: 'CBC_D.Th-Prospectus.pdf',
         variant: 'secondary',
+        isApplicationForm: false,
       },
       {
         label: 'D.Th Application Form',
-        fileName: 'CBC_D.Th-Application-Form.pdf',
-        downloadName: 'CBC_D.Th-Application-Form.pdf',
-        variant: 'primary',
+        isApplicationForm: true,
       },
     ],
   },
   {
     number: 3,
+    courseCode: 'B.Th',
     title: 'B.Th (Bachelor of Theology)',
     duration: '3 Years (1 Year Practical Ministry)',
     requirement: '12th Class / Diploma',
@@ -59,17 +80,17 @@ const COURSES = [
         fileName: 'CBC_B.Th-Prospectus.pdf',
         downloadName: 'CBC_B.Th-Prospectus.pdf',
         variant: 'secondary',
+        isApplicationForm: false,
       },
       {
         label: 'B.Th Application Form',
-        fileName: 'CBC_B.Th-Application-Form.pdf',
-        downloadName: 'CBC_B.Th-Application-Form.pdf',
-        variant: 'primary',
+        isApplicationForm: true,
       },
     ],
   },
   {
     number: 4,
+    courseCode: 'M.Min / M.Div',
     title: 'M.Div (Master of Divinity) / M.Min (Master of Ministry)',
     duration: '2 Years (1 Year Practical Ministry)',
     requirement: 'Any Degree / B.Th',
@@ -81,17 +102,17 @@ const COURSES = [
         fileName: 'CBC_M.Div-M.Min-Prospectus.pdf',
         downloadName: 'CBC_M.Div-M.Min-Prospectus.pdf',
         variant: 'secondary',
+        isApplicationForm: false,
       },
       {
         label: 'M.Div / M.Min Application Form',
-        fileName: 'CBC_M.Div-M.Min-Application-Form.pdf',
-        downloadName: 'CBC_M.Div-M.Min-Application-Form.pdf',
-        variant: 'primary',
+        isApplicationForm: true,
       },
     ],
   },
   {
     number: 5,
+    courseCode: 'M.Th',
     title: 'M.Th (Master of Theology)',
     duration: '2 Years (1 Year Practical Ministry & Thesis)',
     requirement: 'M.A. / M.Sc. / M.Com. / M.Div',
@@ -103,12 +124,11 @@ const COURSES = [
         fileName: 'CBC_M.Th-Prospectus.pdf',
         downloadName: 'CBC_M.Th-Prospectus.pdf',
         variant: 'secondary',
+        isApplicationForm: false,
       },
       {
         label: 'M.Th Application Form',
-        fileName: 'CBC_M.Th-Application-Form.pdf',
-        downloadName: 'CBC_M.Th-Application-Form.pdf',
-        variant: 'primary',
+        isApplicationForm: true,
       },
     ],
   },
@@ -122,8 +142,22 @@ const CONTACT_PHONES = [
   '9398200126',
 ];
 
-export default function CoursesScreen() {
+export default function CoursesScreen({ onOpenApplicationForm }) {
   const [isPosterOpen, setIsPosterOpen] = useState(false);
+  const [openingCourse, setOpeningCourse] = useState('');
+
+  const handleViewApplicationForm = async (e, courseCode) => {
+    e.preventDefault();
+    if (openingCourse) return;
+    setOpeningCourse(courseCode);
+    try {
+      if (typeof onOpenApplicationForm === 'function') {
+        await onOpenApplicationForm(courseCode);
+      }
+    } finally {
+      setOpeningCourse('');
+    }
+  };
 
   return (
     <div className="courses-screen-wrapper">
@@ -152,11 +186,17 @@ export default function CoursesScreen() {
                 <h3>{course.title}</h3>
 
                 <div className="course-meta-line">
-                  <span>⏱️ <strong>Duration:</strong> {course.duration}</span>
+                  <span>
+                    ⏱️ <strong>Duration:</strong> {course.duration}
+                  </span>
                   {course.requirement && (
                     <>
-                      <span className="course-meta-dot" aria-hidden="true">•</span>
-                      <span>🎓 <strong>Eligibility:</strong> {course.requirement}</span>
+                      <span className="course-meta-dot" aria-hidden="true">
+                        •
+                      </span>
+                      <span>
+                        🎓 <strong>Eligibility:</strong> {course.requirement}
+                      </span>
                     </>
                   )}
                 </div>
@@ -172,6 +212,27 @@ export default function CoursesScreen() {
             {Array.isArray(course.documents) && course.documents.length > 0 && (
               <div className="course-item-actions course-item-actions--stacked">
                 {course.documents.map((doc) => {
+                  if (doc.isApplicationForm) {
+                    const isOpening = openingCourse === course.courseCode;
+                    return (
+                      <div
+                        key={doc.label}
+                        className="course-doc-group course-doc-group--application"
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => handleViewApplicationForm(e, course.courseCode)}
+                          disabled={Boolean(openingCourse)}
+                          className="doc-btn doc-btn--apply-full"
+                        >
+                          {isOpening
+                            ? `⏳ Opening ${course.courseCode} Form...`
+                            : `📝 ${doc.label} — View & Apply →`}
+                        </button>
+                      </div>
+                    );
+                  }
+
                   const fileUrl = buildDocUrl(doc.fileName);
                   return (
                     <div key={doc.label} className="course-doc-group">
@@ -185,6 +246,7 @@ export default function CoursesScreen() {
                         >
                           👁️ View
                         </a>
+
                         <a
                           href={fileUrl}
                           download={doc.downloadName || doc.fileName}
@@ -222,16 +284,14 @@ export default function CoursesScreen() {
           {/* Phone / WhatsApp Card */}
           <div className="contact-detail-card">
             <div className="contact-card-title">
-              <span className="contact-card-icon" aria-hidden="true">💬</span>
+              <span className="contact-card-icon" aria-hidden="true">
+                💬
+              </span>
               <h4>Phone &amp; WhatsApp</h4>
             </div>
             <div className="contact-phone-pills">
               {CONTACT_PHONES.map((num) => (
-                <a
-                  key={num}
-                  href={`tel:+91${num}`}
-                  className="contact-phone-pill"
-                >
+                <a key={num} href={`tel:+91${num}`} className="contact-phone-pill">
                   +91 {num}
                 </a>
               ))}
@@ -241,7 +301,9 @@ export default function CoursesScreen() {
           {/* Location Card */}
           <div className="contact-detail-card">
             <div className="contact-card-title">
-              <span className="contact-card-icon" aria-hidden="true">📍</span>
+              <span className="contact-card-icon" aria-hidden="true">
+                📍
+              </span>
               <h4>Campus Location</h4>
             </div>
             <p className="contact-card-text">
@@ -252,7 +314,9 @@ export default function CoursesScreen() {
           {/* Email & Instagram Card */}
           <div className="contact-detail-card">
             <div className="contact-card-title">
-              <span className="contact-card-icon" aria-hidden="true">✉️</span>
+              <span className="contact-card-icon" aria-hidden="true">
+                ✉️
+              </span>
               <h4>Email &amp; Social</h4>
             </div>
             <p className="contact-card-text">

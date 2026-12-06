@@ -1,18 +1,9 @@
 /**
  * ============================================================================
  * @file StudentFormScreen.jsx
- * @description Student Registration & Profile screen supporting clickable
- *              section tabs with per-tab validation, strict filtering so
- *              incomplete/unverified records never appear in the directory
- *              grid, self-record editing, admin office-use review, and
- *              formatted roll numbers (BTC_<BATCH>_<SEQ> or
- *              CBC_<COURSE>_<YEAR>_<SEQ>).
- *
- * UX & Validation Behavior:
- *  - Zero inline CSS: all styling is managed in `StudentFormScreen.css`.
- *  - Clean initial state: validation errors do not appear on first load before
- *    user interaction; errors trigger only when leaving a section tab, clicking
- *    "Next Section →", or submitting the form, and clear immediately on edit.
+ * @description Unified single-block Student Registration & Profile screen
+ *              combining the status/welcome banner, section-tabbed form, and
+ *              the role-scoped Student Profile table inside one clean card.
  * ============================================================================
  */
 
@@ -36,8 +27,11 @@ import {
   MARITAL_STATUS_OPTIONS,
   INTEREST_OPTIONS,
   ALL_BATCH_ITEMS,
+  PENDING_BATCH_VALUE,
+  PENDING_BATCH_LABEL,
   COUNTRY_SELECT_OPTIONS,
   isBatchBlocked,
+  isPendingBatchAssignment,
   isExtendedCourse,
   calculateAgeFromDob,
   resolveMediaUrl,
@@ -66,6 +60,13 @@ function getTodayDisplayDate() {
   return `${dd}-${mm}-${yyyy}`;
 }
 
+// Strip synthetic guest session identifiers (e.g., "anon_5d59b2df-...") from optional Email
+function sanitizeEmailValue(rawEmail) {
+  const val = String(rawEmail || '').trim();
+  if (!val || /^anon_/i.test(val)) return '';
+  return val;
+}
+
 export default function StudentFormScreen({
   formData,
   setFormData,
@@ -80,6 +81,11 @@ export default function StudentFormScreen({
   setIsEditing,
   currentUser,
   lookupOwnProfile,
+  saveSuccessNotice = null,
+  onDismissSaveNotice,
+  guestCourseWelcome = null,
+  onDismissGuestWelcome,
+  onNavigateToLogin,
 }) {
   const userRole = (
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
@@ -88,7 +94,12 @@ export default function StudentFormScreen({
   const canManageDirectory = ['admin', 'faculty'].includes(userRole);
   const canSubmitEdit = canManageDirectory || Boolean(isEditing && formData.id);
   const isAdmin = userRole === 'admin';
+  const isGuestUser = userRole === 'anonymous' || Boolean(currentUser?.is_anonymous);
+  const isSelfApplicantRole = isGuestUser || userRole === 'student';
   const isExistingRecord = Boolean(isEditing && formData.id);
+
+  // Batch dropdown is disabled ONLY for Guest login; enabled for Student (Pending/Approved), Faculty & Admin
+  const isBatchLockedForGuest = isGuestUser;
 
   // Formatted roll number for existing student records being edited
   const activeRollNo = useMemo(() => {
@@ -161,10 +172,8 @@ export default function StudentFormScreen({
   }, [showExtendedCourseFields]);
 
   const [activeTabKey, setActiveTabKey] = useState('course');
-  // Tracks only tabs the user has already left or attempted to advance past
   const [validatedTabs, setValidatedTabs] = useState({});
 
-  // Fall back to 'course' tab if 'family' tab was active and course switched to BTC
   const resolvedActiveTabKey = useMemo(() => {
     const exists = sectionTabs.some((t) => t.key === activeTabKey);
     return exists ? activeTabKey : 'course';
@@ -212,8 +221,7 @@ export default function StudentFormScreen({
     formData.photoLink
   );
 
-  // Guard grid rows: only render persisted records (with a valid database ID and
-  // core required identity fields) so failed/incomplete drafts never appear in the grid
+  // Guard grid rows: only render persisted records
   const verifiedGridRows = useMemo(() => {
     if (!Array.isArray(rows)) return [];
     return rows.filter(
@@ -227,6 +235,36 @@ export default function StudentFormScreen({
         String(r.batch || '').trim() !== ''
     );
   }, [rows]);
+
+  // Clear any synthetic `anon_...` string if present in formData.email
+  useEffect(() => {
+    if (/^anon_/i.test(String(formData.email || '').trim())) {
+      setFormData((prev) => ({
+        ...prev,
+        email: '',
+      }));
+    }
+  }, [formData.email, setFormData]);
+
+  // Lock Batch to "To Be Assigned" for Guest users; default new Student applicants to "To Be Assigned"
+  useEffect(() => {
+    if (isGuestUser) {
+      if (formData.batch !== PENDING_BATCH_VALUE) {
+        setFormData((prev) => ({
+          ...prev,
+          batch: PENDING_BATCH_VALUE,
+        }));
+      }
+      return;
+    }
+
+    if (userRole === 'student' && !isExistingRecord && !String(formData.batch || '').trim()) {
+      setFormData((prev) => ({
+        ...prev,
+        batch: PENDING_BATCH_VALUE,
+      }));
+    }
+  }, [isGuestUser, userRole, isExistingRecord, formData.batch, setFormData]);
 
   // Enforce India (+91) as the default country & phone dial code
   useEffect(() => {
@@ -304,10 +342,6 @@ export default function StudentFormScreen({
     }
   }, [canManageDirectory, isExistingRecord, currentUser?.email, formData.email, setFormData]);
 
-  /**
-   * Clears a specific field's validation message immediately when the user
-   * modifies that input or select control.
-   */
   const clearFieldError = useCallback((fieldName) => {
     if (!fieldName) return;
     setErrors((prev) => {
@@ -318,10 +352,6 @@ export default function StudentFormScreen({
     });
   }, []);
 
-  /**
-   * Wraps parent `handleChange` so updating any field immediately clears its
-   * inline validation error without waiting for a full form re-submit.
-   */
   const onFieldChange = useCallback(
     (e) => {
       const fieldName = e.target?.name;
@@ -398,157 +428,165 @@ export default function StudentFormScreen({
   };
 
   // ==========================================================================
-  // Per-Section Validation Helper (Used by both Tab Navigation & Full Submit)
+  // Per-Section Validation Helper
   // ==========================================================================
-  const getSectionErrors = useCallback((sectionKey, data) => {
-    const sectionErrs = {};
+  const getSectionErrors = useCallback(
+    (sectionKey, data) => {
+      const sectionErrs = {};
 
-    if (sectionKey === 'course') {
-      if (!String(data.course || '').trim()) {
-        sectionErrs.course = 'Please select a Course.';
-      }
-      if (!String(data.batch || '').trim()) {
-        sectionErrs.batch = 'Please select a Batch.';
-      } else if (isBatchBlocked(data.batch) && !data.id) {
-        sectionErrs.batch = `${data.batch} is closed/blocked. Please select Batch 8 or later.`;
-      }
-    }
-
-    if (sectionKey === 'personal') {
-      if (!String(data.title_prefix || '').trim()) {
-        sectionErrs.title_prefix = 'Please select a Title.';
-      }
-      if (!String(data.first_name || '').trim()) {
-        sectionErrs.first_name = 'First Name is required.';
-      }
-
-      if (isExtendedCourse(data.course)) {
-        const dobVal = String(data.date_of_birth || '').trim();
-        const calculatedAgeStr = calculateAgeFromDob(dobVal);
-        const ageNum =
-          calculatedAgeStr !== '' ? Number(calculatedAgeStr) : Number(data.age);
-
-        if (!dobVal) {
-          sectionErrs.date_of_birth = 'Date of Birth is required.';
-        } else if (!Number.isFinite(ageNum) || ageNum <= 18) {
-          sectionErrs.date_of_birth = 'Applicant must be older than 18 years (Age > 18).';
-          sectionErrs.age = 'Minimum age must be greater than 18 years.';
-        } else if (ageNum > 100) {
-          sectionErrs.date_of_birth = 'Please enter a valid Date of Birth.';
-          sectionErrs.age = 'Age cannot exceed 100 years.';
+      if (sectionKey === 'course') {
+        if (!String(data.course || '').trim()) {
+          sectionErrs.course = 'Please select a Course.';
         }
-
-        if (!String(data.gender || '').trim()) {
-          sectionErrs.gender = 'Please select Gender.';
-        }
-        if (!String(data.nationality || '').trim()) {
-          sectionErrs.nationality = 'Nationality is required.';
-        }
-        if (!String(data.mother_tongue || '').trim()) {
-          sectionErrs.mother_tongue = 'Mother Tongue is required.';
-        }
-        if (!String(data.occupation || '').trim()) {
-          sectionErrs.occupation = 'Your Occupation is required.';
+        const effectiveBatch = isBatchLockedForGuest
+          ? PENDING_BATCH_VALUE
+          : String(data.batch || '').trim();
+        if (!effectiveBatch) {
+          sectionErrs.batch = 'Please select a Batch or "To Be Assigned by Office".';
+        } else if (isBatchBlocked(effectiveBatch) && !data.id) {
+          sectionErrs.batch = `${effectiveBatch} is closed/blocked. Please select Batch 8 or later.`;
         }
       }
-    }
 
-    if (sectionKey === 'family' && isExtendedCourse(data.course)) {
-      if (!String(data.father_name || '').trim()) {
-        sectionErrs.father_name = "Father's Name is required.";
-      }
-      if (!String(data.mother_name || '').trim()) {
-        sectionErrs.mother_name = "Mother's Name is required.";
-      }
-      const mStatus = String(data.marital_status || '').trim();
-      if (!mStatus) {
-        sectionErrs.marital_status = 'Please select Marital Status.';
-      }
-      if (['Married', 'Widowed'].includes(mStatus) && !String(data.spouse_name || '').trim()) {
-        sectionErrs.spouse_name = getSpouseFieldLabels(data.gender).requiredMsg;
-      }
-    }
+      if (sectionKey === 'personal') {
+        if (!String(data.title_prefix || '').trim()) {
+          sectionErrs.title_prefix = 'Please select a Title.';
+        }
+        if (!String(data.first_name || '').trim()) {
+          sectionErrs.first_name = 'First Name is required.';
+        }
 
-    if (sectionKey === 'address') {
-      const phoneError = validateCountryPhoneNumber({
-        phone: data.phone,
-        countryName: data.country || 'India',
-        dialCode: data.phone_country_code || '+91',
-      });
-      if (phoneError) {
-        sectionErrs.phone = phoneError;
-      }
+        if (isExtendedCourse(data.course)) {
+          const dobVal = String(data.date_of_birth || '').trim();
+          const calculatedAgeStr = calculateAgeFromDob(dobVal);
+          const ageNum =
+            calculatedAgeStr !== '' ? Number(calculatedAgeStr) : Number(data.age);
 
-      if (data.email && String(data.email).trim() !== '') {
-        const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email).trim());
-        if (!emailOk) {
-          sectionErrs.email = 'Please enter a valid email address.';
+          if (!dobVal) {
+            sectionErrs.date_of_birth = 'Date of Birth is required.';
+          } else if (!Number.isFinite(ageNum) || ageNum <= 18) {
+            sectionErrs.date_of_birth = 'Applicant must be older than 18 years (Age > 18).';
+            sectionErrs.age = 'Minimum age must be greater than 18 years.';
+          } else if (ageNum > 100) {
+            sectionErrs.date_of_birth = 'Please enter a valid Date of Birth.';
+            sectionErrs.age = 'Age cannot exceed 100 years.';
+          }
+
+          if (!String(data.gender || '').trim()) {
+            sectionErrs.gender = 'Please select Gender.';
+          }
+          if (!String(data.nationality || '').trim()) {
+            sectionErrs.nationality = 'Nationality is required.';
+          }
+          if (!String(data.mother_tongue || '').trim()) {
+            sectionErrs.mother_tongue = 'Mother Tongue is required.';
+          }
+          if (!String(data.occupation || '').trim()) {
+            sectionErrs.occupation = 'Your Occupation is required.';
+          }
         }
       }
-      if (!String(data.country || 'India').trim()) {
-        sectionErrs.country = 'Please select a Country.';
-      }
-      if (!String(data.state || '').trim()) {
-        sectionErrs.state = 'Please select a State / Region.';
-      }
-      if (!String(data.district || '').trim()) {
-        sectionErrs.district = 'District is required.';
-      }
-      if (!String(data.city || '').trim()) {
-        sectionErrs.city = 'City is required.';
-      }
-      if (!String(data.town || '').trim()) {
-        sectionErrs.town = 'Town is required.';
+
+      if (sectionKey === 'family' && isExtendedCourse(data.course)) {
+        if (!String(data.father_name || '').trim()) {
+          sectionErrs.father_name = "Father's Name is required.";
+        }
+        if (!String(data.mother_name || '').trim()) {
+          sectionErrs.mother_name = "Mother's Name is required.";
+        }
+        const mStatus = String(data.marital_status || '').trim();
+        if (!mStatus) {
+          sectionErrs.marital_status = 'Please select Marital Status.';
+        }
+        if (['Married', 'Widowed'].includes(mStatus) && !String(data.spouse_name || '').trim()) {
+          sectionErrs.spouse_name = getSpouseFieldLabels(data.gender).requiredMsg;
+        }
       }
 
-      const pinError = validatePostalCodeByCountry({
-        pinCode: data.pin_code,
-        countryName: data.country || 'India',
-        dialCode: data.phone_country_code || '+91',
-        required: true,
-      });
-      if (pinError) {
-        sectionErrs.pin_code = pinError;
+      if (sectionKey === 'address') {
+        const phoneError = validateCountryPhoneNumber({
+          phone: data.phone,
+          countryName: data.country || 'India',
+          dialCode: data.phone_country_code || '+91',
+        });
+        if (phoneError) {
+          sectionErrs.phone = phoneError;
+        }
+
+        // Email is strictly optional; ignore synthetic `anon_...` guest IDs
+        const cleanEmail = sanitizeEmailValue(data.email);
+        if (cleanEmail !== '') {
+          const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
+          if (!emailOk) {
+            sectionErrs.email = 'Please enter a valid email address.';
+          }
+        }
+
+        if (!String(data.country || 'India').trim()) {
+          sectionErrs.country = 'Please select a Country.';
+        }
+        if (!String(data.state || '').trim()) {
+          sectionErrs.state = 'Please select a State / Region.';
+        }
+        if (!String(data.district || '').trim()) {
+          sectionErrs.district = 'District is required.';
+        }
+        if (!String(data.city || '').trim()) {
+          sectionErrs.city = 'City is required.';
+        }
+        if (!String(data.town || '').trim()) {
+          sectionErrs.town = 'Town is required.';
+        }
+
+        const pinError = validatePostalCodeByCountry({
+          pinCode: data.pin_code,
+          countryName: data.country || 'India',
+          dialCode: data.phone_country_code || '+91',
+          required: true,
+        });
+        if (pinError) {
+          sectionErrs.pin_code = pinError;
+        }
+
+        if (!String(data.permanent_address || '').trim()) {
+          sectionErrs.permanent_address = 'Permanent Address is required.';
+        }
       }
 
-      if (!String(data.permanent_address || '').trim()) {
-        sectionErrs.permanent_address = 'Permanent Address is required.';
-      }
-    }
-
-    if (sectionKey === 'education') {
-      Object.assign(
-        sectionErrs,
-        validateEducationDetails(data, {
-          requireAtLeastOne: isExtendedCourse(data.course),
-        })
-      );
-    }
-
-    if (sectionKey === 'ministry') {
-      const hasPhoto = Boolean(
-        data.photo instanceof File || data.photoUrl || data.photo_url || data.photoLink
-      );
-      if (!hasPhoto) {
-        sectionErrs.photo = 'Passport Photo is mandatory.';
+      if (sectionKey === 'education') {
+        Object.assign(
+          sectionErrs,
+          validateEducationDetails(data, {
+            requireAtLeastOne: isExtendedCourse(data.course),
+          })
+        );
       }
 
-      const hasDocument = Boolean(
-        data.aadhar_card instanceof File ||
-        data.aadhar_card_url ||
-        data.education_document instanceof File ||
-        data.education_doc_url
-      );
-      if (!hasDocument) {
-        sectionErrs.document =
-          'Please upload 1 Supporting Document (ID proof or Education Document).';
+      if (sectionKey === 'ministry') {
+        const hasPhoto = Boolean(
+          data.photo instanceof File || data.photoUrl || data.photo_url || data.photoLink
+        );
+        if (!hasPhoto) {
+          sectionErrs.photo = 'Passport Photo is mandatory.';
+        }
+
+        const hasDocument = Boolean(
+          data.aadhar_card instanceof File ||
+          data.aadhar_card_url ||
+          data.education_document instanceof File ||
+          data.education_doc_url
+        );
+        if (!hasDocument) {
+          sectionErrs.document =
+            'Please upload 1 Supporting Document (ID proof or Education Document).';
+        }
       }
-    }
 
-    return sectionErrs;
-  }, []);
+      return sectionErrs;
+    },
+    [isBatchLockedForGuest]
+  );
 
-  // Live error map per tab for tab badge counts & status indicators
   const perTabErrorMap = useMemo(() => {
     const map = {};
     sectionTabs.forEach((t) => {
@@ -557,7 +595,6 @@ export default function StudentFormScreen({
     return map;
   }, [sectionTabs, formData, getSectionErrors]);
 
-  // Aggregate validation across all active sections
   const validateFields = useCallback(
     (data) => {
       const nextErrors = {};
@@ -574,7 +611,6 @@ export default function StudentFormScreen({
     setErrors(validateFields(formData));
   }, [formData, submitAttempted, validateFields]);
 
-  // Allow free tab switching while recording errors only for the tab being departed
   const handleSelectTab = (targetKey) => {
     if (targetKey === resolvedActiveTabKey) return;
 
@@ -598,7 +634,6 @@ export default function StudentFormScreen({
     setActiveTabKey(targetKey);
   };
 
-  // Validate current tab before moving forward via "Next Section →"
   const handleNextTab = () => {
     const currentErrs = getSectionErrors(resolvedActiveTabKey, formData);
     setValidatedTabs((prev) => ({ ...prev, [resolvedActiveTabKey]: true }));
@@ -618,7 +653,6 @@ export default function StudentFormScreen({
     e.preventDefault();
     setSubmitAttempted(true);
 
-    // Validate all sections and jump directly to the first invalid section tab
     const validationErrors = {};
     let firstInvalidTabKey = null;
 
@@ -643,7 +677,6 @@ export default function StudentFormScreen({
     setIsSubmitting(true);
     try {
       const result = await handleSubmit(e);
-      // Only reset the form if parent handleSubmit did not explicitly return false
       if (result !== false) {
         setSubmitAttempted(false);
         setErrors({});
@@ -652,14 +685,15 @@ export default function StudentFormScreen({
         setFormData((prev) =>
           !prev.id
             ? {
-                ...prev,
-                email: '',
-                country: 'India',
-                phone_country_code: '+91',
-                office_application_received: todayIso,
-                office_decision_date: todayIso,
-                office_photograph_received: '',
-              }
+              ...prev,
+              email: '',
+              batch: isSelfApplicantRole ? PENDING_BATCH_VALUE : '',
+              country: 'India',
+              phone_country_code: '+91',
+              office_application_received: todayIso,
+              office_decision_date: todayIso,
+              office_photograph_received: '',
+            }
             : prev
         );
         if (!isExistingRecord) {
@@ -693,6 +727,7 @@ export default function StudentFormScreen({
     const todayIso = getTodayIsoDate();
     setFormData({
       ...EMPTY_RESET_STATE,
+      batch: isSelfApplicantRole ? PENDING_BATCH_VALUE : '',
       country: 'India',
       phone_country_code: '+91',
       office_application_received: todayIso,
@@ -718,952 +753,1105 @@ export default function StudentFormScreen({
     (formData.education_doc_url ? formData.education_doc_url.split('/').pop() : '');
 
   const errorList = Object.values(errors);
+  const showPendingBatchNote =
+    isPendingBatchAssignment(formData.batch) && !Boolean(formData.is_batch_admitted);
+  const showProfileGrid = !isGuestUser || verifiedGridRows.length > 0;
+  const displayedEmailValue = sanitizeEmailValue(formData.email);
 
   return (
     <div className="sfs-page-wrapper">
-      {/* ==================== PAGE HEADER & ROLE BADGE ==================== */}
-      <div className="sfs-page-header">
-        <div>
-          <h1 className="sfs-page-title">Student Registration &amp; Profile</h1>
-          <p className="sfs-page-subtitle">
-            Complete the sections below to submit or update student details.
-          </p>
-        </div>
-        <span className={`sfs-role-badge role-${userRole || 'guest'}`}>
-          {userRole === 'anonymous'
-            ? 'Guest Mode — Self Profile'
-            : `Access: ${(userRole || 'USER').toUpperCase()}`}
-        </span>
-      </div>
-
-      {/* ==================== STUDENT PROFILE FORM CARD ==================== */}
-      <form noValidate autoComplete="off" onSubmit={onFormSubmit} className="sfs-form-card">
-        <div className="sfs-card-header">
-          <div className="sfs-card-title-group">
-            <h2 className="sfs-card-title">
-              {isEditing && canSubmitEdit
-                ? `Update Student Profile (Roll No: ${activeRollNo})`
-                : 'New Student Registration'}
-            </h2>
-            {isEditing && canSubmitEdit && (
-              <span className="sfs-editing-pill">Editing Existing Record</span>
-            )}
+      {/* ==================== SINGLE UNIFIED BLOCK ==================== */}
+      <div className="sfs-unified-shell">
+        {/* Top Header Row */}
+        <div className="sfs-unified-top">
+          <div>
+            <h1 className="sfs-page-title">Student Registration &amp; Profile</h1>
+            <p className="sfs-page-subtitle">
+              Complete the sections below to submit or update student details.
+            </p>
           </div>
-          <span className="sfs-mandatory-note">
-            Fields marked with <span className="sfs-req">*</span> are mandatory
+          <span className={`sfs-role-badge role-${userRole || 'guest'}`}>
+            {isGuestUser
+              ? 'Guest Mode — Self Profile'
+              : `Access: ${(userRole || 'USER').toUpperCase()}`}
           </span>
         </div>
 
-        {/* Clickable Section Tabs Bar */}
-        <div className="sfs-section-tabs" role="tablist" aria-label="Student Form Sections">
-          {sectionTabs.map((tab) => {
-            const tabErrCount = Object.keys(perTabErrorMap[tab.key] || {}).length;
-            const isTabActive = resolvedActiveTabKey === tab.key;
-            const wasTabValidated = submitAttempted || Boolean(validatedTabs[tab.key]);
-            const showTabError = tabErrCount > 0 && wasTabValidated;
-            const showTabValid = tabErrCount === 0 && wasTabValidated;
-
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={isTabActive}
-                onClick={() => handleSelectTab(tab.key)}
-                className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${
-                  showTabError ? 'has-error' : ''
-                } ${showTabValid ? 'is-valid' : ''}`}
-              >
-                <span>{tab.label}</span>
-                {showTabError && (
-                  <span
-                    className="sfs-tab-error-badge"
-                    title={`${tabErrCount} required field(s) need attention`}
-                  >
-                    {tabErrCount}
-                  </span>
-                )}
-                {showTabValid && !isTabActive && (
-                  <span className="sfs-tab-valid-check" aria-hidden="true">
-                    ✓
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Validation Error Summary Banner */}
-        {submitAttempted && errorList.length > 0 && (
-          <div className="sfs-validation-banner" role="alert">
-            <strong>Please fix the following {errorList.length} field(s) before saving:</strong>
-            <ul>
-              {errorList.map((msg, idx) => (
-                <li key={idx}>{msg}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {/* ====================================================================
-            1. COURSE & BATCH ENROLLMENT
-           ==================================================================== */}
-        {resolvedActiveTabKey === 'course' && (
-          <section className="sfs-category-card">
-            <div className="sfs-category-header">
-              <h3 className="sfs-category-title">1. Course &amp; Batch Enrollment</h3>
-              <span className="sfs-category-hint">
-                Select program and active batch (Batch 8–20)
-              </span>
+        {/* Integrated Save / Update Confirmation Strip */}
+        {saveSuccessNotice && (
+          <section
+            className="sfs-inline-notice is-success"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="sfs-inline-notice-icon" aria-hidden="true">
+              ✅
             </div>
-
-            <div className="sfs-grid-2">
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Course <span className="sfs-req">*</span>
-                </label>
-                <select
-                  name="course"
-                  value={formData.course || ''}
-                  onChange={onFieldChange}
-                  className={`sfs-input ${errors.course ? 'sfs-input-error' : ''}`}
-                >
-                  <option value="">Select Course...</option>
-                  {COURSE_OPTIONS.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-                {errors.course && <span className="sfs-error-text">{errors.course}</span>}
-              </div>
-
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Batch <span className="sfs-req">*</span>
-                </label>
-                <select
-                  name="batch"
-                  value={formData.batch || ''}
-                  onChange={onFieldChange}
-                  className={`sfs-input ${errors.batch ? 'sfs-input-error' : ''}`}
-                >
-                  <option value="">Select Batch (Batch 8 – Batch 20)...</option>
-                  {ALL_BATCH_ITEMS.map((b) => (
-                    <option
-                      key={b.value}
-                      value={b.value}
-                      disabled={b.isBlocked && !isExistingRecord}
-                    >
-                      {b.isBlocked ? `${b.label} (Closed)` : b.label}
-                    </option>
-                  ))}
-                </select>
-                {errors.batch && <span className="sfs-error-text">{errors.batch}</span>}
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* ====================================================================
-            2. PERSONAL & IDENTITY DETAILS
-           ==================================================================== */}
-        {resolvedActiveTabKey === 'personal' && (
-          <section className="sfs-category-card">
-            <div className="sfs-category-header">
-              <h3 className="sfs-category-title">2. Personal &amp; Identity Details</h3>
-              {showExtendedCourseFields && (
-                <span className="sfs-extended-badge">
-                  Includes {formData.course} Identity &amp; Language Details (Min Age &gt; 18 yrs)
+            <div className="sfs-inline-notice-body">
+              <div className="sfs-inline-notice-badges">
+                <span className="sfs-inline-pill is-success">
+                  {saveSuccessNotice.type === 'updated'
+                    ? 'PROFILE UPDATED'
+                    : 'APPLICATION SUBMITTED'}
                 </span>
-              )}
-            </div>
-
-            <div className="sfs-grid-3">
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Title <span className="sfs-req">*</span>
-                </label>
-                <select
-                  name="title_prefix"
-                  value={formData.title_prefix || ''}
-                  onChange={onFieldChange}
-                  className={`sfs-input ${errors.title_prefix ? 'sfs-input-error' : ''}`}
-                >
-                  <option value="">Select Title...</option>
-                  {TITLE_OPTIONS.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-                {errors.title_prefix && (
-                  <span className="sfs-error-text">{errors.title_prefix}</span>
+                {saveSuccessNotice.rollNo && (
+                  <span className="sfs-inline-tag is-success">
+                    Reference / Roll No: {saveSuccessNotice.rollNo}
+                  </span>
                 )}
-              </div>
-
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  First Name <span className="sfs-req">*</span>
-                </label>
-                <input
-                  type="text"
-                  name="first_name"
-                  value={formData.first_name || ''}
-                  onChange={onFieldChange}
-                  placeholder="Enter first name..."
-                  className={`sfs-input ${errors.first_name ? 'sfs-input-error' : ''}`}
-                />
-                {errors.first_name && (
-                  <span className="sfs-error-text">{errors.first_name}</span>
+                {saveSuccessNotice.course && (
+                  <span className="sfs-inline-tag is-success">
+                    Course: {saveSuccessNotice.course}
+                  </span>
                 )}
+                <span className="sfs-inline-tag is-success">
+                  Batch: {saveSuccessNotice.batch}
+                </span>
               </div>
 
-              <div className="sfs-field">
-                <label className="sfs-label">Last Name</label>
-                <input
-                  type="text"
-                  name="last_name"
-                  value={formData.last_name || ''}
-                  onChange={onFieldChange}
-                  placeholder="Enter last name..."
-                  className="sfs-input"
-                />
-              </div>
-            </div>
-
-            {showExtendedCourseFields && (
-              <>
-                <div className="sfs-grid-4">
-                  <div className="sfs-field">
-                    <label className="sfs-label">
-                      Date of Birth <span className="sfs-req">* (Age &gt; 18)</span>
-                    </label>
-                    <input
-                      type="date"
-                      name="date_of_birth"
-                      max={maxEligibleDob}
-                      value={formData.date_of_birth || ''}
-                      onChange={handleDobChange}
-                      className={`sfs-input ${errors.date_of_birth ? 'sfs-input-error' : ''}`}
-                    />
-                    {errors.date_of_birth && (
-                      <span className="sfs-error-text">{errors.date_of_birth}</span>
-                    )}
-                  </div>
-
-                  <div className="sfs-field">
-                    <label className="sfs-label">
-                      Age (Auto-calculated from DOB) <span className="sfs-req">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      name="age"
-                      value={formData.age || ''}
-                      readOnly
-                      placeholder="Select Date of Birth"
-                      className={`sfs-input sfs-input-readonly ${
-                        errors.age ? 'sfs-input-error' : ''
-                      }`}
-                    />
-                    {errors.age && <span className="sfs-error-text">{errors.age}</span>}
-                  </div>
-
-                  <div className="sfs-field">
-                    <label className="sfs-label">
-                      Gender <span className="sfs-req">*</span>
-                    </label>
-                    <div
-                      className={`sfs-radio-group ${errors.gender ? 'sfs-input-error' : ''}`}
-                    >
-                      {GENDER_OPTIONS.map((g) => (
-                        <label key={g} className="sfs-radio-option">
-                          <input
-                            type="radio"
-                            name="gender"
-                            value={g}
-                            checked={formData.gender === g}
-                            onChange={onFieldChange}
-                          />
-                          <span>{g}</span>
-                        </label>
-                      ))}
-                    </div>
-                    {errors.gender && (
-                      <span className="sfs-error-text">{errors.gender}</span>
-                    )}
-                  </div>
-
-                  <div className="sfs-field">
-                    <label className="sfs-label">
-                      Nationality <span className="sfs-req">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      name="nationality"
-                      value={formData.nationality ?? 'Indian'}
-                      onChange={onFieldChange}
-                      placeholder="Enter nationality..."
-                      className={`sfs-input ${errors.nationality ? 'sfs-input-error' : ''}`}
-                    />
-                    {errors.nationality && (
-                      <span className="sfs-error-text">{errors.nationality}</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="sfs-grid-3">
-                  <div className="sfs-field">
-                    <label className="sfs-label">
-                      Mother Tongue <span className="sfs-req">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      name="mother_tongue"
-                      value={formData.mother_tongue || ''}
-                      onChange={onFieldChange}
-                      placeholder="e.g., Telugu, Kannada, Tamil..."
-                      className={`sfs-input ${
-                        errors.mother_tongue ? 'sfs-input-error' : ''
-                      }`}
-                    />
-                    {errors.mother_tongue && (
-                      <span className="sfs-error-text">{errors.mother_tongue}</span>
-                    )}
-                  </div>
-
-                  <div className="sfs-field">
-                    <label className="sfs-label">Other Languages That You Can Speak</label>
-                    <input
-                      type="text"
-                      name="other_languages"
-                      value={formData.other_languages || ''}
-                      onChange={onFieldChange}
-                      placeholder="e.g., English, Hindi, Telugu..."
-                      className="sfs-input"
-                    />
-                  </div>
-
-                  <div className="sfs-field">
-                    <label className="sfs-label">
-                      Your Occupation <span className="sfs-req">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      name="occupation"
-                      value={formData.occupation || ''}
-                      onChange={onFieldChange}
-                      placeholder="e.g., Pastor, Evangelist, Teacher, Student..."
-                      className={`sfs-input ${errors.occupation ? 'sfs-input-error' : ''}`}
-                    />
-                    {errors.occupation && (
-                      <span className="sfs-error-text">{errors.occupation}</span>
-                    )}
-                  </div>
-                </div>
-              </>
-            )}
-          </section>
-        )}
-
-        {/* ====================================================================
-            3. FAMILY & MARITAL DETAILS (NON-BTC COURSES ONLY)
-           ==================================================================== */}
-        {resolvedActiveTabKey === 'family' && showExtendedCourseFields && (
-          <section className="sfs-category-card">
-            <div className="sfs-category-header">
-              <h3 className="sfs-category-title">3. Family &amp; Marital Details</h3>
-              <span className="sfs-extended-badge">Required for {formData.course}</span>
-            </div>
-
-            <div className="sfs-grid-4">
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Father&apos;s Name <span className="sfs-req">*</span>
-                </label>
-                <input
-                  type="text"
-                  name="father_name"
-                  value={formData.father_name || ''}
-                  onChange={onFieldChange}
-                  placeholder="Enter father's full name..."
-                  className={`sfs-input ${errors.father_name ? 'sfs-input-error' : ''}`}
-                />
-                {errors.father_name && (
-                  <span className="sfs-error-text">{errors.father_name}</span>
-                )}
-              </div>
-
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Mother&apos;s Name <span className="sfs-req">*</span>
-                </label>
-                <input
-                  type="text"
-                  name="mother_name"
-                  value={formData.mother_name || ''}
-                  onChange={onFieldChange}
-                  placeholder="Enter mother's full name..."
-                  className={`sfs-input ${errors.mother_name ? 'sfs-input-error' : ''}`}
-                />
-                {errors.mother_name && (
-                  <span className="sfs-error-text">{errors.mother_name}</span>
-                )}
-              </div>
-
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Marital Status <span className="sfs-req">*</span>
-                </label>
-                <select
-                  name="marital_status"
-                  value={formData.marital_status || ''}
-                  onChange={handleMaritalStatusChange}
-                  className={`sfs-input ${errors.marital_status ? 'sfs-input-error' : ''}`}
-                >
-                  <option value="">Select Marital Status...</option>
-                  {MARITAL_STATUS_OPTIONS.map((status) => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
-                </select>
-                {errors.marital_status && (
-                  <span className="sfs-error-text">{errors.marital_status}</span>
-                )}
-              </div>
-
-              <div className="sfs-field">
-                <label className="sfs-label">How Many Children Do You Have?</label>
-                <input
-                  type="number"
-                  name="children_count"
-                  min="0"
-                  max="20"
-                  value={formData.children_count ?? '0'}
-                  onChange={onFieldChange}
-                  placeholder="0"
-                  className="sfs-input"
-                />
-              </div>
-            </div>
-
-            {showSpouseFields && (
-              <div className="sfs-grid-2">
-                <div className="sfs-field">
-                  <label className="sfs-label">
-                    {spouseLabels.nameLabel} <span className="sfs-req">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    name="spouse_name"
-                    value={formData.spouse_name || ''}
-                    onChange={onFieldChange}
-                    placeholder={spouseLabels.namePlaceholder}
-                    className={`sfs-input ${errors.spouse_name ? 'sfs-input-error' : ''}`}
-                  />
-                  {errors.spouse_name && (
-                    <span className="sfs-error-text">{errors.spouse_name}</span>
-                  )}
-                </div>
-
-                <div className="sfs-field">
-                  <label className="sfs-label">{spouseLabels.occLabel}</label>
-                  <input
-                    type="text"
-                    name="spouse_occupation"
-                    value={formData.spouse_occupation || ''}
-                    onChange={onFieldChange}
-                    placeholder={spouseLabels.occPlaceholder}
-                    className="sfs-input"
-                  />
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* ====================================================================
-            4. CONTACT & RESIDENTIAL ADDRESS (ALL COURSES - REVERSE ORDER)
-           ==================================================================== */}
-        {resolvedActiveTabKey === 'address' && (
-          <section className="sfs-category-card">
-            <div className="sfs-category-header">
-              <h3 className="sfs-category-title">
-                {addressSectionNum}. Contact &amp; Residential Address
+              <h3 className="sfs-inline-notice-title">
+                {saveSuccessNotice.type === 'updated'
+                  ? `Thank you, ${saveSuccessNotice.studentName}! Your profile changes have been saved.`
+                  : `Thank you, ${saveSuccessNotice.studentName}! Your ${saveSuccessNotice.course} application has been received.`}
               </h3>
-              <span className="sfs-category-hint">
-                Full address for all courses (Reverse order: Country to Street)
-              </span>
-            </div>
 
-            <div className="sfs-grid-2">
-              <StudentPhoneField
-                phone={formData.phone || ''}
-                dialCode={activeDialCode}
-                countryName={selectedCountryName}
-                onPhoneChange={(digits) => {
-                  clearFieldError('phone');
-                  setFormData((prev) => ({
-                    ...prev,
-                    phone: digits,
-                  }));
-                }}
-                onDialCodeChange={(code) => {
-                  clearFieldError('phone');
-                  setFormData((prev) => ({
-                    ...prev,
-                    phone_country_code: code || '+91',
-                  }));
-                }}
-                error={errors.phone}
-                required
-              />
-
-              <div className="sfs-field">
-                <label className="sfs-label">Email</label>
-                <input
-                  type="email"
-                  name="email"
-                  autoComplete="new-password"
-                  value={formData.email || ''}
-                  onChange={onFieldChange}
-                  placeholder="Enter student email (optional)..."
-                  className={`sfs-input ${errors.email ? 'sfs-input-error' : ''}`}
-                />
-                {errors.email && <span className="sfs-error-text">{errors.email}</span>}
-              </div>
-            </div>
-
-            <div className="sfs-grid-3">
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Country <span className="sfs-req">*</span>
-                </label>
-                <FilterableSelect
-                  options={COUNTRY_SELECT_OPTIONS}
-                  value={selectedCountryName}
-                  onChange={handleCountryChange}
-                  placeholder="Select Country..."
-                  searchPlaceholder="Filter country..."
-                  hasError={Boolean(errors.country)}
-                />
-                {errors.country && (
-                  <span className="sfs-error-text">{errors.country}</span>
+              <p className="sfs-inline-notice-text">
+                {saveSuccessNotice.isGuest ? (
+                  <>
+                    Your application is safely saved and visible in{' '}
+                    <strong>My Student Profile</strong> below.{' '}
+                    <strong>Next Step:</strong> Create a free Student Account now so you
+                    can log back in anytime to check your{' '}
+                    <strong>Office Approval status</strong>, assigned{' '}
+                    <strong>Batch</strong>, and <strong>Fee Payments</strong>.
+                  </>
+                ) : (
+                  <>
+                    Your profile details are saved in the table below where you can review
+                    or update them anytime. Our admissions office will review your
+                    application and update your batch &amp; approval status shortly.
+                  </>
                 )}
-              </div>
-
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  {selectedCountryName === 'India' ? 'State (India)' : 'State / Region'}{' '}
-                  <span className="sfs-req">*</span>
-                </label>
-                <FilterableSelect
-                  options={stateSelectOptions}
-                  value={formData.state || ''}
-                  onChange={(val) => {
-                    clearFieldError('state');
-                    setFormData((prev) => ({
-                      ...prev,
-                      state: val,
-                    }));
-                  }}
-                  placeholder="Select State / Union Territory..."
-                  searchPlaceholder="Filter state / union territory..."
-                  hasError={Boolean(errors.state)}
-                />
-                {errors.state && <span className="sfs-error-text">{errors.state}</span>}
-              </div>
-
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  District <span className="sfs-req">*</span>
-                </label>
-                <input
-                  type="text"
-                  name="district"
-                  value={formData.district || ''}
-                  onChange={onFieldChange}
-                  placeholder="Enter district..."
-                  className={`sfs-input ${errors.district ? 'sfs-input-error' : ''}`}
-                />
-                {errors.district && (
-                  <span className="sfs-error-text">{errors.district}</span>
-                )}
-              </div>
+              </p>
             </div>
 
-            <div className="sfs-grid-3">
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  City <span className="sfs-req">*</span>
-                </label>
-                <input
-                  type="text"
-                  name="city"
-                  value={formData.city || ''}
-                  onChange={onFieldChange}
-                  placeholder="Enter city..."
-                  className={`sfs-input ${errors.city ? 'sfs-input-error' : ''}`}
-                />
-                {errors.city && <span className="sfs-error-text">{errors.city}</span>}
-              </div>
-
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Town <span className="sfs-req">*</span>
-                </label>
-                <input
-                  type="text"
-                  name="town"
-                  value={formData.town || ''}
-                  onChange={onFieldChange}
-                  placeholder="Enter town / mandal..."
-                  className={`sfs-input ${errors.town ? 'sfs-input-error' : ''}`}
-                />
-                {errors.town && <span className="sfs-error-text">{errors.town}</span>}
-              </div>
-
-              <div className="sfs-field">
-                <label className="sfs-label">
-                  Pin Code <span className="sfs-req">*</span>
-                </label>
-                <input
-                  type="text"
-                  name="pin_code"
-                  inputMode={postalRule.inputMode}
-                  maxLength={postalRule.maxLength}
-                  value={formData.pin_code || ''}
-                  onChange={onFieldChange}
-                  placeholder={
-                    postalRule.isoCode === 'IN'
-                      ? 'Enter 6-digit Pin Code...'
-                      : `Enter ${postalRule.label} (e.g., ${postalRule.example})...`
-                  }
-                  className={`sfs-input ${errors.pin_code ? 'sfs-input-error' : ''}`}
-                />
-                {errors.pin_code && (
-                  <span className="sfs-error-text">{errors.pin_code}</span>
-                )}
-              </div>
-            </div>
-
-            <div className="sfs-field sfs-row-gap">
-              <label className="sfs-label">
-                Permanent Address (House No., Street, Landmark){' '}
-                <span className="sfs-req">*</span>
-              </label>
-              <input
-                type="text"
-                name="permanent_address"
-                value={formData.permanent_address || ''}
-                onChange={onFieldChange}
-                placeholder="Enter full permanent street/door address..."
-                className={`sfs-input ${
-                  errors.permanent_address ? 'sfs-input-error' : ''
-                }`}
-              />
-              {errors.permanent_address && (
-                <span className="sfs-error-text">{errors.permanent_address}</span>
+            <div className="sfs-inline-notice-actions">
+              {saveSuccessNotice.isGuest && onNavigateToLogin && (
+                <button
+                  type="button"
+                  className="sfs-inline-cta-btn is-success"
+                  onClick={onNavigateToLogin}
+                >
+                  Create Student Account →
+                </button>
+              )}
+              {onDismissSaveNotice && (
+                <button
+                  type="button"
+                  className="sfs-inline-dismiss-btn"
+                  onClick={onDismissSaveNotice}
+                  aria-label="Dismiss confirmation message"
+                  title="Dismiss"
+                >
+                  ✕
+                </button>
               )}
             </div>
           </section>
         )}
 
-        {/* ====================================================================
-            5. EDUCATIONAL QUALIFICATION & COLLEGE REFERENCE (DEDICATED COMPONENT)
-           ==================================================================== */}
-        {resolvedActiveTabKey === 'education' && (
-          <StudentEducationSection
-            sectionNumber={educationSectionNum}
-            formData={formData}
-            setFormData={setFormData}
-            errors={errors}
-            isExtendedCourse={showExtendedCourseFields}
-          />
+        {/* Integrated Guest Welcome Strip */}
+        {isGuestUser && guestCourseWelcome && !saveSuccessNotice && (
+          <section
+            className="sfs-inline-notice is-guest"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="sfs-inline-notice-icon is-guest" aria-hidden="true">
+              🎓
+            </div>
+            <div className="sfs-inline-notice-body">
+              <div className="sfs-inline-notice-badges">
+                <span className="sfs-inline-pill is-guest">GUEST APPLICATION MODE</span>
+                <span className="sfs-inline-tag is-guest">
+                  Course Selected: {formData.course || guestCourseWelcome.course}
+                </span>
+              </div>
+              <h3 className="sfs-inline-notice-title">
+                Welcome! Complete Your {formData.course || guestCourseWelcome.course}{' '}
+                Application Form Below
+              </h3>
+              <p className="sfs-inline-notice-text">
+                You have been signed in as a <strong>Guest</strong> so you can start
+                filling out your student application right away—no password required.
+                Fill in your details, upload your passport photo &amp; supporting
+                document, and click <strong>Save Student Details</strong>.
+              </p>
+            </div>
+            <div className="sfs-inline-notice-actions">
+              {onNavigateToLogin && (
+                <button
+                  type="button"
+                  className="sfs-inline-cta-btn is-guest"
+                  onClick={onNavigateToLogin}
+                >
+                  Create Student Account →
+                </button>
+              )}
+              {onDismissGuestWelcome && (
+                <button
+                  type="button"
+                  className="sfs-inline-dismiss-btn"
+                  onClick={onDismissGuestWelcome}
+                  aria-label="Dismiss welcome message"
+                  title="Dismiss message"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          </section>
         )}
 
-        {/* ====================================================================
-            6. MINISTRY INTERESTS & VERIFICATION DOCUMENTS (+ OFFICE USE ONLY)
-           ==================================================================== */}
-        {resolvedActiveTabKey === 'ministry' && (
-          <>
+        {/* ==================== FORM SECTION ==================== */}
+        <form
+          noValidate
+          autoComplete="off"
+          onSubmit={onFormSubmit}
+          className="sfs-form-section"
+        >
+          <div className="sfs-card-header">
+            <div className="sfs-card-title-group">
+              <h2 className="sfs-card-title">
+                {isEditing && canSubmitEdit
+                  ? `Update Student Profile (Roll No: ${activeRollNo})`
+                  : 'New Student Registration'}
+              </h2>
+              {isEditing && canSubmitEdit && (
+                <span className="sfs-editing-pill">Editing Existing Record</span>
+              )}
+            </div>
+            <span className="sfs-mandatory-note">
+              Fields marked with <span className="sfs-req">*</span> are mandatory
+            </span>
+          </div>
+
+          {/* Clickable Section Tabs Bar */}
+          <div className="sfs-section-tabs" role="tablist" aria-label="Student Form Sections">
+            {sectionTabs.map((tab) => {
+              const tabErrCount = Object.keys(perTabErrorMap[tab.key] || {}).length;
+              const isTabActive = resolvedActiveTabKey === tab.key;
+              const wasTabValidated = submitAttempted || Boolean(validatedTabs[tab.key]);
+              const showTabError = tabErrCount > 0 && wasTabValidated;
+              const showTabValid = tabErrCount === 0 && wasTabValidated;
+
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isTabActive}
+                  onClick={() => handleSelectTab(tab.key)}
+                  className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${showTabError ? 'has-error' : ''
+                    } ${showTabValid ? 'is-valid' : ''}`}
+                >
+                  <span>{tab.label}</span>
+                  {showTabError && (
+                    <span
+                      className="sfs-tab-error-badge"
+                      title={`${tabErrCount} required field(s) need attention`}
+                    >
+                      {tabErrCount}
+                    </span>
+                  )}
+                  {showTabValid && (
+                    <span className="sfs-tab-valid-check" aria-hidden="true">
+                      ✓
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Validation Error Summary Banner */}
+          {submitAttempted && errorList.length > 0 && (
+            <div className="sfs-validation-banner" role="alert">
+              <strong>Please fix the following {errorList.length} field(s) before saving:</strong>
+              <ul>
+                {errorList.map((msg, idx) => (
+                  <li key={idx}>{msg}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* 1. COURSE & BATCH ENROLLMENT */}
+          {resolvedActiveTabKey === 'course' && (
             <section className="sfs-category-card">
               <div className="sfs-category-header">
-                <h3 className="sfs-category-title">
-                  {ministrySectionNum}. Ministry Interests &amp; Verification Documents
-                </h3>
+                <h3 className="sfs-category-title">1. Course &amp; Batch Enrollment</h3>
                 <span className="sfs-category-hint">
-                  Passport photo &amp; 1 supporting document required
+                  {isBatchLockedForGuest
+                    ? 'Batch is assigned by the Admissions Office for Guest applications'
+                    : 'Select program and active batch (Batch 8–20)'}
                 </span>
-              </div>
-
-              <div className="sfs-field sfs-section-gap">
-                <label className="sfs-label">Areas of Interest</label>
-                <div className="sfs-interest-box">
-                  {INTEREST_OPTIONS.map((item) => {
-                    const checked = Array.isArray(formData.interest)
-                      ? formData.interest.includes(item)
-                      : false;
-                    return (
-                      <label
-                        key={item}
-                        className={`sfs-checkbox-pill ${checked ? 'checked' : ''}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => handleInterestToggle(item)}
-                        />
-                        <span>{item}</span>
-                      </label>
-                    );
-                  })}
-                </div>
               </div>
 
               <div className="sfs-grid-2">
                 <div className="sfs-field">
                   <label className="sfs-label">
-                    Upload Passport Photo <span className="sfs-req">* (Mandatory)</span>
+                    Course <span className="sfs-req">*</span>
                   </label>
-                  <div
-                    className={`sfs-upload-box ${errors.photo ? 'sfs-input-error' : ''}`}
+                  <select
+                    name="course"
+                    value={formData.course || ''}
+                    onChange={onFieldChange}
+                    className={`sfs-input ${errors.course ? 'sfs-input-error' : ''}`}
                   >
-                    <div className="sfs-upload-controls">
-                      <label className="sfs-upload-btn">
-                        Choose Passport Photo
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={handlePhotoUploadChange}
-                          hidden
-                        />
-                      </label>
-                      <span className="sfs-file-status">
-                        {photoPreviewSrc ? 'Passport photo ready' : 'No photo chosen'}
-                      </span>
-                    </div>
-
-                    {photoPreviewSrc && (
-                      <img
-                        src={photoPreviewSrc}
-                        alt="Passport Preview"
-                        className="sfs-photo-preview"
-                      />
-                    )}
-                  </div>
-                  {errors.photo && <span className="sfs-error-text">{errors.photo}</span>}
+                    <option value="">Select Course...</option>
+                    {COURSE_OPTIONS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.course && <span className="sfs-error-text">{errors.course}</span>}
                 </div>
 
                 <div className="sfs-field">
                   <label className="sfs-label">
-                    Supporting Document{' '}
-                    <span className="sfs-req">
-                      * (Mandatory — ID proof or Education Document)
-                    </span>
+                    Batch <span className="sfs-req">*</span>
                   </label>
-                  <div
-                    className={`sfs-upload-box ${
-                      errors.document ? 'sfs-input-error' : ''
-                    }`}
+                  <select
+                    name="batch"
+                    value={isBatchLockedForGuest ? PENDING_BATCH_VALUE : formData.batch || ''}
+                    onChange={onFieldChange}
+                    disabled={isBatchLockedForGuest}
+                    className={`sfs-input ${isBatchLockedForGuest ? 'sfs-input-readonly' : ''
+                      } ${errors.batch ? 'sfs-input-error' : ''}`}
                   >
-                    <div className="sfs-upload-controls">
-                      <label className="sfs-upload-btn">
-                        Add Supporting Document
-                        <input
-                          type="file"
-                          accept="image/*,.pdf,.doc,.docx"
-                          onChange={handleDocumentUploadChange}
-                          hidden
-                        />
-                      </label>
-                      <span className="sfs-file-status">
-                        {selectedDocName || 'No file chosen (ID proof or Education Document)'}
-                      </span>
-                    </div>
-                  </div>
-                  {errors.document && (
-                    <span className="sfs-error-text">{errors.document}</span>
+                    <option value="">Select Batch...</option>
+                    <option value={PENDING_BATCH_VALUE}>{PENDING_BATCH_LABEL}</option>
+                    {ALL_BATCH_ITEMS.map((b) => (
+                      <option
+                        key={b.value}
+                        value={b.value}
+                        disabled={b.isBlocked && !isExistingRecord}
+                      >
+                        {b.isBlocked ? `${b.label} (Closed)` : b.label}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.batch && <span className="sfs-error-text">{errors.batch}</span>}
+                  {!errors.batch && isBatchLockedForGuest && (
+                    <span className="sfs-field-hint">
+                      🔒 Batch selection is locked in <strong>Guest Mode</strong> and set to{' '}
+                      <strong>To Be Assigned by Office</strong>. Once you create a Student
+                      Account (Pending Approval or Approved), you can select or update your
+                      batch.
+                    </span>
+                  )}
+                  {!errors.batch && !isBatchLockedForGuest && showPendingBatchNote && (
+                    <span className="sfs-field-hint">
+                      ℹ️ Select your active batch (Batch 8–20) if known, or keep{' '}
+                      <strong>To Be Assigned by Office</strong> until assigned by Admissions.
+                    </span>
                   )}
                 </div>
               </div>
             </section>
+          )}
 
-            {/* FOR OFFICE USE ONLY (ADMIN ONLY) */}
-            {isAdmin && (
-              <div className="sfs-office-use-box">
-                <div className="sfs-office-use-header">
-                  <h3 className="sfs-office-use-title">FOR OFFICE USE ONLY</h3>
-                  <span className="sfs-office-use-badge">Admin Only</span>
+          {/* 2. PERSONAL & IDENTITY DETAILS */}
+          {resolvedActiveTabKey === 'personal' && (
+            <section className="sfs-category-card">
+              <div className="sfs-category-header">
+                <h3 className="sfs-category-title">2. Personal &amp; Identity Details</h3>
+                {showExtendedCourseFields && (
+                  <span className="sfs-extended-badge">
+                    Includes {formData.course} Identity &amp; Language Details (Min Age &gt; 18 yrs)
+                  </span>
+                )}
+              </div>
+
+              <div className="sfs-grid-3">
+                <div className="sfs-field">
+                  <label className="sfs-label">
+                    Title <span className="sfs-req">*</span>
+                  </label>
+                  <select
+                    name="title_prefix"
+                    value={formData.title_prefix || ''}
+                    onChange={onFieldChange}
+                    className={`sfs-input ${errors.title_prefix ? 'sfs-input-error' : ''}`}
+                  >
+                    <option value="">Select Title...</option>
+                    {TITLE_OPTIONS.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.title_prefix && (
+                    <span className="sfs-error-text">{errors.title_prefix}</span>
+                  )}
+                </div>
+
+                <div className="sfs-field">
+                  <label className="sfs-label">
+                    First Name <span className="sfs-req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="first_name"
+                    value={formData.first_name || ''}
+                    onChange={onFieldChange}
+                    placeholder="Enter first name..."
+                    className={`sfs-input ${errors.first_name ? 'sfs-input-error' : ''}`}
+                  />
+                  {errors.first_name && (
+                    <span className="sfs-error-text">{errors.first_name}</span>
+                  )}
+                </div>
+
+                <div className="sfs-field">
+                  <label className="sfs-label">Last Name</label>
+                  <input
+                    type="text"
+                    name="last_name"
+                    value={formData.last_name || ''}
+                    onChange={onFieldChange}
+                    placeholder="Enter last name..."
+                    className="sfs-input"
+                  />
+                </div>
+              </div>
+
+              {showExtendedCourseFields && (
+                <>
+                  <div className="sfs-grid-4">
+                    <div className="sfs-field">
+                      <label className="sfs-label">
+                        Date of Birth <span className="sfs-req">* (Age &gt; 18)</span>
+                      </label>
+                      <input
+                        type="date"
+                        name="date_of_birth"
+                        max={maxEligibleDob}
+                        value={formData.date_of_birth || ''}
+                        onChange={handleDobChange}
+                        className={`sfs-input ${errors.date_of_birth ? 'sfs-input-error' : ''}`}
+                      />
+                      {errors.date_of_birth && (
+                        <span className="sfs-error-text">{errors.date_of_birth}</span>
+                      )}
+                    </div>
+
+                    <div className="sfs-field">
+                      <label className="sfs-label">
+                        Age (Auto-calculated from DOB) <span className="sfs-req">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        name="age"
+                        value={formData.age || ''}
+                        readOnly
+                        placeholder="Select Date of Birth"
+                        className={`sfs-input sfs-input-readonly ${errors.age ? 'sfs-input-error' : ''
+                          }`}
+                      />
+                      {errors.age && <span className="sfs-error-text">{errors.age}</span>}
+                    </div>
+
+                    <div className="sfs-field">
+                      <label className="sfs-label">
+                        Gender <span className="sfs-req">*</span>
+                      </label>
+                      <div
+                        className={`sfs-radio-group ${errors.gender ? 'sfs-input-error' : ''}`}
+                      >
+                        {GENDER_OPTIONS.map((g) => (
+                          <label key={g} className="sfs-radio-option">
+                            <input
+                              type="radio"
+                              name="gender"
+                              value={g}
+                              checked={formData.gender === g}
+                              onChange={onFieldChange}
+                            />
+                            <span>{g}</span>
+                          </label>
+                        ))}
+                      </div>
+                      {errors.gender && (
+                        <span className="sfs-error-text">{errors.gender}</span>
+                      )}
+                    </div>
+
+                    <div className="sfs-field">
+                      <label className="sfs-label">
+                        Nationality <span className="sfs-req">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="nationality"
+                        value={formData.nationality ?? 'Indian'}
+                        onChange={onFieldChange}
+                        placeholder="Enter nationality..."
+                        className={`sfs-input ${errors.nationality ? 'sfs-input-error' : ''}`}
+                      />
+                      {errors.nationality && (
+                        <span className="sfs-error-text">{errors.nationality}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="sfs-grid-3">
+                    <div className="sfs-field">
+                      <label className="sfs-label">
+                        Mother Tongue <span className="sfs-req">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="mother_tongue"
+                        value={formData.mother_tongue || ''}
+                        onChange={onFieldChange}
+                        placeholder="e.g., Telugu, Kannada, Tamil..."
+                        className={`sfs-input ${errors.mother_tongue ? 'sfs-input-error' : ''
+                          }`}
+                      />
+                      {errors.mother_tongue && (
+                        <span className="sfs-error-text">{errors.mother_tongue}</span>
+                      )}
+                    </div>
+
+                    <div className="sfs-field">
+                      <label className="sfs-label">Other Languages That You Can Speak</label>
+                      <input
+                        type="text"
+                        name="other_languages"
+                        value={formData.other_languages || ''}
+                        onChange={onFieldChange}
+                        placeholder="e.g., English, Hindi, Telugu..."
+                        className="sfs-input"
+                      />
+                    </div>
+
+                    <div className="sfs-field">
+                      <label className="sfs-label">
+                        Your Occupation <span className="sfs-req">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="occupation"
+                        value={formData.occupation || ''}
+                        onChange={onFieldChange}
+                        placeholder="e.g., Pastor, Evangelist, Teacher, Student..."
+                        className={`sfs-input ${errors.occupation ? 'sfs-input-error' : ''}`}
+                      />
+                      {errors.occupation && (
+                        <span className="sfs-error-text">{errors.occupation}</span>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
+          {/* 3. FAMILY & MARITAL DETAILS (NON-BTC COURSES ONLY) */}
+          {resolvedActiveTabKey === 'family' && showExtendedCourseFields && (
+            <section className="sfs-category-card">
+              <div className="sfs-category-header">
+                <h3 className="sfs-category-title">3. Family &amp; Marital Details</h3>
+                <span className="sfs-extended-badge">Required for {formData.course}</span>
+              </div>
+
+              <div className="sfs-grid-4">
+                <div className="sfs-field">
+                  <label className="sfs-label">
+                    Father&apos;s Name <span className="sfs-req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="father_name"
+                    value={formData.father_name || ''}
+                    onChange={onFieldChange}
+                    placeholder="Enter father's full name..."
+                    className={`sfs-input ${errors.father_name ? 'sfs-input-error' : ''}`}
+                  />
+                  {errors.father_name && (
+                    <span className="sfs-error-text">{errors.father_name}</span>
+                  )}
+                </div>
+
+                <div className="sfs-field">
+                  <label className="sfs-label">
+                    Mother&apos;s Name <span className="sfs-req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="mother_name"
+                    value={formData.mother_name || ''}
+                    onChange={onFieldChange}
+                    placeholder="Enter mother's full name..."
+                    className={`sfs-input ${errors.mother_name ? 'sfs-input-error' : ''}`}
+                  />
+                  {errors.mother_name && (
+                    <span className="sfs-error-text">{errors.mother_name}</span>
+                  )}
+                </div>
+
+                <div className="sfs-field">
+                  <label className="sfs-label">
+                    Marital Status <span className="sfs-req">*</span>
+                  </label>
+                  <select
+                    name="marital_status"
+                    value={formData.marital_status || ''}
+                    onChange={handleMaritalStatusChange}
+                    className={`sfs-input ${errors.marital_status ? 'sfs-input-error' : ''}`}
+                  >
+                    <option value="">Select Marital Status...</option>
+                    {MARITAL_STATUS_OPTIONS.map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.marital_status && (
+                    <span className="sfs-error-text">{errors.marital_status}</span>
+                  )}
+                </div>
+
+                <div className="sfs-field">
+                  <label className="sfs-label">How Many Children Do You Have?</label>
+                  <input
+                    type="number"
+                    name="children_count"
+                    min="0"
+                    max="20"
+                    value={formData.children_count ?? '0'}
+                    onChange={onFieldChange}
+                    placeholder="0"
+                    className="sfs-input"
+                  />
+                </div>
+              </div>
+
+              {showSpouseFields && (
+                <div className="sfs-grid-2">
+                  <div className="sfs-field">
+                    <label className="sfs-label">
+                      {spouseLabels.nameLabel} <span className="sfs-req">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      name="spouse_name"
+                      value={formData.spouse_name || ''}
+                      onChange={onFieldChange}
+                      placeholder={spouseLabels.namePlaceholder}
+                      className={`sfs-input ${errors.spouse_name ? 'sfs-input-error' : ''}`}
+                    />
+                    {errors.spouse_name && (
+                      <span className="sfs-error-text">{errors.spouse_name}</span>
+                    )}
+                  </div>
+
+                  <div className="sfs-field">
+                    <label className="sfs-label">{spouseLabels.occLabel}</label>
+                    <input
+                      type="text"
+                      name="spouse_occupation"
+                      value={formData.spouse_occupation || ''}
+                      onChange={onFieldChange}
+                      placeholder={spouseLabels.occPlaceholder}
+                      className="sfs-input"
+                    />
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* 4. CONTACT & RESIDENTIAL ADDRESS */}
+          {resolvedActiveTabKey === 'address' && (
+            <section className="sfs-category-card">
+              <div className="sfs-category-header">
+                <h3 className="sfs-category-title">
+                  {addressSectionNum}. Contact &amp; Residential Address
+                </h3>
+                <span className="sfs-category-hint">
+                  Full address for all courses (Reverse order: Country to Street)
+                </span>
+              </div>
+
+              <div className="sfs-grid-2">
+                <StudentPhoneField
+                  phone={formData.phone || ''}
+                  dialCode={activeDialCode}
+                  countryName={selectedCountryName}
+                  onPhoneChange={(digits) => {
+                    clearFieldError('phone');
+                    setFormData((prev) => ({
+                      ...prev,
+                      phone: digits,
+                    }));
+                  }}
+                  onDialCodeChange={(code) => {
+                    clearFieldError('phone');
+                    setFormData((prev) => ({
+                      ...prev,
+                      phone_country_code: code || '+91',
+                    }));
+                  }}
+                  error={errors.phone}
+                  required
+                />
+
+                <div className="sfs-field">
+                  <label className="sfs-label">Email</label>
+                  <input
+                    type="email"
+                    name="email"
+                    autoComplete="new-password"
+                    value={displayedEmailValue}
+                    onChange={onFieldChange}
+                    placeholder="Enter student email (optional)..."
+                    className={`sfs-input ${errors.email ? 'sfs-input-error' : ''}`}
+                  />
+                  {errors.email && <span className="sfs-error-text">{errors.email}</span>}
+                </div>
+              </div>
+
+              <div className="sfs-grid-3">
+                <div className="sfs-field">
+                  <label className="sfs-label">
+                    Country <span className="sfs-req">*</span>
+                  </label>
+                  <FilterableSelect
+                    options={COUNTRY_SELECT_OPTIONS}
+                    value={selectedCountryName}
+                    onChange={handleCountryChange}
+                    placeholder="Select Country..."
+                    searchPlaceholder="Filter country..."
+                    hasError={Boolean(errors.country)}
+                  />
+                  {errors.country && (
+                    <span className="sfs-error-text">{errors.country}</span>
+                  )}
+                </div>
+
+                <div className="sfs-field">
+                  <label className="sfs-label">
+                    {selectedCountryName === 'India' ? 'State (India)' : 'State / Region'}{' '}
+                    <span className="sfs-req">*</span>
+                  </label>
+                  <FilterableSelect
+                    options={stateSelectOptions}
+                    value={formData.state || ''}
+                    onChange={(val) => {
+                      clearFieldError('state');
+                      setFormData((prev) => ({
+                        ...prev,
+                        state: val,
+                      }));
+                    }}
+                    placeholder="Select State / Union Territory..."
+                    searchPlaceholder="Filter state / union territory..."
+                    hasError={Boolean(errors.state)}
+                  />
+                  {errors.state && <span className="sfs-error-text">{errors.state}</span>}
+                </div>
+
+                <div className="sfs-field">
+                  <label className="sfs-label">
+                    District <span className="sfs-req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="district"
+                    value={formData.district || ''}
+                    onChange={onFieldChange}
+                    placeholder="Enter district..."
+                    className={`sfs-input ${errors.district ? 'sfs-input-error' : ''}`}
+                  />
+                  {errors.district && (
+                    <span className="sfs-error-text">{errors.district}</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="sfs-grid-3">
+                <div className="sfs-field">
+                  <label className="sfs-label">
+                    City <span className="sfs-req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="city"
+                    value={formData.city || ''}
+                    onChange={onFieldChange}
+                    placeholder="Enter city..."
+                    className={`sfs-input ${errors.city ? 'sfs-input-error' : ''}`}
+                  />
+                  {errors.city && <span className="sfs-error-text">{errors.city}</span>}
+                </div>
+
+                <div className="sfs-field">
+                  <label className="sfs-label">
+                    Town <span className="sfs-req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="town"
+                    value={formData.town || ''}
+                    onChange={onFieldChange}
+                    placeholder="Enter town / mandal..."
+                    className={`sfs-input ${errors.town ? 'sfs-input-error' : ''}`}
+                  />
+                  {errors.town && <span className="sfs-error-text">{errors.town}</span>}
+                </div>
+
+                <div className="sfs-field">
+                  <label className="sfs-label">
+                    Pin Code <span className="sfs-req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="pin_code"
+                    inputMode={postalRule.inputMode}
+                    maxLength={postalRule.maxLength}
+                    value={formData.pin_code || ''}
+                    onChange={onFieldChange}
+                    placeholder={
+                      postalRule.isoCode === 'IN'
+                        ? 'Enter 6-digit Pin Code...'
+                        : `Enter ${postalRule.label} (e.g., ${postalRule.example})...`
+                    }
+                    className={`sfs-input ${errors.pin_code ? 'sfs-input-error' : ''}`}
+                  />
+                  {errors.pin_code && (
+                    <span className="sfs-error-text">{errors.pin_code}</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="sfs-field sfs-row-gap">
+                <label className="sfs-label">
+                  Permanent Address (House No., Street, Landmark){' '}
+                  <span className="sfs-req">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="permanent_address"
+                  value={formData.permanent_address || ''}
+                  onChange={onFieldChange}
+                  placeholder="Enter full permanent street/door address..."
+                  className={`sfs-input ${errors.permanent_address ? 'sfs-input-error' : ''
+                    }`}
+                />
+                {errors.permanent_address && (
+                  <span className="sfs-error-text">{errors.permanent_address}</span>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* 5. EDUCATIONAL QUALIFICATION & COLLEGE REFERENCE */}
+          {resolvedActiveTabKey === 'education' && (
+            <StudentEducationSection
+              sectionNumber={educationSectionNum}
+              formData={formData}
+              setFormData={setFormData}
+              errors={errors}
+              isExtendedCourse={showExtendedCourseFields}
+            />
+          )}
+
+          {/* 6. MINISTRY INTERESTS & VERIFICATION DOCUMENTS (+ OFFICE USE ONLY) */}
+          {resolvedActiveTabKey === 'ministry' && (
+            <>
+              <section className="sfs-category-card">
+                <div className="sfs-category-header">
+                  <h3 className="sfs-category-title">
+                    {ministrySectionNum}. Ministry Interests &amp; Verification Documents
+                  </h3>
+                  <span className="sfs-category-hint">
+                    Passport photo &amp; 1 supporting document required
+                  </span>
+                </div>
+
+                <div className="sfs-field sfs-section-gap">
+                  <label className="sfs-label">Areas of Interest</label>
+                  <div className="sfs-interest-box">
+                    {INTEREST_OPTIONS.map((item) => {
+                      const checked = Array.isArray(formData.interest)
+                        ? formData.interest.includes(item)
+                        : false;
+                      return (
+                        <label
+                          key={item}
+                          className={`sfs-checkbox-pill ${checked ? 'checked' : ''}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => handleInterestToggle(item)}
+                          />
+                          <span>{item}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="sfs-grid-2">
                   <div className="sfs-field">
-                    <label className="sfs-label">1. Student application received</label>
-                    <input
-                      type="date"
-                      name="office_application_received"
-                      value={formData.office_application_received || getTodayIsoDate()}
-                      readOnly
-                      className="sfs-input sfs-input-readonly"
-                    />
+                    <label className="sfs-label">
+                      Upload Passport Photo <span className="sfs-req">* (Mandatory)</span>
+                    </label>
+                    <div
+                      className={`sfs-upload-box ${errors.photo ? 'sfs-input-error' : ''}`}
+                    >
+                      <div className="sfs-upload-controls">
+                        <label className="sfs-upload-btn">
+                          Choose Passport Photo
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handlePhotoUploadChange}
+                            hidden
+                          />
+                        </label>
+                        <span className="sfs-file-status">
+                          {photoPreviewSrc ? 'Passport photo ready' : 'No photo chosen'}
+                        </span>
+                      </div>
+
+                      {photoPreviewSrc && (
+                        <img
+                          src={photoPreviewSrc}
+                          alt="Passport Preview"
+                          className="sfs-photo-preview"
+                        />
+                      )}
+                    </div>
+                    {errors.photo && <span className="sfs-error-text">{errors.photo}</span>}
                   </div>
 
                   <div className="sfs-field">
                     <label className="sfs-label">
-                      2. Application Fee received (Optional / Update Later)
+                      Supporting Document{' '}
+                      <span className="sfs-req">
+                        * (Mandatory — ID proof or Education Document)
+                      </span>
                     </label>
-                    <input
-                      type="text"
-                      name="office_application_fee_received"
-                      value={formData.office_application_fee_received || ''}
-                      onChange={onFieldChange}
-                      placeholder="Optional — update later (e.g., Yes / Receipt No. / Amount)..."
-                      className="sfs-input"
-                    />
-                  </div>
-                </div>
-
-                <div className="sfs-grid-2">
-                  <div className="sfs-field">
-                    <label className="sfs-label">3. Student Photograph received</label>
-                    <input
-                      type="text"
-                      name="office_photograph_received"
-                      value={formData.office_photograph_received || ''}
-                      onChange={onFieldChange}
-                      placeholder="Auto-updates when passport photo is uploaded above..."
-                      className="sfs-input"
-                    />
-                  </div>
-
-                  <div className="sfs-field">
-                    <label className="sfs-label">4. Reviewed By</label>
-                    <input
-                      type="text"
-                      name="office_reviewed_by"
-                      value={formData.office_reviewed_by || ''}
-                      onChange={onFieldChange}
-                      placeholder="Enter reviewer name / designation..."
-                      className="sfs-input"
-                    />
-                  </div>
-                </div>
-
-                <div className="sfs-grid-2">
-                  <div className="sfs-field">
-                    <label className="sfs-label">5. Application Decision</label>
-                    <div className="sfs-radio-group">
-                      {['Approved', 'Rejected', 'Pending'].map((statusOpt) => (
-                        <label key={statusOpt} className="sfs-radio-option">
+                    <div
+                      className={`sfs-upload-box ${errors.document ? 'sfs-input-error' : ''
+                        }`}
+                    >
+                      <div className="sfs-upload-controls">
+                        <label className="sfs-upload-btn">
+                          Add Supporting Document
                           <input
-                            type="radio"
-                            name="office_decision"
-                            value={statusOpt}
-                            checked={effectiveOfficeDecision === statusOpt}
-                            onChange={() => handleOfficeDecisionChange(statusOpt)}
+                            type="file"
+                            accept="image/*,.pdf,.doc,.docx"
+                            onChange={handleDocumentUploadChange}
+                            hidden
                           />
-                          <span>{statusOpt}</span>
                         </label>
-                      ))}
+                        <span className="sfs-file-status">
+                          {selectedDocName || 'No file chosen (ID proof or Education Document)'}
+                        </span>
+                      </div>
+                    </div>
+                    {errors.document && (
+                      <span className="sfs-error-text">{errors.document}</span>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* FOR OFFICE USE ONLY (ADMIN ONLY) */}
+              {isAdmin && (
+                <div className="sfs-office-use-box">
+                  <div className="sfs-office-use-header">
+                    <h3 className="sfs-office-use-title">FOR OFFICE USE ONLY</h3>
+                    <span className="sfs-office-use-badge">Admin Only</span>
+                  </div>
+
+                  <div className="sfs-grid-2">
+                    <div className="sfs-field">
+                      <label className="sfs-label">1. Student application received</label>
+                      <input
+                        type="date"
+                        name="office_application_received"
+                        value={formData.office_application_received || getTodayIsoDate()}
+                        readOnly
+                        className="sfs-input sfs-input-readonly"
+                      />
+                    </div>
+
+                    <div className="sfs-field">
+                      <label className="sfs-label">
+                        2. Application Fee received (Optional / Update Later)
+                      </label>
+                      <input
+                        type="text"
+                        name="office_application_fee_received"
+                        value={formData.office_application_fee_received || ''}
+                        onChange={onFieldChange}
+                        placeholder="Optional — update later (e.g., Yes / Receipt No. / Amount)..."
+                        className="sfs-input"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="sfs-grid-2">
+                    <div className="sfs-field">
+                      <label className="sfs-label">3. Student Photograph received</label>
+                      <input
+                        type="text"
+                        name="office_photograph_received"
+                        value={formData.office_photograph_received || ''}
+                        onChange={onFieldChange}
+                        placeholder="Auto-updates when passport photo is uploaded above..."
+                        className="sfs-input"
+                      />
+                    </div>
+
+                    <div className="sfs-field">
+                      <label className="sfs-label">4. Reviewed By</label>
+                      <input
+                        type="text"
+                        name="office_reviewed_by"
+                        value={formData.office_reviewed_by || ''}
+                        onChange={onFieldChange}
+                        placeholder="Enter reviewer name / designation..."
+                        className="sfs-input"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="sfs-grid-2">
+                    <div className="sfs-field">
+                      <label className="sfs-label">5. Application Decision</label>
+                      <div className="sfs-radio-group">
+                        {['Approved', 'Rejected', 'Pending'].map((statusOpt) => (
+                          <label key={statusOpt} className="sfs-radio-option">
+                            <input
+                              type="radio"
+                              name="office_decision"
+                              value={statusOpt}
+                              checked={effectiveOfficeDecision === statusOpt}
+                              onChange={() => handleOfficeDecisionChange(statusOpt)}
+                            />
+                            <span>{statusOpt}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="sfs-field">
+                      <label className="sfs-label">Date</label>
+                      <input
+                        type="date"
+                        name="office_decision_date"
+                        value={formData.office_decision_date || getTodayIsoDate()}
+                        readOnly
+                        className="sfs-input sfs-input-readonly"
+                      />
                     </div>
                   </div>
 
                   <div className="sfs-field">
-                    <label className="sfs-label">Date</label>
-                    <input
-                      type="date"
-                      name="office_decision_date"
-                      value={formData.office_decision_date || getTodayIsoDate()}
-                      readOnly
-                      className="sfs-input sfs-input-readonly"
+                    <label className="sfs-label">6. Remarks</label>
+                    <textarea
+                      name="office_remarks"
+                      rows={2}
+                      value={formData.office_remarks || ''}
+                      onChange={onFieldChange}
+                      placeholder="Enter official remarks..."
+                      className="sfs-input sfs-textarea"
                     />
                   </div>
                 </div>
+              )}
+            </>
+          )}
 
-                <div className="sfs-field">
-                  <label className="sfs-label">6. Remarks</label>
-                  <textarea
-                    name="office_remarks"
-                    rows={2}
-                    value={formData.office_remarks || ''}
-                    onChange={onFieldChange}
-                    placeholder="Enter official remarks..."
-                    className="sfs-input sfs-textarea"
-                  />
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
-        {/* ==================== SECTION STEP NAVIGATION & SUBMIT BUTTONS ==================== */}
-        <div className="sfs-actions-row">
-          <div className="sfs-step-nav-group">
-            <button
-              type="button"
-              disabled={activeTabIndex <= 0}
-              onClick={() =>
-                activeTabIndex > 0 &&
-                handleSelectTab(sectionTabs[activeTabIndex - 1].key)
-              }
-              className="sfs-step-btn"
-            >
-              ← Previous Section
-            </button>
-
-            {activeTabIndex < sectionTabs.length - 1 && (
+          {/* Section Step Navigation & Submit Buttons */}
+          <div className="sfs-actions-row">
+            <div className="sfs-step-nav-group">
               <button
                 type="button"
-                onClick={handleNextTab}
+                disabled={activeTabIndex <= 0}
+                onClick={() =>
+                  activeTabIndex > 0 &&
+                  handleSelectTab(sectionTabs[activeTabIndex - 1].key)
+                }
                 className="sfs-step-btn"
               >
-                Next Section →
+                ← Previous Section
               </button>
-            )}
-          </div>
 
-          <div className="sfs-submit-group">
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className={`sfs-submit-btn ${
-                isEditing && canSubmitEdit ? 'update-mode' : ''
-              }`}
-            >
-              {isSubmitting
-                ? 'Saving...'
-                : isEditing && canSubmitEdit
-                  ? 'Update Student Details'
-                  : 'Save Student Details'}
-            </button>
+              {activeTabIndex < sectionTabs.length - 1 && (
+                <button
+                  type="button"
+                  onClick={handleNextTab}
+                  className="sfs-step-btn"
+                >
+                  Next Section →
+                </button>
+              )}
+            </div>
 
-            {isEditing && canSubmitEdit && canManageDirectory && (
+            <div className="sfs-submit-group">
               <button
-                type="button"
-                onClick={handleCancelEdit}
-                className="sfs-cancel-btn"
+                type="submit"
+                disabled={isSubmitting}
+                className={`sfs-submit-btn ${isEditing && canSubmitEdit ? 'update-mode' : ''
+                  }`}
               >
-                Cancel Edit
+                {isSubmitting
+                  ? 'Saving...'
+                  : isEditing && canSubmitEdit
+                    ? 'Update Student Details'
+                    : 'Save Student Details'}
               </button>
-            )}
-          </div>
-        </div>
-      </form>
 
-      {/* ==================== RECORD GRID UNDERNEATH FORM ==================== */}
-      <StudentDirectoryTable
-        rows={verifiedGridRows}
-        activeStudentId={formData.id}
-        canManageDirectory={canManageDirectory}
-        isAdmin={isAdmin}
-        formData={formData}
-        handleEdit={handleEditRowAndResetTabs}
-        handleDelete={handleDelete}
-        handleAdmitStudentToBatch={handleAdmitStudentToBatch}
-        lookupOwnProfile={lookupOwnProfile}
-      />
+              {isEditing && canSubmitEdit && canManageDirectory && (
+                <button
+                  type="button"
+                  onClick={handleCancelEdit}
+                  className="sfs-cancel-btn"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+          </div>
+        </form>
+
+        {/* ==================== RECORD GRID INSIDE SAME UNIFIED BLOCK ==================== */}
+        {showProfileGrid && (
+          <div className="sfs-unified-grid-divider">
+            <StudentDirectoryTable
+              rows={verifiedGridRows}
+              activeStudentId={formData.id}
+              canManageDirectory={canManageDirectory}
+              isAdmin={isAdmin}
+              formData={formData}
+              handleEdit={handleEditRowAndResetTabs}
+              handleDelete={handleDelete}
+              handleAdmitStudentToBatch={handleAdmitStudentToBatch}
+              lookupOwnProfile={lookupOwnProfile}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

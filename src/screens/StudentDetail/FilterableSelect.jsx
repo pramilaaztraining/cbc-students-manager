@@ -1,149 +1,135 @@
 /**
  * ============================================================================
  * @file FilterableSelect.jsx
- * @description Searchable dropdown select component used in student registration
- *              (Country and State/Region fields) with case-insensitive filtering,
- *              clear action, outside-click dismissal, and Escape/Enter shortcuts.
+ * @description Accessible, searchable dropdown select component used for
+ *              Country and State / Union Territory selection.
  * ============================================================================
  */
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import './StudentFormScreen.css';
 
 export default function FilterableSelect({
   options = [],
   value = '',
   onChange,
   placeholder = 'Select...',
-  searchPlaceholder = 'Filter options...',
+  searchPlaceholder = 'Search...',
   hasError = false,
   disabled = false,
-  allowClear = true,
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [filterQuery, setFilterQuery] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const wrapperRef = useRef(null);
   const searchInputRef = useRef(null);
 
-  // Dismiss dropdown when clicking outside the select container
+  const selectedOption = useMemo(
+    () =>
+      options.find(
+        (opt) =>
+          String(opt.value || '').toLowerCase() ===
+          String(value || '').trim().toLowerCase()
+      ) || null,
+    [options, value]
+  );
+
+  const filteredOptions = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    if (!query) return options;
+    return options.filter((opt) =>
+      String(opt.label || opt.value || '')
+        .toLowerCase()
+        .includes(query)
+    );
+  }, [options, searchTerm]);
+
   useEffect(() => {
+    if (isOpen) {
+      setSearchTerm('');
+      setTimeout(() => searchInputRef.current?.focus(), 0);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
     const handleOutsideClick = (event) => {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
         setIsOpen(false);
-        setFilterQuery('');
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
-
-  // Automatically focus the filter input when the dropdown opens
-  useEffect(() => {
-    if (isOpen && searchInputRef.current) {
-      searchInputRef.current.focus();
-    }
   }, [isOpen]);
 
-  // Filter available options case-insensitively by label
-  const filteredOptions = useMemo(() => {
-    const q = filterQuery.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter((opt) => String(opt.label || '').toLowerCase().includes(q));
-  }, [options, filterQuery]);
-
-  const handleToggleOpen = () => {
-    if (disabled) return;
-    setIsOpen((prev) => {
-      const next = !prev;
-      if (!next) setFilterQuery('');
-      return next;
-    });
-  };
-
-  const handleSelectOption = (optionValue) => {
-    onChange(optionValue);
+  const handleSelect = (optValue) => {
+    onChange?.(optValue);
     setIsOpen(false);
-    setFilterQuery('');
   };
 
-  const handleClearValue = (e) => {
+  const handleClear = (e) => {
     e.stopPropagation();
-    if (disabled) return;
-    onChange('');
-    setFilterQuery('');
+    onChange?.('');
+    setIsOpen(false);
   };
 
   return (
-    <div className="sfs-filter-dropdown" ref={wrapperRef}>
-      {/* Dropdown Trigger Button */}
+    <div className="sfs-fselect" ref={wrapperRef}>
       <button
         type="button"
         disabled={disabled}
-        onClick={handleToggleOpen}
-        aria-haspopup="listbox"
         aria-expanded={isOpen}
-        className={`sfs-input sfs-filter-trigger ${hasError ? 'sfs-input-error' : ''} ${
-          isOpen ? 'is-open' : ''
-        }`}
+        onClick={() => !disabled && setIsOpen((prev) => !prev)}
+        className={`sfs-fselect-trigger ${selectedOption ? 'has-value' : ''} ${isOpen ? 'is-open' : ''
+          } ${hasError ? 'sfs-input-error' : ''}`}
       >
-        <span className={value ? 'sfs-filter-value' : 'sfs-filter-placeholder'}>
-          {value || placeholder}
+        <span className="sfs-fselect-value">
+          {selectedOption ? selectedOption.label : placeholder}
         </span>
 
-        {allowClear && value && !disabled && (
-          <span
-            role="button"
-            tabIndex={-1}
-            aria-label="Clear selection"
-            onClick={handleClearValue}
-            className="sfs-filter-clear"
-          >
-            ✕
+        <span className="sfs-fselect-icons">
+          {selectedOption && !disabled && (
+            <span
+              role="button"
+              tabIndex={-1}
+              aria-label="Clear selection"
+              className="sfs-fselect-clear"
+              onClick={handleClear}
+            >
+              ×
+            </span>
+          )}
+          <span className="sfs-fselect-caret" aria-hidden="true">
+            ▼
           </span>
-        )}
-
-        <span className="sfs-filter-arrow" aria-hidden="true">
-          ▾
         </span>
       </button>
 
-      {/* Searchable Option List */}
       {isOpen && (
-        <div className="sfs-filter-menu" role="listbox">
-          <div className="sfs-filter-search-wrap">
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={filterQuery}
-              onChange={(e) => setFilterQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  setIsOpen(false);
-                  setFilterQuery('');
-                } else if (e.key === 'Enter' && filteredOptions.length > 0) {
-                  e.preventDefault();
-                  handleSelectOption(filteredOptions[0].value);
-                }
-              }}
-              placeholder={searchPlaceholder}
-              className="sfs-filter-menu-input"
-            />
-          </div>
+        <div className="sfs-fselect-menu">
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder={searchPlaceholder}
+            className="sfs-fselect-search"
+          />
 
-          <ul className="sfs-filter-list">
+          <ul className="sfs-fselect-list" role="listbox">
             {filteredOptions.length === 0 ? (
-              <li className="sfs-filter-empty">No matching results</li>
+              <li className="sfs-fselect-empty">No matches found</li>
             ) : (
               filteredOptions.map((opt) => {
                 const isSelected =
-                  String(opt.value || '').toLowerCase() ===
-                  String(value || '').trim().toLowerCase();
+                  selectedOption && selectedOption.value === opt.value;
                 return (
                   <li
-                    key={`${opt.isoCode || opt.value}`}
+                    key={opt.value}
                     role="option"
-                    aria-selected={isSelected}
-                    onClick={() => handleSelectOption(opt.value)}
-                    className={`sfs-filter-option ${isSelected ? 'selected' : ''}`}
+                    aria-selected={Boolean(isSelected)}
+                    onClick={() => handleSelect(opt.value)}
+                    className={`sfs-fselect-option ${isSelected ? 'is-selected' : ''
+                      }`}
                   >
                     {opt.label}
                   </li>

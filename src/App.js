@@ -1,32 +1,50 @@
 /**
  * ============================================================================
- * CBC Student Manager & Exam Portal — Main Application Router & RBAC Guard
- * ============================================================================
+ * @file src/App.js
+ * @description CBC Student Manager & Exam Portal — Main Application Router & RBAC Guard
+ *
  * Complete Scenarios Covered:
- *  0. PUBLIC PAGES vs. CBC MANAGER LOGIN:
+ *  0. PUBLIC PAGES vs. CBC MANAGER LOGIN & DIRECT GUEST REGISTRATION:
  *     - All public pages (Home, About/Leadership, Courses, Batches, Contact, Donate)
  *       are accessible immediately WITHOUT logging in.
  *     - Clicking "CBC MANAGER" or any protected management screen prompts for login
  *       on fresh load or browser refresh (strictly in-memory session).
+ *     - Clicking "📝 [Course] Application Form — View & Apply →" on `CoursesScreen`
+ *       (`handleOpenCourseApplicationForm`) automatically creates an anonymous
+ *       Guest session via `POST /api/auth/anonymous` (if not already signed in),
+ *       passes the Guest Application Welcome Banner into `StudentFormScreen`,
+ *       pre-selects that exact course, and sets batch to `To Be Assigned` so new
+ *       applicants are never blocked if they don't know their batch yet.
+ *     - Clicking "⬇️ Download PDF" on any Prospectus / Syllabus continues to
+ *       download the printable PDF directly.
  *
  *  1. ANONYMOUS (Guest User) & REGISTERED STUDENT (`student`):
- *     - Routed directly to StudentFormScreen (`creation`) after login/registration
- *       or starting a guest session, with `scopedStudentRows` strictly isolated
- *       to their own student record (`created_by_user_id` or account `email`),
- *       never exposing or looking up any other student's data.
+ *     - Routed directly to `StudentFormScreen` (`creation`) after login, registration,
+ *       or starting a guest session, with `scopedStudentRows` strictly isolated to
+ *       their own student record (`created_by_user_id` or account `email`), never
+ *       exposing or looking up any other student's data.
+ *     - Synthetic guest session identifiers (`anon_...`) in the `email` column are
+ *       sanitized to empty strings when loading/updating so optional Email never
+ *       triggers validation errors in Edit mode.
+ *     - Upon saving or updating a student record, passes `saveSuccessNotice` into
+ *       `StudentFormScreen` so the confirmation banner, form, and profile grid all
+ *       render inside one unified card block.
  *     - Students with Pending Office Approval (`!isStudentApproved`) can access
  *       ONLY `creation` (1. Student Details Creation) and `fees` (6. Fee Payments).
  *     - Once `office_decision` is `'Approved'` (or `is_batch_admitted === true`),
  *       registered students unlock all student screens (`creation`, `academics`,
  *       `semesterAssignments`, `examinationScore`, `stayCalendar`, `fees`) except
  *       `facultyResources`.
+ *     - On `4. Examination Score`, students only see and interact with their own
+ *       enrolled course across Live Exam Portal & My Exam Scores.
  *
  *  2. FACULTY (`faculty`) & ADMIN (`admin`):
  *     - Full access to all 7 screens (`creation`, `academics`, `semesterAssignments`,
  *       `examinationScore`, `stayCalendar`, `fees`, `facultyResources`).
  *     - Full searchable/filterable Registered Student Directory below the form.
- *     - Admin sees and manages the "FOR OFFICE USE ONLY" section on student records
- *       and sets/records Semester Fee Plans & Installment Payments (`fees`).
+ *     - Admin sees and manages the "FOR OFFICE USE ONLY" section on student records,
+ *       assigns/updates the student's official batch (`Batch 8 – Batch 20`) upon
+ *       approval, and sets/records Semester Fee Plans & Installment Payments (`fees`).
  *     - Faculty & Admin can submit/update Academic Evaluations and Devotions;
  *       Admin can also admit students into batches and delete records.
  *     - Faculty & Admin can upload study resources organized by Course, Year &
@@ -71,9 +89,11 @@ import CbcChatbot from './components/CbcChatbot';
 // Student helpers & normalization utilities
 import {
   EMPTY_RESET_STATE,
+  PENDING_BATCH_VALUE,
   isExtendedCourse,
   calculateAgeFromDob,
   resolveEffectiveOfficeDecision,
+  formatStudentRollNo,
 } from './screens/StudentDetail/StudentFormConstants';
 import { normalizeQualifications } from './screens/StudentDetail/StudentEducationSection';
 
@@ -93,6 +113,13 @@ const PUBLIC_SCREENS = [
   'login',
 ];
 
+// Treat synthetic guest session IDs (e.g. "anon_5d59b2df-...") as empty optional email
+function sanitizeStudentEmail(rawEmail) {
+  const val = String(rawEmail || '').trim();
+  if (!val || /^anon_/i.test(val)) return '';
+  return val;
+}
+
 function AppContent() {
   const authContext = useAuth();
 
@@ -101,11 +128,14 @@ function AppContent() {
   const [currentUser, setCurrentUser] = useState(null);
   const [ownStudentRecord, setOwnStudentRecord] = useState(null);
 
-  // Student directory rows, form state, and active view navigation
+  // Student directory rows, form state, banners, and active view navigation
   const [rows, setRows] = useState([]);
   const [formData, setFormData] = useState(EMPTY_RESET_STATE);
   const [isEditing, setIsEditing] = useState(false);
   const [activeScreen, setActiveScreen] = useState('home');
+  const [pendingApplicationCourse, setPendingApplicationCourse] = useState('');
+  const [guestCourseWelcome, setGuestCourseWelcome] = useState(null);
+  const [saveSuccessNotice, setSaveSuccessNotice] = useState(null);
   const [calendarFilterDate, setCalendarFilterDate] = useState('');
 
   // Floating widgets state (AdmissionsPopup minimized into Navbar & Chatbot open state)
@@ -130,14 +160,16 @@ function AppContent() {
   // A student is batch-admitted only after Admin sets is_batch_admitted = true and assigns a batch
   const isBatchAdmitted = Boolean(
     ownStudentRecord?.is_batch_admitted &&
-      ownStudentRecord?.batch &&
-      String(ownStudentRecord.batch).trim().toUpperCase() !== 'ALL'
+    ownStudentRecord?.batch &&
+    String(ownStudentRecord.batch).trim().toUpperCase() !== 'ALL' &&
+    String(ownStudentRecord.batch).trim().toLowerCase() !==
+    PENDING_BATCH_VALUE.toLowerCase()
   );
 
   // A student unlocks all student screens (except Faculty Resources) once office_decision is 'Approved' (or admitted)
   const isStudentApproved = Boolean(
     ownStudentRecord &&
-      (resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' || isBatchAdmitted)
+    (resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' || isBatchAdmitted)
   );
 
   // Determine whether the current user can open a given screen
@@ -253,9 +285,9 @@ function AppContent() {
       title_prefix: existingStudent.title_prefix || '',
       first_name: existingStudent.first_name || '',
       last_name: existingStudent.last_name || '',
-      email: existingStudent.email || '',
+      email: sanitizeStudentEmail(existingStudent.email),
       course: existingStudent.course || '',
-      batch: existingStudent.batch || '',
+      batch: existingStudent.batch || PENDING_BATCH_VALUE,
       district: existingStudent.district || '',
       phone: existingStudent.phone || '',
       phone_country_code: existingStudent.phone_country_code || '+91',
@@ -392,8 +424,12 @@ function AppContent() {
       return;
     }
 
-    if (!batch || !String(batch).trim()) {
-      alert('Please select a Batch before admitting the student.');
+    if (
+      !batch ||
+      !String(batch).trim() ||
+      String(batch).trim().toLowerCase() === PENDING_BATCH_VALUE.toLowerCase()
+    ) {
+      alert('Please select an active Batch (Batch 8 – Batch 20) before admitting the student.');
       return;
     }
 
@@ -417,9 +453,28 @@ function AppContent() {
       if (Number(formData.id) === Number(studentId) && data.student) {
         loadExistingProfileForEdit(data.student);
       }
-      alert(
-        `Student admitted to ${data.student?.batch || batch} successfully! They can now access admitted student pages in CBC Manager.`
-      );
+
+      const admittedStudent = data.student || {};
+      const admittedName = [
+        admittedStudent.title_prefix,
+        admittedStudent.first_name,
+        admittedStudent.last_name,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+
+      setSaveSuccessNotice({
+        type: 'updated',
+        studentName: admittedName || `Student #${studentId}`,
+        course: admittedStudent.course || course || '',
+        batch: admittedStudent.batch || batch,
+        rollNo:
+          formatStudentRollNo(admittedStudent, { useYearForNonBtc: true }) ||
+          String(studentId),
+        isGuest: false,
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       console.error('Error admitting student to batch:', err);
       alert(err.message || 'Failed to admit student to batch.');
@@ -433,9 +488,15 @@ function AppContent() {
     localStorage.removeItem('cbc_user');
     setRows([]);
     setOwnStudentRecord(null);
+    setSaveSuccessNotice(null);
     setToken(activeToken);
     setCurrentUser(user);
     authContext?.login?.(user, activeToken);
+
+    const chosenCourse = pendingApplicationCourse || '';
+    if (chosenCourse) {
+      setPendingApplicationCourse('');
+    }
 
     const role = (
       user?.role || (user?.is_anonymous ? 'anonymous' : 'student')
@@ -443,18 +504,99 @@ function AppContent() {
 
     if (role === 'anonymous') {
       setIsEditing(false);
-      setFormData(EMPTY_RESET_STATE);
+      setFormData({
+        ...EMPTY_RESET_STATE,
+        course: chosenCourse,
+        batch: PENDING_BATCH_VALUE,
+      });
+      if (chosenCourse) {
+        setGuestCourseWelcome({ course: chosenCourse });
+      }
       setActiveScreen('creation');
     } else if (role === 'student') {
       setIsEditing(false);
+      setGuestCourseWelcome(null);
       setFormData({
         ...EMPTY_RESET_STATE,
-        email: user?.email || '',
+        course: chosenCourse,
+        batch: PENDING_BATCH_VALUE,
+        email: sanitizeStudentEmail(user?.email),
         first_name: user?.full_name || '',
       });
       setActiveScreen('creation');
     } else {
+      setGuestCourseWelcome(null);
       setActiveScreen('creation');
+    }
+  };
+
+  /**
+   * Handles clicking any course's Application Form CTA on `CoursesScreen`:
+   *  - If unauthenticated, immediately creates an anonymous Guest session via
+   *    `POST /api/auth/anonymous`, displays an attention-grabbing Guest
+   *    Registration Welcome Banner inside `StudentFormScreen`, pre-selects
+   *    `selectedCourse`, and sets batch to `To Be Assigned`.
+   *  - If already signed in, opens `creation` directly with `selectedCourse`
+   *    pre-filled (unless already editing an existing student record).
+   */
+  const handleOpenCourseApplicationForm = async (selectedCourse) => {
+    const normalizedCourse = selectedCourse || '';
+
+    if (currentUser) {
+      if (normalizedCourse && !isEditing && !ownStudentRecord) {
+        setFormData((prev) => ({
+          ...prev,
+          course: normalizedCourse,
+          batch: prev.batch || PENDING_BATCH_VALUE,
+        }));
+        if (currentUser.is_anonymous) {
+          setGuestCourseWelcome({ course: normalizedCourse });
+        }
+      }
+      setPendingApplicationCourse('');
+      setActiveScreen('creation');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    try {
+      const response = await apiFetch('/api/auth/anonymous', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.user) {
+        throw new Error(data.error || 'Unable to start guest registration session.');
+      }
+
+      const activeToken = data.token || '';
+      localStorage.removeItem('cbc_token');
+      localStorage.removeItem('cbc_user');
+      setRows([]);
+      setOwnStudentRecord(null);
+      setSaveSuccessNotice(null);
+      setToken(activeToken);
+      setCurrentUser(data.user);
+      authContext?.login?.(data.user, activeToken);
+
+      setIsEditing(false);
+      setPendingApplicationCourse('');
+      setFormData({
+        ...EMPTY_RESET_STATE,
+        course: normalizedCourse,
+        batch: PENDING_BATCH_VALUE,
+      });
+      setGuestCourseWelcome({
+        course: normalizedCourse || 'Selected Program',
+      });
+      setActiveScreen('creation');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      console.error('Error starting guest registration from Courses:', err);
+      setPendingApplicationCourse(normalizedCourse);
+      setActiveScreen('login');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
@@ -498,6 +640,9 @@ function AppContent() {
     setOwnStudentRecord(null);
     setRows([]);
     setIsEditing(false);
+    setPendingApplicationCourse('');
+    setGuestCourseWelcome(null);
+    setSaveSuccessNotice(null);
     setFormData(EMPTY_RESET_STATE);
     setActiveScreen('home');
   };
@@ -627,6 +772,9 @@ function AppContent() {
 
     const targetData = customPayload || formData;
     const isUpdate = Boolean(targetData.id && Number(targetData.id) > 0);
+    const resolvedBatch =
+      String(targetData.batch || '').trim() || PENDING_BATCH_VALUE;
+    const cleanEmail = sanitizeStudentEmail(targetData.email);
 
     // Prevent a student from submitting an update for any ID other than their own record
     if (
@@ -636,20 +784,20 @@ function AppContent() {
       Number(targetData.id) !== Number(ownStudentRecord.id)
     ) {
       alert('Access denied: you can only edit your own student record.');
-      return;
+      return false;
     }
 
     const hasPhoto = Boolean(
       targetData.photo instanceof File ||
-        targetData.photoUrl ||
-        targetData.photo_url ||
-        targetData.photoLink
+      targetData.photoUrl ||
+      targetData.photo_url ||
+      targetData.photoLink
     );
     const hasDocument = Boolean(
       targetData.aadhar_card instanceof File ||
-        targetData.aadhar_card_url ||
-        targetData.education_document instanceof File ||
-        targetData.education_doc_url
+      targetData.aadhar_card_url ||
+      targetData.education_document instanceof File ||
+      targetData.education_doc_url
     );
 
     if (
@@ -657,7 +805,7 @@ function AppContent() {
       !String(targetData.first_name || '').trim() ||
       !targetData.phone ||
       String(targetData.phone).replace(/\D/g, '').length < 7 ||
-      !targetData.batch ||
+      !resolvedBatch ||
       !targetData.course ||
       !String(targetData.district || '').trim() ||
       !hasPhoto ||
@@ -666,7 +814,7 @@ function AppContent() {
       alert(
         'Please fill in all mandatory fields: Title, First Name, Valid Phone Number (at least 7 digits), Course, Batch, District, Passport Photo, and Supporting Document.'
       );
-      return;
+      return false;
     }
 
     try {
@@ -708,7 +856,7 @@ function AppContent() {
                 'A student profile with this Full Name and Phone Number already exists. Please contact the CBC office if you need assistance.'
               );
             }
-            return;
+            return false;
           }
         }
       }
@@ -733,9 +881,9 @@ function AppContent() {
         fd.append('district', targetData.district || '');
         fd.append('phone', targetData.phone || '');
         fd.append('phone_country_code', targetData.phone_country_code || '+91');
-        fd.append('email', targetData.email || '');
+        fd.append('email', cleanEmail);
         fd.append('course', targetData.course || '');
-        fd.append('batch', targetData.batch || '');
+        fd.append('batch', resolvedBatch);
         fd.append('interest', JSON.stringify(targetData.interest || []));
 
         // Append extended Admission Details & Education/Reference fields
@@ -778,9 +926,9 @@ function AppContent() {
           district: targetData.district || '',
           phone: targetData.phone || '',
           phone_country_code: targetData.phone_country_code || '+91',
-          email: targetData.email || '',
+          email: cleanEmail,
           course: targetData.course || '',
-          batch: targetData.batch || '',
+          batch: resolvedBatch,
           ...extendedFields,
           ...officeUseFields,
           interest: targetData.interest || [],
@@ -806,31 +954,48 @@ function AppContent() {
           alert(
             `${errData.error}\n\nYour existing saved profile is displayed in the grid below and loaded into the form for editing.`
           );
-          return;
+          return false;
         }
         throw new Error(errData.error || 'Failed to save student');
       }
 
       const savedRecord = await response.json();
+      const studentFullName = [
+        savedRecord.title_prefix,
+        savedRecord.first_name,
+        savedRecord.last_name,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
 
       if (!isStaffRole) {
         setOwnStudentRecord(savedRecord);
         setRows([savedRecord]);
         loadExistingProfileForEdit(savedRecord);
+        setGuestCourseWelcome(null);
       } else {
         await fetchStudents();
         setIsEditing(false);
         setFormData(EMPTY_RESET_STATE);
       }
 
-      alert(
-        isUpdate
-          ? 'Student record updated successfully!'
-          : 'Student profile created successfully! Your record is shown in the grid below where you can edit it anytime.'
-      );
+      setSaveSuccessNotice({
+        type: isUpdate ? 'updated' : 'created',
+        studentName: studentFullName || 'Applicant',
+        course: savedRecord.course || targetData.course || '',
+        batch: savedRecord.batch || resolvedBatch,
+        rollNo:
+          formatStudentRollNo(savedRecord, { useYearForNonBtc: true }) ||
+          (savedRecord.id ? `APP-${String(savedRecord.id).padStart(4, '0')}` : ''),
+        isGuest: Boolean(currentUser?.is_anonymous),
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return true;
     } catch (err) {
       console.error('Error saving student:', err);
       alert(err.message || 'Error saving student.');
+      return false;
     }
   };
 
@@ -957,7 +1122,7 @@ function AppContent() {
   );
 
   return (
-    <CurriculumProvider>
+    <CurriculumProvider authorizedApiFetch={authorizedApiFetch}>
       <div className="app-layout">
         <FloatingSocialBar />
 
@@ -1034,7 +1199,9 @@ function AppContent() {
           {activeScreen === 'home' ? (
             <HomeScreen setActiveScreen={handleScreenChange} />
           ) : activeScreen === 'courses' ? (
-            <CoursesScreen />
+            <CoursesScreen
+              onOpenApplicationForm={handleOpenCourseApplicationForm}
+            />
           ) : activeScreen === 'batches' ? (
             <BatchesScreen setCurrentScreen={handleScreenChange} />
           ) : activeScreen === 'contact' ? (
@@ -1047,10 +1214,11 @@ function AppContent() {
             <Login
               currentUser={currentUser}
               onLoginSuccess={handleLoginSuccess}
+              pendingCourse={pendingApplicationCourse}
             />
           ) : currentUser ? (
             <>
-              {/* Section 1: Student Profile Creation & Role-Scoped Directory */}
+              {/* Section 1: Unified Student Profile Creation, Banners & Role-Scoped Directory */}
               {activeScreen === 'creation' &&
                 (canAccessScreen('creation') ? (
                   <StudentFormScreen
@@ -1067,6 +1235,11 @@ function AppContent() {
                     setIsEditing={setIsEditing}
                     currentUser={currentUser}
                     lookupOwnProfile={lookupOwnProfile}
+                    saveSuccessNotice={saveSuccessNotice}
+                    onDismissSaveNotice={() => setSaveSuccessNotice(null)}
+                    guestCourseWelcome={guestCourseWelcome}
+                    onDismissGuestWelcome={() => setGuestCourseWelcome(null)}
+                    onNavigateToLogin={() => setActiveScreen('login')}
                   />
                 ) : (
                   renderAccessDenied('Admin, Faculty, Registered Students, or Guests')
@@ -1155,7 +1328,10 @@ function AppContent() {
                 ))}
             </>
           ) : (
-            <Login onLoginSuccess={handleLoginSuccess} />
+            <Login
+              onLoginSuccess={handleLoginSuccess}
+              pendingCourse={pendingApplicationCourse}
+            />
           )}
         </main>
 

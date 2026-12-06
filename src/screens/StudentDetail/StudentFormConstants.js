@@ -18,6 +18,11 @@ export const GENDER_OPTIONS = ['Male', 'Female'];
 export const MARITAL_STATUS_OPTIONS = ['Single', 'Engaged', 'Married', 'Widowed'];
 export const INTEREST_OPTIONS = ['Singing', 'Preaching', 'Testimony Sharing'];
 
+// Default placeholder batch value for Guest / self-registering applicants whose
+// batch will be assigned by Admin after application review & approval
+export const PENDING_BATCH_VALUE = 'To Be Assigned';
+export const PENDING_BATCH_LABEL = 'To Be Assigned by Office (New Applicant)';
+
 // Batches 1–7 are closed for new student registrations; Batches 8–20 remain open
 export const BLOCKED_BATCH_NUMBERS = new Set([1, 2, 3, 4, 5, 6, 7]);
 
@@ -49,6 +54,12 @@ export const isBatchBlocked = (batchValue) => {
   const match = normalized.match(/^batch\s*(\d+)$/i);
   if (!match) return false;
   return BLOCKED_BATCH_NUMBERS.has(Number(match[1]));
+};
+
+// Returns true when batch is still awaiting office assignment
+export const isPendingBatchAssignment = (batchValue) => {
+  const normalized = String(batchValue || '').trim().toLowerCase();
+  return !normalized || normalized === PENDING_BATCH_VALUE.toLowerCase() || normalized === 'tba';
 };
 
 // Returns true when a student record/state is admitted into an active batch
@@ -142,8 +153,9 @@ export const formatStudentFullName = (student = {}) =>
  * Formats a student's roll number / ID:
  * - Prefers the persisted database `roll_no` (which resets to _01 per new batch).
  * - Fallback format if `roll_no` is not yet populated:
- *   - BTC:           BTC_<BATCH2>_<SEQ2>          -> e.g., BTC_08_01
- *   - Other courses: CBC_<COURSE>_<YEAR4>_<SEQ2>  -> e.g., CBC_DTH_2026_01
+ *   - BTC (pending batch): BTC_NEW_<SEQ2>        -> e.g., BTC_NEW_01
+ *   - BTC (assigned):      BTC_<BATCH2>_<SEQ2>     -> e.g., BTC_08_01
+ *   - Other courses:       CBC_<COURSE>_<YEAR4>_<SEQ2> -> e.g., CBC_DTH_2026_01
  */
 export const formatStudentRollNo = (student = {}, options = {}) => {
   if (!student || typeof student !== 'object') return '';
@@ -164,11 +176,11 @@ export const formatStudentRollNo = (student = {}, options = {}) => {
       .replace(/M\.MIN\s*\/\s*M\.DIV/i, 'MDIV')
       .replace(/[^A-Z0-9]/g, '') || 'STU';
 
-  // Extract numeric batch portion and pad to 2 digits (e.g., "Batch 8" -> "08")
+  // Extract numeric batch portion and pad to 2 digits (e.g., "Batch 8" -> "08", pending -> "NEW")
   const batchMatch = String(student.batch || '').match(/(\d+)/);
   const batchToken = batchMatch
     ? String(Number(batchMatch[1])).padStart(2, '0')
-    : '00';
+    : 'NEW';
 
   // Derive 4-digit year token from admission/creation timestamp or current year
   const dateSource =
