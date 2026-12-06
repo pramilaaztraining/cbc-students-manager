@@ -1,7 +1,14 @@
 /**
  * @file src/screens/FeePayments/feePdfExports.js
  * @description Printable PDF report and receipt generators for FeePaymentsScreen.
+ *              Uses courseBatchUtils so Batch fields/columns appear ONLY for BTC.
  */
+
+import {
+  formatCourseAndBatch,
+  getDisplayBatch,
+  isBtcCourse,
+} from '../../utils/courseBatchUtils';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -14,6 +21,10 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
   const studentName = studentObj
     ? `${studentObj.title_prefix || ''} ${studentObj.first_name || ''} ${studentObj.last_name || ''}`.trim()
     : 'Student';
+
+  const resolvedCourse = studentObj?.course || selectedCourse;
+  const showBatch = isBtcCourse(resolvedCourse);
+  const courseDisplay = formatCourseAndBatch(resolvedCourse, studentObj?.batch);
 
   const printWin = window.open('', '_blank', 'width=820,height=680');
   if (!printWin) {
@@ -54,7 +65,7 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
     <table>
       <tr><td class="label">Student Name</td><td class="val">${escapeHtml(studentName)}</td></tr>
       <tr><td class="label">Student ID</td><td class="val">${escapeHtml(studentObj?.id || selectedStudentId || '—')}</td></tr>
-      <tr><td class="label">Course &amp; Batch</td><td class="val">${escapeHtml(studentObj?.course || selectedCourse)} (${escapeHtml(studentObj?.batch || '—')})</td></tr>
+      <tr><td class="label">${showBatch ? 'Course &amp; Batch' : 'Course'}</td><td class="val">${escapeHtml(courseDisplay)}</td></tr>
       <tr><td class="label">Semester</td><td class="val">Semester ${escapeHtml(inst.semester_number)}</td></tr>
       <tr><td class="label">Installment</td><td class="val">Installment #${escapeHtml(inst.installment_no)} (${escapeHtml(inst.fee_category || 'Course Fee')})</td></tr>
       <tr><td class="label">Payment Date</td><td class="val">${escapeHtml(String(inst.payment_date).slice(0, 10))}</td></tr>
@@ -96,9 +107,13 @@ export function openFeeOverviewPdf({
     };
   }
 
+  const showBatchColumn =
+    isBtcCourse(selectedCourse) || rows.some((r) => isBtcCourse(r.course));
+
   const scopeLabel = activeSemester === 0 ? 'All 4 Semesters' : `Semester ${activeSemester}`;
   const courseLabel = selectedCourse === 'ALL' ? 'All Fee-Applicable Courses' : selectedCourse;
-  const batchLabel = selectedBatch === 'ALL' ? 'All Batches' : selectedBatch;
+  const batchMetaPart =
+    showBatchColumn && selectedBatch !== 'ALL' ? ` | Batch: ${escapeHtml(selectedBatch)}` : '';
   const filterLabel =
     overviewStatusFilter === 'all'
       ? 'All Statuses'
@@ -126,12 +141,16 @@ export function openFeeOverviewPdf({
           : row.paymentState === 'pending'
             ? 'Pending'
             : 'Plan Not Set';
+      const batchCellHtml = showBatchColumn
+        ? `<td>${escapeHtml(getDisplayBatch(row.course, row.batch))}</td>`
+        : '';
+
       return `<tr>
         <td>${idx + 1}</td>
         <td>${escapeHtml(row.id)}</td>
         <td>${escapeHtml(row.fullName)}</td>
         <td>${escapeHtml(row.course)}</td>
-        <td>${escapeHtml(row.batch)}</td>
+        ${batchCellHtml}
         <td>${escapeHtml(row.phone)}</td>
         <td class="num">Rs. ${row.total.toLocaleString('en-IN')}</td>
         <td class="num">Rs. ${row.paid.toLocaleString('en-IN')}</td>
@@ -165,7 +184,7 @@ export function openFeeOverviewPdf({
   <div class="report-header">
     <div>
       <h1>CHRIST BIBLE COLLEGE (CBC) — STUDENT FEE STATUS REPORT</h1>
-      <p>Scope: ${escapeHtml(scopeLabel)} | Course: ${escapeHtml(courseLabel)} | Batch: ${escapeHtml(batchLabel)} | Filter: ${escapeHtml(filterLabel)}</p>
+      <p>Scope: ${escapeHtml(scopeLabel)} | Course: ${escapeHtml(courseLabel)}${batchMetaPart} | Filter: ${escapeHtml(filterLabel)}</p>
     </div>
     <p>Printed: ${new Date().toLocaleDateString('en-IN')}</p>
   </div>
@@ -182,7 +201,7 @@ export function openFeeOverviewPdf({
         <th>ID</th>
         <th>Student Name</th>
         <th>Course</th>
-        <th>Batch</th>
+        ${showBatchColumn ? '<th>Batch</th>' : ''}
         <th>Phone</th>
         <th class="num">Total Fee</th>
         <th class="num">Paid</th>
@@ -193,7 +212,7 @@ export function openFeeOverviewPdf({
     <tbody>${rowsHtml}</tbody>
     <tfoot>
       <tr>
-        <td colspan="6">GRAND TOTAL (${rows.length} Students)</td>
+        <td colspan="${showBatchColumn ? 6 : 5}">GRAND TOTAL (${rows.length} Students)</td>
         <td class="num">Rs. ${grandTotals.total.toLocaleString('en-IN')}</td>
         <td class="num">Rs. ${grandTotals.paid.toLocaleString('en-IN')}</td>
         <td class="num">Rs. ${grandTotals.balance.toLocaleString('en-IN')}</td>

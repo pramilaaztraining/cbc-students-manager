@@ -2,8 +2,9 @@
  * @file ExaminerBatchSchedule.jsx
  * @description Admin & Faculty schedule controller grouped by Course -> Section/Year-Sem -> Subject.
  * - BTC groups subjects into OT, LIFE OF CHRIST, and NT subsections with bilingual labels
- *   and displays the section filter strip & dropdown only when BTC is selected.
- * - Other courses (D.Th, B.Th, M.Min / M.Div, M.Th) group subjects by Year & Semester.
+ *   and displays the OT/NT section controls and Target Batch selector ONLY when BTC is selected.
+ * - Other courses (D.Th, B.Th, M.Min / M.Div, M.Th) group subjects by Year & Semester
+ *   and hide Batch controls.
  * - Blocks enabling exams outside 7:00 AM – 10:00 PM IST.
  * Uses `ExaminerBatchSchedule.css` exclusively (zero inline CSS).
  */
@@ -12,6 +13,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   findScheduleForSubject,
   getExamWindowStatus,
+  isBtcCourse,
   validateCanEnableExam,
 } from './ExaminationHelpers';
 import './ExaminerBatchSchedule.css';
@@ -136,7 +138,7 @@ const expandIndividualCourses = (courses = []) => {
         { ...c, ui_key: 'M.Th', course_name: 'M.Th', usesBtcSubsections: false }
       );
     } else {
-      const isBtc = trackKey === 'btc' || upperName === 'BTC';
+      const isBtc = isBtcCourse(trackKey) || isBtcCourse(upperName);
       expanded.push({
         ...c,
         ui_key: c.course_name || c.track_key,
@@ -199,14 +201,23 @@ const ExaminerBatchSchedule = ({
     [courses]
   );
 
-  const showBtcSectionControls = useMemo(() => {
+  // BTC-only controls (OT/NT sections & Target Batch selector)
+  const isBtcSelected = useMemo(() => {
     if (selectedCourseUiKey === 'ALL') return false;
     const matched = individualCourses.find((c) => c.ui_key === selectedCourseUiKey);
     return Boolean(
       matched?.usesBtcSubsections ||
-        String(matched?.track_key || '').toLowerCase() === 'btc'
+      isBtcCourse(matched?.track_key) ||
+      isBtcCourse(matched?.course_name)
     );
   }, [individualCourses, selectedCourseUiKey]);
+
+  // Reset selectedBatch to 'ALL' whenever course filter is not BTC
+  useEffect(() => {
+    if (!isBtcSelected && selectedBatch !== 'ALL') {
+      setSelectedBatch('ALL');
+    }
+  }, [isBtcSelected, selectedBatch, setSelectedBatch]);
 
   const normalizedSectionsByTrack = useMemo(() => {
     const map = {};
@@ -250,7 +261,7 @@ const ExaminerBatchSchedule = ({
     return coursesToRender
       .map((course) => {
         const tk = String(course.track_key || '').toLowerCase();
-        const isBtc = Boolean(course.usesBtcSubsections || tk === 'btc');
+        const isBtc = Boolean(course.usesBtcSubsections || isBtcCourse(tk));
         const trackSections = normalizedSectionsByTrack[tk] || [];
         const trackSubjects = normalizedSubjectsByTrack[tk] || [];
         const knownSectionKeys = new Set(trackSections.map((s) => s.section_key));
@@ -261,7 +272,7 @@ const ExaminerBatchSchedule = ({
           }
           if (
             isBtc &&
-            showBtcSectionControls &&
+            isBtcSelected &&
             selectedBtcSectionKey !== 'ALL' &&
             resolveBtcSectionKey(sub) !== selectedBtcSectionKey
           ) {
@@ -270,7 +281,7 @@ const ExaminerBatchSchedule = ({
           const sched = findScheduleForSubject(
             schedules,
             sub,
-            selectedBatch,
+            isBtc ? selectedBatch : 'ALL',
             selectedDate
           );
           return {
@@ -325,7 +336,7 @@ const ExaminerBatchSchedule = ({
     normalizedSubjectsByTrack,
     selectedCourseUiKey,
     selectedSemester,
-    showBtcSectionControls,
+    isBtcSelected,
     selectedBtcSectionKey,
     schedules,
     selectedBatch,
@@ -337,7 +348,7 @@ const ExaminerBatchSchedule = ({
     [selectedDate, now]
   );
 
-  const handleToggleExam = async (subjectRecord) => {
+  const handleToggleExam = async (subjectRecord, isBtcTrack) => {
     const nextEnabled = !subjectRecord.isEnabled;
 
     if (nextEnabled) {
@@ -357,7 +368,7 @@ const ExaminerBatchSchedule = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          batch: selectedBatch || 'ALL',
+          batch: isBtcTrack ? selectedBatch || 'ALL' : 'ALL',
           subject: subjectRecord.subject_name,
           examDate: selectedDate,
           isEnabled: nextEnabled,
@@ -393,9 +404,8 @@ const ExaminerBatchSchedule = ({
     return (
       <div
         key={`${courseGroup.ui_key}-${exam.subject_key}`}
-        className={`exam-schedule-row ${
-          windowStatus.isOpen ? 'exam-schedule-row--enabled' : ''
-        }`}
+        className={`exam-schedule-row ${windowStatus.isOpen ? 'exam-schedule-row--enabled' : ''
+          }`}
       >
         <div className="exam-subject-title-line">
           <strong>{String(exam.subject_name || '').toUpperCase()}</strong>
@@ -414,13 +424,12 @@ const ExaminerBatchSchedule = ({
 
         <div className="exam-schedule-actions">
           <span
-            className={`exam-status-chip ${
-              windowStatus.isOpen
+            className={`exam-status-chip ${windowStatus.isOpen
                 ? 'exam-status-chip--open'
                 : exam.isEnabled
-                ? 'exam-status-chip--expired'
-                : 'exam-status-chip--locked'
-            }`}
+                  ? 'exam-status-chip--expired'
+                  : 'exam-status-chip--locked'
+              }`}
           >
             {windowStatus.badgeText}
           </span>
@@ -429,22 +438,21 @@ const ExaminerBatchSchedule = ({
             type="button"
             disabled={isBusy}
             aria-disabled={isEnableBlocked}
-            className={`exam-toggle-btn ${
-              exam.isEnabled
+            className={`exam-toggle-btn ${exam.isEnabled
                 ? 'exam-toggle-btn--disable'
                 : isEnableBlocked
-                ? 'exam-toggle-btn--blocked'
-                : 'exam-toggle-btn--enable'
-            }`}
-            onClick={() => handleToggleExam(exam)}
+                  ? 'exam-toggle-btn--blocked'
+                  : 'exam-toggle-btn--enable'
+              }`}
+            onClick={() => handleToggleExam(exam, courseGroup.isBtc)}
           >
             {isBusy
               ? 'Saving...'
               : exam.isEnabled
-              ? 'Disable'
-              : isEnableBlocked
-              ? 'Schedule Over'
-              : 'Enable for Today'}
+                ? 'Disable'
+                : isEnableBlocked
+                  ? 'Schedule Over'
+                  : 'Enable for Today'}
           </button>
         </div>
       </div>
@@ -463,9 +471,14 @@ const ExaminerBatchSchedule = ({
     <div className="live-exam-portal-card">
       <div className="live-exam-header">
         <div>
-          <span className="live-exam-eyebrow">EXAMINER BATCH SCHEDULE CONTROL</span>
+          <span className="live-exam-eyebrow">
+            {isBtcSelected
+              ? 'EXAMINER BTC BATCH SCHEDULE CONTROL'
+              : 'EXAMINER EXAM SCHEDULE CONTROL'}
+          </span>
           <h3>
-            Enable / Disable Exams for Today ({selectedDate}) • {batchDisplayLabel}
+            Enable / Disable Exams for Today ({selectedDate})
+            {isBtcSelected ? ` • ${batchDisplayLabel}` : ''}
           </h3>
           <p className="exam-window-subnote">
             Active Student Exam Hours: <strong>7:00 AM – 10:00 PM</strong> (Enabling is locked before 7:00 AM and after 10:00 PM)
@@ -503,7 +516,7 @@ const ExaminerBatchSchedule = ({
             </select>
           </div>
 
-          {showBtcSectionControls && (
+          {isBtcSelected && (
             <div className="exam-schedule-batch-picker">
               <label htmlFor="exam-sched-btc-section">Section:</label>
               <select
@@ -537,24 +550,27 @@ const ExaminerBatchSchedule = ({
             </select>
           </div>
 
-          <div className="exam-schedule-batch-picker">
-            <label htmlFor="exam-sched-batch">Target Batch:</label>
-            <select
-              id="exam-sched-batch"
-              value={selectedBatch}
-              onChange={(e) => setSelectedBatch(e.target.value)}
-            >
-              {mergedBatches.map((b) => (
-                <option key={b} value={b}>
-                  {b === 'ALL' ? 'ALL BATCHES' : b}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Target Batch selector shown ONLY when BTC is selected */}
+          {isBtcSelected && (
+            <div className="exam-schedule-batch-picker">
+              <label htmlFor="exam-sched-batch">Target Batch:</label>
+              <select
+                id="exam-sched-batch"
+                value={selectedBatch}
+                onChange={(e) => setSelectedBatch(e.target.value)}
+              >
+                {mergedBatches.map((b) => (
+                  <option key={b} value={b}>
+                    {b === 'ALL' ? 'ALL BATCHES' : b}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </div>
 
-      {showBtcSectionControls && (
+      {isBtcSelected && (
         <div className="live-exam-section-overview-strip">
           {BTC_SECTIONS.map((sec) => {
             const isSelected = selectedBtcSectionKey === sec.key;
@@ -562,9 +578,8 @@ const ExaminerBatchSchedule = ({
               <button
                 key={sec.key}
                 type="button"
-                className={`live-exam-section-chip-btn tone-${sec.tone} ${
-                  isSelected ? 'active' : ''
-                }`}
+                className={`live-exam-section-chip-btn tone-${sec.tone} ${isSelected ? 'active' : ''
+                  }`}
                 onClick={() =>
                   setSelectedBtcSectionKey((prev) => (prev === sec.key ? 'ALL' : sec.key))
                 }
@@ -624,13 +639,13 @@ const ExaminerBatchSchedule = ({
                 {courseGroup.sections.map((sec) => {
                   const btcSubsections = courseGroup.isBtc
                     ? btcSectionsToRender
-                        .map((examSec) => ({
-                          ...examSec,
-                          items: sec.items.filter(
-                            (sub) => sub.btcSectionKey === examSec.key
-                          ),
-                        }))
-                        .filter((group) => group.items.length > 0)
+                      .map((examSec) => ({
+                        ...examSec,
+                        items: sec.items.filter(
+                          (sub) => sub.btcSectionKey === examSec.key
+                        ),
+                      }))
+                      .filter((group) => group.items.length > 0)
                     : [];
 
                   return (
@@ -650,8 +665,8 @@ const ExaminerBatchSchedule = ({
                         </div>
 
                         <span className="exam-year-sem-count">
-                          {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'} •{' '}
-                          {batchDisplayLabel} • {selectedDate}
+                          {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'}
+                          {courseGroup.isBtc ? ` • ${batchDisplayLabel}` : ''} • {selectedDate}
                         </span>
                       </div>
 

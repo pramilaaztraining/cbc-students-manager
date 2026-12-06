@@ -1,7 +1,14 @@
+/**
+ * @file EnableExamsControl.jsx
+ * @description Examiner schedule controller. Target Batch selector and batch tags
+ * are displayed ONLY when BTC is selected (non-BTC courses do not use batches).
+ */
+
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   getExamWindowStatus,
   getTodayDateString,
+  isBtcCourse,
   validateCanEnableExam,
 } from './ExaminationHelpers';
 import './EnableExamsControl.css';
@@ -33,6 +40,8 @@ export default function EnableExamsControl({
   const [scheduleAlert, setScheduleAlert] = useState('');
   const [now, setNow] = useState(() => new Date());
 
+  const showBatchControls = isBtcCourse(selectedCourse);
+
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(timer);
@@ -41,6 +50,13 @@ export default function EnableExamsControl({
   useEffect(() => {
     setScheduleAlert('');
   }, [todayDate, targetBatch]);
+
+  // Reset Target Batch when switching away from BTC
+  useEffect(() => {
+    if (!showBatchControls && targetBatch !== 'ALL' && targetBatch !== 'ALL BATCHES') {
+      onBatchChange?.('ALL');
+    }
+  }, [showBatchControls, targetBatch, onBatchChange]);
 
   const enableValidation = useMemo(
     () => validateCanEnableExam(todayDate, now),
@@ -112,6 +128,7 @@ export default function EnableExamsControl({
 
         return {
           ...course,
+          isBtc: isBtcCourse(course.trackKey) || isBtcCourse(course.label),
           sections: Array.from(sectionMap.values()),
         };
       })
@@ -136,9 +153,14 @@ export default function EnableExamsControl({
     <div className="examiner-schedule-card">
       <div className="examiner-header-row">
         <div>
-          <span className="examiner-kicker">EXAMINER BATCH SCHEDULE CONTROL</span>
+          <span className="examiner-kicker">
+            {showBatchControls
+              ? 'EXAMINER BTC BATCH SCHEDULE CONTROL'
+              : 'EXAMINER EXAM SCHEDULE CONTROL'}
+          </span>
           <h2>
-            Enable / Disable Exams for Today ({todayDate}) • {targetBatch}
+            Enable / Disable Exams for Today ({todayDate})
+            {showBatchControls ? ` • ${targetBatch}` : ''}
           </h2>
           <p className="exam-window-subnote">
             Active Student Exam Hours: <strong>7:00 AM – 10:00 PM</strong> (Enabling is locked before 7:00 AM and after 10:00 PM)
@@ -151,8 +173,12 @@ export default function EnableExamsControl({
             <select
               value={selectedCourse}
               onChange={(e) => {
-                setSelectedCourse(e.target.value);
+                const nextCourse = e.target.value;
+                setSelectedCourse(nextCourse);
                 setSelectedSemester('ALL');
+                if (!isBtcCourse(nextCourse)) {
+                  onBatchChange?.('ALL');
+                }
               }}
             >
               <option value="ALL">ALL COURSES</option>
@@ -179,19 +205,22 @@ export default function EnableExamsControl({
             </select>
           </label>
 
-          <label className="examiner-filter-group">
-            <span>Target Batch:</span>
-            <select
-              value={targetBatch}
-              onChange={(e) => onBatchChange?.(e.target.value)}
-            >
-              {batches.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-          </label>
+          {/* Target Batch selector shown ONLY when BTC is selected */}
+          {showBatchControls && (
+            <label className="examiner-filter-group">
+              <span>Target Batch:</span>
+              <select
+                value={targetBatch}
+                onChange={(e) => onBatchChange?.(e.target.value)}
+              >
+                {batches.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
       </div>
 
@@ -226,8 +255,8 @@ export default function EnableExamsControl({
                     <span className="year-sem-badge">{sec.badgeCode}</span>
                     <h4>{sec.label}</h4>
                     <span className="year-sem-count">
-                      {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'} •{' '}
-                      {targetBatch} • {todayDate}
+                      {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'}
+                      {courseGroup.isBtc ? ` • ${targetBatch}` : ''} • {todayDate}
                     </span>
                   </div>
 
@@ -257,9 +286,8 @@ export default function EnableExamsControl({
 
                           <div className="exam-row-actions">
                             <span
-                              className={`exam-status-chip ${
-                                windowStatus.isOpen ? 'enabled' : 'disabled'
-                              }`}
+                              className={`exam-status-chip ${windowStatus.isOpen ? 'enabled' : 'disabled'
+                                }`}
                             >
                               {windowStatus.badgeText}
                             </span>
@@ -268,9 +296,8 @@ export default function EnableExamsControl({
                               type="button"
                               disabled={isEnableBlocked}
                               aria-disabled={isEnableBlocked}
-                              className={`exam-toggle-btn ${
-                                exam.isEnabled ? 'disable' : isEnableBlocked ? 'disabled' : 'enable'
-                              }`}
+                              className={`exam-toggle-btn ${exam.isEnabled ? 'disable' : isEnableBlocked ? 'disabled' : 'enable'
+                                }`}
                               onClick={() =>
                                 handleToggleClick(exam, courseGroup.label)
                               }
@@ -278,8 +305,8 @@ export default function EnableExamsControl({
                               {exam.isEnabled
                                 ? 'Disable'
                                 : isEnableBlocked
-                                ? 'Schedule Over'
-                                : 'Enable for Today'}
+                                  ? 'Schedule Over'
+                                  : 'Enable for Today'}
                             </button>
                           </div>
                         </div>

@@ -1,9 +1,11 @@
 /**
  * @file src/screens/FeePayments/FeeStatusOverviewTable.jsx
  * @description Staff overview table of student payment statuses (Pending, Fully Paid, Not Set).
+ *              Uses courseBatchUtils so Batch labels/columns appear ONLY for BTC.
  */
 
 import React from 'react';
+import { getDisplayBatch, isBtcCourse } from '../../utils/courseBatchUtils';
 import './FeeStatusOverviewTable.css';
 
 export default function FeeStatusOverviewTable({
@@ -20,6 +22,10 @@ export default function FeeStatusOverviewTable({
     onSelectStudent,
     onExportOverviewPdf,
 }) {
+    const showBatchInfo =
+        isBtcCourse(selectedCourse) ||
+        filteredOverviewRows.some((row) => isBtcCourse(row.course));
+
     return (
         <div className="lms-overview-card lms-overview-card--bottom">
             <div className="lms-overview-header">
@@ -28,8 +34,10 @@ export default function FeeStatusOverviewTable({
                     <p className="lms-overview-subtitle">
                         Showing {activeSemester === 0 ? 'all 4 semesters combined' : `Semester ${activeSemester}`}{' '}
                         for {selectedCourse === 'ALL' ? 'all fee-applicable courses' : selectedCourse}
-                        {selectedBatch !== 'ALL' ? ` (${selectedBatch})` : ''}. Click any student row to view
-                        or record payments.
+                        {isBtcCourse(selectedCourse) && selectedBatch !== 'ALL'
+                            ? ` (${selectedBatch})`
+                            : ''}
+                        . Click any student row to view or record payments.
                     </p>
                 </div>
 
@@ -90,7 +98,7 @@ export default function FeeStatusOverviewTable({
 
             {filteredOverviewRows.length === 0 ? (
                 <p className="lms-empty-note">
-                    No students match the selected course, batch, or payment status filter.
+                    No students match the selected course or payment status filter.
                 </p>
             ) : (
                 <div className="lms-overview-table-wrap">
@@ -99,7 +107,7 @@ export default function FeeStatusOverviewTable({
                             <tr>
                                 <th>ID</th>
                                 <th>Student Name</th>
-                                <th>Course / Batch</th>
+                                <th>{showBatchInfo ? 'Course / Batch' : 'Course'}</th>
                                 <th>Total Fee</th>
                                 <th>Paid</th>
                                 <th>Pending Balance</th>
@@ -110,6 +118,7 @@ export default function FeeStatusOverviewTable({
                         <tbody>
                             {filteredOverviewRows.map((row) => {
                                 const isSelected = String(row.id) === String(selectedStudentId);
+                                const rowBatch = getDisplayBatch(row.course, row.batch, '');
                                 return (
                                     <tr
                                         key={row.id}
@@ -123,7 +132,9 @@ export default function FeeStatusOverviewTable({
                                         </td>
                                         <td>
                                             <span className="lms-course-tag">{row.course}</span>
-                                            <span className="lms-batch-sub">{row.batch}</span>
+                                            {rowBatch && (
+                                                <span className="lms-batch-sub">{rowBatch}</span>
+                                            )}
                                         </td>
                                         <td className="lms-td-num">Rs. {row.total.toLocaleString('en-IN')}</td>
                                         <td className="lms-td-num lms-td-paid">

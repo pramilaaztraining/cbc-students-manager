@@ -2,12 +2,36 @@
  * @file ExaminationHelpers.js
  * @description Curriculum hierarchy normalizers, Year & Semester column groupers,
  * alias matchers, 7:00 AM – 10:00 PM IST exam availability & scheduling validation checks,
- * completion checks, and score/date helpers.
+ * completion checks, BTC-only batch helpers, and score/date helpers.
  */
 
 export const EXAM_WINDOW_START_HOUR = 7;  // 7:00 AM (07:00)
 export const EXAM_WINDOW_END_HOUR = 22;   // 10:00 PM (22:00)
 export const COLLEGE_TIMEZONE = 'Asia/Kolkata';
+
+/**
+ * Returns true ONLY when the course or track key represents BTC.
+ * Non-BTC courses (D.Th, B.Th, M.Min / M.Div, M.Th) do not use batches.
+ */
+export const isBtcCourse = (courseOrTrack) => {
+  const compact = String(courseOrTrack || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  return compact === 'BTC';
+};
+
+/**
+ * Formats course and batch together for BTC, or course alone for non-BTC courses.
+ */
+export const formatCourseWithOptionalBatch = (course, batch) => {
+  const cleanCourse = String(course || '').trim();
+  const cleanBatch = String(batch || '').trim();
+  if (isBtcCourse(cleanCourse) && cleanBatch && cleanBatch.toUpperCase() !== 'ALL') {
+    return `${cleanCourse} • ${cleanBatch}`;
+  }
+  return cleanCourse || '—';
+};
 
 /**
  * Extracts exact YYYY-MM-DD, 24-hour (0-23), and minute (0-59) in IST (Asia/Kolkata)

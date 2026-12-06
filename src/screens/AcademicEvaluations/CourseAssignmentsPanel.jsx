@@ -1,3 +1,12 @@
+/**
+ * ============================================================================
+ * @file CourseAssignmentsPanel.jsx
+ * @description Renders semester assignments and assessments per course. Batch
+ *              filter dropdown, kicker label, cohort pill, and card footer
+ *              batch tags are displayed only when the selected course is BTC.
+ * ============================================================================
+ */
+
 import React, { useEffect, useMemo, useState } from 'react';
 import './CourseAssignmentsPanel.css';
 
@@ -15,6 +24,9 @@ const normalizeCourseKey = (val) => {
     return compact;
 };
 
+// Returns true only when the course is BTC (batches apply exclusively to BTC)
+const isBtcCourse = (courseVal) => normalizeCourseKey(courseVal) === 'BTC';
+
 export default function CourseAssignmentsPanel({
     students = [],
     initialCourse = '',
@@ -29,6 +41,8 @@ export default function CourseAssignmentsPanel({
     const [loading, setLoading] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
 
+    const showBatchControls = isBtcCourse(selectedCourse);
+
     // Sync if parent screen changes course or batch
     useEffect(() => {
         if (initialCourse) setSelectedCourse(initialCourse);
@@ -37,6 +51,13 @@ export default function CourseAssignmentsPanel({
     useEffect(() => {
         if (initialBatch) setSelectedBatch(initialBatch);
     }, [initialBatch]);
+
+    // Reset batch filter when switching to a non-BTC course
+    useEffect(() => {
+        if (!showBatchControls && selectedBatch !== 'ALL') {
+            setSelectedBatch('ALL');
+        }
+    }, [showBatchControls, selectedBatch]);
 
     const availableCourses = useMemo(() => {
         const map = new Map();
@@ -61,6 +82,7 @@ export default function CourseAssignmentsPanel({
     }, [students, selectedCourse]);
 
     const availableBatches = useMemo(() => {
+        if (!showBatchControls) return [];
         const set = new Set();
         courseStudents.forEach((s) => {
             if (s.batch && String(s.batch).trim()) {
@@ -68,7 +90,7 @@ export default function CourseAssignmentsPanel({
             }
         });
         return Array.from(set).sort();
-    }, [courseStudents]);
+    }, [courseStudents, showBatchControls]);
 
     useEffect(() => {
         if (selectedBatch === 'ALL') return;
@@ -79,12 +101,16 @@ export default function CourseAssignmentsPanel({
 
     const batchStudents = useMemo(() => {
         return courseStudents.filter((s) => {
-            if (selectedBatch !== 'ALL' && String(s.batch || '').trim() !== selectedBatch) {
+            if (
+                showBatchControls &&
+                selectedBatch !== 'ALL' &&
+                String(s.batch || '').trim() !== selectedBatch
+            ) {
                 return false;
             }
             return true;
         });
-    }, [courseStudents, selectedBatch]);
+    }, [courseStudents, showBatchControls, selectedBatch]);
 
     useEffect(() => {
         let isMounted = true;
@@ -120,12 +146,16 @@ export default function CourseAssignmentsPanel({
         return subjects.filter((s) => Number(s.semester_number) === Number(activeSemester));
     }, [subjects, activeSemester]);
 
+    const batchLabel = selectedBatch === 'ALL' ? 'All Batches' : selectedBatch;
+
     return (
         <div className="ae-assign-panel">
             {/* Header & Course/Batch Filter Bar */}
             <div className="ae-assign-header">
                 <div>
-                    <span className="ae-assign-kicker">COURSE &amp; BATCH ASSIGNMENTS</span>
+                    <span className="ae-assign-kicker">
+                        {showBatchControls ? 'COURSE & BATCH ASSIGNMENTS' : 'COURSE ASSIGNMENTS'}
+                    </span>
                     <h3 className="ae-assign-heading">Semester Assignments &amp; Assessments</h3>
                 </div>
 
@@ -145,27 +175,31 @@ export default function CourseAssignmentsPanel({
                         </select>
                     </div>
 
-                    <div className="ae-assign-field">
-                        <label htmlFor="ae-assign-batch">Batch</label>
-                        <select
-                            id="ae-assign-batch"
-                            value={selectedBatch}
-                            onChange={(e) => setSelectedBatch(e.target.value)}
-                        >
-                            <option value="ALL">All Batches</option>
-                            {availableBatches.map((batch) => (
-                                <option key={batch} value={batch}>
-                                    {batch}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
+                    {/* Show Batch dropdown only when BTC is selected */}
+                    {showBatchControls && (
+                        <div className="ae-assign-field">
+                            <label htmlFor="ae-assign-batch">Batch</label>
+                            <select
+                                id="ae-assign-batch"
+                                value={selectedBatch}
+                                onChange={(e) => setSelectedBatch(e.target.value)}
+                            >
+                                <option value="ALL">All Batches</option>
+                                {availableBatches.map((batch) => (
+                                    <option key={batch} value={batch}>
+                                        {batch}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
 
                     <div className="ae-assign-batch-pill">
                         <span>Target Cohort:</span>
                         <strong>
-                            {selectedCourse} • {selectedBatch === 'ALL' ? 'All Batches' : selectedBatch} (
-                            {batchStudents.length} Students)
+                            {selectedCourse}
+                            {showBatchControls ? ` • ${batchLabel}` : ''} ({batchStudents.length}{' '}
+                            Students)
                         </strong>
                     </div>
                 </div>
@@ -200,7 +234,8 @@ export default function CourseAssignmentsPanel({
                         Showing <strong>{semesterSubjects.length}</strong> subject(s) &amp;{' '}
                         <strong>{semesterSubjects.length * 2}</strong> graded assignments for{' '}
                         <strong>
-                            {selectedCourse} ({selectedBatch === 'ALL' ? 'All Batches' : selectedBatch})
+                            {selectedCourse}
+                            {showBatchControls ? ` (${batchLabel})` : ''}
                         </strong>
                     </p>
 
@@ -231,8 +266,15 @@ export default function CourseAssignmentsPanel({
 
                                         <div className="ae-assign-footer">
                                             <span>
-                                                Batch:{' '}
-                                                <strong>{selectedBatch === 'ALL' ? 'All Batches' : selectedBatch}</strong>
+                                                {showBatchControls ? (
+                                                    <>
+                                                        Batch: <strong>{batchLabel}</strong>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        Course: <strong>{selectedCourse}</strong>
+                                                    </>
+                                                )}
                                             </span>
                                             <span>
                                                 Due: <strong>{String(subj.due_date || 'TBD').slice(0, 10)}</strong>

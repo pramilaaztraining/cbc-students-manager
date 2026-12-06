@@ -702,18 +702,18 @@ export default function StudentFormScreen({
         setFormData((prev) =>
           !prev.id
             ? {
-                ...prev,
-                email: '',
-                batch:
-                  isBtcCourse(prev.course) && isSelfApplicantRole
-                    ? PENDING_BATCH_VALUE
-                    : '',
-                country: 'India',
-                phone_country_code: '+91',
-                office_application_received: todayIso,
-                office_decision_date: todayIso,
-                office_photograph_received: '',
-              }
+              ...prev,
+              email: '',
+              batch:
+                isBtcCourse(prev.course) && isSelfApplicantRole
+                  ? PENDING_BATCH_VALUE
+                  : '',
+              country: 'India',
+              phone_country_code: '+91',
+              office_application_received: todayIso,
+              office_decision_date: todayIso,
+              office_photograph_received: '',
+            }
             : prev
         );
         if (!isExistingRecord) {
@@ -983,9 +983,8 @@ export default function StudentFormScreen({
                   role="tab"
                   aria-selected={isTabActive}
                   onClick={() => handleSelectTab(tab.key)}
-                  className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${
-                    showTabError ? 'has-error' : ''
-                  } ${showTabValid ? 'is-valid' : ''}`}
+                  className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${showTabError ? 'has-error' : ''
+                    } ${showTabValid ? 'is-valid' : ''}`}
                 >
                   <span>{tab.label}</span>
                   {showTabError && (
@@ -1017,8 +1016,8 @@ export default function StudentFormScreen({
                   {!showBatchField
                     ? 'Select course program'
                     : isBatchLockedForGuest
-                    ? 'Batch is assigned by the Admissions Office for Guest BTC applications'
-                    : 'Select BTC and active batch (Batch 8–20)'}
+                      ? 'Batch is assigned by the Admissions Office for Guest BTC applications'
+                      : 'Select BTC and active batch (Batch 8–20)'}
                 </span>
               </div>
 
@@ -1053,9 +1052,8 @@ export default function StudentFormScreen({
                       value={isBatchLockedForGuest ? PENDING_BATCH_VALUE : formData.batch || ''}
                       onChange={onFieldChange}
                       disabled={isBatchLockedForGuest}
-                      className={`sfs-input ${
-                        isBatchLockedForGuest ? 'sfs-input-readonly' : ''
-                      } ${errors.batch ? 'sfs-input-error' : ''}`}
+                      className={`sfs-input ${isBatchLockedForGuest ? 'sfs-input-readonly' : ''
+                        } ${errors.batch ? 'sfs-input-error' : ''}`}
                     >
                       <option value="">Select Batch...</option>
                       <option value={PENDING_BATCH_VALUE}>{PENDING_BATCH_LABEL}</option>
@@ -1185,9 +1183,8 @@ export default function StudentFormScreen({
                         value={formData.age || ''}
                         readOnly
                         placeholder="Select Date of Birth"
-                        className={`sfs-input sfs-input-readonly ${
-                          errors.age ? 'sfs-input-error' : ''
-                        }`}
+                        className={`sfs-input sfs-input-readonly ${errors.age ? 'sfs-input-error' : ''
+                          }`}
                       />
                       {errors.age && <span className="sfs-error-text">{errors.age}</span>}
                     </div>
@@ -1246,9 +1243,8 @@ export default function StudentFormScreen({
                         value={formData.mother_tongue || ''}
                         onChange={onFieldChange}
                         placeholder="e.g., Telugu, Kannada, Tamil..."
-                        className={`sfs-input ${
-                          errors.mother_tongue ? 'sfs-input-error' : ''
-                        }`}
+                        className={`sfs-input ${errors.mother_tongue ? 'sfs-input-error' : ''
+                          }`}
                       />
                       {errors.mother_tongue && (
                         <span className="sfs-error-text">{errors.mother_tongue}</span>
@@ -1578,9 +1574,8 @@ export default function StudentFormScreen({
                   value={formData.permanent_address || ''}
                   onChange={onFieldChange}
                   placeholder="Enter full permanent street/door address..."
-                  className={`sfs-input ${
-                    errors.permanent_address ? 'sfs-input-error' : ''
-                  }`}
+                  className={`sfs-input ${errors.permanent_address ? 'sfs-input-error' : ''
+                    }`}
                 />
                 {errors.permanent_address && (
                   <span className="sfs-error-text">{errors.permanent_address}</span>
@@ -1679,9 +1674,8 @@ export default function StudentFormScreen({
                       </span>
                     </label>
                     <div
-                      className={`sfs-upload-box ${
-                        errors.document ? 'sfs-input-error' : ''
-                      }`}
+                      className={`sfs-upload-box ${errors.document ? 'sfs-input-error' : ''
+                        }`}
                     >
                       <div className="sfs-upload-controls">
                         <label className="sfs-upload-btn">
@@ -1843,15 +1837,14 @@ export default function StudentFormScreen({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className={`sfs-submit-btn ${
-                  isEditing && canSubmitEdit ? 'update-mode' : ''
-                }`}
+                className={`sfs-submit-btn ${isEditing && canSubmitEdit ? 'update-mode' : ''
+                  }`}
               >
                 {isSubmitting
                   ? 'Saving...'
                   : isEditing && canSubmitEdit
-                  ? 'Update Student Details'
-                  : 'Save Student Details'}
+                    ? 'Update Student Details'
+                    : 'Save Student Details'}
               </button>
 
               {isEditing && canSubmitEdit && canManageDirectory && (

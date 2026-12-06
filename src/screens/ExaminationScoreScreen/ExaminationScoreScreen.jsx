@@ -3,14 +3,16 @@
  * @description Section 4: Examination Portal & Score Management container with
  * Examiner Batch Schedule, Live Exam Portal, and Master Score Sheet.
  * - Students see only their own enrolled course across Live Exam Portal & My Exam Scores.
- * - Admin & Faculty can view and manage all courses.
+ * - Batch details are displayed ONLY when the course is BTC.
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   buildCurriculumIndex,
+  formatCourseWithOptionalBatch,
   formatStudentFullName,
   getTodayDateString,
+  isBtcCourse,
   resolveCourseTrackKey,
 } from './ExaminationHelpers';
 import ExaminerBatchSchedule from './ExaminerBatchSchedule';
@@ -115,8 +117,10 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
 
         if (profile) {
           setStudentProfile(profile);
-          if (profile.batch) {
+          if (isBtcCourse(profile.course) && profile.batch) {
             setSelectedBatch(profile.batch);
+          } else {
+            setSelectedBatch('ALL');
           }
         }
       }
@@ -180,11 +184,11 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
   const availableBatches = useMemo(() => {
     const batchSet = new Set(['ALL', 'Batch 8', 'Batch 9', 'Batch 10', 'Batch 11', 'Batch 12']);
     students.forEach((s) => {
-      if (s.batch && String(s.batch).trim()) {
+      if (isBtcCourse(s.course) && s.batch && String(s.batch).trim()) {
         batchSet.add(String(s.batch).trim());
       }
     });
-    if (studentProfile?.batch) {
+    if (isBtcCourse(studentProfile?.course) && studentProfile?.batch) {
       batchSet.add(String(studentProfile.batch).trim());
     }
     return Array.from(batchSet);
@@ -246,6 +250,11 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
     currentUser?.email ||
     'Guest';
 
+  const studentBadgeCourseLabel = formatCourseWithOptionalBatch(
+    studentProfile?.course || 'Course',
+    studentProfile?.batch
+  );
+
   return (
     <div className="exam-score-container">
       {/* Zone 1: Page Header & Mode Navigation */}
@@ -254,7 +263,7 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
           <div>
             <h2>4. Examination Portal &amp; Score Management</h2>
             <p className="subtitle">
-              Manage batch exam schedules (7:00 AM – 10:00 PM), take live assessments, and review master scores.
+              Manage exam schedules (7:00 AM – 10:00 PM), take live assessments, and review master scores.
             </p>
           </div>
 
@@ -262,11 +271,7 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
             <span>{displayName}</span>
             <span className="logged-user-batch-divider">|</span>
             <span>
-              {isStaff
-                ? `Role: ${userRole.toUpperCase()}`
-                : `${studentProfile?.course || 'Course'} • ${
-                    studentProfile?.batch || 'Unassigned'
-                  }`}
+              {isStaff ? `Role: ${userRole.toUpperCase()}` : studentBadgeCourseLabel}
             </span>
           </div>
         </div>
@@ -280,7 +285,7 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
               className={`exam-mode-tab ${activeTab === 'schedule' ? 'active' : ''}`}
               onClick={() => setActiveTab('schedule')}
             >
-              🗓️ Examiner Batch Schedule ({selectedDate})
+              🗓️ Examiner Exam Schedule ({selectedDate})
             </button>
           )}
 

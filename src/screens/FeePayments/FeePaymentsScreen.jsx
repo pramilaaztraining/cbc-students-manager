@@ -2,10 +2,19 @@
  * @file src/screens/FeePayments/FeePaymentsScreen.jsx
  * @description Orchestrates the 4-Semester Student Course Fee & Installment Portal
  *              across D.Th, B.Th, M.Min / M.Div, and M.Th (BTC and C.Th excluded as free).
+ *              Uses courseBatchUtils so Batch filters and tags apply ONLY to BTC.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import StudentSearchSelect from '../../components/common/StudentSearchSelect';
+import {
+  buildCourseFilterOptions,
+  extractBtcBatches,
+  getDisplayBatch,
+  isBtcCourse,
+  matchesBatchFilter,
+  matchesCourseFilter,
+} from '../../utils/courseBatchUtils';
 import './FeePaymentsScreen.css';
 import {
   COURSES,
@@ -13,7 +22,6 @@ import {
   SEMESTERS,
   getDefaultTotalFeeForCourse,
   isTuitionFreeCourse,
-  normalizeCourseKey,
   normalizeSemesterSplitRecords,
   splitTotalFeeAcrossSemesters,
 } from './feeStructure';
@@ -109,6 +117,8 @@ export default function FeePaymentsScreen({
     remarks: '',
   });
 
+  const showBatchControls = isBtcCourse(selectedCourse);
+
   const seedSemesterPreview = useMemo(
     () => splitTotalFeeAcrossSemesters(seedForm.total_course_fee, 4),
     [seedForm.total_course_fee]
@@ -152,50 +162,41 @@ export default function FeePaymentsScreen({
     };
   }, [isStaff, ownStudentRecord, authorizedApiFetch]);
 
-  const availableCourses = useMemo(() => {
-    const map = new Map();
-    COURSES.forEach((c) => map.set(normalizeCourseKey(c), c));
-    students.forEach((s) => {
-      const courseName = String(s.course || '').trim();
-      const key = normalizeCourseKey(courseName);
-      if (key && !isTuitionFreeCourse(courseName) && !map.has(key)) {
-        map.set(key, courseName);
-      }
-    });
-    return Array.from(map.values());
-  }, [students]);
+  const availableCourses = useMemo(
+    () =>
+      buildCourseFilterOptions(students, COURSES).filter(
+        (courseName) => !isTuitionFreeCourse(courseName)
+      ),
+    [students]
+  );
 
-  const courseMatchedStudents = useMemo(() => {
-    if (selectedCourse === 'ALL') return students;
-    const targetKey = normalizeCourseKey(selectedCourse);
-    return students.filter((s) => normalizeCourseKey(s.course) === targetKey);
-  }, [students, selectedCourse]);
+  const courseMatchedStudents = useMemo(
+    () => students.filter((s) => matchesCourseFilter(s.course, selectedCourse)),
+    [students, selectedCourse]
+  );
 
   const availableBatches = useMemo(() => {
-    const set = new Set();
-    courseMatchedStudents.forEach((s) => {
-      if (s.batch && String(s.batch).trim()) {
-        set.add(String(s.batch).trim());
-      }
-    });
-    return Array.from(set).sort();
-  }, [courseMatchedStudents]);
+    if (!showBatchControls) return [];
+    return extractBtcBatches(courseMatchedStudents);
+  }, [courseMatchedStudents, showBatchControls]);
 
   useEffect(() => {
-    if (selectedBatch === 'ALL') return;
-    if (!availableBatches.includes(selectedBatch)) {
+    if (!showBatchControls) {
+      if (selectedBatch !== 'ALL') setSelectedBatch('ALL');
+      return;
+    }
+    if (selectedBatch !== 'ALL' && !availableBatches.includes(selectedBatch)) {
       setSelectedBatch('ALL');
     }
-  }, [availableBatches, selectedBatch]);
+  }, [showBatchControls, availableBatches, selectedBatch]);
 
-  const courseStudents = useMemo(() => {
-    return courseMatchedStudents.filter((s) => {
-      if (selectedBatch !== 'ALL' && String(s.batch || '').trim() !== selectedBatch) {
-        return false;
-      }
-      return true;
-    });
-  }, [courseMatchedStudents, selectedBatch]);
+  const courseStudents = useMemo(
+    () =>
+      courseMatchedStudents.filter((s) =>
+        matchesBatchFilter(s.course, s.batch, selectedBatch)
+      ),
+    [courseMatchedStudents, selectedBatch]
+  );
 
   useEffect(() => {
     if (!isStaff) return;
@@ -460,7 +461,7 @@ export default function FeePaymentsScreen({
         id: stu.id,
         fullName,
         course: stu.course || '—',
-        batch: stu.batch || '—',
+        batch: getDisplayBatch(stu.course, stu.batch, ''),
         district: stu.district || '—',
         phone: stu.phone || '—',
         ...totals,
@@ -648,28 +649,31 @@ export default function FeePaymentsScreen({
             </select>
           </div>
 
-          <div className="lms-picker-col lms-picker-col--batch">
-            <label htmlFor="lms-batch-select" className="lms-picker-label">
-              Batch
-            </label>
-            <select
-              id="lms-batch-select"
-              value={selectedBatch}
-              disabled={!isStaff && availableBatches.length === 0}
-              onChange={(e) => {
-                setStatusMsg({ type: '', text: '' });
-                setSelectedBatch(e.target.value);
-              }}
-              className="lms-picker-select"
-            >
-              <option value="ALL">All Batches</option>
-              {availableBatches.map((batch) => (
-                <option key={batch} value={batch}>
-                  {batch}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Batch dropdown rendered ONLY when BTC is selected */}
+          {showBatchControls && (
+            <div className="lms-picker-col lms-picker-col--batch">
+              <label htmlFor="lms-batch-select" className="lms-picker-label">
+                Batch
+              </label>
+              <select
+                id="lms-batch-select"
+                value={selectedBatch}
+                disabled={!isStaff && availableBatches.length === 0}
+                onChange={(e) => {
+                  setStatusMsg({ type: '', text: '' });
+                  setSelectedBatch(e.target.value);
+                }}
+                className="lms-picker-select"
+              >
+                <option value="ALL">All Batches</option>
+                {availableBatches.map((batch) => (
+                  <option key={batch} value={batch}>
+                    {batch}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="lms-picker-col lms-picker-col--student">
             {isStaff ? (

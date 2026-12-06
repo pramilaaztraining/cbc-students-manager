@@ -1,3 +1,12 @@
+/**
+ * ============================================================================
+ * @file CampusAccomodationCalendarScreen.jsx
+ * @description Manages student campus stay windows, accompanying family
+ *              headcount, and the Campus Accommodation & Guest Roster.
+ *              Batch filters are displayed ONLY when BTC is selected.
+ * ============================================================================
+ */
+
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -46,6 +55,8 @@ const normalizeCourseKey = (val) => {
   return compact;
 };
 
+const isBtcCourse = (val) => normalizeCourseKey(val) === 'BTC';
+
 export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
   const fetchWithAuth = useCallback(
     (endpoint, options = {}) => {
@@ -66,7 +77,7 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
   const [isSaving, setIsSaving] = useState(false);
   const [statusBanner, setStatusBanner] = useState(null);
 
-  // Roster Filters (Course -> Batch -> Student Name + Status & Sort)
+  // Roster Filters (Course -> [BTC Batch] -> Student Name + Status & Sort)
   const [rosterCourseFilter, setRosterCourseFilter] = useState('ALL');
   const [rosterBatchFilter, setRosterBatchFilter] = useState('ALL');
   const [rosterSelectedStudentId, setRosterSelectedStudentId] = useState('');
@@ -74,6 +85,21 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
   const [sortBy, setSortBy] = useState('id');
   const [expandedNotesIds, setExpandedNotesIds] = useState({});
   const [stayData, setStayData] = useState(INITIAL_STAY_STATE);
+
+  const showPickerBatchFilter = isBtcCourse(pickerCourseFilter);
+  const showRosterBatchFilter = isBtcCourse(rosterCourseFilter);
+
+  useEffect(() => {
+    if (!showPickerBatchFilter && pickerBatchFilter !== 'ALL') {
+      setPickerBatchFilter('ALL');
+    }
+  }, [showPickerBatchFilter, pickerBatchFilter]);
+
+  useEffect(() => {
+    if (!showRosterBatchFilter && rosterBatchFilter !== 'ALL') {
+      setRosterBatchFilter('ALL');
+    }
+  }, [showRosterBatchFilter, rosterBatchFilter]);
 
   const buildCourseOptions = useCallback((studentRows) => {
     const map = new Map();
@@ -101,18 +127,15 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
   );
 
   const pickerAvailableBatches = useMemo(() => {
+    if (!showPickerBatchFilter) return [];
     const set = new Set();
     (Array.isArray(rows) ? rows : []).forEach((s) => {
-      if (
-        matchesCourseFilter(s.course, pickerCourseFilter) &&
-        s.batch &&
-        String(s.batch).trim()
-      ) {
+      if (isBtcCourse(s.course) && s.batch && String(s.batch).trim()) {
         set.add(String(s.batch).trim());
       }
     });
     return Array.from(set).sort();
-  }, [rows, pickerCourseFilter, matchesCourseFilter]);
+  }, [rows, showPickerBatchFilter]);
 
   const pickerFilteredStudents = useMemo(() => {
     return (Array.isArray(rows) ? rows : []).filter((s) => {
@@ -120,6 +143,7 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
         return false;
       }
       if (
+        showPickerBatchFilter &&
         pickerBatchFilter !== 'ALL' &&
         String(s.batch || '').trim() !== pickerBatchFilter
       ) {
@@ -127,9 +151,15 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
       }
       return true;
     });
-  }, [rows, pickerCourseFilter, pickerBatchFilter, matchesCourseFilter]);
+  }, [
+    rows,
+    pickerCourseFilter,
+    showPickerBatchFilter,
+    pickerBatchFilter,
+    matchesCourseFilter,
+  ]);
 
-  // Cascading Course -> Batch -> Student Name options for the Roster
+  // Cascading Course -> [BTC Batch] -> Student Name options for the Roster
   const rosterAvailableCourses = useMemo(
     () => buildCourseOptions(rows),
     [rows, buildCourseOptions]
@@ -142,14 +172,15 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
   }, [rows, rosterCourseFilter, matchesCourseFilter]);
 
   const rosterAvailableBatches = useMemo(() => {
+    if (!showRosterBatchFilter) return [];
     const set = new Set();
     rosterCourseMatchedRows.forEach((s) => {
-      if (s.batch && String(s.batch).trim()) {
+      if (isBtcCourse(s.course) && s.batch && String(s.batch).trim()) {
         set.add(String(s.batch).trim());
       }
     });
     return Array.from(set).sort();
-  }, [rosterCourseMatchedRows]);
+  }, [rosterCourseMatchedRows, showRosterBatchFilter]);
 
   useEffect(() => {
     if (rosterBatchFilter === 'ALL') return;
@@ -160,12 +191,16 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
 
   const rosterPickerStudents = useMemo(() => {
     return rosterCourseMatchedRows.filter((s) => {
-      if (rosterBatchFilter !== 'ALL' && String(s.batch || '').trim() !== rosterBatchFilter) {
+      if (
+        showRosterBatchFilter &&
+        rosterBatchFilter !== 'ALL' &&
+        String(s.batch || '').trim() !== rosterBatchFilter
+      ) {
         return false;
       }
       return true;
     });
-  }, [rosterCourseMatchedRows, rosterBatchFilter]);
+  }, [rosterCourseMatchedRows, showRosterBatchFilter, rosterBatchFilter]);
 
   useEffect(() => {
     if (!rosterSelectedStudentId) return;
@@ -543,6 +578,7 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
           return false;
         }
         if (
+          showRosterBatchFilter &&
           rosterBatchFilter !== 'ALL' &&
           String(row.batch || '').trim() !== rosterBatchFilter
         ) {
@@ -575,6 +611,7 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
     allStaysMap,
     statusFilter,
     rosterCourseFilter,
+    showRosterBatchFilter,
     rosterBatchFilter,
     rosterSelectedStudentId,
     sortBy,
@@ -804,24 +841,27 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
               </select>
             </div>
 
-            <div className="stay-picker-col stay-picker-col--batch">
-              <label htmlFor="stay-batch-filter" className="stay-picker-label">
-                Batch
-              </label>
-              <select
-                id="stay-batch-filter"
-                value={pickerBatchFilter}
-                onChange={(e) => setPickerBatchFilter(e.target.value)}
-                className="stay-picker-select"
-              >
-                <option value="ALL">All Batches</option>
-                {pickerAvailableBatches.map((batch) => (
-                  <option key={batch} value={batch}>
-                    {batch}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* Batch dropdown shown ONLY when BTC is selected */}
+            {showPickerBatchFilter && (
+              <div className="stay-picker-col stay-picker-col--batch">
+                <label htmlFor="stay-batch-filter" className="stay-picker-label">
+                  Batch
+                </label>
+                <select
+                  id="stay-batch-filter"
+                  value={pickerBatchFilter}
+                  onChange={(e) => setPickerBatchFilter(e.target.value)}
+                  className="stay-picker-select"
+                >
+                  <option value="ALL">All Batches</option>
+                  {pickerAvailableBatches.map((batch) => (
+                    <option key={batch} value={batch}>
+                      {batch}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="stay-picker-col stay-picker-col--student">
               <StudentSearchSelect
@@ -1062,7 +1102,7 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
           </button>
         </div>
 
-        {/* Row 2: Filters Below Heading (Course -> Batch -> Student Name + Status & Sort) */}
+        {/* Row 2: Filters Below Heading (Course -> [BTC Batch] -> Student Name + Status & Sort) */}
         <div className="stay-roster-filters-panel">
           <div className="stay-picker-single-row">
             <div className="stay-picker-col stay-picker-col--course">
@@ -1084,24 +1124,27 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
               </select>
             </div>
 
-            <div className="stay-picker-col stay-picker-col--batch">
-              <label htmlFor="roster-batch-filter" className="stay-picker-label">
-                Batch
-              </label>
-              <select
-                id="roster-batch-filter"
-                value={rosterBatchFilter}
-                onChange={(e) => setRosterBatchFilter(e.target.value)}
-                className="stay-picker-select"
-              >
-                <option value="ALL">All Batches</option>
-                {rosterAvailableBatches.map((batch) => (
-                  <option key={batch} value={batch}>
-                    {batch}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* Batch dropdown shown ONLY when BTC is selected */}
+            {showRosterBatchFilter && (
+              <div className="stay-picker-col stay-picker-col--batch">
+                <label htmlFor="roster-batch-filter" className="stay-picker-label">
+                  Batch
+                </label>
+                <select
+                  id="roster-batch-filter"
+                  value={rosterBatchFilter}
+                  onChange={(e) => setRosterBatchFilter(e.target.value)}
+                  className="stay-picker-select"
+                >
+                  <option value="ALL">All Batches</option>
+                  {rosterAvailableBatches.map((batch) => (
+                    <option key={batch} value={batch}>
+                      {batch}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="stay-picker-col stay-picker-col--student">
               <StudentSearchSelect
@@ -1138,7 +1181,7 @@ export default function StayCalendarScreen({ rows = [], authorizedApiFetch }) {
 
             <div className="stay-toolbar-actions">
               {(rosterCourseFilter !== 'ALL' ||
-                rosterBatchFilter !== 'ALL' ||
+                (showRosterBatchFilter && rosterBatchFilter !== 'ALL') ||
                 rosterSelectedStudentId ||
                 statusFilter !== 'all') && (
                   <button

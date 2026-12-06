@@ -1,3 +1,13 @@
+/**
+ * ============================================================================
+ * @file AcademicEvaluationsScreen.jsx
+ * @description Academic Evaluations management screen displaying PostgreSQL
+ *              curriculum subjects by Year/Semester, Morning Devotion scoring,
+ *              and a searchable summary table & PDF export. Batch selectors,
+ *              badges, and columns are shown exclusively for BTC courses.
+ * ============================================================================
+ */
+
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -31,6 +41,9 @@ const normalizeCourseKey = (val) => {
   }
   return compact;
 };
+
+// Returns true only when the course is BTC (batches apply exclusively to BTC)
+const isBtcCourse = (courseVal) => normalizeCourseKey(courseVal) === 'BTC';
 
 const clampScore = (val) => {
   const n = Number(val);
@@ -97,6 +110,10 @@ export default function AcademicEvaluationsScreen({
   const [collapsedSections, setCollapsedSections] = useState({});
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState({ type: '', text: '' });
+
+  // Batch filters are visible only when BTC is explicitly selected
+  const showPickerBatchFilter = isBtcCourse(pickerCourseFilter);
+  const showGridBatchFilter = isBtcCourse(gridCourseFilter);
 
   const indexEvaluationsByIdAndKey = useCallback((items) => {
     const indexed = {};
@@ -308,19 +325,29 @@ export default function AcademicEvaluationsScreen({
     return normalizeCourseKey(studentCourse) === normalizeCourseKey(filterVal);
   }, []);
 
+  // Reset batch filters whenever course filter is not BTC
+  useEffect(() => {
+    if (!showPickerBatchFilter && pickerBatchFilter !== 'ALL') {
+      setPickerBatchFilter('ALL');
+    }
+  }, [showPickerBatchFilter, pickerBatchFilter]);
+
+  useEffect(() => {
+    if (!showGridBatchFilter && gridBatchFilter !== 'ALL') {
+      setGridBatchFilter('ALL');
+    }
+  }, [showGridBatchFilter, gridBatchFilter]);
+
   const pickerAvailableBatches = useMemo(() => {
+    if (!showPickerBatchFilter) return [];
     const set = new Set();
     effectiveStudents.forEach((s) => {
-      if (
-        matchesCourseFilter(s.course, pickerCourseFilter) &&
-        s.batch &&
-        String(s.batch).trim()
-      ) {
+      if (isBtcCourse(s.course) && s.batch && String(s.batch).trim()) {
         set.add(String(s.batch).trim());
       }
     });
     return Array.from(set).sort();
-  }, [effectiveStudents, pickerCourseFilter, matchesCourseFilter]);
+  }, [effectiveStudents, showPickerBatchFilter]);
 
   const pickerFilteredStudents = useMemo(() => {
     return effectiveStudents.filter((s) => {
@@ -328,6 +355,7 @@ export default function AcademicEvaluationsScreen({
         return false;
       }
       if (
+        showPickerBatchFilter &&
         pickerBatchFilter !== 'ALL' &&
         String(s.batch || '').trim() !== pickerBatchFilter
       ) {
@@ -335,7 +363,13 @@ export default function AcademicEvaluationsScreen({
       }
       return true;
     });
-  }, [effectiveStudents, pickerCourseFilter, pickerBatchFilter, matchesCourseFilter]);
+  }, [
+    effectiveStudents,
+    pickerCourseFilter,
+    showPickerBatchFilter,
+    pickerBatchFilter,
+    matchesCourseFilter,
+  ]);
 
   const activeCourseName = activeStudent?.course || formData?.course || 'BTC';
   const resolvedCourse = useMemo(
@@ -694,20 +728,22 @@ export default function AcademicEvaluationsScreen({
   ]);
 
   const availableBatches = useMemo(() => {
+    if (!showGridBatchFilter) return [];
     const set = new Set();
     effectiveStudents.forEach((s) => {
-      if (s.batch && String(s.batch).trim()) set.add(String(s.batch).trim());
+      if (isBtcCourse(s.course) && s.batch && String(s.batch).trim()) {
+        set.add(String(s.batch).trim());
+      }
     });
     return Array.from(set).sort();
-  }, [effectiveStudents]);
+  }, [effectiveStudents, showGridBatchFilter]);
 
   const searchedGridRows = useMemo(() => {
     const q = gridSearchTerm.trim().toLowerCase();
     return effectiveStudents.filter((row) => {
       if (q) {
-        const name = `${row.title_prefix || ''} ${row.first_name || ''} ${
-          row.last_name || ''
-        }`.toLowerCase();
+        const name = `${row.title_prefix || ''} ${row.first_name || ''} ${row.last_name || ''
+          }`.toLowerCase();
         const match =
           name.includes(q) ||
           (row.district || '').toLowerCase().includes(q) ||
@@ -715,7 +751,11 @@ export default function AcademicEvaluationsScreen({
           String(row.id).includes(q);
         if (!match) return false;
       }
-      if (gridBatchFilter !== 'ALL' && String(row.batch || '').trim() !== gridBatchFilter) {
+      if (
+        showGridBatchFilter &&
+        gridBatchFilter !== 'ALL' &&
+        String(row.batch || '').trim() !== gridBatchFilter
+      ) {
         return false;
       }
       if (!matchesCourseFilter(row.course, gridCourseFilter)) {
@@ -742,6 +782,7 @@ export default function AcademicEvaluationsScreen({
   }, [
     effectiveStudents,
     gridSearchTerm,
+    showGridBatchFilter,
     gridBatchFilter,
     gridCourseFilter,
     gridEvalStatusFilter,
@@ -759,46 +800,46 @@ export default function AcademicEvaluationsScreen({
       course.track_key === 'btc'
         ? yearIndex === 1
           ? [
-              {
-                title: 'First Year — First Semester',
-                items: allSubs.filter((s) => s.assignedSemester === 'Semester 1'),
-              },
-              {
-                title: 'First Year — Second Semester',
-                items: allSubs.filter((s) => s.assignedSemester === 'Semester 2'),
-              },
-            ]
+            {
+              title: 'First Year — First Semester',
+              items: allSubs.filter((s) => s.assignedSemester === 'Semester 1'),
+            },
+            {
+              title: 'First Year — Second Semester',
+              items: allSubs.filter((s) => s.assignedSemester === 'Semester 2'),
+            },
+          ]
           : [
-              {
-                title: 'Second Year — First Semester',
-                items: allSubs.filter((s) => s.assignedSemester === 'Semester 3'),
-              },
-              {
-                title: 'Second Year — Second Semester',
-                items: allSubs.filter((s) => s.assignedSemester === 'Semester 4'),
-              },
-            ]
+            {
+              title: 'Second Year — First Semester',
+              items: allSubs.filter((s) => s.assignedSemester === 'Semester 3'),
+            },
+            {
+              title: 'Second Year — Second Semester',
+              items: allSubs.filter((s) => s.assignedSemester === 'Semester 4'),
+            },
+          ]
         : yearIndex === 1
           ? [
-              {
-                title: 'First Year — First Semester',
-                items: allSubs.filter((s) => s.sectionKey === 'y1_s1'),
-              },
-              {
-                title: 'First Year — Second Semester',
-                items: allSubs.filter((s) => s.sectionKey === 'y1_s2'),
-              },
-            ]
+            {
+              title: 'First Year — First Semester',
+              items: allSubs.filter((s) => s.sectionKey === 'y1_s1'),
+            },
+            {
+              title: 'First Year — Second Semester',
+              items: allSubs.filter((s) => s.sectionKey === 'y1_s2'),
+            },
+          ]
           : [
-              {
-                title: 'Second Year — First Semester',
-                items: allSubs.filter((s) => s.sectionKey === 'y2_s1'),
-              },
-              {
-                title: 'Second Year — Second Semester',
-                items: allSubs.filter((s) => s.sectionKey === 'y2_s2'),
-              },
-            ];
+            {
+              title: 'Second Year — First Semester',
+              items: allSubs.filter((s) => s.sectionKey === 'y2_s1'),
+            },
+            {
+              title: 'Second Year — Second Semester',
+              items: allSubs.filter((s) => s.sectionKey === 'y2_s2'),
+            },
+          ];
 
     const nonEmptyGroups = semesterGroups.filter((g) => g.items.length > 0);
     if (!nonEmptyGroups.length) return <span className="no-data">No subjects</span>;
@@ -862,17 +903,16 @@ export default function AcademicEvaluationsScreen({
       const evals = allStudentsEvalsMap[row.id] || {};
       const course = resolveCourse(row.course);
       const subs = getSubjectsForTrack(course.track_key);
+      const rowIsBtc = isBtcCourse(row.course);
 
       const fmtSemesterBlock = (title, items) => {
         if (!items.length) return '';
         const lines = items.map((sub, i) => {
           const ev =
             evals[sub.subject_id] || evals[normalizeToken(sub.subject_key)] || {};
-          return `  ${i + 1}. ${sub.subject_label}: Exam:[${ev.exam ? 'Yes' : 'No'}] Notes:[${
-            ev.notes ? 'Yes' : 'No'
-          }] Classes:[${ev.classes ? 'Yes' : 'No'}] Perm:${ev.permissions || '0'} File:${
-            ev.video_file_name || 'None'
-          }`;
+          return `  ${i + 1}. ${sub.subject_label}: Exam:[${ev.exam ? 'Yes' : 'No'}] Notes:[${ev.notes ? 'Yes' : 'No'
+            }] Classes:[${ev.classes ? 'Yes' : 'No'}] Perm:${ev.permissions || '0'} File:${ev.video_file_name || 'None'
+            }`;
         });
         return `${title}\n${lines.join('\n')}`;
       };
@@ -881,64 +921,67 @@ export default function AcademicEvaluationsScreen({
         if (course.track_key === 'btc') {
           return yrIdx === 1
             ? [
-                fmtSemesterBlock(
-                  'FIRST YEAR — FIRST SEMESTER',
-                  subs.filter((s) => s.assignedSemester === 'Semester 1')
-                ),
-                fmtSemesterBlock(
-                  'FIRST YEAR — SECOND SEMESTER',
-                  subs.filter((s) => s.assignedSemester === 'Semester 2')
-                ),
-              ]
-                .filter(Boolean)
-                .join('\n\n')
-            : [
-                fmtSemesterBlock(
-                  'SECOND YEAR — FIRST SEMESTER',
-                  subs.filter((s) => s.assignedSemester === 'Semester 3')
-                ),
-                fmtSemesterBlock(
-                  'SECOND YEAR — SECOND SEMESTER',
-                  subs.filter((s) => s.assignedSemester === 'Semester 4')
-                ),
-              ]
-                .filter(Boolean)
-                .join('\n\n');
-        }
-
-        return yrIdx === 1
-          ? [
               fmtSemesterBlock(
                 'FIRST YEAR — FIRST SEMESTER',
-                subs.filter((s) => s.sectionKey === 'y1_s1')
+                subs.filter((s) => s.assignedSemester === 'Semester 1')
               ),
               fmtSemesterBlock(
                 'FIRST YEAR — SECOND SEMESTER',
-                subs.filter((s) => s.sectionKey === 'y1_s2')
+                subs.filter((s) => s.assignedSemester === 'Semester 2')
               ),
             ]
               .filter(Boolean)
               .join('\n\n')
-          : [
+            : [
               fmtSemesterBlock(
                 'SECOND YEAR — FIRST SEMESTER',
-                subs.filter((s) => s.sectionKey === 'y2_s1')
+                subs.filter((s) => s.assignedSemester === 'Semester 3')
               ),
               fmtSemesterBlock(
                 'SECOND YEAR — SECOND SEMESTER',
-                subs.filter((s) => s.sectionKey === 'y2_s2')
+                subs.filter((s) => s.assignedSemester === 'Semester 4')
               ),
             ]
               .filter(Boolean)
               .join('\n\n');
+        }
+
+        return yrIdx === 1
+          ? [
+            fmtSemesterBlock(
+              'FIRST YEAR — FIRST SEMESTER',
+              subs.filter((s) => s.sectionKey === 'y1_s1')
+            ),
+            fmtSemesterBlock(
+              'FIRST YEAR — SECOND SEMESTER',
+              subs.filter((s) => s.sectionKey === 'y1_s2')
+            ),
+          ]
+            .filter(Boolean)
+            .join('\n\n')
+          : [
+            fmtSemesterBlock(
+              'SECOND YEAR — FIRST SEMESTER',
+              subs.filter((s) => s.sectionKey === 'y2_s1')
+            ),
+            fmtSemesterBlock(
+              'SECOND YEAR — SECOND SEMESTER',
+              subs.filter((s) => s.sectionKey === 'y2_s2')
+            ),
+          ]
+            .filter(Boolean)
+            .join('\n\n');
       };
+
+      const courseColumnText = rowIsBtc
+        ? `${row.course || course.course_name}${row.batch ? `\n${row.batch}` : ''}`
+        : row.course || course.course_name;
 
       return [
         row.id,
         `${row.first_name || ''} ${row.last_name || ''}`,
-        `${row.batch || 'N/A'}\n${row.course || course.course_name}`,
-        `Preach: ${dev.preaching ? 'Yes' : 'No'}\nHost: ${
-          dev.hosting ? 'Yes' : 'No'
+        courseColumnText,
+        `Preach: ${dev.preaching ? 'Yes' : 'No'}\nHost: ${dev.hosting ? 'Yes' : 'No'
         }\nSing: ${dev.singing ? 'Yes' : 'No'}\nAttend: ${dev.attendance_score ?? 0}/20`,
         fmtYear(1) || 'No subjects',
         fmtYear(2) || 'No subjects',
@@ -950,7 +993,7 @@ export default function AcademicEvaluationsScreen({
         [
           'ID',
           'Student Name',
-          'Batch / Course',
+          'Course / Batch',
           'Morning Devotion',
           'First Year (Sem 1 & 2)',
           'Second Year (Sem 1 & 2)',
@@ -965,6 +1008,10 @@ export default function AcademicEvaluationsScreen({
 
     doc.save('Academic_Records_Summary.pdf');
   };
+
+  const activeStudentIsBtc = isBtcCourse(
+    activeStudent?.course || resolvedCourse.course_name
+  );
 
   return (
     <div className="screen-section">
@@ -1002,24 +1049,27 @@ export default function AcademicEvaluationsScreen({
                   </select>
                 </div>
 
-                <div className="student-picker-col student-picker-col--batch">
-                  <label htmlFor="picker-batch-filter" className="student-select-label">
-                    Batch
-                  </label>
-                  <select
-                    id="picker-batch-filter"
-                    value={pickerBatchFilter}
-                    onChange={(e) => setPickerBatchFilter(e.target.value)}
-                    className="student-picker-select"
-                  >
-                    <option value="ALL">All Batches</option>
-                    {pickerAvailableBatches.map((b) => (
-                      <option key={b} value={b}>
-                        {b}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {/* Show Batch filter only when BTC is selected */}
+                {showPickerBatchFilter && (
+                  <div className="student-picker-col student-picker-col--batch">
+                    <label htmlFor="picker-batch-filter" className="student-select-label">
+                      Batch
+                    </label>
+                    <select
+                      id="picker-batch-filter"
+                      value={pickerBatchFilter}
+                      onChange={(e) => setPickerBatchFilter(e.target.value)}
+                      className="student-picker-select"
+                    >
+                      <option value="ALL">All Batches</option>
+                      {pickerAvailableBatches.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div className="student-picker-col student-picker-col--student">
                   <StudentSearchSelect
@@ -1068,10 +1118,14 @@ export default function AcademicEvaluationsScreen({
                   </span>
                 </div>
                 <div className="banner-item">
-                  <span className="banner-label">Course &amp; Batch</span>
+                  <span className="banner-label">
+                    {activeStudentIsBtc ? 'Course & Batch' : 'Course'}
+                  </span>
                   <span className="banner-value">
-                    {activeStudent.course || resolvedCourse.course_name} •{' '}
-                    {activeStudent.batch || '—'}
+                    {activeStudent.course || resolvedCourse.course_name}
+                    {activeStudentIsBtc && activeStudent.batch
+                      ? ` • ${activeStudent.batch}`
+                      : ''}
                   </span>
                 </div>
                 <div className="banner-item">
@@ -1103,9 +1157,8 @@ export default function AcademicEvaluationsScreen({
                     type="button"
                     role="tab"
                     aria-selected={activeSectionKey === sec.section_key}
-                    className={`topic-group-tab tab-ot single-line-tab-btn ${
-                      activeSectionKey === sec.section_key ? 'active' : ''
-                    }`}
+                    className={`topic-group-tab tab-ot single-line-tab-btn ${activeSectionKey === sec.section_key ? 'active' : ''
+                      }`}
                     onClick={() => setActiveSectionKey(sec.section_key)}
                   >
                     <span className="topic-tab-badge">{sec.badge_code}</span>
@@ -1176,9 +1229,8 @@ export default function AcademicEvaluationsScreen({
 
             {statusMessage.text && (
               <div
-                className={`eval-status-banner ${
-                  statusMessage.type === 'error' ? 'is-error' : 'is-success'
-                }`}
+                className={`eval-status-banner ${statusMessage.type === 'error' ? 'is-error' : 'is-success'
+                  }`}
                 role="status"
               >
                 {statusMessage.text}
@@ -1238,22 +1290,6 @@ export default function AcademicEvaluationsScreen({
               onChange={(e) => setGridSearchTerm(e.target.value)}
               className="grid-search-input"
             />
-            <label htmlFor="grid-batch-filter" className="sr-only">
-              Filter by batch
-            </label>
-            <select
-              id="grid-batch-filter"
-              value={gridBatchFilter}
-              onChange={(e) => setGridBatchFilter(e.target.value)}
-              className="grid-filter-select"
-            >
-              <option value="ALL">All Batches</option>
-              {availableBatches.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
             <label htmlFor="grid-course-filter" className="sr-only">
               Filter by course
             </label>
@@ -1270,6 +1306,29 @@ export default function AcademicEvaluationsScreen({
                 </option>
               ))}
             </select>
+
+            {/* Show Batch filter only when BTC is selected */}
+            {showGridBatchFilter && (
+              <>
+                <label htmlFor="grid-batch-filter" className="sr-only">
+                  Filter by batch
+                </label>
+                <select
+                  id="grid-batch-filter"
+                  value={gridBatchFilter}
+                  onChange={(e) => setGridBatchFilter(e.target.value)}
+                  className="grid-filter-select"
+                >
+                  <option value="ALL">All Batches</option>
+                  {availableBatches.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+
             <label htmlFor="grid-status-filter" className="sr-only">
               Filter by progress status
             </label>
@@ -1314,6 +1373,10 @@ export default function AcademicEvaluationsScreen({
                   searchedGridRows.map((row) => {
                     const dev = allStudentsDevotionsMap[row.id] || {};
                     const isCurrent = Number(selectedStudentId) === Number(row.id);
+                    const rowIsBtc = isBtcCourse(row.course);
+                    const courseLabel =
+                      row.course || resolveCourse(row.course).course_name;
+
                     return (
                       <tr key={row.id} className={isCurrent ? 'active-summary-row' : ''}>
                         <td className="id-cell">#{row.id}</td>
@@ -1324,8 +1387,9 @@ export default function AcademicEvaluationsScreen({
                               .join(' ')}
                           </div>
                           <div className="student-meta-secondary">
-                            {row.batch || 'No Batch'} •{' '}
-                            {row.course || resolveCourse(row.course).course_name}
+                            {rowIsBtc && row.batch
+                              ? `${row.batch} • ${courseLabel}`
+                              : courseLabel}
                           </div>
                         </td>
                         <td className="devotion-summary-cell">
@@ -1356,9 +1420,8 @@ export default function AcademicEvaluationsScreen({
                                 block: 'start',
                               });
                             }}
-                            className={`evaluate-action-btn ${
-                              isCurrent ? 'selected' : ''
-                            }`}
+                            className={`evaluate-action-btn ${isCurrent ? 'selected' : ''
+                              }`}
                           >
                             {isCurrent
                               ? 'Selected'

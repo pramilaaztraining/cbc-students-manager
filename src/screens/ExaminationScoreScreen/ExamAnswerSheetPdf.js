@@ -1,10 +1,13 @@
 /**
  * @file ExamAnswerSheetPdf.js
  * @description Generates clean A4 Portrait Academic Score Reports using the
- * unified first-design layout (`Student Name | Batch | Email / ID | Grand Total`
+ * unified first-design layout (`Student Name | [BTC Batch or Course] | Email / ID | Grand Total`
  * metadata table + Year & Semester `# | Subject | Credits | Marks | % | Status` tables)
  * for both individual students and the full Master Score Sheet roster.
+ * Batch details are displayed ONLY when the course is BTC.
  */
+
+import { formatCourseWithOptionalBatch, isBtcCourse } from './ExaminationHelpers';
 
 const escapeHtml = (val) =>
   String(val ?? '')
@@ -102,6 +105,7 @@ const renderSingleStudentReportBody = ({
 }) => {
   const overallPct =
     maxTotal > 0 ? Math.round((Number(earnedTotal) / Number(maxTotal)) * 100) : 0;
+  const showBatch = isBtcCourse(courseName);
 
   const sectionsHtml = groupedReport
     .map((grp) => {
@@ -119,19 +123,17 @@ const renderSingleStudentReportBody = ({
             item.score === null
               ? 'color:#64748b;'
               : isPass
-              ? 'color:#166534; font-weight:700;'
-              : 'color:#b45309; font-weight:700;';
+                ? 'color:#166534; font-weight:700;'
+                : 'color:#b45309; font-weight:700;';
 
           return `
           <tr>
             <td style="text-align:center;">${idx + 1}</td>
             <td><strong>${escapeHtml(item.subjectName)}</strong></td>
             <td style="text-align:center;">${escapeHtml(item.credits || '—')}</td>
-            <td style="text-align:center; font-weight:700;">${
-              item.score !== null ? `${item.score} / ${item.totalMarks}` : '—'
+            <td style="text-align:center; font-weight:700;">${item.score !== null ? `${item.score} / ${item.totalMarks}` : '—'
             }</td>
-            <td style="text-align:center;">${
-              item.percentage !== null ? `${item.percentage}%` : '—'
+            <td style="text-align:center;">${item.percentage !== null ? `${item.percentage}%` : '—'
             }</td>
             <td style="text-align:center; ${statusStyle}">${escapeHtml(item.status)}</td>
           </tr>
@@ -147,11 +149,10 @@ const renderSingleStudentReportBody = ({
             <span class="sem-badge">${escapeHtml(grp.semCode)}</span>
             <span class="sem-title">${escapeHtml(grp.semLabel)}</span>
             <span class="sem-subtotal">
-              ${
-                semMax > 0
-                  ? `Semester Total: ${semEarned} / ${semMax} (${semPct}%)`
-                  : 'Semester Status: Pending'
-              }
+              ${semMax > 0
+          ? `Semester Total: ${semEarned} / ${semMax} (${semPct}%)`
+          : 'Semester Status: Pending'
+        }
             </span>
           </div>
           <table class="report-table">
@@ -176,24 +177,22 @@ const renderSingleStudentReportBody = ({
     <div class="student-report-page">
       <div class="header-banner">
         <h1>Christ Bible College — Student Academic Score Report</h1>
-        <p>${escapeHtml(courseName)} • ${escapeHtml(semesterFilterLabel)}${
-    rosterIndexLabel ? ` • ${escapeHtml(rosterIndexLabel)}` : ''
-  }</p>
+        <p>${escapeHtml(courseName)} • ${escapeHtml(semesterFilterLabel)}${rosterIndexLabel ? ` • ${escapeHtml(rosterIndexLabel)}` : ''
+    }</p>
       </div>
       <table class="meta-table">
         <tr>
           <td class="meta-label">Student Name</td>
           <td><strong>${escapeHtml(studentName)}</strong></td>
-          <td class="meta-label">Batch</td>
-          <td>${escapeHtml(batch || '—')}</td>
+          <td class="meta-label">${showBatch ? 'Batch' : 'Course'}</td>
+          <td>${escapeHtml(showBatch ? batch || '—' : courseName || '—')}</td>
         </tr>
         <tr>
           <td class="meta-label">Email / ID</td>
           <td>${escapeHtml(email || '—')}</td>
           <td class="meta-label">Grand Total</td>
-          <td><strong>${
-            maxTotal > 0 ? `${earnedTotal} / ${maxTotal} (${overallPct}%)` : 'Pending'
-          }</strong></td>
+          <td><strong>${maxTotal > 0 ? `${earnedTotal} / ${maxTotal} (${overallPct}%)` : 'Pending'
+    }</strong></td>
         </tr>
       </table>
       ${sectionsHtml}
@@ -221,30 +220,31 @@ export const exportStudentAnswerSheetPdf = ({
   const numTotal = Number(totalMarks) || 0;
   const pct = numTotal > 0 ? Math.round((numScore / numTotal) * 100) : 0;
   const passed = pct >= 40;
+  const showBatch = isBtcCourse(course);
 
   const correctCount = safeBreakdown.filter((b) => b.isCorrect).length;
   const incorrectCount = safeBreakdown.length - correctCount;
 
   const rowsHtml = safeBreakdown.length
     ? safeBreakdown
-        .map((item, idx) => {
-          const qNum = item.questionNumber || idx + 1;
-          const qLines = String(item.questionText || '').split('\n');
-          const formattedQuestion = qLines.map((line) => escapeHtml(line)).join('<br/>');
+      .map((item, idx) => {
+        const qNum = item.questionNumber || idx + 1;
+        const qLines = String(item.questionText || '').split('\n');
+        const formattedQuestion = qLines.map((line) => escapeHtml(line)).join('<br/>');
 
-          const studentAns = item.selectedOption
-            ? `${escapeHtml(item.selectedOption)}. ${escapeHtml(item.selectedText || '')}`
-            : '<em>Not Answered</em>';
+        const studentAns = item.selectedOption
+          ? `${escapeHtml(item.selectedOption)}. ${escapeHtml(item.selectedText || '')}`
+          : '<em>Not Answered</em>';
 
-          const dbCorrectAns = item.correctOption
-            ? `${escapeHtml(item.correctOption)}. ${escapeHtml(item.correctText || '')}`
-            : '—';
+        const dbCorrectAns = item.correctOption
+          ? `${escapeHtml(item.correctOption)}. ${escapeHtml(item.correctText || '')}`
+          : '—';
 
-          const badgeClass = item.isCorrect ? 'badge-pass' : 'badge-fail';
-          const badgeText = item.isCorrect ? '✓ Correct' : '✕ Incorrect';
-          const rowClass = item.isCorrect ? 'row-pass' : 'row-fail';
+        const badgeClass = item.isCorrect ? 'badge-pass' : 'badge-fail';
+        const badgeText = item.isCorrect ? '✓ Correct' : '✕ Incorrect';
+        const rowClass = item.isCorrect ? 'row-pass' : 'row-fail';
 
-          return `
+        return `
             <tr class="${rowClass}">
               <td class="col-num">Q${qNum}</td>
               <td class="col-q">${formattedQuestion}</td>
@@ -253,8 +253,8 @@ export const exportStudentAnswerSheetPdf = ({
               <td class="col-status"><span class="badge ${badgeClass}">${badgeText}</span></td>
             </tr>
           `;
-        })
-        .join('')
+      })
+      .join('')
     : `
       <tr>
         <td colspan="5" style="text-align:center; padding: 20px; color: #64748b;">
@@ -262,6 +262,9 @@ export const exportStudentAnswerSheetPdf = ({
         </td>
       </tr>
     `;
+
+  const courseOrBatchLabel = showBatch ? 'Course / Batch' : 'Course';
+  const courseOrBatchValue = formatCourseWithOptionalBatch(course, batch);
 
   const htmlContent = `
 <!DOCTYPE html>
@@ -343,8 +346,8 @@ export const exportStudentAnswerSheetPdf = ({
     <tr>
       <td class="meta-label">Email</td>
       <td class="meta-value">${escapeHtml(email || '—')}</td>
-      <td class="meta-label">Course / Batch</td>
-      <td class="meta-value">${escapeHtml([course, batch].filter(Boolean).join(' • ') || '—')}</td>
+      <td class="meta-label">${escapeHtml(courseOrBatchLabel)}</td>
+      <td class="meta-value">${escapeHtml(courseOrBatchValue)}</td>
     </tr>
     <tr>
       <td class="meta-label">Exam Date</td>
@@ -397,7 +400,7 @@ export const exportStudentScoreReportPdf = ({
   const pageBody = renderSingleStudentReportBody({
     studentName,
     email,
-    batch,
+    batch: isBtcCourse(courseName) ? batch : '',
     courseName,
     semesterFilterLabel,
     groupedReport,
@@ -431,6 +434,8 @@ export const exportMasterScoreSheetPdf = ({
   subjects = [],
   records = [],
 }) => {
+  const showBatch = isBtcCourse(courseName);
+
   const allPagesHtml = records
     .map((rec, rIdx) => {
       let earnedTotal = 0;
@@ -481,7 +486,7 @@ export const exportMasterScoreSheetPdf = ({
       return renderSingleStudentReportBody({
         studentName: rec.studentName,
         email: rec.email === '—' ? '' : rec.email,
-        batch: rec.batch === '—' ? '' : rec.batch,
+        batch: showBatch && rec.batch !== '—' ? rec.batch : '',
         courseName,
         semesterFilterLabel,
         groupedReport: Array.from(semMap.values()),

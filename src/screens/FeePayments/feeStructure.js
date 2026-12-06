@@ -4,6 +4,13 @@
  *              and legacy semester record normalization (BTC and C.Th excluded as free).
  */
 
+import {
+    isBtcCourse,
+    normalizeCourseKey,
+} from '../../utils/courseBatchUtils';
+
+export { normalizeCourseKey };
+
 export const COURSES = ['D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
 export const SEMESTERS = [1, 2, 3, 4];
 
@@ -12,20 +19,10 @@ export const MONTHLY_TUITION_FEE = 500;
 export const COURSE_MONTHS = 20;
 export const UNIFORM_GRAD_CERT_MEMO_FEE = 5000;
 
-export const normalizeCourseKey = (course) => {
-    const raw = String(course || '')
-        .trim()
-        .toUpperCase()
-        .replace(/\s+/g, '');
-    if (raw === 'M.MIN' || raw === 'M.DIV' || raw === 'M.MIN/M.DIV') {
-        return 'M.MIN/M.DIV';
-    }
-    return raw;
-};
-
 export const isTuitionFreeCourse = (course) => {
+    if (isBtcCourse(course)) return true;
     const key = normalizeCourseKey(course);
-    return key === 'BTC' || key === 'C.TH';
+    return key === 'C.TH';
 };
 
 export const getGraduationCertFeeByCourse = (course) => {

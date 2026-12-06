@@ -451,12 +451,12 @@
 }
 
 /* Visual divider between consecutive field rows inside the same section */
-.sfs-category-card > .sfs-grid-2 + .sfs-grid-2,
-.sfs-category-card > .sfs-grid-2 + .sfs-grid-3,
-.sfs-category-card > .sfs-grid-3 + .sfs-grid-3,
-.sfs-category-card > .sfs-grid-3 + .sfs-grid-4,
-.sfs-category-card > .sfs-grid-4 + .sfs-grid-3,
-.sfs-category-card > .sfs-grid-4 + .sfs-grid-2,
+.sfs-category-card>.sfs-grid-2+.sfs-grid-2,
+.sfs-category-card>.sfs-grid-2+.sfs-grid-3,
+.sfs-category-card>.sfs-grid-3+.sfs-grid-3,
+.sfs-category-card>.sfs-grid-3+.sfs-grid-4,
+.sfs-category-card>.sfs-grid-4+.sfs-grid-3,
+.sfs-category-card>.sfs-grid-4+.sfs-grid-2,
 .sfs-row-gap {
   margin-top: 18px;
   padding-top: 18px;
