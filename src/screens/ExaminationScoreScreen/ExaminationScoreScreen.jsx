@@ -1,7 +1,9 @@
 /**
  * @file ExaminationScoreScreen.jsx
- * @description Main Examination Portal & Score Management container with Examiner Batch Schedule,
- * Live Exam Portal, and Master Score Sheet.
+ * @description Section 4: Examination Portal & Score Management container with
+ * Examiner Batch Schedule, Live Exam Portal, and Master Score Sheet.
+ * - Students see only their own enrolled course across Live Exam Portal & My Exam Scores.
+ * - Admin & Faculty can view and manage all courses.
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
@@ -90,14 +92,30 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
           const list = await res.json();
           setStudents(Array.isArray(list) ? list : []);
         }
-      } else if (currentUser.email) {
-        const res = await authorizedApiFetch(
-          `/api/students/by-email?email=${encodeURIComponent(currentUser.email)}`
-        );
-        if (res.ok) {
-          const profile = await res.json();
+      } else {
+        let profile = null;
+        const meRes = await authorizedApiFetch('/api/students/me');
+        if (meRes.ok) {
+          const meData = await meRes.json();
+          profile =
+            meData.student ||
+            (Array.isArray(meData.students) && meData.students.length > 0
+              ? meData.students[0]
+              : null);
+        }
+
+        if (!profile && currentUser.email) {
+          const byEmailRes = await authorizedApiFetch(
+            `/api/students/by-email?email=${encodeURIComponent(currentUser.email)}`
+          );
+          if (byEmailRes.ok) {
+            profile = await byEmailRes.json();
+          }
+        }
+
+        if (profile) {
           setStudentProfile(profile);
-          if (profile?.batch) {
+          if (profile.batch) {
             setSelectedBatch(profile.batch);
           }
         }
@@ -111,14 +129,20 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
     fetchStudentContext();
   }, [fetchStudentContext]);
 
+  const studentTrackKey = useMemo(() => {
+    if (isStaff || !studentProfile?.course || !curriculumIndex.courses.length) {
+      return null;
+    }
+    return resolveCourseTrackKey(studentProfile.course, curriculumIndex.courses);
+  }, [isStaff, studentProfile?.course, curriculumIndex.courses]);
+
+  // Keep student's active track strictly locked to their enrolled course
   useEffect(() => {
     if (!curriculumIndex.courses.length) return;
-    if (!isStaff && studentProfile?.course && selectedTrackKey === 'ALL') {
-      setSelectedTrackKey(
-        resolveCourseTrackKey(studentProfile.course, curriculumIndex.courses)
-      );
+    if (!isStaff && studentTrackKey) {
+      setSelectedTrackKey(studentTrackKey);
     }
-  }, [curriculumIndex.courses, isStaff, studentProfile, selectedTrackKey]);
+  }, [curriculumIndex.courses, isStaff, studentTrackKey]);
 
   const fetchSchedulesAndSubmissions = useCallback(async () => {
     setLoadingData(true);
@@ -166,13 +190,27 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
     return Array.from(batchSet);
   }, [students, studentProfile]);
 
-  const activeCourseForScores = useMemo(
-    () =>
+  const visibleScoreCourses = useMemo(() => {
+    if (isStaff) return curriculumIndex.courses;
+    if (studentTrackKey) {
+      return curriculumIndex.courses.filter((c) => c.track_key === studentTrackKey);
+    }
+    return [];
+  }, [isStaff, curriculumIndex.courses, studentTrackKey]);
+
+  const activeCourseForScores = useMemo(() => {
+    if (!isStaff && studentTrackKey) {
+      return (
+        curriculumIndex.courses.find((c) => c.track_key === studentTrackKey) ||
+        null
+      );
+    }
+    return (
       curriculumIndex.courses.find((c) => c.track_key === selectedTrackKey) ||
       curriculumIndex.courses[0] ||
-      null,
-    [curriculumIndex.courses, selectedTrackKey]
-  );
+      null
+    );
+  }, [isStaff, studentTrackKey, curriculumIndex.courses, selectedTrackKey]);
 
   const activeSubjectsForScores = useMemo(() => {
     const trackKey = activeCourseForScores?.track_key;
@@ -214,7 +252,7 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
       <div className="exam-header-panel">
         <div className="section-intro-row">
           <div>
-            <h2>3. Examination Portal &amp; Score Management</h2>
+            <h2>4. Examination Portal &amp; Score Management</h2>
             <p className="subtitle">
               Manage batch exam schedules (7:00 AM – 10:00 PM), take live assessments, and review master scores.
             </p>
@@ -226,7 +264,9 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
             <span>
               {isStaff
                 ? `Role: ${userRole.toUpperCase()}`
-                : `Batch: ${studentProfile?.batch || 'Unassigned'}`}
+                : `${studentProfile?.course || 'Course'} • ${
+                    studentProfile?.batch || 'Unassigned'
+                  }`}
             </span>
           </div>
         </div>
@@ -266,23 +306,32 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
         </div>
       </div>
 
-      {/* Zone 2: Distinct Course Category Selector Cards (for Master Score Sheet) */}
-      {activeTab === 'scores' && (
+      {/* Zone 2: Course Category Selector Cards (Master Score Sheet / My Exam Scores) */}
+      {activeTab === 'scores' && visibleScoreCourses.length > 0 && (
         <div className="exam-course-selector-panel">
-          <span className="exam-zone-kicker">Step 1 • Select Academic Program</span>
+          <span className="exam-zone-kicker">
+            {isStaff ? 'Step 1 • Select Academic Program' : 'Enrolled Academic Program'}
+          </span>
           <div className="exam-course-cards-grid">
-            {curriculumIndex.courses.map((course) => {
+            {visibleScoreCourses.map((course) => {
               const isSelected = activeCourseForScores?.track_key === course.track_key;
               const subCount = (curriculumIndex.subjectsByTrack[course.track_key] || []).length;
               return (
                 <button
                   key={course.track_key}
                   type="button"
+                  disabled={!isStaff}
                   className={`exam-course-select-card ${isSelected ? 'active' : ''}`}
-                  onClick={() => setSelectedTrackKey(course.track_key)}
+                  onClick={() => {
+                    if (isStaff) setSelectedTrackKey(course.track_key);
+                  }}
                 >
                   <div className="exam-course-card-top">
-                    <span className="exam-course-card-name">{course.course_name}</span>
+                    <span className="exam-course-card-name">
+                      {!isStaff && studentProfile?.course
+                        ? `${studentProfile.course} (${course.course_name})`
+                        : course.course_name}
+                    </span>
                     <span className="exam-course-card-badge">{subCount} Subjects</span>
                   </div>
                   <span className="exam-course-card-sub">
@@ -322,7 +371,9 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
           sectionsByTrack={curriculumIndex.sectionsByTrack}
           subjectsByTrack={curriculumIndex.subjectsByTrack}
           selectedCourseTrack={selectedTrackKey}
-          onCourseTrackChange={setSelectedTrackKey}
+          onCourseTrackChange={(nextTrack) => {
+            if (isStaff) setSelectedTrackKey(nextTrack);
+          }}
           schedules={schedules}
           submissions={submissions}
           authorizedApiFetch={authorizedApiFetch}
@@ -333,7 +384,7 @@ const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
       {activeTab === 'scores' && (
         <MasterScoreSheet
           isStaff={isStaff}
-          courses={curriculumIndex.courses}
+          courses={visibleScoreCourses}
           activeCourse={activeCourseForScores}
           subjects={activeSubjectsForScores}
           students={students}

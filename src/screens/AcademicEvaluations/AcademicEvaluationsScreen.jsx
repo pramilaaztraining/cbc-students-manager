@@ -5,7 +5,6 @@ import StudentSearchSelect from '../../components/common/StudentSearchSelect';
 import MorningDevotionSection from './MorningDevotionSection';
 import CategorySubjectCard from './CategorySubjectCard';
 import './AcademicEvaluationsScreen.css';
-import CourseAssignmentsPanel from './CourseAssignmentsPanel';
 
 import { apiFetch, parseJsonSafely } from '../../utils/api';
 
@@ -967,16 +966,6 @@ export default function AcademicEvaluationsScreen({
     doc.save('Academic_Records_Summary.pdf');
   };
 
-  const assignmentsInitialCourse =
-    pickerCourseFilter !== 'ALL'
-      ? pickerCourseFilter
-      : activeStudent?.course || '';
-
-  const assignmentsInitialBatch =
-    pickerBatchFilter !== 'ALL'
-      ? pickerBatchFilter
-      : activeStudent?.batch || '';
-
   return (
     <div className="screen-section">
       <div className="section-intro-bar">
@@ -1211,14 +1200,6 @@ export default function AcademicEvaluationsScreen({
           </div>
         )}
       </form>
-
-      {/* Course & Batch Assignments Panel */}
-      <CourseAssignmentsPanel
-        students={effectiveStudents}
-        initialCourse={assignmentsInitialCourse}
-        initialBatch={assignmentsInitialBatch}
-        authorizedApiFetch={fetchWithAuth}
-      />
 
       <div className="summary-section">
         <div className="summary-header-wrapper">

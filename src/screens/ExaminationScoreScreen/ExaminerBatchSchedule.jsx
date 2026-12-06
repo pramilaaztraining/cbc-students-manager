@@ -178,6 +178,22 @@ const ExaminerBatchSchedule = ({
     setScheduleAlert('');
   }, [selectedDate, selectedBatch]);
 
+  const mergedBatches = useMemo(() => {
+    const set = new Set([
+      'ALL',
+      'Batch 8',
+      'Batch 9',
+      'Batch 10',
+      'Batch 11',
+      'Batch 12',
+      'Batch 13',
+      'Batch 14',
+      'Batch 15',
+      ...(Array.isArray(availableBatches) ? availableBatches : []),
+    ]);
+    return Array.from(set);
+  }, [availableBatches]);
+
   const individualCourses = useMemo(
     () => expandIndividualCourses(courses),
     [courses]
@@ -188,7 +204,7 @@ const ExaminerBatchSchedule = ({
     const matched = individualCourses.find((c) => c.ui_key === selectedCourseUiKey);
     return Boolean(
       matched?.usesBtcSubsections ||
-      String(matched?.track_key || '').toLowerCase() === 'btc'
+        String(matched?.track_key || '').toLowerCase() === 'btc'
     );
   }, [individualCourses, selectedCourseUiKey]);
 
@@ -377,8 +393,9 @@ const ExaminerBatchSchedule = ({
     return (
       <div
         key={`${courseGroup.ui_key}-${exam.subject_key}`}
-        className={`exam-schedule-row ${windowStatus.isOpen ? 'exam-schedule-row--enabled' : ''
-          }`}
+        className={`exam-schedule-row ${
+          windowStatus.isOpen ? 'exam-schedule-row--enabled' : ''
+        }`}
       >
         <div className="exam-subject-title-line">
           <strong>{String(exam.subject_name || '').toUpperCase()}</strong>
@@ -397,12 +414,13 @@ const ExaminerBatchSchedule = ({
 
         <div className="exam-schedule-actions">
           <span
-            className={`exam-status-chip ${windowStatus.isOpen
+            className={`exam-status-chip ${
+              windowStatus.isOpen
                 ? 'exam-status-chip--open'
                 : exam.isEnabled
-                  ? 'exam-status-chip--expired'
-                  : 'exam-status-chip--locked'
-              }`}
+                ? 'exam-status-chip--expired'
+                : 'exam-status-chip--locked'
+            }`}
           >
             {windowStatus.badgeText}
           </span>
@@ -411,21 +429,22 @@ const ExaminerBatchSchedule = ({
             type="button"
             disabled={isBusy}
             aria-disabled={isEnableBlocked}
-            className={`exam-toggle-btn ${exam.isEnabled
+            className={`exam-toggle-btn ${
+              exam.isEnabled
                 ? 'exam-toggle-btn--disable'
                 : isEnableBlocked
-                  ? 'exam-toggle-btn--blocked'
-                  : 'exam-toggle-btn--enable'
-              }`}
+                ? 'exam-toggle-btn--blocked'
+                : 'exam-toggle-btn--enable'
+            }`}
             onClick={() => handleToggleExam(exam)}
           >
             {isBusy
               ? 'Saving...'
               : exam.isEnabled
-                ? 'Disable'
-                : isEnableBlocked
-                  ? 'Schedule Over'
-                  : 'Enable for Today'}
+              ? 'Disable'
+              : isEnableBlocked
+              ? 'Schedule Over'
+              : 'Enable for Today'}
           </button>
         </div>
       </div>
@@ -525,7 +544,7 @@ const ExaminerBatchSchedule = ({
               value={selectedBatch}
               onChange={(e) => setSelectedBatch(e.target.value)}
             >
-              {availableBatches.map((b) => (
+              {mergedBatches.map((b) => (
                 <option key={b} value={b}>
                   {b === 'ALL' ? 'ALL BATCHES' : b}
                 </option>
@@ -543,8 +562,9 @@ const ExaminerBatchSchedule = ({
               <button
                 key={sec.key}
                 type="button"
-                className={`live-exam-section-chip-btn tone-${sec.tone} ${isSelected ? 'active' : ''
-                  }`}
+                className={`live-exam-section-chip-btn tone-${sec.tone} ${
+                  isSelected ? 'active' : ''
+                }`}
                 onClick={() =>
                   setSelectedBtcSectionKey((prev) => (prev === sec.key ? 'ALL' : sec.key))
                 }
@@ -582,7 +602,9 @@ const ExaminerBatchSchedule = ({
           {groupedCourses.map((courseGroup) => (
             <div
               key={courseGroup.ui_key}
-              className={`exam-course-group-box track-${String(courseGroup.track_key || '').toLowerCase()}`}
+              className={`exam-course-group-box track-${String(
+                courseGroup.track_key || ''
+              ).toLowerCase()}`}
             >
               <div className="exam-course-group-header">
                 <div className="exam-course-header-left">
@@ -602,13 +624,13 @@ const ExaminerBatchSchedule = ({
                 {courseGroup.sections.map((sec) => {
                   const btcSubsections = courseGroup.isBtc
                     ? btcSectionsToRender
-                      .map((examSec) => ({
-                        ...examSec,
-                        items: sec.items.filter(
-                          (sub) => sub.btcSectionKey === examSec.key
-                        ),
-                      }))
-                      .filter((group) => group.items.length > 0)
+                        .map((examSec) => ({
+                          ...examSec,
+                          items: sec.items.filter(
+                            (sub) => sub.btcSectionKey === examSec.key
+                          ),
+                        }))
+                        .filter((group) => group.items.length > 0)
                     : [];
 
                   return (

@@ -7,8 +7,8 @@
 .live-exam-portal-wrapper {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px;
+  gap: 18px;
+  padding: 20px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 14px;
@@ -16,7 +16,7 @@
   font-family: inherit;
 }
 
-/* Top Bar & Single-Row Filter Controls */
+/* Top Bar & Filter Controls */
 .live-exam-top-bar {
   display: flex;
   flex-wrap: wrap;
@@ -53,12 +53,11 @@
 .live-exam-filter-controls {
   display: flex;
   flex-direction: row;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px 16px;
   width: 100%;
-  overflow-x: auto;
-  padding-bottom: 2px;
+  padding-top: 4px;
 }
 
 .live-exam-checkbox-label {
@@ -119,7 +118,9 @@
 .live-exam-section-overview-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
+  margin-top: 2px;
+  margin-bottom: 6px;
 }
 
 .live-exam-section-chip-btn {
@@ -304,7 +305,8 @@
 .live-exam-courses-stack {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 22px;
+  margin-top: 4px;
 }
 
 .live-exam-course-group-card {
@@ -391,11 +393,11 @@
 .live-exam-section-block {
   border: 1px solid #e2e8f0;
   border-radius: 12px;
-  padding: 14px;
+  padding: 16px;
   background: #fafbfc;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .live-exam-section-heading-row {
@@ -562,7 +564,7 @@
 .live-exam-subjects-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .live-exam-subject-row {
@@ -859,55 +861,18 @@
   margin-top: 0;
 }
 
-.live-exam-portal-wrapper {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding: 20px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
+.live-exam-course-select-wrap.is-locked {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  cursor: default;
+}
+
+.live-exam-locked-course-label {
+  color: #1e40af;
+  font-weight: 800;
+}
+
+.live-exam-locked-course-value {
   color: #0f172a;
-  font-family: inherit;
-}
-
-.live-exam-filter-controls {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 16px;
-  width: 100%;
-  padding-top: 4px;
-}
-
-.live-exam-section-overview-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 2px;
-  margin-bottom: 6px;
-}
-
-.live-exam-courses-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  margin-top: 4px;
-}
-
-.live-exam-section-block {
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 16px;
-  background: #fafbfc;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.live-exam-subjects-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  font-weight: 800;
 }

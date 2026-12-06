@@ -2,6 +2,9 @@
  * @file LiveExamPortal.jsx
  * @description Student Live Examination Portal supporting 5 courses
  * (BTC, D.Th, B.Th, M.Min / M.Div, M.Th).
+ * - Admin & Faculty can view/filter all 5 courses.
+ * - Students are strictly scoped to their own enrolled course (COURSE filter is locked
+ *   to their course and only their course subjects are displayed).
  * - BTC segregates subjects into OT, LIFE OF CHRIST, and NT subsections,
  *   and displays the OT / LIFE OF CHRIST / NT chips & SECTION filter only for BTC.
  * - D.Th, B.Th, M.Min / M.Div, and M.Th segregate subjects into Year & Semester
@@ -128,6 +131,38 @@ const toCompactToken = (val) =>
   String(val || '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
+
+const resolveStudentCourseId = (rawCourseName, expandedCourses, courses) => {
+  const raw = String(rawCourseName || '').trim();
+  if (!raw) return null;
+  const compact = toCompactToken(raw);
+
+  if (compact === 'btc') return 'btc';
+  if (compact === 'dth') return 'dth';
+  if (compact === 'bth') return 'bth';
+  if (compact === 'mth') return 'mth';
+  if (
+    compact === 'mdiv' ||
+    compact === 'mmin' ||
+    compact === 'mminmdiv' ||
+    compact.includes('mmin') ||
+    compact.includes('mdiv')
+  ) {
+    return 'mdiv';
+  }
+
+  const byBadge = expandedCourses.find(
+    (c) =>
+      toCompactToken(c.badge) === compact ||
+      toCompactToken(c.course_name) === compact ||
+      toCompactToken(c.courseId) === compact
+  );
+  if (byBadge) return byBadge.courseId;
+
+  const trackKey = String(resolveCourseTrackKey(raw, courses) || '').toLowerCase();
+  const byTrack = expandedCourses.find((c) => c.track_key === trackKey);
+  return byTrack ? byTrack.courseId : null;
+};
 
 const resolveBtcSectionKey = (sub) => {
   const raw = `${sub?.subject_key || ''} ${sub?.subject_name || ''}`.toLowerCase();
@@ -373,9 +408,41 @@ const LiveExamPortal = ({
         }));
   }, [courses]);
 
-  const showBtcSectionControls = selectedCourseId === 'btc';
+  // Resolve the logged-in student's enrolled course ID (e.g., 'btc', 'dth', 'bth', 'mdiv', 'mth')
+  const studentEnrolledCourseId = useMemo(() => {
+    if (isStaff) return null;
+    const rawCourse = studentProfile?.course || currentUser?.course || '';
+    return resolveStudentCourseId(rawCourse, expandedCourses, courses);
+  }, [isStaff, studentProfile?.course, currentUser?.course, expandedCourses, courses]);
+
+  const studentEnrolledCourseObj = useMemo(() => {
+    if (!studentEnrolledCourseId) return null;
+    return (
+      expandedCourses.find((c) => c.courseId === studentEnrolledCourseId) || null
+    );
+  }, [studentEnrolledCourseId, expandedCourses]);
+
+  // Lock selectedCourseId strictly to the student's enrolled course
+  useEffect(() => {
+    if (!isStaff && studentEnrolledCourseId) {
+      setSelectedCourseId(studentEnrolledCourseId);
+      setSelectedSemFilter('ALL');
+      setSelectedSectionKey('ALL');
+      if (onCourseTrackChange && studentEnrolledCourseObj) {
+        onCourseTrackChange(studentEnrolledCourseObj.track_key);
+      }
+    }
+  }, [isStaff, studentEnrolledCourseId, studentEnrolledCourseObj, onCourseTrackChange]);
+
+  const effectiveSelectedCourseId =
+    !isStaff && studentEnrolledCourseId
+      ? studentEnrolledCourseId
+      : selectedCourseId;
+
+  const showBtcSectionControls = effectiveSelectedCourseId === 'btc';
 
   const handleCourseDropdownChange = (val) => {
+    if (!isStaff) return;
     setSelectedCourseId(val);
     setSelectedSemFilter('ALL');
     setSelectedSectionKey('ALL');
@@ -645,12 +712,19 @@ const LiveExamPortal = ({
     }
   };
 
+  // For students, show ONLY their enrolled course; for staff, respect the dropdown selection
   const visibleCourses = useMemo(() => {
-    if (selectedCourseId !== 'ALL') {
-      return expandedCourses.filter((c) => c.courseId === selectedCourseId);
+    if (!isStaff) {
+      if (studentEnrolledCourseId) {
+        return expandedCourses.filter((c) => c.courseId === studentEnrolledCourseId);
+      }
+      return [];
+    }
+    if (effectiveSelectedCourseId !== 'ALL') {
+      return expandedCourses.filter((c) => c.courseId === effectiveSelectedCourseId);
     }
     return expandedCourses;
-  }, [expandedCourses, selectedCourseId]);
+  }, [isStaff, studentEnrolledCourseId, expandedCourses, effectiveSelectedCourseId]);
 
   const buildCourseYearSemSections = useCallback(
     (course) => {
@@ -1080,6 +1154,11 @@ const LiveExamPortal = ({
       ? BTC_SECTIONS
       : BTC_SECTIONS.filter((s) => s.key === selectedSectionKey);
 
+  const lockedCourseLabel =
+    studentEnrolledCourseObj?.badge ||
+    studentProfile?.course ||
+    'Enrolled Course';
+
   return (
     <div className="live-exam-portal-wrapper">
       <div className="live-exam-top-bar">
@@ -1104,21 +1183,33 @@ const LiveExamPortal = ({
             <span>ENABLED TODAY ONLY</span>
           </label>
 
-          <div className="live-exam-course-select-wrap">
-            <label htmlFor="liveExamCourseSelect">COURSE:</label>
-            <select
-              id="liveExamCourseSelect"
-              value={selectedCourseId}
-              onChange={(e) => handleCourseDropdownChange(e.target.value)}
+          {isStaff ? (
+            <div className="live-exam-course-select-wrap">
+              <label htmlFor="liveExamCourseSelect">COURSE:</label>
+              <select
+                id="liveExamCourseSelect"
+                value={selectedCourseId}
+                onChange={(e) => handleCourseDropdownChange(e.target.value)}
+              >
+                <option value="ALL">ALL COURSES</option>
+                {expandedCourses.map((c) => (
+                  <option key={c.courseId} value={c.courseId}>
+                    {c.badge}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div
+              className="live-exam-course-select-wrap is-locked"
+              title="Scoped to your enrolled course"
             >
-              <option value="ALL">ALL COURSES</option>
-              {expandedCourses.map((c) => (
-                <option key={c.courseId} value={c.courseId}>
-                  {c.badge}
-                </option>
-              ))}
-            </select>
-          </div>
+              <span className="live-exam-locked-course-label">COURSE:</span>
+              <span className="live-exam-locked-course-value">
+                {lockedCourseLabel}
+              </span>
+            </div>
+          )}
 
           {showBtcSectionControls && (
             <div className="live-exam-course-select-wrap">
@@ -1316,6 +1407,13 @@ const LiveExamPortal = ({
       })}
 
       <div className="live-exam-courses-stack">
+        {visibleCourses.length === 0 && !isStaff && (
+          <div className="live-exam-no-questions">
+            No course is currently assigned to your student profile. Please verify your
+            enrolled course in <strong>1. Student Details Creation</strong>.
+          </div>
+        )}
+
         {visibleCourses.map((course) => {
           const trackKey = String(course.track_key || '').toLowerCase();
           const isBtc = Boolean(course.usesBtcSubsections || trackKey === 'btc');

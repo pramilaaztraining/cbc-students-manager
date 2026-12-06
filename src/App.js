@@ -14,15 +14,16 @@
  *       or starting a guest session, with `scopedStudentRows` strictly isolated
  *       to their own student record (`created_by_user_id` or account `email`),
  *       never exposing or looking up any other student's data.
- *     - Guest users (`anonymous`) can also open Fee Payments (`fees`) in read-only
- *       mode to browse course fee schedules and semester breakdowns.
+ *     - Students with Pending Office Approval (`!isStudentApproved`) can access
+ *       ONLY `creation` (1. Student Details Creation) and `fees` (6. Fee Payments).
  *     - Once `office_decision` is `'Approved'` (or `is_batch_admitted === true`),
- *       registered students unlock Academic Evaluations (`academics`) to edit
- *       their own info and Fee Payments (`fees`) to view/pay their own fees.
- *     - Batch-admitted students (`is_batch_admitted === true` and `batch !== 'ALL'`)
- *       additionally unlock Campus Accommodation & Stay Calendar (`stayCalendar`).
+ *       registered students unlock all student screens (`creation`, `academics`,
+ *       `semesterAssignments`, `examinationScore`, `stayCalendar`, `fees`) except
+ *       `facultyResources`.
  *
  *  2. FACULTY (`faculty`) & ADMIN (`admin`):
+ *     - Full access to all 7 screens (`creation`, `academics`, `semesterAssignments`,
+ *       `examinationScore`, `stayCalendar`, `fees`, `facultyResources`).
  *     - Full searchable/filterable Registered Student Directory below the form.
  *     - Admin sees and manages the "FOR OFFICE USE ONLY" section on student records
  *       and sets/records Semester Fee Plans & Installment Payments (`fees`).
@@ -47,6 +48,7 @@ import Navbar from './components/Navbar';
 import HomeScreen from './screens/Home/HomeScreen';
 import StudentFormScreen from './screens/StudentDetail/StudentFormScreen';
 import AcademicEvaluationsScreen from './screens/AcademicEvaluations/AcademicEvaluationsScreen';
+import SemesterAssignmentsScreen from './screens/SemesterAssignments/SemesterAssignmentsScreen';
 import ExaminationScoreScreen from './screens/ExaminationScoreScreen/ExaminationScoreScreen';
 import CoursesScreen from './screens/Courses/CoursesScreen';
 import ContactScreen from './screens/Contact/ContactScreen';
@@ -132,7 +134,7 @@ function AppContent() {
       String(ownStudentRecord.batch).trim().toUpperCase() !== 'ALL'
   );
 
-  // A student unlocks Academic Evaluations & Fee Payments once office_decision is 'Approved' (or admitted)
+  // A student unlocks all student screens (except Faculty Resources) once office_decision is 'Approved' (or admitted)
   const isStudentApproved = Boolean(
     ownStudentRecord &&
       (resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' || isBatchAdmitted)
@@ -144,10 +146,12 @@ function AppContent() {
       if (PUBLIC_SCREENS.includes(screenName)) return true;
       if (!currentUser) return false;
 
+      // Admin & Faculty: full access to all 7 screens
       if (isStaffRole) {
         return [
           'creation',
           'academics',
+          'semesterAssignments',
           'examinationScore',
           'stayCalendar',
           'fees',
@@ -155,21 +159,41 @@ function AppContent() {
         ].includes(screenName);
       }
 
+      // Students:
+      // - Pending Approval: ONLY Registration (`creation`) & Fee Payments (`fees`)
+      // - Approved: All screens (`creation`, `academics`, `semesterAssignments`, `examinationScore`, `stayCalendar`, `fees`) except Faculty Resources
       if (userRole === 'student') {
-        if (screenName === 'creation' || screenName === 'examinationScore') return true;
-        if (['academics', 'fees'].includes(screenName)) return isStudentApproved;
-        if (screenName === 'stayCalendar') return isBatchAdmitted;
+        if (['creation', 'fees'].includes(screenName)) return true;
+        if (
+          [
+            'academics',
+            'semesterAssignments',
+            'examinationScore',
+            'stayCalendar',
+          ].includes(screenName)
+        ) {
+          return isStudentApproved;
+        }
         return false;
       }
 
+      // Guests: Registration (`creation`) & Fee Payments (`fees`)
       if (userRole === 'anonymous') {
         return ['creation', 'fees'].includes(screenName);
       }
 
       return false;
     },
-    [currentUser, isStaffRole, userRole, isStudentApproved, isBatchAdmitted]
+    [currentUser, isStaffRole, userRole, isStudentApproved]
   );
+
+  // Guard activeScreen so pending-approval students are always kept on allowed screens
+  useEffect(() => {
+    if (!currentUser || PUBLIC_SCREENS.includes(activeScreen)) return;
+    if (!canAccessScreen(activeScreen)) {
+      setActiveScreen('creation');
+    }
+  }, [currentUser, activeScreen, canAccessScreen]);
 
   // Wrapper around apiFetch that attaches the active JWT Bearer token and timeout protection
   const authorizedApiFetch = useCallback(
@@ -438,6 +462,11 @@ function AppContent() {
   const handleScreenChange = (screenName) => {
     if (!PUBLIC_SCREENS.includes(screenName) && !currentUser) {
       setActiveScreen('login');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (currentUser && !canAccessScreen(screenName)) {
+      setActiveScreen('creation');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -895,7 +924,7 @@ function AppContent() {
     return ownStudentRecord ? [ownStudentRecord] : [];
   }, [isStaffRole, currentUser, rows, ownStudentRecord]);
 
-  // Reusable restricted-access view for roles or admission states lacking screen access
+  // Reusable restricted-access view for roles or approval states lacking screen access
   const renderAccessDenied = (requiredRolesLabel) => (
     <div className="cbc-access-denied-card">
       <h2 className="cbc-access-denied-title">Access Restricted</h2>
@@ -903,12 +932,10 @@ function AppContent() {
         Your current role is <strong>{userRole.toUpperCase()}</strong>
         {userRole === 'student' && !isStudentApproved
           ? ' (Pending Office Approval)'
-          : userRole === 'student' && !isBatchAdmitted
-            ? ' (Pending Admin Batch Admission)'
-            : ''}
+          : ''}
         . This screen is restricted to <strong>{requiredRolesLabel}</strong>.
       </p>
-      {userRole === 'student' && !isBatchAdmitted && (
+      {userRole === 'student' && !isStudentApproved && (
         <button
           type="button"
           className="cbc-access-denied-btn"
@@ -995,8 +1022,9 @@ function AppContent() {
               activeScreen={activeScreen}
               setActiveScreen={handleScreenChange}
               currentUser={currentUser}
-              isBatchAdmitted={isStudentApproved}
+              isBatchAdmitted={isBatchAdmitted}
               isApproved={isStudentApproved}
+              studentRecord={ownStudentRecord}
             />
           )}
         </div>
@@ -1060,7 +1088,20 @@ function AppContent() {
                   renderAccessDenied('Admin, Faculty, or Approved Students')
                 ))}
 
-              {/* Section 3: Examination Scores & Online Exam Portal */}
+              {/* Section 3: Semester Assignments & Assessments (Unlocked once office_decision is Approved) */}
+              {activeScreen === 'semesterAssignments' &&
+                (canAccessScreen('semesterAssignments') ? (
+                  <SemesterAssignmentsScreen
+                    rows={scopedStudentRows}
+                    ownStudentRecord={ownStudentRecord}
+                    currentUser={currentUser}
+                    authorizedApiFetch={authorizedApiFetch}
+                  />
+                ) : (
+                  renderAccessDenied('Admin, Faculty, or Approved Students')
+                ))}
+
+              {/* Section 4: Examination Scores & Online Exam Portal (Unlocked once office_decision is Approved) */}
               {activeScreen === 'examinationScore' &&
                 (canAccessScreen('examinationScore') ? (
                   <ExaminationScoreScreen
@@ -1068,10 +1109,10 @@ function AppContent() {
                     authorizedApiFetch={authorizedApiFetch}
                   />
                 ) : (
-                  renderAccessDenied('Admin, Faculty, or Registered Students')
+                  renderAccessDenied('Admin, Faculty, or Approved Students')
                 ))}
 
-              {/* Section 4: Campus Accommodation & Stay Calendar */}
+              {/* Section 5: Campus Accommodation & Stay Calendar (Unlocked once office_decision is Approved) */}
               {activeScreen === 'stayCalendar' &&
                 (canAccessScreen('stayCalendar') ? (
                   <StayCalendarScreen
@@ -1085,10 +1126,10 @@ function AppContent() {
                     isBatchAdmitted={isBatchAdmitted}
                   />
                 ) : (
-                  renderAccessDenied('Admin, Faculty, or Batch-Admitted Students')
+                  renderAccessDenied('Admin, Faculty, or Approved Students')
                 ))}
 
-              {/* Section 5: Semester Fee Plans & Installment Payments */}
+              {/* Section 6: Semester Fee Plans & Installment Payments */}
               {activeScreen === 'fees' &&
                 (canAccessScreen('fees') ? (
                   <FeePaymentsScreen
@@ -1098,10 +1139,10 @@ function AppContent() {
                     authorizedApiFetch={authorizedApiFetch}
                   />
                 ) : (
-                  renderAccessDenied('Admin, Faculty, Approved Students, or Guests')
+                  renderAccessDenied('Admin, Faculty, Registered Students, or Guests')
                 ))}
 
-              {/* Section 6: Faculty Resources & Student Distribution (DB-driven Courses & Subjects) */}
+              {/* Section 7: Faculty Resources & Student Distribution (DB-driven Courses & Subjects) */}
               {activeScreen === 'facultyResources' &&
                 (canAccessScreen('facultyResources') ? (
                   <FacultyResourcesScreen
