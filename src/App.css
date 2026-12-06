@@ -1,54 +1,90 @@
 /* ============================================================================
  * @file src/App.css
- * @description Global application layout, sticky top chrome, session status bar,
- *              Guest Application Welcome Banner, Submission/Update Confirmation
- *              Banner, access-denied card, and responsive alignments.
+ * @description Global application stylesheet defining CSS design tokens, root
+ *              viewport overflow safeguards, sticky top chrome, full-bleed
+ *              session status bar (with left/right edge alignment), Guest
+ *              Application Welcome Banner, Submission/Update Confirmation
+ *              Banner, access-denied card, keyboard focus-visible rings,
+ *              reduced-motion overrides, and responsive breakpoints.
  * ============================================================================ */
 
+/* ============================================================================
+ * 1. Global Box-Sizing Reset & CSS Custom Properties (Design Tokens)
+ * ============================================================================ */
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
 
+:root {
+  /* Core background & surface colors */
+  --cbc-surface-bg: #faf8f5;
+  --cbc-surface-card: #ffffff;
+
+  /* Typography colors */
+  --cbc-text-primary: #0f172a;
+  --cbc-text-secondary: #334155;
+
+  /* Shared content width aligned with the 1220px registration form shell */
+  --cbc-content-max: 1172px;
+
+  /* Keyboard focus ring accent */
+  --cbc-focus-ring: #2563eb;
+}
+
+/* ============================================================================
+ * 2. Root Document, Viewport Overflow Protection & Main App Flex Shell
+ * ============================================================================ */
 html,
-body {
+body,
+#root {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  background-color: #faf8f5;
-  color: #0f172a;
+  max-width: 100%;
+  /* Use `clip` instead of `hidden` so `position: sticky` headers remain intact */
+  overflow-x: clip;
+  background-color: var(--cbc-surface-bg);
+  color: var(--cbc-text-primary);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen,
     Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
+/* Full-height column flex wrapper so footer stays anchored at the bottom */
 .app-layout {
   min-height: 100vh;
+  min-height: 100dvh; /* Dynamic viewport height prevents mobile address-bar jumps */
   display: flex;
   flex-direction: column;
-  background-color: #faf8f5;
+  background-color: var(--cbc-surface-bg);
 }
 
+/* Primary route outlet container */
 .container {
   flex: 1;
   width: 100%;
+  min-width: 0; /* Prevents flex children (tables/tickers) from forcing horizontal scroll */
   margin: 0 auto;
 }
 
 /* ============================================================================
- * Sticky Top Navigation, Announcements, Session Bar & CBC Manager Tabs
+ * 3. Sticky Top Navigation, Announcements, Session Bar & CBC Manager Tabs
  * ============================================================================ */
 .sticky-top-all-container {
   position: sticky;
   top: 0;
   z-index: 900;
   width: 100%;
-  background-color: #ffffff;
+  background-color: var(--cbc-surface-card);
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
 }
 
+/* Full-width dark top strip keeping user info on the far left and actions on the far right */
 .cbc-session-bar {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -61,18 +97,22 @@ body {
   border-bottom: 1px solid #1e293b;
 }
 
+/* Slightly lighter slate tone when browsing in anonymous Guest mode */
 .cbc-session-bar.is-anonymous {
   background: #1e293b;
   color: #f1f5f9;
 }
 
+/* Right-aligned session action buttons container pinned to the far right edge */
 .cbc-session-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  margin-left: auto;
 }
 
+/* CTA button allowing Guest users to upgrade to a full Student account */
 .cbc-session-upgrade-btn {
   appearance: none;
   padding: 5px 12px;
@@ -83,6 +123,7 @@ body {
   font-family: inherit;
   font-size: 12px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.15s ease;
 }
@@ -91,6 +132,7 @@ body {
   background: #2563eb;
 }
 
+/* Sign-out / exit session button */
 .cbc-session-logout-btn {
   appearance: none;
   padding: 5px 12px;
@@ -101,8 +143,9 @@ body {
   font-family: inherit;
   font-size: 12px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .cbc-session-logout-btn:hover {
@@ -111,7 +154,7 @@ body {
 }
 
 /* ============================================================================
- * Slide-in Animation for Top Banners
+ * 4. Slide-In Entrance Keyframes for Status & Welcome Banners
  * ============================================================================ */
 @keyframes cbcGuestBannerSlideIn {
   from {
@@ -126,11 +169,11 @@ body {
 }
 
 /* ============================================================================
- * Guest Application Welcome Banner (Aligned with 1220px Form Container)
+ * 5. Guest Application Welcome Banner (Aligned with Form Container)
  * ============================================================================ */
 .cbc-guest-welcome-banner {
   position: relative;
-  max-width: 1172px;
+  max-width: var(--cbc-content-max);
   width: calc(100% - 48px);
   margin: 18px auto 4px;
   padding: 18px 22px;
@@ -148,6 +191,7 @@ body {
   animation: cbcGuestBannerSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Decorative graduation badge icon on the left side of the Guest banner */
 .cbc-guest-welcome-icon {
   width: 46px;
   height: 46px;
@@ -162,11 +206,13 @@ body {
   box-shadow: 0 6px 14px rgba(30, 58, 138, 0.24);
 }
 
+/* Flexible middle text column */
 .cbc-guest-welcome-content {
   flex: 1;
   min-width: 0;
 }
 
+/* Pill & course tag row above the welcome heading */
 .cbc-guest-welcome-badges {
   display: flex;
   flex-wrap: wrap;
@@ -203,17 +249,20 @@ body {
   margin: 0 0 5px 0;
   font-size: 17px;
   font-weight: 800;
-  color: #0f172a;
+  color: var(--cbc-text-primary);
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .cbc-guest-welcome-text {
   margin: 0;
   font-size: 13.5px;
   line-height: 1.5;
-  color: #334155;
+  color: var(--cbc-text-secondary);
+  overflow-wrap: anywhere;
 }
 
+/* Right-side CTA & close button group */
 .cbc-guest-welcome-actions {
   display: flex;
   align-items: center;
@@ -256,6 +305,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   transition: background-color 0.15s ease;
 }
 
@@ -264,11 +314,11 @@ body {
 }
 
 /* ============================================================================
- * Student Profile Save / Application Submission Confirmation Banner
+ * 6. Student Profile Save / Application Submission Confirmation Banner
  * ============================================================================ */
 .cbc-save-success-banner {
   position: relative;
-  max-width: 1172px;
+  max-width: var(--cbc-content-max);
   width: calc(100% - 48px);
   margin: 18px auto 4px;
   padding: 18px 22px;
@@ -286,6 +336,7 @@ body {
   animation: cbcGuestBannerSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Emerald checkmark badge on the left side of the confirmation banner */
 .cbc-save-success-icon {
   width: 46px;
   height: 46px;
@@ -300,11 +351,13 @@ body {
   box-shadow: 0 6px 14px rgba(4, 120, 87, 0.24);
 }
 
+/* Flexible middle message container */
 .cbc-save-success-content {
   flex: 1;
   min-width: 0;
 }
 
+/* Status pills (e.g., APPLICATION SUBMITTED, Reference Roll No, Course) */
 .cbc-save-success-badges {
   display: flex;
   flex-wrap: wrap;
@@ -343,6 +396,7 @@ body {
   font-weight: 800;
   color: #064e3b;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .cbc-save-success-text {
@@ -350,8 +404,10 @@ body {
   font-size: 13.5px;
   line-height: 1.5;
   color: #1e293b;
+  overflow-wrap: anywhere;
 }
 
+/* Right-side CTA & close button group */
 .cbc-save-success-actions {
   display: flex;
   align-items: center;
@@ -394,6 +450,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   transition: background-color 0.15s ease;
 }
 
@@ -402,13 +459,14 @@ body {
 }
 
 /* ============================================================================
- * Restricted Access Card
+ * 7. Restricted / Unauthorized Route Card
  * ============================================================================ */
 .cbc-access-denied-card {
   max-width: 680px;
+  width: calc(100% - 32px);
   margin: 36px auto;
   padding: 28px 30px;
-  background: #ffffff;
+  background: var(--cbc-surface-card);
   border: 1px solid #fecaca;
   border-left: 6px solid #dc2626;
   border-radius: 14px;
@@ -427,7 +485,7 @@ body {
   margin: 0 0 18px 0;
   font-size: 14.5px;
   line-height: 1.55;
-  color: #334155;
+  color: var(--cbc-text-secondary);
 }
 
 .cbc-access-denied-btn {
@@ -448,6 +506,7 @@ body {
   background: #1d4ed8;
 }
 
+/* Green variant when prompting Guest users to create a Student account */
 .cbc-access-denied-btn.is-guest {
   background: #047857;
 }
@@ -457,8 +516,55 @@ body {
 }
 
 /* ============================================================================
- * Responsive Adjustments
+ * 8. Accessibility: Keyboard Focus-Visible Rings & Reduced Motion Preferences
  * ============================================================================ */
+button:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible {
+  outline: 3px solid var(--cbc-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cbc-guest-welcome-banner,
+  .cbc-save-success-banner {
+    animation: none;
+  }
+
+  .cbc-session-upgrade-btn,
+  .cbc-session-logout-btn,
+  .cbc-guest-welcome-upgrade-btn,
+  .cbc-guest-welcome-dismiss-btn,
+  .cbc-save-success-cta-btn,
+  .cbc-save-success-dismiss-btn,
+  .cbc-access-denied-btn {
+    transition: none;
+  }
+
+  .cbc-guest-welcome-upgrade-btn:hover,
+  .cbc-save-success-cta-btn:hover {
+    transform: none;
+  }
+}
+
+/* ============================================================================
+ * 9. Responsive Breakpoints (Wide Desktop -> Tablet -> Mobile)
+ * ============================================================================ */
+
+/* Wide & Ultrawide Desktops (>= 1400px): keep session bar full-bleed to corners */
+@media (min-width: 1400px) {
+  .cbc-session-bar {
+    padding-inline: 24px;
+  }
+
+  .cbc-guest-welcome-banner,
+  .cbc-save-success-banner {
+    max-width: 1240px;
+    padding: 20px 26px;
+  }
+}
+
+/* Tablet & Small Laptop Viewports (<= 820px): stack banner CTA rows cleanly */
 @media (max-width: 820px) {
   .cbc-session-bar {
     padding: 8px 14px;
@@ -477,11 +583,55 @@ body {
   }
 }
 
+/* Standard Mobile Viewports (<= 640px): tighten outer gutters and card margins */
 @media (max-width: 640px) {
-
   .cbc-guest-welcome-banner,
   .cbc-save-success-banner {
     width: calc(100% - 24px);
     margin: 12px auto 4px;
+  }
+
+  .cbc-access-denied-card {
+    margin: 24px auto;
+    padding: 20px 18px;
+  }
+
+  .cbc-access-denied-title {
+    font-size: 18px;
+  }
+}
+
+/* Compact Phone Viewports (<= 480px): optimize icon sizes, typography, and CTAs */
+@media (max-width: 480px) {
+  .cbc-guest-welcome-banner,
+  .cbc-save-success-banner {
+    padding: 14px;
+    gap: 12px;
+    border-radius: 12px;
+  }
+
+  .cbc-guest-welcome-icon,
+  .cbc-save-success-icon {
+    width: 40px;
+    height: 40px;
+    font-size: 19px;
+    border-radius: 10px;
+  }
+
+  .cbc-guest-welcome-title,
+  .cbc-save-success-title {
+    font-size: 15.5px;
+  }
+
+  .cbc-guest-welcome-text,
+  .cbc-save-success-text {
+    font-size: 13px;
+  }
+
+  .cbc-guest-welcome-upgrade-btn,
+  .cbc-save-success-cta-btn {
+    flex: 1;
+    text-align: center;
+    padding: 9px 12px;
   }
 }

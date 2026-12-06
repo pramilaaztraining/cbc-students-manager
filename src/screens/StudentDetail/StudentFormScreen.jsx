@@ -30,6 +30,7 @@ import {
   PENDING_BATCH_VALUE,
   PENDING_BATCH_LABEL,
   COUNTRY_SELECT_OPTIONS,
+  isBtcCourse,
   isBatchBlocked,
   isPendingBatchAssignment,
   isExtendedCourse,
@@ -100,6 +101,7 @@ export default function StudentFormScreen({
 
   // Batch dropdown is disabled ONLY for Guest login; enabled for Student (Pending/Approved), Faculty & Admin
   const isBatchLockedForGuest = isGuestUser;
+  const showBatchField = isBtcCourse(formData.course);
 
   // Formatted roll number for existing student records being edited
   const activeRollNo = useMemo(() => {
@@ -232,7 +234,7 @@ export default function StudentFormScreen({
         String(r.id).trim() !== '' &&
         String(r.first_name || '').trim() !== '' &&
         String(r.course || '').trim() !== '' &&
-        String(r.batch || '').trim() !== ''
+        (isBtcCourse(r.course) ? String(r.batch || '').trim() !== '' : true)
     );
   }, [rows]);
 
@@ -246,8 +248,18 @@ export default function StudentFormScreen({
     }
   }, [formData.email, setFormData]);
 
-  // Lock Batch to "To Be Assigned" for Guest users; default new Student applicants to "To Be Assigned"
+  // Clear batch when course is non-BTC; otherwise lock to "To Be Assigned" for Guest or default new Student
   useEffect(() => {
+    if (!showBatchField) {
+      if (String(formData.batch || '').trim() !== '') {
+        setFormData((prev) => ({
+          ...prev,
+          batch: '',
+        }));
+      }
+      return;
+    }
+
     if (isGuestUser) {
       if (formData.batch !== PENDING_BATCH_VALUE) {
         setFormData((prev) => ({
@@ -264,7 +276,7 @@ export default function StudentFormScreen({
         batch: PENDING_BATCH_VALUE,
       }));
     }
-  }, [isGuestUser, userRole, isExistingRecord, formData.batch, setFormData]);
+  }, [showBatchField, isGuestUser, userRole, isExistingRecord, formData.batch, setFormData]);
 
   // Enforce India (+91) as the default country & phone dial code
   useEffect(() => {
@@ -357,6 +369,9 @@ export default function StudentFormScreen({
       const fieldName = e.target?.name;
       if (fieldName) {
         clearFieldError(fieldName);
+        if (fieldName === 'course' && !isBtcCourse(e.target.value)) {
+          clearFieldError('batch');
+        }
       }
       handleChange(e);
     },
@@ -438,13 +453,15 @@ export default function StudentFormScreen({
         if (!String(data.course || '').trim()) {
           sectionErrs.course = 'Please select a Course.';
         }
-        const effectiveBatch = isBatchLockedForGuest
-          ? PENDING_BATCH_VALUE
-          : String(data.batch || '').trim();
-        if (!effectiveBatch) {
-          sectionErrs.batch = 'Please select a Batch or "To Be Assigned by Office".';
-        } else if (isBatchBlocked(effectiveBatch) && !data.id) {
-          sectionErrs.batch = `${effectiveBatch} is closed/blocked. Please select Batch 8 or later.`;
+        if (isBtcCourse(data.course)) {
+          const effectiveBatch = isBatchLockedForGuest
+            ? PENDING_BATCH_VALUE
+            : String(data.batch || '').trim();
+          if (!effectiveBatch) {
+            sectionErrs.batch = 'Please select a Batch or "To Be Assigned by Office".';
+          } else if (isBatchBlocked(effectiveBatch) && !data.id) {
+            sectionErrs.batch = `${effectiveBatch} is closed/blocked. Please select Batch 8 or later.`;
+          }
         }
       }
 
@@ -685,15 +702,18 @@ export default function StudentFormScreen({
         setFormData((prev) =>
           !prev.id
             ? {
-              ...prev,
-              email: '',
-              batch: isSelfApplicantRole ? PENDING_BATCH_VALUE : '',
-              country: 'India',
-              phone_country_code: '+91',
-              office_application_received: todayIso,
-              office_decision_date: todayIso,
-              office_photograph_received: '',
-            }
+                ...prev,
+                email: '',
+                batch:
+                  isBtcCourse(prev.course) && isSelfApplicantRole
+                    ? PENDING_BATCH_VALUE
+                    : '',
+                country: 'India',
+                phone_country_code: '+91',
+                office_application_received: todayIso,
+                office_decision_date: todayIso,
+                office_photograph_received: '',
+              }
             : prev
         );
         if (!isExistingRecord) {
@@ -752,9 +772,11 @@ export default function StudentFormScreen({
     (formData.aadhar_card_url ? formData.aadhar_card_url.split('/').pop() : '') ||
     (formData.education_doc_url ? formData.education_doc_url.split('/').pop() : '');
 
-  const errorList = Object.values(errors);
   const showPendingBatchNote =
-    isPendingBatchAssignment(formData.batch) && !Boolean(formData.is_batch_admitted);
+    showBatchField &&
+    !isBatchLockedForGuest &&
+    isPendingBatchAssignment(formData.batch) &&
+    !Boolean(formData.is_batch_admitted);
   const showProfileGrid = !isGuestUser || verifiedGridRows.length > 0;
   const displayedEmailValue = sanitizeEmailValue(formData.email);
 
@@ -804,9 +826,11 @@ export default function StudentFormScreen({
                     Course: {saveSuccessNotice.course}
                   </span>
                 )}
-                <span className="sfs-inline-tag is-success">
-                  Batch: {saveSuccessNotice.batch}
-                </span>
+                {isBtcCourse(saveSuccessNotice.course) && saveSuccessNotice.batch && (
+                  <span className="sfs-inline-tag is-success">
+                    Batch: {saveSuccessNotice.batch}
+                  </span>
+                )}
               </div>
 
               <h3 className="sfs-inline-notice-title">
@@ -822,14 +846,21 @@ export default function StudentFormScreen({
                     <strong>My Student Profile</strong> below.{' '}
                     <strong>Next Step:</strong> Create a free Student Account now so you
                     can log back in anytime to check your{' '}
-                    <strong>Office Approval status</strong>, assigned{' '}
-                    <strong>Batch</strong>, and <strong>Fee Payments</strong>.
+                    <strong>Office Approval status</strong>
+                    {isBtcCourse(saveSuccessNotice.course) ? (
+                      <>
+                        , assigned <strong>Batch</strong>
+                      </>
+                    ) : null}{' '}
+                    and <strong>Fee Payments</strong>.
                   </>
                 ) : (
                   <>
                     Your profile details are saved in the table below where you can review
                     or update them anytime. Our admissions office will review your
-                    application and update your batch &amp; approval status shortly.
+                    application and update your{' '}
+                    {isBtcCourse(saveSuccessNotice.course) ? 'batch & ' : ''}approval
+                    status shortly.
                   </>
                 )}
               </p>
@@ -952,8 +983,9 @@ export default function StudentFormScreen({
                   role="tab"
                   aria-selected={isTabActive}
                   onClick={() => handleSelectTab(tab.key)}
-                  className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${showTabError ? 'has-error' : ''
-                    } ${showTabValid ? 'is-valid' : ''}`}
+                  className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${
+                    showTabError ? 'has-error' : ''
+                  } ${showTabValid ? 'is-valid' : ''}`}
                 >
                   <span>{tab.label}</span>
                   {showTabError && (
@@ -974,31 +1006,23 @@ export default function StudentFormScreen({
             })}
           </div>
 
-          {/* Validation Error Summary Banner */}
-          {submitAttempted && errorList.length > 0 && (
-            <div className="sfs-validation-banner" role="alert">
-              <strong>Please fix the following {errorList.length} field(s) before saving:</strong>
-              <ul>
-                {errorList.map((msg, idx) => (
-                  <li key={idx}>{msg}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
           {/* 1. COURSE & BATCH ENROLLMENT */}
           {resolvedActiveTabKey === 'course' && (
             <section className="sfs-category-card">
               <div className="sfs-category-header">
-                <h3 className="sfs-category-title">1. Course &amp; Batch Enrollment</h3>
+                <h3 className="sfs-category-title">
+                  1. {showBatchField ? 'Course & Batch Enrollment' : 'Course Enrollment'}
+                </h3>
                 <span className="sfs-category-hint">
-                  {isBatchLockedForGuest
-                    ? 'Batch is assigned by the Admissions Office for Guest applications'
-                    : 'Select program and active batch (Batch 8–20)'}
+                  {!showBatchField
+                    ? 'Select course program'
+                    : isBatchLockedForGuest
+                    ? 'Batch is assigned by the Admissions Office for Guest BTC applications'
+                    : 'Select BTC and active batch (Batch 8–20)'}
                 </span>
               </div>
 
-              <div className="sfs-grid-2">
+              <div className={showBatchField ? 'sfs-grid-2' : 'sfs-grid-1'}>
                 <div className="sfs-field">
                   <label className="sfs-label">
                     Course <span className="sfs-req">*</span>
@@ -1019,46 +1043,49 @@ export default function StudentFormScreen({
                   {errors.course && <span className="sfs-error-text">{errors.course}</span>}
                 </div>
 
-                <div className="sfs-field">
-                  <label className="sfs-label">
-                    Batch <span className="sfs-req">*</span>
-                  </label>
-                  <select
-                    name="batch"
-                    value={isBatchLockedForGuest ? PENDING_BATCH_VALUE : formData.batch || ''}
-                    onChange={onFieldChange}
-                    disabled={isBatchLockedForGuest}
-                    className={`sfs-input ${isBatchLockedForGuest ? 'sfs-input-readonly' : ''
+                {showBatchField && (
+                  <div className="sfs-field">
+                    <label className="sfs-label">
+                      Batch <span className="sfs-req">*</span>
+                    </label>
+                    <select
+                      name="batch"
+                      value={isBatchLockedForGuest ? PENDING_BATCH_VALUE : formData.batch || ''}
+                      onChange={onFieldChange}
+                      disabled={isBatchLockedForGuest}
+                      className={`sfs-input ${
+                        isBatchLockedForGuest ? 'sfs-input-readonly' : ''
                       } ${errors.batch ? 'sfs-input-error' : ''}`}
-                  >
-                    <option value="">Select Batch...</option>
-                    <option value={PENDING_BATCH_VALUE}>{PENDING_BATCH_LABEL}</option>
-                    {ALL_BATCH_ITEMS.map((b) => (
-                      <option
-                        key={b.value}
-                        value={b.value}
-                        disabled={b.isBlocked && !isExistingRecord}
-                      >
-                        {b.isBlocked ? `${b.label} (Closed)` : b.label}
-                      </option>
-                    ))}
-                  </select>
-                  {errors.batch && <span className="sfs-error-text">{errors.batch}</span>}
-                  {!errors.batch && isBatchLockedForGuest && (
-                    <span className="sfs-field-hint">
-                      🔒 Batch selection is locked in <strong>Guest Mode</strong> and set to{' '}
-                      <strong>To Be Assigned by Office</strong>. Once you create a Student
-                      Account (Pending Approval or Approved), you can select or update your
-                      batch.
-                    </span>
-                  )}
-                  {!errors.batch && !isBatchLockedForGuest && showPendingBatchNote && (
-                    <span className="sfs-field-hint">
-                      ℹ️ Select your active batch (Batch 8–20) if known, or keep{' '}
-                      <strong>To Be Assigned by Office</strong> until assigned by Admissions.
-                    </span>
-                  )}
-                </div>
+                    >
+                      <option value="">Select Batch...</option>
+                      <option value={PENDING_BATCH_VALUE}>{PENDING_BATCH_LABEL}</option>
+                      {ALL_BATCH_ITEMS.map((b) => (
+                        <option
+                          key={b.value}
+                          value={b.value}
+                          disabled={b.isBlocked && !isExistingRecord}
+                        >
+                          {b.isBlocked ? `${b.label} (Closed)` : b.label}
+                        </option>
+                      ))}
+                    </select>
+                    {errors.batch && <span className="sfs-error-text">{errors.batch}</span>}
+                    {!errors.batch && isBatchLockedForGuest && (
+                      <span className="sfs-field-hint">
+                        🔒 Batch selection is locked in <strong>Guest Mode</strong> and set to{' '}
+                        <strong>To Be Assigned by Office</strong>. Once you create a Student
+                        Account (Pending Approval or Approved), you can select or update your
+                        batch.
+                      </span>
+                    )}
+                    {!errors.batch && !isBatchLockedForGuest && showPendingBatchNote && (
+                      <span className="sfs-field-hint">
+                        ℹ️ Select your active batch (Batch 8–20) if known, or keep{' '}
+                        <strong>To Be Assigned by Office</strong> until assigned by Admissions.
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </section>
           )}
@@ -1158,8 +1185,9 @@ export default function StudentFormScreen({
                         value={formData.age || ''}
                         readOnly
                         placeholder="Select Date of Birth"
-                        className={`sfs-input sfs-input-readonly ${errors.age ? 'sfs-input-error' : ''
-                          }`}
+                        className={`sfs-input sfs-input-readonly ${
+                          errors.age ? 'sfs-input-error' : ''
+                        }`}
                       />
                       {errors.age && <span className="sfs-error-text">{errors.age}</span>}
                     </div>
@@ -1218,8 +1246,9 @@ export default function StudentFormScreen({
                         value={formData.mother_tongue || ''}
                         onChange={onFieldChange}
                         placeholder="e.g., Telugu, Kannada, Tamil..."
-                        className={`sfs-input ${errors.mother_tongue ? 'sfs-input-error' : ''
-                          }`}
+                        className={`sfs-input ${
+                          errors.mother_tongue ? 'sfs-input-error' : ''
+                        }`}
                       />
                       {errors.mother_tongue && (
                         <span className="sfs-error-text">{errors.mother_tongue}</span>
@@ -1549,8 +1578,9 @@ export default function StudentFormScreen({
                   value={formData.permanent_address || ''}
                   onChange={onFieldChange}
                   placeholder="Enter full permanent street/door address..."
-                  className={`sfs-input ${errors.permanent_address ? 'sfs-input-error' : ''
-                    }`}
+                  className={`sfs-input ${
+                    errors.permanent_address ? 'sfs-input-error' : ''
+                  }`}
                 />
                 {errors.permanent_address && (
                   <span className="sfs-error-text">{errors.permanent_address}</span>
@@ -1649,8 +1679,9 @@ export default function StudentFormScreen({
                       </span>
                     </label>
                     <div
-                      className={`sfs-upload-box ${errors.document ? 'sfs-input-error' : ''
-                        }`}
+                      className={`sfs-upload-box ${
+                        errors.document ? 'sfs-input-error' : ''
+                      }`}
                     >
                       <div className="sfs-upload-controls">
                         <label className="sfs-upload-btn">
@@ -1812,14 +1843,15 @@ export default function StudentFormScreen({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className={`sfs-submit-btn ${isEditing && canSubmitEdit ? 'update-mode' : ''
-                  }`}
+                className={`sfs-submit-btn ${
+                  isEditing && canSubmitEdit ? 'update-mode' : ''
+                }`}
               >
                 {isSubmitting
                   ? 'Saving...'
                   : isEditing && canSubmitEdit
-                    ? 'Update Student Details'
-                    : 'Save Student Details'}
+                  ? 'Update Student Details'
+                  : 'Save Student Details'}
               </button>
 
               {isEditing && canSubmitEdit && canManageDirectory && (

@@ -5,7 +5,8 @@
  *              Faculty; self-only profile card for Students/Guests) with
  *              searchable StudentSearchSelect, formatted roll numbers
  *              (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>), batch/course/
- *              status filters, inline batch admission, and PDF export.
+ *              status filters, separate ID Proof & Education Doc popup viewers,
+ *              inline batch admission, and PDF export.
  * ============================================================================
  */
 
@@ -14,6 +15,7 @@ import StudentSearchSelect from '../../components/common/StudentSearchSelect';
 import {
   ALL_BATCH_ITEMS,
   COURSE_OPTIONS,
+  isBtcCourse,
   isBatchBlocked,
   resolveEffectiveOfficeDecision,
   resolveMediaUrl,
@@ -50,6 +52,43 @@ const matchesStudentStatus = (row, statusFilter) => {
       return decision === 'rejected';
     default:
       return true;
+  }
+};
+
+// Opens an uploaded document URL inside a centered compact browser popup window
+const openDocumentPopup = (docUrl, windowTitle = 'Uploaded Document') => {
+  if (!docUrl) return;
+
+  const popupWidth = Math.min(880, Math.max(520, Math.round(window.screen.availWidth * 0.65)));
+  const popupHeight = Math.min(700, Math.max(460, Math.round(window.screen.availHeight * 0.75)));
+  const left = Math.max(0, Math.round((window.screen.availWidth - popupWidth) / 2));
+  const top = Math.max(0, Math.round((window.screen.availHeight - popupHeight) / 2));
+
+  const features = [
+    'popup=yes',
+    `width=${popupWidth}`,
+    `height=${popupHeight}`,
+    `left=${left}`,
+    `top=${top}`,
+    'resizable=yes',
+    'scrollbars=yes',
+    'menubar=no',
+    'toolbar=no',
+    'location=no',
+    'status=no',
+  ].join(',');
+
+  const popup = window.open(docUrl, '_blank', features);
+  if (popup) {
+    popup.focus();
+    try {
+      popup.document.title = windowTitle;
+    } catch {
+      // Cross-origin file URLs manage their own title
+    }
+  } else {
+    // Fallback if browser blocks popups
+    window.open(docUrl, '_blank', 'noopener,noreferrer');
   }
 };
 
@@ -267,14 +306,15 @@ export default function StudentDirectoryTable({
               {isAdmin && <th>Office Review</th>}
               <th>District / City / State</th>
               <th>Country</th>
-              <th>Document</th>
+              <th>ID Proof</th>
+              <th>Education Doc</th>
               <th>Actions</th>
             </tr>
           </thead>
           <tbody>
             {displayedRows.length === 0 ? (
               <tr>
-                <td colSpan={isAdmin ? 12 : 11} className="sfs-empty-row">
+                <td colSpan={isAdmin ? 13 : 12} className="sfs-empty-row">
                   {canManageDirectory
                     ? 'No student records found.'
                     : 'No student profile saved yet. Fill out the form above and click "Save Student Details" (or enter your registered Phone Number and click "Find My Existing Record").'}
@@ -285,15 +325,18 @@ export default function StudentDirectoryTable({
                 const rollNo = resolveDisplayRollNo(row);
                 const fullName = formatStudentFullName(row);
                 const rowPhoto = resolveMediaUrl(row.photo_url);
-                const singleDocLink = resolveMediaUrl(
-                  row.aadhar_card_url || row.education_doc_url
-                );
+                const idProofLink = resolveMediaUrl(row.aadhar_card_url);
+                const educationDocLink = resolveMediaUrl(row.education_doc_url);
 
                 // Avoid pre-selecting closed batches (Batches 1–7) when admitting a student
                 const defaultDraftBatch = isBatchBlocked(row.batch) ? '' : row.batch ?? '';
                 const draftBatch = admissionDrafts[row.id]?.batch ?? defaultDraftBatch;
                 const draftCourse = admissionDrafts[row.id]?.course ?? row.course ?? '';
                 const admitted = Boolean(row.is_batch_admitted);
+                const rowIsBtc = isBtcCourse(row.course);
+                const courseDisplay = rowIsBtc
+                  ? `${row.course}${row.batch ? ` (${row.batch})` : ''}`
+                  : row.course || '—';
 
                 const locationLabel = [row.district, row.city, row.state]
                   .filter(Boolean)
@@ -326,13 +369,11 @@ export default function StudentDirectoryTable({
                     </td>
                     <td>{row.phone || '—'}</td>
                     <td>{row.email || '—'}</td>
-                    <td>
-                      {row.course} ({row.batch})
-                    </td>
+                    <td>{courseDisplay}</td>
                     <td>
                       {admitted ? (
                         <span className="sfs-editing-pill sfs-nowrap">
-                          Admitted ({row.batch})
+                          {rowIsBtc && row.batch ? `Admitted (${row.batch})` : 'Admitted'}
                         </span>
                       ) : (
                         <span className="sfs-pending-pill sfs-nowrap">Pending Admission</span>
@@ -353,15 +394,36 @@ export default function StudentDirectoryTable({
                     <td>{locationLabel || '—'}</td>
                     <td>{row.country || 'India'}</td>
                     <td>
-                      {singleDocLink ? (
-                        <a
-                          href={singleDocLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                      {idProofLink ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openDocumentPopup(idProofLink, `${fullName} - ID Proof`)
+                          }
                           className="sfs-doc-link aadhar"
+                          title="Open ID Proof in small window"
                         >
-                          View Document
-                        </a>
+                          View ID Proof
+                        </button>
+                      ) : (
+                        <span className="sfs-muted">—</span>
+                      )}
+                    </td>
+                    <td>
+                      {educationDocLink ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openDocumentPopup(
+                              educationDocLink,
+                              `${fullName} - Education Document`
+                            )
+                          }
+                          className="sfs-doc-link education"
+                          title="Open Education Document in small window"
+                        >
+                          View Education Doc
+                        </button>
                       ) : (
                         <span className="sfs-muted">—</span>
                       )}
@@ -371,26 +433,28 @@ export default function StudentDirectoryTable({
                         {/* Admin inline batch assignment / admission update */}
                         {isAdmin && handleAdmitStudentToBatch && (
                           <div className="sfs-admit-group">
-                            <select
-                              value={draftBatch}
-                              onChange={(e) =>
-                                handleAdmissionDraftChange(row, 'batch', e.target.value)
-                              }
-                              className="sfs-action-select"
-                              aria-label={`Select batch for ${fullName}`}
-                            >
-                              <option value="">Batch...</option>
-                              {ALL_BATCH_ITEMS.map((b) => (
-                                <option key={b.value} value={b.value} disabled={b.isBlocked}>
-                                  {b.isBlocked ? `${b.label} (Closed)` : b.label}
-                                </option>
-                              ))}
-                            </select>
+                            {rowIsBtc && (
+                              <select
+                                value={draftBatch}
+                                onChange={(e) =>
+                                  handleAdmissionDraftChange(row, 'batch', e.target.value)
+                                }
+                                className="sfs-action-select"
+                                aria-label={`Select batch for ${fullName}`}
+                              >
+                                <option value="">Batch...</option>
+                                {ALL_BATCH_ITEMS.map((b) => (
+                                  <option key={b.value} value={b.value} disabled={b.isBlocked}>
+                                    {b.isBlocked ? `${b.label} (Closed)` : b.label}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
                             <button
                               type="button"
                               onClick={() =>
                                 handleAdmitStudentToBatch(row.id, {
-                                  batch: draftBatch,
+                                  batch: rowIsBtc ? draftBatch : '',
                                   course: draftCourse,
                                 })
                               }

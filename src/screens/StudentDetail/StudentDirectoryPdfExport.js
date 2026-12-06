@@ -11,6 +11,7 @@
  */
 
 import {
+  isBtcCourse,
   formatStudentRollNo,
   formatStudentFullName,
   resolveEffectiveOfficeDecision,
@@ -65,6 +66,15 @@ const getFormattedGeneratedTimestamp = () =>
 // Resolve formatted roll number (BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> otherwise)
 const resolveDisplayRollNo = (student = {}) =>
   formatStudentRollNo(student, { useYearForNonBtc: true }) || String(student.id ?? '—');
+
+// Format course display (with batch only for BTC)
+const formatCourseLabel = (student = {}) => {
+  const course = student.course || '—';
+  if (isBtcCourse(student.course) && student.batch) {
+    return `${course} (${student.batch})`;
+  }
+  return course;
+};
 
 // Build a descriptive filename reflecting active batch, course, and status filters
 const buildDirectoryPdfFilename = ({
@@ -166,7 +176,9 @@ export function downloadStudentDirectoryPdf({
               .filter(Boolean)
               .join(', ');
             const admissionStatus = row.is_batch_admitted
-              ? `Admitted (${row.batch || ''})`
+              ? isBtcCourse(row.course) && row.batch
+                ? `Admitted (${row.batch})`
+                : 'Admitted'
               : 'Pending Admission';
             const decision = resolveEffectiveOfficeDecision(row);
 
@@ -188,7 +200,7 @@ export function downloadStudentDirectoryPdf({
                 </td>
                 <td>${escapeHtml(row.phone || '—')}</td>
                 <td>${escapeHtml(row.email || '—')}</td>
-                <td>${escapeHtml(`${row.course || '—'} (${row.batch || '—'})`)}</td>
+                <td>${escapeHtml(formatCourseLabel(row))}</td>
                 <td>
                   <span class="badge ${row.is_batch_admitted ? 'badge-green' : 'badge-gray'}">
                     ${escapeHtml(admissionStatus)}
@@ -362,6 +374,7 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
   const datePart = getTodayDateSegment();
   const singlePdfFilename = `Student_Profile_${safeRollNo}_${safeName}_${datePart}`;
   const generatedOn = getFormattedGeneratedTimestamp();
+  const rowIsBtc = isBtcCourse(row.course);
 
   const photoUrl = resolveMediaUrl(row.photo_url);
   const effectiveDecision = resolveEffectiveOfficeDecision(row);
@@ -531,8 +544,11 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             <h1>Student Registration Profile</h1>
             <div class="top-meta">
               <strong>Roll No:</strong> ${escapeHtml(rollNo)} &nbsp;|&nbsp;
-              <strong>Course:</strong> ${escapeHtml(row.course || '—')} &nbsp;|&nbsp;
-              <strong>Batch:</strong> ${escapeHtml(row.batch || '—')}
+              <strong>Course:</strong> ${escapeHtml(row.course || '—')}${
+                rowIsBtc
+                  ? ` &nbsp;|&nbsp; <strong>Batch:</strong> ${escapeHtml(row.batch || '—')}`
+                  : ''
+              }
             </div>
             <div class="generated-meta">
               <strong>Generated On:</strong> ${escapeHtml(generatedOn)}

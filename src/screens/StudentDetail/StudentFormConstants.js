@@ -48,6 +48,10 @@ export const COUNTRY_SELECT_OPTIONS = (() => {
   return india ? [india, ...others] : all;
 })();
 
+// Returns true when the selected course is BTC (batch-tracked program)
+export const isBtcCourse = (courseValue) =>
+  String(courseValue || '').trim().toUpperCase() === 'BTC';
+
 // Returns true if a batch label refers to a closed batch (Batches 1–7)
 export const isBatchBlocked = (batchValue) => {
   const normalized = String(batchValue || '').trim();
