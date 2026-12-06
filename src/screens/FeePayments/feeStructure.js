@@ -3,48 +3,54 @@
  * @file feeStructure.js
  * @description Official CBC Course Fee Structure, Semester Metadata & 4-Semester
  *              Split Helpers (with full backward-compatible constant & helper exports):
- *   1. Application & Admission fee: Rs. 500/-
- *   2. Tuition fee (Monthly): Rs. 300/- (24 months = Rs. 7,200/-)
+ *   1. Application & Admission fee: Rs. 1,000/-
+ *   2. Tuition fee (Monthly): Rs. 500/- (24 months = Rs. 12,000/-)
  *   3. Graduation fee, Certificate fee & Marks Memo etc.:
- *      - C.Th & D.Th: Rs. 5,000/-  (Total: Rs. 12,700/- | Rs. 3,175/sem)
- *      - B.Th:        Rs. 8,000/-  (Total: Rs. 15,700/- | Rs. 3,925/sem)
- *      - M.Div/M.Min: Rs. 10,000/- (Total: Rs. 17,700/- | Rs. 4,425/sem)
- *      - M.Th:        Rs. 12,000/- (Total: Rs. 19,700/- | Rs. 4,925/sem)
+ *      - C.Th & D.Th: Rs. 5,000/-  (Total: Rs. 18,000/- | Rs. 4,500/sem)
+ *      - B.Th:        Rs. 8,000/-  (Total: Rs. 21,000/- | Rs. 5,250/sem)
+ *      - M.Div/M.Min: Rs. 10,000/- (Total: Rs. 23,000/- | Rs. 5,750/sem)
+ *      - M.Th:        Rs. 12,000/- (Total: Rs. 25,000/- | Rs. 6,250/sem)
  *   - BTC: Free (Rs. 0/-)
  * ============================================================================
  */
 
-export const CBC_APPLICATION_ADMISSION_FEE = 500;
-export const APPLICATION_ADMISSION_FEE = 500;
-export const APPLICATION_FEE = 500;
-export const ADMISSION_FEE = 500;
+// ----------------------------------------------------------------------------
+// Core Fee Constants & Backward-Compatible Aliases
+// ----------------------------------------------------------------------------
+export const CBC_APPLICATION_ADMISSION_FEE = 1000;
+export const APPLICATION_ADMISSION_FEE = 1000;
+export const APPLICATION_FEE = 1000;
+export const ADMISSION_FEE = 1000;
 
-export const CBC_MONTHLY_TUITION_FEE = 300;
-export const MONTHLY_TUITION_FEE = 300;
-export const MONTHLY_FEE = 300;
+export const CBC_MONTHLY_TUITION_FEE = 500;
+export const MONTHLY_TUITION_FEE = 500;
+export const MONTHLY_FEE = 500;
 
-export const CBC_COURSE_DURATION_MONTHS = 24;
-export const COURSE_DURATION_MONTHS = 24;
-export const COURSE_MONTHS = 24;
-export const TOTAL_COURSE_MONTHS = 24;
-export const TUITION_MONTHS = 24;
-export const FEE_MONTHS = 24;
+export const CBC_COURSE_DURATION_MONTHS = 20;
+export const COURSE_DURATION_MONTHS = 20;
+export const COURSE_MONTHS = 20;
+export const TOTAL_COURSE_MONTHS = 20;
+export const TUITION_MONTHS = 20;
+export const FEE_MONTHS = 20;
 export const SEMESTER_MONTHS = 6;
 
 export const CBC_TOTAL_TUITION_FEE =
-  CBC_MONTHLY_TUITION_FEE * CBC_COURSE_DURATION_MONTHS; // Rs. 7,200/-
+  CBC_MONTHLY_TUITION_FEE * CBC_COURSE_DURATION_MONTHS; // Rs. 12,000/-
 export const TOTAL_TUITION_FEE = CBC_TOTAL_TUITION_FEE;
 
 export const CBC_SEMESTER_COUNT = 4;
 export const SEMESTER_COUNT = 4;
 export const DEFAULT_INSTALLMENTS_PER_SEMESTER = 6;
-export const DEFAULT_TOTAL_FEE = 15700;
+export const DEFAULT_TOTAL_FEE = 21000; // Default B.Th total (1,000 + 12,000 + 8,000)
 
 export const GRADUATION_FEE_CTH_DTH = 5000;
 export const GRADUATION_FEE_BTH = 8000;
 export const GRADUATION_FEE_MDIV = 10000;
 export const GRADUATION_FEE_MTH = 12000;
 
+// ----------------------------------------------------------------------------
+// Course & Semester Lists
+// ----------------------------------------------------------------------------
 export const COURSES = [
   'BTC',
   'C.Th',
@@ -65,13 +71,8 @@ export const FEE_APPLICABLE_COURSES = [
   'M.Th',
 ];
 
-// String array so JSX components rendering `{sem}` work directly without React child errors
-export const SEMESTERS = [
-  'Semester 1',
-  'Semester 2',
-  'Semester 3',
-  'Semester 4',
-];
+// Numeric array so tabs rendering `Semester ${sem}` display "Semester 1".."Semester 4"
+export const SEMESTERS = [1, 2, 3, 4];
 
 export const SEMESTER_ITEMS = [
   { key: '1', number: 1, label: 'Semester 1', shortLabel: 'Sem 1' },
@@ -116,56 +117,59 @@ export const COURSE_FEE_RULES = {
   },
   'C.Th': {
     isFree: false,
-    applicationFee: 500,
-    monthlyTuitionFee: 300,
+    applicationFee: 1000,
+    monthlyTuitionFee: 500,
     monthsCount: 24,
-    totalTuitionFee: 7200,
+    totalTuitionFee: 12000,
     graduationFee: 5000,
-    totalCourseFee: 12700,
-    perSemesterFee: 3175,
+    totalCourseFee: 18000,
+    perSemesterFee: 4500,
   },
   'D.Th': {
     isFree: false,
-    applicationFee: 500,
-    monthlyTuitionFee: 300,
+    applicationFee: 1000,
+    monthlyTuitionFee: 500,
     monthsCount: 24,
-    totalTuitionFee: 7200,
+    totalTuitionFee: 12000,
     graduationFee: 5000,
-    totalCourseFee: 12700,
-    perSemesterFee: 3175,
+    totalCourseFee: 18000,
+    perSemesterFee: 4500,
   },
   'B.Th': {
     isFree: false,
-    applicationFee: 500,
-    monthlyTuitionFee: 300,
+    applicationFee: 1000,
+    monthlyTuitionFee: 500,
     monthsCount: 24,
-    totalTuitionFee: 7200,
+    totalTuitionFee: 12000,
     graduationFee: 8000,
-    totalCourseFee: 15700,
-    perSemesterFee: 3925,
+    totalCourseFee: 21000,
+    perSemesterFee: 5250,
   },
   'M.Div / M.Min': {
     isFree: false,
-    applicationFee: 500,
-    monthlyTuitionFee: 300,
+    applicationFee: 1000,
+    monthlyTuitionFee: 500,
     monthsCount: 24,
-    totalTuitionFee: 7200,
+    totalTuitionFee: 12000,
     graduationFee: 10000,
-    totalCourseFee: 17700,
-    perSemesterFee: 4425,
+    totalCourseFee: 23000,
+    perSemesterFee: 5750,
   },
   'M.Th': {
     isFree: false,
-    applicationFee: 500,
-    monthlyTuitionFee: 300,
+    applicationFee: 1000,
+    monthlyTuitionFee: 500,
     monthsCount: 24,
-    totalTuitionFee: 7200,
+    totalTuitionFee: 12000,
     graduationFee: 12000,
-    totalCourseFee: 19700,
-    perSemesterFee: 4925,
+    totalCourseFee: 25000,
+    perSemesterFee: 6250,
   },
 };
 
+// ----------------------------------------------------------------------------
+// Course Classification & Fee Calculation Helpers
+// ----------------------------------------------------------------------------
 export function normalizeCourseKey(courseName) {
   return String(courseName || '')
     .trim()
@@ -284,6 +288,9 @@ export function computeCourseFee(courseName) {
   return getCourseFeeBreakdown(courseName).totalCourseFee;
 }
 
+// ----------------------------------------------------------------------------
+// 4-Semester Split & Fee Plan Normalization Helpers
+// ----------------------------------------------------------------------------
 export function splitTotalAcrossFourSemesters(totalAmount) {
   const total = Math.max(0, Math.round(Number(totalAmount) || 0));
   const base = Math.floor(total / 4);
@@ -344,8 +351,10 @@ export function normalizeFeePlan(plan, courseName = '') {
   }
 
   const rawTotal = Number(plan?.total_fee);
+  // Migrate legacy default totals (4000 or old 12700/15700/17700/19700) to updated CBC structure
+  const legacyTotals = new Set([4000, 12700, 15700, 17700, 19700]);
   const effectiveTotal =
-    Number.isFinite(rawTotal) && rawTotal > 0 && rawTotal !== 4000
+    Number.isFinite(rawTotal) && rawTotal > 0 && !legacyTotals.has(rawTotal)
       ? Math.round(rawTotal)
       : breakdown.totalCourseFee;
 

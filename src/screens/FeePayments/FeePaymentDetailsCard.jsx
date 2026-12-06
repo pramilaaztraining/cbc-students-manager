@@ -1,25 +1,37 @@
 /**
  * ============================================================================
  * @file FeePaymentDetailsCard.jsx
- * @description Displays student fee summary, circular completion progress ring,
- *              clickable 4-semester breakdown cards, official "Fee structure
- *              of CBC" breakdown box, and the PhonePe UPI QR payment modal.
+ * @description Displays student fee summary, a single-line total fee formula
+ *              strip right below the header, circular completion progress
+ *              ring, clickable 4-semester breakdown cards, and a floating
+ *              3-Option Payment Window Modal triggered by clicking "Pay".
  * ============================================================================
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
-  CBC_APPLICATION_ADMISSION_FEE,
-  CBC_MONTHLY_TUITION_FEE,
-  GRADUATION_FEES_BY_COURSE,
   getCourseFeeBreakdown,
   splitTotalAcrossFourSemesters,
-  normalizeCourseKey,
 } from './feeStructure';
 import './FeePaymentDetailsCard.css';
 
+// Official CBC Payment & Bank Transfer Constants
 const UPI_ID = 'cbc4abc@sbi';
 const UPI_PAYEE_NAME = 'BOLLE SURESH BABU';
+const INTERNATIONAL_EMAIL = 'STEPHENSURESHBABU01@GMAIL.COM';
+
+const BANK_DETAILS = {
+  accountName: 'B Suresh Babu',
+  accountNumber: '32055012211',
+  ifscCode: 'SBIN0002765',
+  bankBranch: 'State Bank of India, Nandyal Bazar',
+  addressLines: [
+    'State Bank of India',
+    'Nandyal Bazar Branch',
+    'Nandyal, Andhra Pradesh, India',
+  ],
+  ddPayee: 'Christ Bible College (CBC), Bangalore',
+};
 
 export default function FeePaymentDetailsCard({
   selectedStudent,
@@ -31,16 +43,33 @@ export default function FeePaymentDetailsCard({
   onOpenPayDrawer,
   canRecordPayments = false,
 }) {
-  const [showQrModal, setShowQrModal] = useState(false);
-  const [copiedUpi, setCopiedUpi] = useState(false);
+  // Controls visibility of the floating 3-option Payment Window modal
+  const [showPayModal, setShowPayModal] = useState(false);
+  // Active window tab inside the modal: 'upi' | 'bank' | 'online'
+  const [activePayTab, setActivePayTab] = useState('upi');
+  // Tracks which field ("upi", "account", or "ifsc") was just copied
+  const [copiedField, setCopiedField] = useState('');
 
+  // Close the floating modal on Escape key press
+  useEffect(() => {
+    if (!showPayModal) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setShowPayModal(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showPayModal]);
+
+  // Resolve the active course from the selected student or top filter bar
   const activeCourse = selectedStudent?.course || selectedCourse || 'B.Th';
+
+  // Compute official CBC fee breakdown (Admission + Tuition + Graduation)
   const feeBreakdown = useMemo(
     () => getCourseFeeBreakdown(activeCourse),
     [activeCourse]
   );
 
-  // Use persisted custom plan total if set (and > 0), otherwise default to the CBC rule total
+  // Use persisted custom plan total if set (> 0 and not legacy 4000), else CBC default
   const effectiveTotalCourseFee = useMemo(() => {
     if (feeBreakdown.isFree) return 0;
     const planTotal = Number(feePlan?.total_fee);
@@ -50,7 +79,7 @@ export default function FeePaymentDetailsCard({
     return feeBreakdown.totalCourseFee;
   }, [feeBreakdown, feePlan]);
 
-  // Split total course fee across Semester 1 - Semester 4
+  // Split total course fee evenly across Semester 1 through Semester 4
   const semesterTotals = useMemo(() => {
     if (feeBreakdown.isFree) return [0, 0, 0, 0];
     const s1 = Number(feePlan?.sem1_fee);
@@ -69,14 +98,14 @@ export default function FeePaymentDetailsCard({
     return splitTotalAcrossFourSemesters(effectiveTotalCourseFee);
   }, [feeBreakdown.isFree, feePlan, effectiveTotalCourseFee]);
 
-  // Calculate paid amounts per semester and overall
+  // Aggregate paid amounts and installment counts across all 4 semesters
   const paymentMetrics = useMemo(() => {
-    const courseInstallments = (Array.isArray(installments) ? installments : []).filter(
-      (item) => {
-        const cat = String(item?.fee_category || 'Course Fee').toLowerCase();
-        return cat !== 'other';
-      }
-    );
+    const courseInstallments = (
+      Array.isArray(installments) ? installments : []
+    ).filter((item) => {
+      const cat = String(item?.fee_category || 'Course Fee').toLowerCase();
+      return cat !== 'other';
+    });
 
     const paidBySem = [0, 0, 0, 0];
     const countBySem = [0, 0, 0, 0];
@@ -93,7 +122,7 @@ export default function FeePaymentDetailsCard({
       }
     });
 
-    // Distribute any unallocated course payments sequentially across Semesters 1..4
+    // Sequentially allocate any semester-agnostic payments from Semester 1 to 4
     let remainingPool = unallocatedPaid;
     for (let i = 0; i < 4 && remainingPool > 0; i += 1) {
       const dueInSem = Math.max(0, semesterTotals[i] - paidBySem[i]);
@@ -116,11 +145,13 @@ export default function FeePaymentDetailsCard({
     };
   }, [installments, semesterTotals]);
 
+  // Zero-based semester index (0..3) when a specific semester tab is selected, else -1
   const activeSemIndex = useMemo(() => {
     const num = Number(selectedSemester);
     return num >= 1 && num <= 4 ? num - 1 : -1;
   }, [selectedSemester]);
 
+  // Target fee, paid amount, and balance scoped to either selected semester or all 4
   const displayedTargetFee =
     activeSemIndex >= 0
       ? semesterTotals[activeSemIndex]
@@ -136,6 +167,7 @@ export default function FeePaymentDetailsCard({
     displayedTargetFee - displayedPaidAmount
   );
 
+  // Installment counter metrics
   const installmentsPerSem = Math.max(
     1,
     Number(feePlan?.installments_per_semester) || 6
@@ -151,6 +183,7 @@ export default function FeePaymentDetailsCard({
     expectedInstallments - completedInstallments
   );
 
+  // Percentage completion for the SVG circular progress ring
   const completionPercent = useMemo(() => {
     if (displayedTargetFee <= 0) return feeBreakdown.isFree ? 100 : 0;
     return Math.min(
@@ -159,31 +192,76 @@ export default function FeePaymentDetailsCard({
     );
   }, [displayedTargetFee, displayedPaidAmount, feeBreakdown.isFree]);
 
-  // SVG Ring Geometry
+  // SVG Ring Geometry calculations
   const ringRadius = 40;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringDashOffset =
     ringCircumference - (completionPercent / 100) * ringCircumference;
 
+  // Format header title for either a specific student or course-wide schedule
   const studentDisplayName = selectedStudent
     ? `${selectedStudent.title_prefix ? `${selectedStudent.title_prefix} ` : ''}${
         selectedStudent.first_name || ''
       } ${selectedStudent.last_name || ''}`.trim()
     : `${activeCourse} Course Fee Schedule`;
 
-  const handleCopyUpi = async () => {
+  // Scannable UPI QR image URL encoded with official CBC UPI ID and Payee Name
+  const upiDeepLink = `upi://pay?pa=${encodeURIComponent(
+    UPI_ID
+  )}&pn=${encodeURIComponent(UPI_PAYEE_NAME)}&cu=INR`;
+  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${encodeURIComponent(
+    upiDeepLink
+  )}`;
+
+  // Copy text helper with temporary "Copied" badge feedback
+  const handleCopyText = async (textValue, fieldKey) => {
     try {
-      await navigator.clipboard.writeText(UPI_ID);
-      setCopiedUpi(true);
-      setTimeout(() => setCopiedUpi(false), 2200);
+      await navigator.clipboard.writeText(textValue);
+      setCopiedField(fieldKey);
+      setTimeout(() => setCopiedField(''), 2200);
     } catch {
-      setCopiedUpi(false);
+      setCopiedField('');
+    }
+  };
+
+  // Download a printable PhonePe / UPI QR PNG file
+  const handleDownloadQrScanner = async () => {
+    try {
+      const response = await fetch(qrImageUrl);
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = 'CBC_PhonePe_UPI_QR_Scanner.png';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+    } catch {
+      window.open(qrImageUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  // Open the floating modal defaulting to Option 1 (UPI QR)
+  const handleOpenPaymentWindow = () => {
+    setActivePayTab('upi');
+    setShowPayModal(true);
+  };
+
+  // Open the admin installment entry drawer from inside the payment window
+  const handleProceedToRecordDrawer = () => {
+    setShowPayModal(false);
+    if (onOpenPayDrawer) {
+      onOpenPayDrawer({
+        semester: activeSemIndex >= 0 ? activeSemIndex + 1 : 1,
+        suggestedAmount: displayedBalanceAmount,
+      });
     }
   };
 
   return (
     <section className="fp-details-card">
-      {/* Header Row */}
+      {/* Top Card Header Row */}
       <div className="fp-details-header">
         <div>
           <h3 className="fp-details-title">
@@ -208,7 +286,42 @@ export default function FeePaymentDetailsCard({
         </div>
       </div>
 
-      {/* Progress Ring + 3 Summary Rows */}
+      {/* Single-Line Total Fee Breakdown Strip (Right Below Header) */}
+      <div className="cbc-fee-single-line" role="note">
+        {feeBreakdown.isFree ? (
+          <span>
+            <strong>{feeBreakdown.courseLabel} Fee Structure:</strong>{' '}
+            Admission, Tuition &amp; Study Books are{' '}
+            <strong>Free (Rs. 0/-)</strong>
+          </span>
+        ) : (
+          <span>
+            <strong>{feeBreakdown.courseLabel} Total Fee:</strong> Admission{' '}
+            <strong>
+              Rs. {feeBreakdown.applicationFee.toLocaleString('en-IN')}
+            </strong>{' '}
+            + Tuition{' '}
+            <strong>
+              Rs. {feeBreakdown.totalTuitionFee.toLocaleString('en-IN')}
+            </strong>{' '}
+            (Rs. {feeBreakdown.monthlyTuitionFee}/mo × {feeBreakdown.monthsCount}{' '}
+            mos) + Graduation/Cert{' '}
+            <strong>
+              Rs. {feeBreakdown.graduationFee.toLocaleString('en-IN')}
+            </strong>{' '}
+            ={' '}
+            <strong className="cbc-fee-single-total">
+              Rs. {feeBreakdown.totalCourseFee.toLocaleString('en-IN')}/-
+            </strong>{' '}
+            <span className="cbc-fee-single-sem">
+              (Rs. {feeBreakdown.perSemesterFee.toLocaleString('en-IN')}/- per
+              Sem)
+            </span>
+          </span>
+        )}
+      </div>
+
+      {/* Circular Progress Ring + 3 Shaded Summary Bars */}
       <div className="fp-summary-layout">
         {/* Circular Progress Ring */}
         <div className="fp-progress-ring-wrap">
@@ -249,9 +362,9 @@ export default function FeePaymentDetailsCard({
           </div>
         </div>
 
-        {/* Summary Boxes */}
+        {/* Summary Bars Stack */}
         <div className="fp-summary-bars">
-          {/* Row 1: Target Fee */}
+          {/* Bar 1: Target Fee */}
           <div className="fp-summary-bar is-target">
             <span className="fp-bar-label">
               {activeSemIndex >= 0
@@ -265,7 +378,7 @@ export default function FeePaymentDetailsCard({
             </strong>
           </div>
 
-          {/* Row 2: Paid Amount */}
+          {/* Bar 2: Paid Amount */}
           <div className="fp-summary-bar is-paid">
             <span className="fp-bar-label">
               Paid Amount ({completedInstallments} Installment(s) Paid)
@@ -275,7 +388,7 @@ export default function FeePaymentDetailsCard({
             </strong>
           </div>
 
-          {/* Row 3: Balance Amount + Pay Button */}
+          {/* Bar 3: Balance Amount & "Pay" Button */}
           <div className="fp-summary-bar is-balance">
             <div className="fp-balance-left">
               <span className="fp-bar-label">
@@ -290,25 +403,11 @@ export default function FeePaymentDetailsCard({
               <div className="fp-balance-actions">
                 <button
                   type="button"
-                  className="fp-upi-qr-btn"
-                  onClick={() => setShowQrModal(true)}
+                  className="fp-pay-btn"
+                  onClick={handleOpenPaymentWindow}
                 >
-                  UPI QR
+                  Pay
                 </button>
-                {canRecordPayments && onOpenPayDrawer && (
-                  <button
-                    type="button"
-                    className="fp-pay-btn"
-                    onClick={() =>
-                      onOpenPayDrawer({
-                        semester: activeSemIndex >= 0 ? activeSemIndex + 1 : 1,
-                        suggestedAmount: displayedBalanceAmount,
-                      })
-                    }
-                  >
-                    Pay
-                  </button>
-                )}
               </div>
             )}
           </div>
@@ -360,114 +459,331 @@ export default function FeePaymentDetailsCard({
         </div>
       )}
 
-      {/* Official Fee Structure of CBC Breakdown Card */}
-      <div className="cbc-fee-structure-box">
-        <div className="cbc-fee-structure-header">
-          <h4 className="cbc-fee-structure-title">Fee structure of CBC:</h4>
-          {feeBreakdown.isFree ? (
-            <span className="cbc-fee-structure-course-pill">
-              Selected ({feeBreakdown.courseLabel}): Tuition &amp; Admission Free
-            </span>
-          ) : (
-            <span className="cbc-fee-structure-course-pill">
-              Selected ({feeBreakdown.courseLabel}): Rs.{' '}
-              {feeBreakdown.totalCourseFee.toLocaleString('en-IN')}/- Total (Rs.{' '}
-              {feeBreakdown.perSemesterFee.toLocaleString('en-IN')}/- per Sem)
-            </span>
-          )}
-        </div>
-
-        <ol className="cbc-fee-structure-list">
-          <li>
-            <strong>Application &amp; Admission fee</strong> -{' '}
-            {CBC_APPLICATION_ADMISSION_FEE.toLocaleString('en-IN')}/-rs
-          </li>
-          <li>
-            <strong>Tuition fee (Monthly)</strong> -{' '}
-            {CBC_MONTHLY_TUITION_FEE.toLocaleString('en-IN')}/-rs{' '}
-            <span className="cbc-fee-structure-muted">
-              (24 months = Rs. 7,200/- across 4 semesters)
-            </span>
-          </li>
-          <li>
-            <strong>
-              Graduation fee, Certificate fee &amp; Marks Memo etc,.
-            </strong>{' '}
-            –
-            <ul className="cbc-fee-graduation-sublist">
-              {GRADUATION_FEES_BY_COURSE.map((tier) => {
-                const cKey = normalizeCourseKey(activeCourse);
-                const isCurrentTier =
-                  (tier.key === 'cth_dth' &&
-                    (cKey.includes('cth') || cKey.includes('dth'))) ||
-                  (tier.key === 'bth' && cKey.includes('bth')) ||
-                  (tier.key === 'mdiv' &&
-                    (cKey.includes('mdiv') || cKey.includes('mmin'))) ||
-                  (tier.key === 'mth' && cKey.includes('mth'));
-
-                return (
-                  <li
-                    key={tier.key}
-                    className={isCurrentTier ? 'is-active-tier' : ''}
-                  >
-                    <strong>{tier.amount.toLocaleString('en-IN')}/-rs</strong>{' '}
-                    for {tier.coursesLabel}
-                  </li>
-                );
-              })}
-            </ul>
-          </li>
-        </ol>
-      </div>
-
-      {/* PhonePe UPI QR Payment Modal */}
-      {showQrModal && (
+      {/* ====================================================================
+          Floating Modal Window with 3 Interactive Payment Option Windows
+          ==================================================================== */}
+      {showPayModal && (
         <div
-          className="fp-qr-modal-backdrop"
+          className="cbc-pay-modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="PhonePe UPI Payment QR"
-          onClick={() => setShowQrModal(false)}
+          aria-label="Fee Payment Options Window"
+          onClick={() => setShowPayModal(false)}
         >
           <div
-            className="fp-qr-modal-card"
+            className="cbc-pay-window"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="fp-qr-modal-header">
+            {/* Window Header Bar */}
+            <div className="cbc-pay-window-header">
               <div>
-                <h4 className="fp-qr-modal-title">Pay Fees via PhonePe / UPI</h4>
-                <p className="fp-qr-modal-sub">{UPI_PAYEE_NAME}</p>
+                <span className="cbc-pay-window-kicker">
+                  CHRIST BIBLE COLLEGE (CBC) • FEE PAYMENT
+                </span>
+                <h4 className="cbc-pay-window-title">{studentDisplayName}</h4>
               </div>
+
+              <div className="cbc-pay-window-header-right">
+                <div className="cbc-pay-due-chip">
+                  <span>Balance Due</span>
+                  <strong>
+                    Rs. {displayedBalanceAmount.toLocaleString('en-IN')}/-
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  className="cbc-pay-window-close"
+                  onClick={() => setShowPayModal(false)}
+                  aria-label="Close payment window"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {/* 3 Window Option Switcher Cards */}
+            <div className="cbc-pay-option-tabs" role="tablist">
               <button
                 type="button"
-                className="fp-qr-close-btn"
-                onClick={() => setShowQrModal(false)}
-                aria-label="Close QR modal"
+                role="tab"
+                aria-selected={activePayTab === 'upi'}
+                className={`cbc-pay-tab-btn ${
+                  activePayTab === 'upi' ? 'is-active' : ''
+                }`}
+                onClick={() => setActivePayTab('upi')}
               >
-                ✕
+                <span className="cbc-pay-tab-num">01</span>
+                <span className="cbc-pay-tab-info">
+                  <strong>UPI / PhonePe QR</strong>
+                  <small>Instant India Scan &amp; Pay</small>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activePayTab === 'bank'}
+                className={`cbc-pay-tab-btn ${
+                  activePayTab === 'bank' ? 'is-active' : ''
+                }`}
+                onClick={() => setActivePayTab('bank')}
+              >
+                <span className="cbc-pay-tab-num">02</span>
+                <span className="cbc-pay-tab-info">
+                  <strong>Bank Transfer / DD</strong>
+                  <small>NEFT • IMPS • Demand Draft</small>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activePayTab === 'online'}
+                className={`cbc-pay-tab-btn ${
+                  activePayTab === 'online' ? 'is-active' : ''
+                }`}
+                onClick={() => setActivePayTab('online')}
+              >
+                <span className="cbc-pay-tab-num">03</span>
+                <span className="cbc-pay-tab-info">
+                  <strong>Online &amp; International</strong>
+                  <small>Portal Entry &amp; Overseas Help</small>
+                </span>
               </button>
             </div>
 
-            <div className="fp-qr-upi-box">
-              <span className="fp-qr-upi-label">UPI ID:</span>
-              <code className="fp-qr-upi-id">{UPI_ID}</code>
-              <button
-                type="button"
-                className="fp-qr-copy-btn"
-                onClick={handleCopyUpi}
-              >
-                {copiedUpi ? 'Copied!' : 'Copy UPI ID'}
-              </button>
-            </div>
+            {/* Active Window Body */}
+            <div className="cbc-pay-window-body">
+              {/* WINDOW 01: UPI / PhonePe QR Transfer */}
+              {activePayTab === 'upi' && (
+                <div className="cbc-win-panel cbc-win-upi-layout">
+                  <div className="cbc-phonepe-card">
+                    <div className="cbc-phonepe-brand-row">
+                      <span className="cbc-phonepe-logo-circle">पे</span>
+                      <span className="cbc-phonepe-brand-text">PhonePe</span>
+                    </div>
+                    <div className="cbc-phonepe-accepted">ACCEPTED HERE</div>
+                    <div className="cbc-phonepe-scan-hint">
+                      Scan &amp; Pay Using PhonePe or Any UPI App
+                    </div>
 
-            <p className="fp-qr-modal-note">
-              After completing the UPI transfer of{' '}
-              <strong>
-                Rs. {displayedBalanceAmount.toLocaleString('en-IN')}/-
-              </strong>
-              , share your transaction reference with the CBC Office or record
-              the installment in the payment drawer.
-            </p>
+                    <div className="cbc-phonepe-qr-frame">
+                      <img
+                        src={qrImageUrl}
+                        alt="PhonePe UPI QR Code for BOLLE SURESH BABU"
+                        className="cbc-phonepe-qr-img"
+                      />
+                      <span className="cbc-phonepe-qr-center-badge">पे</span>
+                    </div>
+
+                    <div className="cbc-phonepe-payee-caption">
+                      {UPI_PAYEE_NAME}
+                    </div>
+                  </div>
+
+                  <div className="cbc-win-upi-details">
+                    <span className="cbc-win-badge">
+                      QUICK INDIA UPI PAYMENT
+                    </span>
+                    <h5 className="cbc-win-heading">
+                      Scan QR Code or Copy UPI ID
+                    </h5>
+                    <p className="cbc-win-desc">
+                      Open <strong>PhonePe, Google Pay, Paytm, or BHIM</strong>,
+                      scan the QR code on the left, and enter{' '}
+                      <strong>
+                        Rs. {displayedBalanceAmount.toLocaleString('en-IN')}/-
+                      </strong>{' '}
+                      (or your installment amount).
+                    </p>
+
+                    <div className="cbc-upi-id-panel">
+                      <div>
+                        <span className="cbc-upi-panel-label">
+                          OFFICIAL UPI ID
+                        </span>
+                        <div className="cbc-upi-panel-value">{UPI_ID}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="cbc-copy-pill-btn"
+                        onClick={() => handleCopyText(UPI_ID, 'upi')}
+                      >
+                        {copiedField === 'upi' ? '✓ Copied' : 'Copy UPI ID'}
+                      </button>
+                    </div>
+
+                    <div className="cbc-win-action-row">
+                      <button
+                        type="button"
+                        className="cbc-purple-action-btn"
+                        onClick={handleDownloadQrScanner}
+                      >
+                        ⬇ Download QR Scanner
+                      </button>
+
+                      {canRecordPayments && onOpenPayDrawer && (
+                        <button
+                          type="button"
+                          className="cbc-navy-action-btn"
+                          onClick={handleProceedToRecordDrawer}
+                        >
+                          Record Paid Installment →
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* WINDOW 02: Indian Bank Transfer & Demand Draft */}
+              {activePayTab === 'bank' && (
+                <div className="cbc-win-panel cbc-win-bank-layout">
+                  <div className="cbc-bank-navy-panel">
+                    <div className="cbc-bank-navy-top">
+                      <div>
+                        <h5 className="cbc-bank-navy-title">Bank Transfer</h5>
+                        <span className="cbc-bank-navy-sub">(India Only)</span>
+                      </div>
+                      <span className="cbc-bank-tag-pill">NEFT / IMPS / RTGS</span>
+                    </div>
+
+                    <div className="cbc-bank-spec-list">
+                      <div className="cbc-bank-spec-row">
+                        <span>ACCOUNT NAME</span>
+                        <strong>{BANK_DETAILS.accountName}</strong>
+                      </div>
+
+                      <div className="cbc-bank-spec-row">
+                        <span>ACCOUNT NUMBER</span>
+                        <div className="cbc-bank-copy-group">
+                          <strong className="is-gold">
+                            {BANK_DETAILS.accountNumber}
+                          </strong>
+                          <button
+                            type="button"
+                            className="cbc-bank-copy-mini"
+                            onClick={() =>
+                              handleCopyText(
+                                BANK_DETAILS.accountNumber,
+                                'account'
+                              )
+                            }
+                          >
+                            {copiedField === 'account' ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="cbc-bank-spec-row">
+                        <span>IFSC CODE</span>
+                        <div className="cbc-bank-copy-group">
+                          <strong className="is-gold">
+                            {BANK_DETAILS.ifscCode}
+                          </strong>
+                          <button
+                            type="button"
+                            className="cbc-bank-copy-mini"
+                            onClick={() =>
+                              handleCopyText(BANK_DETAILS.ifscCode, 'ifsc')
+                            }
+                          >
+                            {copiedField === 'ifsc' ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="cbc-bank-spec-row">
+                        <span>BANK &amp; BRANCH</span>
+                        <strong>{BANK_DETAILS.bankBranch}</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="cbc-bank-side-cards">
+                    <div className="cbc-bank-info-box">
+                      <div className="cbc-bank-box-label">BANK ADDRESS</div>
+                      {BANK_DETAILS.addressLines.map((line) => (
+                        <div key={line} className="cbc-bank-box-line">
+                          {line}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="cbc-bank-info-box">
+                      <div className="cbc-bank-box-label">DEMAND DRAFT (DD)</div>
+                      <div className="cbc-bank-box-line">
+                        Please make DD in favour of:
+                      </div>
+                      <strong className="cbc-bank-dd-strong">
+                        {BANK_DETAILS.ddPayee}
+                      </strong>
+                    </div>
+
+                    {canRecordPayments && onOpenPayDrawer && (
+                      <button
+                        type="button"
+                        className="cbc-navy-action-btn is-full"
+                        onClick={handleProceedToRecordDrawer}
+                      >
+                        Record Bank / DD Receipt →
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* WINDOW 03: Online Portal & International Support */}
+              {activePayTab === 'online' && (
+                <div className="cbc-win-panel cbc-win-online-grid">
+                  <div className="cbc-online-subcard">
+                    <span className="cbc-win-badge">RECOMMENDED &amp; SECURE</span>
+                    <h5 className="cbc-win-heading">Online Payment Portal</h5>
+                    <p className="cbc-win-desc">
+                      Fast and convenient fee payment via net banking,
+                      debit/credit cards, and direct office installment entry.
+                    </p>
+
+                    <div className="cbc-online-card-actions">
+                      <button
+                        type="button"
+                        className="cbc-navy-action-btn is-full"
+                        onClick={
+                          canRecordPayments && onOpenPayDrawer
+                            ? handleProceedToRecordDrawer
+                            : () => setShowPayModal(false)
+                        }
+                      >
+                        {canRecordPayments && onOpenPayDrawer
+                          ? 'Pay Now — Record Fee Entry'
+                          : 'Pay Now — Secured Online Gateway'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="cbc-online-subcard">
+                    <span className="cbc-win-badge is-amber">OUTSIDE INDIA</span>
+                    <h5 className="cbc-win-heading">International Assistance</h5>
+                    <p className="cbc-win-desc">
+                      For fee payments from outside India, our finance and
+                      administrative team will guide you through the transfer
+                      process.
+                    </p>
+
+                    <div className="cbc-online-card-actions">
+                      <a
+                        href={`mailto:${INTERNATIONAL_EMAIL}?subject=${encodeURIComponent(
+                          `CBC Fee Payment Assistance - ${studentDisplayName}`
+                        )}`}
+                        className="cbc-email-outline-btn"
+                      >
+                        ✉ {INTERNATIONAL_EMAIL}
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
