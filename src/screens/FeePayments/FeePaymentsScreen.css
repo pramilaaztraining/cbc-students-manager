@@ -1,5 +1,5 @@
 /* ==========================================================================
-   FeePaymentsScreen.css — Portal Shell, Filter Bar, Semester Tabs & Alerts
+   FeePaymentsScreen.css — 4-Semester Course Fee & Installment Portal
    ========================================================================== */
 
 .lms-portal-wrapper {
@@ -10,17 +10,14 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
   color: #0f172a;
 }
 
-.lms-payment-view {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
+/* --------------------------------------------------------------------------
+   Top Selector & Semester Navigation Cards
+   -------------------------------------------------------------------------- */
 
-/* Top Course / Batch / Student Selector Card */
 .lms-picker-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -51,7 +48,11 @@
   color: #475569;
 }
 
-.lms-picker-select {
+.lms-picker-select,
+.lms-input,
+.lms-select,
+.lms-seed-card input,
+.lms-seed-card select {
   width: 100%;
   height: 40px;
   padding: 0 12px;
@@ -62,10 +63,13 @@
   font-size: 14px;
   font-weight: 500;
   box-sizing: border-box;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.lms-picker-select:focus {
+.lms-picker-select:focus,
+.lms-input:focus,
+.lms-select:focus,
+.lms-seed-card input:focus,
+.lms-seed-card select:focus {
   outline: none;
   border-color: #2563eb;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
@@ -87,7 +91,6 @@
   text-overflow: ellipsis;
 }
 
-/* Semester Navigation Strip */
 .lms-nav-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -144,7 +147,10 @@
   border-radius: 999px;
 }
 
-/* Status Banners */
+/* --------------------------------------------------------------------------
+   Alerts & Main Payment View
+   -------------------------------------------------------------------------- */
+
 .lms-alert {
   padding: 12px 16px;
   border-radius: 10px;
@@ -165,8 +171,103 @@
   color: #991b1b;
 }
 
-/* Shared Primary Button */
-.lms-primary-btn {
+.lms-payment-view {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* --------------------------------------------------------------------------
+   4-Semester Fee Schedule Seed Card
+   -------------------------------------------------------------------------- */
+
+.lms-seed-card {
+  background: linear-gradient(180deg, #fffdf5 0%, #fffbeb 100%);
+  border: 1px solid #fcd34d;
+  border-radius: 16px;
+  padding: 20px 24px;
+  box-shadow: 0 4px 18px rgba(180, 83, 9, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lms-seed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lms-seed-header h3,
+.lms-seed-title,
+.lms-seed-card > h3,
+.lms-seed-card > h4 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #78350f;
+}
+
+.lms-seed-form,
+.lms-seed-row,
+.lms-seed-card form {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.lms-seed-field,
+.lms-seed-card form > div,
+.lms-seed-card form > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 150px;
+  flex: 1;
+}
+
+.lms-seed-field label,
+.lms-seed-card form label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #78350f;
+}
+
+.lms-seed-note {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px dashed #f59e0b;
+  font-size: 12.5px;
+  color: #92400e;
+  line-height: 1.5;
+}
+
+.lms-seed-split-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #78350f;
+}
+
+.lms-seed-chip {
+  background: #ffffff;
+  border: 1px solid #fbbf24;
+  color: #78350f;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 11px;
+  border-radius: 999px;
+  box-shadow: 0 1px 3px rgba(180, 83, 9, 0.06);
+}
+
+.lms-btn-primary,
+.lms-seed-card button[type="submit"] {
   height: 40px;
   padding: 0 20px;
   border: none;
@@ -181,23 +282,570 @@
   justify-content: center;
   gap: 6px;
   white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.24);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22);
   transition: background-color 0.15s ease, transform 0.12s ease;
 }
 
-.lms-primary-btn:hover:not(:disabled) {
+.lms-btn-primary:hover,
+.lms-seed-card button[type="submit"]:hover {
   background: #1d4ed8;
   transform: translateY(-1px);
 }
 
-.lms-primary-btn:disabled {
-  background: #94a3b8;
-  cursor: not-allowed;
-  box-shadow: none;
+.lms-btn-secondary {
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
 }
+
+.lms-btn-secondary:hover {
+  background: #f1f5f9;
+}
+
+/* --------------------------------------------------------------------------
+   Payment Details Card, Progress Ring & 4-Semester Split Strip
+   -------------------------------------------------------------------------- */
+
+.lms-payment-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 22px 24px;
+  box-shadow: 0 6px 22px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.lms-payment-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lms-payment-card-header h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.lms-payment-card-header span {
+  font-size: 12.5px;
+  color: #64748b;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 5px 12px;
+  border-radius: 999px;
+}
+
+.lms-payment-card-header strong {
+  color: #1d4ed8;
+}
+
+.lms-payment-card-body {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+}
+
+.lms-ring-wrapper {
+  position: relative;
+  width: 114px;
+  height: 114px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lms-ring-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+  pointer-events: none;
+}
+
+.lms-ring-label span {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.lms-ring-label strong {
+  margin-top: 2px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.lms-amount-stack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lms-amount-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.lms-amount-box--muted {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+.lms-amount-box:nth-child(2) {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.lms-amount-box--balance {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.lms-amount-title {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 4px;
+}
+
+.lms-amount-val {
+  display: block;
+  font-size: 19px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.lms-pay-btn {
+  padding: 9px 24px;
+  border-radius: 8px;
+  border: none;
+  background: #94a3b8;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: not-allowed;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.lms-pay-btn.active {
+  background: #2563eb;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+}
+
+.lms-pay-btn.active:hover {
+  background: #1d4ed8;
+  transform: translateY(-1px);
+}
+
+/* 4-Semester Split Strip */
+.lms-sem-split-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.lms-sem-split-card {
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.lms-sem-split-card:hover {
+  border-color: #93c5fd;
+  transform: translateY(-1px);
+}
+
+.lms-sem-split-card.active {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+  background: #f8fbff;
+}
+
+.lms-sem-split-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.lms-sem-split-status {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.lms-sem-split-status.draft {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.lms-sem-split-status.due {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.lms-sem-split-status.paid {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.lms-sem-split-amt {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.lms-sem-split-sub {
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* --------------------------------------------------------------------------
+   Payment History & Overview Tables
+   -------------------------------------------------------------------------- */
+
+.lms-history-card,
+.lms-overview-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 20px 24px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lms-history-header,
+.lms-overview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lms-history-header h3,
+.lms-overview-header h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.lms-subtabs,
+.lms-history-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 10px;
+  width: fit-content;
+}
+
+.lms-subtab,
+.lms-history-tab {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lms-subtab:hover,
+.lms-history-tab:hover {
+  color: #0f172a;
+}
+
+.lms-subtab.active,
+.lms-history-tab.active {
+  background: #ffffff;
+  color: #1d4ed8;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+.lms-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.lms-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.lms-table th,
+.lms-table td {
+  padding: 11px 14px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.lms-table tr:last-child td {
+  border-bottom: none;
+}
+
+.lms-table th {
+  background: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #475569;
+}
+
+/* --------------------------------------------------------------------------
+   UPI QR Popup Modal
+   -------------------------------------------------------------------------- */
+
+.lms-upi-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.58);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.lms-upi-modal {
+  width: 100%;
+  max-width: 390px;
+  background: #ffffff;
+  border-radius: 14px;
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+}
+
+.lms-upi-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.lms-upi-modal-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.lms-upi-modal-subtitle {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.lms-upi-modal-close {
+  width: 30px;
+  height: 30px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lms-upi-modal-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.lms-upi-modal-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.lms-upi-modal-qr-frame {
+  padding: 10px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1.5px solid #d8b4fe;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+.lms-upi-modal-qr-img {
+  display: block;
+  width: 210px;
+  max-width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+.lms-upi-modal-amount {
+  font-size: 16px;
+  color: #0f172a;
+}
+
+.lms-upi-modal-meta {
+  width: 100%;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: #334155;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+}
+
+.lms-upi-modal-vpa-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lms-upi-copy-btn {
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.lms-upi-copy-btn:hover {
+  background: #e2e8f0;
+}
+
+.lms-upi-modal-actions {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.lms-upi-app-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: #5f259f;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.lms-upi-app-link:hover {
+  background: #4c1d82;
+}
+
+.lms-upi-modal-done-btn {
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lms-upi-modal-done-btn:hover {
+  background: #f1f5f9;
+}
+
+/* --------------------------------------------------------------------------
+   Responsive Breakpoints
+   -------------------------------------------------------------------------- */
 
 @media (max-width: 900px) {
   .lms-picker-single-row {
+    grid-template-columns: 1fr;
+  }
+
+  .lms-sem-split-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .lms-payment-card-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .lms-ring-wrapper {
+    margin: 0 auto;
+  }
+
+  .lms-sem-split-grid {
     grid-template-columns: 1fr;
   }
 }

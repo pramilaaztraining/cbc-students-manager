@@ -1,321 +1,476 @@
 /**
- * @file src/screens/FeePayments/FeePaymentDetailsCard.jsx
- * @description Renders the circular payment progress ring, total/paid/balance
- *              fee summary boxes, a centered popup modal displaying the static
- *              PhonePe QR code from assets/images on "Pay", and the 4-semester
- *              quick selector strip.
+ * ============================================================================
+ * @file FeePaymentDetailsCard.jsx
+ * @description Displays student fee summary, circular completion progress ring,
+ *              clickable 4-semester breakdown cards, official "Fee structure
+ *              of CBC" breakdown box, and the PhonePe UPI QR payment modal.
+ * ============================================================================
  */
 
-import React, { useEffect, useState } from 'react';
-import { ProfStefenSureshPhonepeQr } from '../../assets/images';
+import React, { useState, useMemo } from 'react';
+import {
+  CBC_APPLICATION_ADMISSION_FEE,
+  CBC_MONTHLY_TUITION_FEE,
+  GRADUATION_FEES_BY_COURSE,
+  getCourseFeeBreakdown,
+  splitTotalAcrossFourSemesters,
+  normalizeCourseKey,
+} from './feeStructure';
 import './FeePaymentDetailsCard.css';
 
+const UPI_ID = 'cbc4abc@sbi';
+const UPI_PAYEE_NAME = 'BOLLE SURESH BABU';
+
 export default function FeePaymentDetailsCard({
-    selectedStudentObj,
-    activeSemester,
-    onSelectSemester,
-    paymentSummary,
-    fullCourseTotal,
-    sortedFeeRecords,
-    isFeePlanInitialized,
-    selectedStudentId,
-    upiPayload,
+  selectedStudent,
+  selectedCourse = '',
+  selectedSemester = 'all',
+  onSelectSemester,
+  feePlan = null,
+  installments = [],
+  onOpenPayDrawer,
+  canRecordPayments = false,
 }) {
-    // SVG circle geometry for the progress ring
-    const radius = 44;
-    const circumference = 2 * Math.PI * radius;
-    const strokeDashoffset = circumference - (paymentSummary.pct / 100) * circumference;
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [copiedUpi, setCopiedUpi] = useState(false);
 
-    // Controls visibility of the centered PhonePe QR popup modal
-    const [isQrPopupOpen, setIsQrPopupOpen] = useState(false);
-    const [copiedUpi, setCopiedUpi] = useState(false);
+  const activeCourse = selectedStudent?.course || selectedCourse || 'B.Th';
+  const feeBreakdown = useMemo(
+    () => getCourseFeeBreakdown(activeCourse),
+    [activeCourse]
+  );
 
-    // Build display name when a student record is selected
-    const studentName = selectedStudentObj
-        ? [
-            selectedStudentObj.title_prefix,
-            selectedStudentObj.first_name,
-            selectedStudentObj.last_name,
-        ]
-            .filter(Boolean)
-            .join(' ')
-        : '';
+  // Use persisted custom plan total if set (and > 0), otherwise default to the CBC rule total
+  const effectiveTotalCourseFee = useMemo(() => {
+    if (feeBreakdown.isFree) return 0;
+    const planTotal = Number(feePlan?.total_fee);
+    if (Number.isFinite(planTotal) && planTotal > 0 && planTotal !== 4000) {
+      return Math.round(planTotal);
+    }
+    return feeBreakdown.totalCourseFee;
+  }, [feeBreakdown, feePlan]);
 
-    // Allow payment action whenever there is a positive balance; if a specific student
-    // is selected, require their fee plan to be initialized first
-    const canPay =
-        Number(paymentSummary.balance || 0) > 0 &&
-        (Boolean(selectedStudentId) ? isFeePlanInitialized : true);
+  // Split total course fee across Semester 1 - Semester 4
+  const semesterTotals = useMemo(() => {
+    if (feeBreakdown.isFree) return [0, 0, 0, 0];
+    const s1 = Number(feePlan?.sem1_fee);
+    const s2 = Number(feePlan?.sem2_fee);
+    const s3 = Number(feePlan?.sem3_fee);
+    const s4 = Number(feePlan?.sem4_fee);
+    const sumSems = s1 + s2 + s3 + s4;
 
-    // Close the popup automatically if balance drops to zero or student/semester changes
-    useEffect(() => {
-        if (!canPay) {
-            setIsQrPopupOpen(false);
-        }
-    }, [canPay, activeSemester, selectedStudentId]);
+    if (
+      Number.isFinite(sumSems) &&
+      sumSems > 0 &&
+      sumSems === effectiveTotalCourseFee
+    ) {
+      return [s1, s2, s3, s4];
+    }
+    return splitTotalAcrossFourSemesters(effectiveTotalCourseFee);
+  }, [feeBreakdown.isFree, feePlan, effectiveTotalCourseFee]);
 
-    // Support closing the popup via Escape key when open
-    useEffect(() => {
-        if (!isQrPopupOpen) return;
-
-        const handleKeyDown = (event) => {
-            if (event.key === 'Escape') {
-                setIsQrPopupOpen(false);
-            }
-        };
-
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isQrPopupOpen]);
-
-    const handleOpenQrPopup = () => {
-        if (!canPay) return;
-        setCopiedUpi(false);
-        setIsQrPopupOpen(true);
-    };
-
-    const handleCloseQrPopup = () => {
-        setIsQrPopupOpen(false);
-    };
-
-    const handleCopyUpiId = () => {
-        const vpa = upiPayload?.vpa || 'cbc4abc@sbi';
-        navigator.clipboard?.writeText(vpa);
-        setCopiedUpi(true);
-        setTimeout(() => setCopiedUpi(false), 2000);
-    };
-
-    const formattedBalance = Number(paymentSummary.balance || 0).toLocaleString('en-IN');
-    const payeeName = upiPayload?.payeeName || 'BOLLE SURESH BABU';
-    const upiId = upiPayload?.vpa || 'cbc4abc@sbi';
-
-    return (
-        <div className="lms-payment-card">
-            <div className="lms-payment-card-header">
-                <h3>
-                    Payment Details
-                    {studentName ? ` — ${studentName}` : ''}
-                </h3>
-                <span>
-                    Plan type:{' '}
-                    <strong>
-                        {activeSemester === 0
-                            ? '4-Semester Course Plan'
-                            : `Semester ${activeSemester} Payment`}
-                    </strong>
-                </span>
-            </div>
-
-            <div className="lms-payment-card-body">
-                {/* Progress ring showing paid percentage for the active semester or full course */}
-                <div className="lms-ring-wrapper">
-                    <svg width="114" height="114" viewBox="0 0 114 114">
-                        <circle
-                            cx="57"
-                            cy="57"
-                            r={radius}
-                            fill="none"
-                            stroke="#e2e8f0"
-                            strokeWidth="10"
-                        />
-                        <circle
-                            cx="57"
-                            cy="57"
-                            r={radius}
-                            fill="none"
-                            stroke="#3b82f6"
-                            strokeWidth="10"
-                            strokeLinecap="round"
-                            strokeDasharray={circumference}
-                            strokeDashoffset={strokeDashoffset}
-                            transform="rotate(-90 57 57)"
-                        />
-                    </svg>
-                    <div className="lms-ring-label">
-                        <span>{activeSemester === 0 ? 'Course' : `Sem ${activeSemester}`}</span>
-                        <span>Fees</span>
-                        <strong>{paymentSummary.pct}%</strong>
-                    </div>
-                </div>
-
-                {/* Stacked fee breakdown: Total Fee, Paid Amount, and Balance Amount + Pay CTA */}
-                <div className="lms-amount-stack">
-                    <div className="lms-amount-box lms-amount-box--muted">
-                        <span className="lms-amount-title">
-                            {activeSemester === 0
-                                ? 'Total Course Fees (All 4 Semesters)'
-                                : `Semester ${activeSemester} Fee (of Rs. ${fullCourseTotal.toLocaleString('en-IN')}/- Total Course Fee)`}
-                        </span>
-                        <strong className="lms-amount-val">
-                            Rs. {paymentSummary.total.toLocaleString('en-IN')}/-
-                        </strong>
-                    </div>
-
-                    <div className="lms-amount-box">
-                        <span className="lms-amount-title">
-                            Paid Amount ({paymentSummary.instPaid} Installment(s) Paid)
-                        </span>
-                        <strong className="lms-amount-val">
-                            Rs. {paymentSummary.paid.toLocaleString('en-IN')}/-
-                        </strong>
-                    </div>
-
-                    <div className="lms-amount-box lms-amount-box--balance">
-                        <div>
-                            <span className="lms-amount-title">
-                                Balance Amount ({paymentSummary.instPending} Installment(s) Pending)
-                            </span>
-                            <strong className="lms-amount-val">
-                                Rs. {formattedBalance}/-
-                            </strong>
-                        </div>
-
-                        {/* Opens the centered PhonePe QR popup modal */}
-                        <button
-                            type="button"
-                            className={`lms-pay-btn ${canPay ? 'active' : ''}`}
-                            disabled={!canPay}
-                            onClick={handleOpenQrPopup}
-                        >
-                            Pay
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            {/* 4-semester quick selector strip */}
-            {sortedFeeRecords.length > 0 && (
-                <div className="lms-sem-split-grid">
-                    {sortedFeeRecords.map((rec) => {
-                        const semNum = Number(rec.semester_number);
-                        const semTotal = Number(rec.total_fee || 0);
-                        const semPaid = Number(rec.amount_paid || 0);
-                        const semBal = Number(rec.pending_fee || 0);
-                        const isCurrentSem = Number(activeSemester) === semNum;
-
-                        return (
-                            <button
-                                key={rec.id || semNum}
-                                type="button"
-                                className={`lms-sem-split-card ${isCurrentSem ? 'active' : ''}`}
-                                onClick={() => onSelectSemester(semNum)}
-                            >
-                                <div className="lms-sem-split-top">
-                                    <span>Semester {semNum}</span>
-                                    <span
-                                        className={`lms-sem-split-status ${!isFeePlanInitialized
-                                            ? 'draft'
-                                            : semBal <= 0 && semTotal > 0
-                                                ? 'paid'
-                                                : 'due'
-                                            }`}
-                                    >
-                                        {!isFeePlanInitialized
-                                            ? 'Draft'
-                                            : semBal <= 0 && semTotal > 0
-                                                ? 'Paid'
-                                                : `Due: Rs. ${semBal.toLocaleString('en-IN')}`}
-                                    </span>
-                                </div>
-                                <strong className="lms-sem-split-amt">
-                                    Rs. {semTotal.toLocaleString('en-IN')}/-
-                                </strong>
-                                <span className="lms-sem-split-sub">
-                                    Paid: Rs. {semPaid.toLocaleString('en-IN')}/-
-                                </span>
-                            </button>
-                        );
-                    })}
-                </div>
-            )}
-
-            {/* Centered PhonePe QR Popup Modal using static QR from assets/images */}
-            {isQrPopupOpen && canPay && (
-                <div
-                    className="lms-upi-modal-backdrop"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="lms-upi-modal-title"
-                    onClick={handleCloseQrPopup}
-                >
-                    <div
-                        className="lms-upi-modal"
-                        onClick={(event) => event.stopPropagation()}
-                    >
-                        <div className="lms-upi-modal-header">
-                            <div>
-                                <h4 id="lms-upi-modal-title" className="lms-upi-modal-title">
-                                    Scan PhonePe UPI QR Code
-                                </h4>
-                                <p className="lms-upi-modal-subtitle">
-                                    {activeSemester === 0
-                                        ? 'All 4 Semesters'
-                                        : `Semester ${activeSemester}`}
-                                    {studentName ? ` • ${studentName}` : ''}
-                                </p>
-                            </div>
-
-                            <button
-                                type="button"
-                                className="lms-upi-modal-close"
-                                aria-label="Close UPI QR popup"
-                                onClick={handleCloseQrPopup}
-                            >
-                                ×
-                            </button>
-                        </div>
-
-                        <div className="lms-upi-modal-body">
-                            <div className="lms-upi-modal-qr-frame">
-                                <img
-                                    src={ProfStefenSureshPhonepeQr}
-                                    alt={`PhonePe UPI QR Scanner - ${payeeName}`}
-                                    className="lms-upi-modal-qr-img"
-                                />
-                            </div>
-
-                            <div className="lms-upi-modal-amount">
-                                Balance Amount: <strong>Rs. {formattedBalance}/-</strong>
-                            </div>
-
-                            <div className="lms-upi-modal-meta">
-                                <div>
-                                    Payee: <strong>{payeeName}</strong>
-                                </div>
-                                <div className="lms-upi-modal-vpa-row">
-                                    <span>
-                                        UPI ID: <strong>{upiId}</strong>
-                                    </span>
-                                    <button
-                                        type="button"
-                                        className="lms-upi-copy-btn"
-                                        onClick={handleCopyUpiId}
-                                    >
-                                        {copiedUpi ? 'Copied' : 'Copy UPI ID'}
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="lms-upi-modal-actions">
-                                <a
-                                    href={ProfStefenSureshPhonepeQr}
-                                    download="CBC-PhonePe-QR-Scanner.jpg"
-                                    className="lms-upi-app-link"
-                                >
-                                    Download QR
-                                </a>
-                                <button
-                                    type="button"
-                                    className="lms-upi-modal-done-btn"
-                                    onClick={handleCloseQrPopup}
-                                >
-                                    Close
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
-        </div>
+  // Calculate paid amounts per semester and overall
+  const paymentMetrics = useMemo(() => {
+    const courseInstallments = (Array.isArray(installments) ? installments : []).filter(
+      (item) => {
+        const cat = String(item?.fee_category || 'Course Fee').toLowerCase();
+        return cat !== 'other';
+      }
     );
+
+    const paidBySem = [0, 0, 0, 0];
+    const countBySem = [0, 0, 0, 0];
+    let unallocatedPaid = 0;
+
+    courseInstallments.forEach((inst) => {
+      const amt = Math.max(0, Number(inst?.amount_paid ?? inst?.amount ?? 0));
+      const semNum = Number(inst?.semester);
+      if (semNum >= 1 && semNum <= 4) {
+        paidBySem[semNum - 1] += amt;
+        countBySem[semNum - 1] += 1;
+      } else {
+        unallocatedPaid += amt;
+      }
+    });
+
+    // Distribute any unallocated course payments sequentially across Semesters 1..4
+    let remainingPool = unallocatedPaid;
+    for (let i = 0; i < 4 && remainingPool > 0; i += 1) {
+      const dueInSem = Math.max(0, semesterTotals[i] - paidBySem[i]);
+      const applied = Math.min(dueInSem, remainingPool);
+      paidBySem[i] += applied;
+      remainingPool -= applied;
+    }
+    if (remainingPool > 0) {
+      paidBySem[3] += remainingPool;
+    }
+
+    const totalPaid = paidBySem.reduce((acc, v) => acc + v, 0);
+    const totalInstallmentsCount = courseInstallments.length;
+
+    return {
+      paidBySem,
+      countBySem,
+      totalPaid,
+      totalInstallmentsCount,
+    };
+  }, [installments, semesterTotals]);
+
+  const activeSemIndex = useMemo(() => {
+    const num = Number(selectedSemester);
+    return num >= 1 && num <= 4 ? num - 1 : -1;
+  }, [selectedSemester]);
+
+  const displayedTargetFee =
+    activeSemIndex >= 0
+      ? semesterTotals[activeSemIndex]
+      : effectiveTotalCourseFee;
+
+  const displayedPaidAmount =
+    activeSemIndex >= 0
+      ? paymentMetrics.paidBySem[activeSemIndex]
+      : paymentMetrics.totalPaid;
+
+  const displayedBalanceAmount = Math.max(
+    0,
+    displayedTargetFee - displayedPaidAmount
+  );
+
+  const installmentsPerSem = Math.max(
+    1,
+    Number(feePlan?.installments_per_semester) || 6
+  );
+  const expectedInstallments =
+    activeSemIndex >= 0 ? installmentsPerSem : installmentsPerSem * 4;
+  const completedInstallments =
+    activeSemIndex >= 0
+      ? paymentMetrics.countBySem[activeSemIndex]
+      : paymentMetrics.totalInstallmentsCount;
+  const pendingInstallments = Math.max(
+    0,
+    expectedInstallments - completedInstallments
+  );
+
+  const completionPercent = useMemo(() => {
+    if (displayedTargetFee <= 0) return feeBreakdown.isFree ? 100 : 0;
+    return Math.min(
+      100,
+      Math.max(0, Math.round((displayedPaidAmount / displayedTargetFee) * 100))
+    );
+  }, [displayedTargetFee, displayedPaidAmount, feeBreakdown.isFree]);
+
+  // SVG Ring Geometry
+  const ringRadius = 40;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDashOffset =
+    ringCircumference - (completionPercent / 100) * ringCircumference;
+
+  const studentDisplayName = selectedStudent
+    ? `${selectedStudent.title_prefix ? `${selectedStudent.title_prefix} ` : ''}${
+        selectedStudent.first_name || ''
+      } ${selectedStudent.last_name || ''}`.trim()
+    : `${activeCourse} Course Fee Schedule`;
+
+  const handleCopyUpi = async () => {
+    try {
+      await navigator.clipboard.writeText(UPI_ID);
+      setCopiedUpi(true);
+      setTimeout(() => setCopiedUpi(false), 2200);
+    } catch {
+      setCopiedUpi(false);
+    }
+  };
+
+  return (
+    <section className="fp-details-card">
+      {/* Header Row */}
+      <div className="fp-details-header">
+        <div>
+          <h3 className="fp-details-title">
+            Payment Details — {studentDisplayName}
+          </h3>
+          {feePlan?.academic_year && (
+            <span className="fp-academic-year-sub">
+              Academic Year: <strong>{feePlan.academic_year}</strong>
+            </span>
+          )}
+        </div>
+
+        <div className="fp-details-header-badges">
+          <span className="fp-plan-type-pill">
+            Plan type:{' '}
+            <strong>
+              {activeSemIndex >= 0
+                ? `Semester ${activeSemIndex + 1} Payment`
+                : 'All 4 Semesters'}
+            </strong>
+          </span>
+        </div>
+      </div>
+
+      {/* Progress Ring + 3 Summary Rows */}
+      <div className="fp-summary-layout">
+        {/* Circular Progress Ring */}
+        <div className="fp-progress-ring-wrap">
+          <svg
+            className="fp-progress-ring-svg"
+            width="98"
+            height="98"
+            viewBox="0 0 98 98"
+            aria-label={`${completionPercent}% fees paid`}
+          >
+            <circle
+              className="fp-ring-track"
+              cx="49"
+              cy="49"
+              r={ringRadius}
+              strokeWidth="9"
+              fill="transparent"
+            />
+            <circle
+              className="fp-ring-fill"
+              cx="49"
+              cy="49"
+              r={ringRadius}
+              strokeWidth="9"
+              fill="transparent"
+              strokeDasharray={ringCircumference}
+              strokeDashoffset={ringDashOffset}
+              transform="rotate(-90 49 49)"
+            />
+          </svg>
+          <div className="fp-ring-center-text">
+            <span className="fp-ring-label">
+              {activeSemIndex >= 0 ? `Sem ${activeSemIndex + 1}` : 'Total'}
+              <br />
+              Fees
+            </span>
+            <strong className="fp-ring-percent">{completionPercent}%</strong>
+          </div>
+        </div>
+
+        {/* Summary Boxes */}
+        <div className="fp-summary-bars">
+          {/* Row 1: Target Fee */}
+          <div className="fp-summary-bar is-target">
+            <span className="fp-bar-label">
+              {activeSemIndex >= 0
+                ? `Semester ${activeSemIndex + 1} Fee (of Rs. ${effectiveTotalCourseFee.toLocaleString(
+                    'en-IN'
+                  )}/- Total Course Fee)`
+                : `Total 4-Semester Course Fee (${activeCourse})`}
+            </span>
+            <strong className="fp-bar-amount">
+              Rs. {displayedTargetFee.toLocaleString('en-IN')}/-
+            </strong>
+          </div>
+
+          {/* Row 2: Paid Amount */}
+          <div className="fp-summary-bar is-paid">
+            <span className="fp-bar-label">
+              Paid Amount ({completedInstallments} Installment(s) Paid)
+            </span>
+            <strong className="fp-bar-amount is-paid">
+              Rs. {displayedPaidAmount.toLocaleString('en-IN')}/-
+            </strong>
+          </div>
+
+          {/* Row 3: Balance Amount + Pay Button */}
+          <div className="fp-summary-bar is-balance">
+            <div className="fp-balance-left">
+              <span className="fp-bar-label">
+                Balance Amount ({pendingInstallments} Installment(s) Pending)
+              </span>
+              <strong className="fp-bar-amount is-balance">
+                Rs. {displayedBalanceAmount.toLocaleString('en-IN')}/-
+              </strong>
+            </div>
+
+            {!feeBreakdown.isFree && (
+              <div className="fp-balance-actions">
+                <button
+                  type="button"
+                  className="fp-upi-qr-btn"
+                  onClick={() => setShowQrModal(true)}
+                >
+                  UPI QR
+                </button>
+                {canRecordPayments && onOpenPayDrawer && (
+                  <button
+                    type="button"
+                    className="fp-pay-btn"
+                    onClick={() =>
+                      onOpenPayDrawer({
+                        semester: activeSemIndex >= 0 ? activeSemIndex + 1 : 1,
+                        suggestedAmount: displayedBalanceAmount,
+                      })
+                    }
+                  >
+                    Pay
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 4-Semester Clickable Split Cards */}
+      {!feeBreakdown.isFree && (
+        <div className="fp-semesters-grid">
+          {[0, 1, 2, 3].map((idx) => {
+            const semNumber = idx + 1;
+            const semFee = semesterTotals[idx];
+            const semPaid = paymentMetrics.paidBySem[idx];
+            const semDue = Math.max(0, semFee - semPaid);
+            const isCardSelected = activeSemIndex === idx;
+
+            return (
+              <button
+                key={semNumber}
+                type="button"
+                onClick={() => onSelectSemester?.(String(semNumber))}
+                className={`fp-sem-card ${isCardSelected ? 'is-selected' : ''} ${
+                  semDue === 0 && semFee > 0 ? 'is-cleared' : ''
+                }`}
+              >
+                <div className="fp-sem-card-top">
+                  <span className="fp-sem-card-name">Semester {semNumber}</span>
+                  <span
+                    className={`fp-sem-due-badge ${
+                      semDue === 0 && semFee > 0 ? 'is-paid' : ''
+                    }`}
+                  >
+                    {semDue === 0 && semFee > 0
+                      ? 'Paid'
+                      : `Due: Rs. ${semDue.toLocaleString('en-IN')}`}
+                  </span>
+                </div>
+
+                <div className="fp-sem-card-amount">
+                  Rs. {semFee.toLocaleString('en-IN')}/-
+                </div>
+
+                <div className="fp-sem-card-paid">
+                  Paid: Rs. {semPaid.toLocaleString('en-IN')}/-
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Official Fee Structure of CBC Breakdown Card */}
+      <div className="cbc-fee-structure-box">
+        <div className="cbc-fee-structure-header">
+          <h4 className="cbc-fee-structure-title">Fee structure of CBC:</h4>
+          {feeBreakdown.isFree ? (
+            <span className="cbc-fee-structure-course-pill">
+              Selected ({feeBreakdown.courseLabel}): Tuition &amp; Admission Free
+            </span>
+          ) : (
+            <span className="cbc-fee-structure-course-pill">
+              Selected ({feeBreakdown.courseLabel}): Rs.{' '}
+              {feeBreakdown.totalCourseFee.toLocaleString('en-IN')}/- Total (Rs.{' '}
+              {feeBreakdown.perSemesterFee.toLocaleString('en-IN')}/- per Sem)
+            </span>
+          )}
+        </div>
+
+        <ol className="cbc-fee-structure-list">
+          <li>
+            <strong>Application &amp; Admission fee</strong> -{' '}
+            {CBC_APPLICATION_ADMISSION_FEE.toLocaleString('en-IN')}/-rs
+          </li>
+          <li>
+            <strong>Tuition fee (Monthly)</strong> -{' '}
+            {CBC_MONTHLY_TUITION_FEE.toLocaleString('en-IN')}/-rs{' '}
+            <span className="cbc-fee-structure-muted">
+              (24 months = Rs. 7,200/- across 4 semesters)
+            </span>
+          </li>
+          <li>
+            <strong>
+              Graduation fee, Certificate fee &amp; Marks Memo etc,.
+            </strong>{' '}
+            –
+            <ul className="cbc-fee-graduation-sublist">
+              {GRADUATION_FEES_BY_COURSE.map((tier) => {
+                const cKey = normalizeCourseKey(activeCourse);
+                const isCurrentTier =
+                  (tier.key === 'cth_dth' &&
+                    (cKey.includes('cth') || cKey.includes('dth'))) ||
+                  (tier.key === 'bth' && cKey.includes('bth')) ||
+                  (tier.key === 'mdiv' &&
+                    (cKey.includes('mdiv') || cKey.includes('mmin'))) ||
+                  (tier.key === 'mth' && cKey.includes('mth'));
+
+                return (
+                  <li
+                    key={tier.key}
+                    className={isCurrentTier ? 'is-active-tier' : ''}
+                  >
+                    <strong>{tier.amount.toLocaleString('en-IN')}/-rs</strong>{' '}
+                    for {tier.coursesLabel}
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        </ol>
+      </div>
+
+      {/* PhonePe UPI QR Payment Modal */}
+      {showQrModal && (
+        <div
+          className="fp-qr-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="PhonePe UPI Payment QR"
+          onClick={() => setShowQrModal(false)}
+        >
+          <div
+            className="fp-qr-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="fp-qr-modal-header">
+              <div>
+                <h4 className="fp-qr-modal-title">Pay Fees via PhonePe / UPI</h4>
+                <p className="fp-qr-modal-sub">{UPI_PAYEE_NAME}</p>
+              </div>
+              <button
+                type="button"
+                className="fp-qr-close-btn"
+                onClick={() => setShowQrModal(false)}
+                aria-label="Close QR modal"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="fp-qr-upi-box">
+              <span className="fp-qr-upi-label">UPI ID:</span>
+              <code className="fp-qr-upi-id">{UPI_ID}</code>
+              <button
+                type="button"
+                className="fp-qr-copy-btn"
+                onClick={handleCopyUpi}
+              >
+                {copiedUpi ? 'Copied!' : 'Copy UPI ID'}
+              </button>
+            </div>
+
+            <p className="fp-qr-modal-note">
+              After completing the UPI transfer of{' '}
+              <strong>
+                Rs. {displayedBalanceAmount.toLocaleString('en-IN')}/-
+              </strong>
+              , share your transaction reference with the CBC Office or record
+              the installment in the payment drawer.
+            </p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }

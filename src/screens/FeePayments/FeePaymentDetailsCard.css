@@ -1,425 +1,498 @@
-/* ==========================================================================
-   FeePaymentDetailsCard.css — Progress Ring, Fee Boxes, 4-Sem Cards & QR Modal
-   ========================================================================== */
+/* ============================================================================
+ * @file FeePaymentDetailsCard.css
+ * @description External stylesheet for FeePaymentDetailsCard (progress ring,
+ *              shaded summary bars, 4-semester split cards, CBC Fee Structure
+ *              reference card, and PhonePe UPI QR modal).
+ * ============================================================================ */
 
-.lms-payment-card {
-  background: #ffffff;
+.fp-details-card {
+  background-color: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 16px;
   padding: 22px 24px;
-  box-shadow: 0 6px 22px rgba(15, 23, 42, 0.05);
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+  box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.06);
+  margin-bottom: 20px;
 }
 
-.lms-payment-card-header {
+/* Header */
+.fp-details-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
 }
 
-.lms-payment-card-header h3 {
+.fp-details-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 1.12rem;
   font-weight: 800;
   color: #0f172a;
 }
 
-.lms-payment-card-header span {
-  font-size: 12.5px;
+.fp-academic-year-sub {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 0.82rem;
   color: #64748b;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  padding: 5px 12px;
-  border-radius: 999px;
 }
 
-.lms-payment-card-header strong {
-  color: #1d4ed8;
-}
-
-.lms-payment-card-body {
+.fp-details-header-badges {
   display: flex;
   align-items: center;
-  gap: 32px;
+  gap: 8px;
 }
 
-/* Circular Progress Ring */
-.lms-ring-wrapper {
+.fp-plan-type-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #dbeafe;
+  background-color: #f8fafc;
+  font-size: 0.82rem;
+  color: #475569;
+}
+
+.fp-plan-type-pill strong {
+  color: #1d4ed8;
+  font-weight: 800;
+}
+
+/* Progress Ring + 3 Summary Bars Row */
+.fp-summary-layout {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 20px;
+}
+
+.fp-progress-ring-wrap {
   position: relative;
-  width: 114px;
-  height: 114px;
+  width: 98px;
+  height: 98px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.lms-ring-label {
+.fp-progress-ring-svg {
+  display: block;
+}
+
+.fp-ring-track {
+  stroke: #e2e8f0;
+}
+
+.fp-ring-fill {
+  stroke: #1d4ed8;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.35s ease;
+}
+
+.fp-ring-center-text {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  line-height: 1.15;
+  text-align: center;
   pointer-events: none;
 }
 
-.lms-ring-label span {
-  font-size: 10.5px;
+.fp-ring-label {
+  font-size: 0.68rem;
   font-weight: 600;
+  line-height: 1.15;
   color: #64748b;
 }
 
-.lms-ring-label strong {
+.fp-ring-percent {
   margin-top: 2px;
-  font-size: 15px;
+  font-size: 0.95rem;
   font-weight: 800;
   color: #0f172a;
 }
 
-/* Total / Paid / Balance Boxes */
-.lms-amount-stack {
+/* Summary Bars */
+.fp-summary-bars {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
-.lms-amount-box {
+.fp-summary-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 14px 18px;
+  gap: 12px;
+  padding: 13px 18px;
   border-radius: 12px;
   border: 1px solid #e2e8f0;
-  background: #f8fafc;
 }
 
-.lms-amount-box--muted {
-  background: #f8fafc;
+.fp-summary-bar.is-target {
+  background-color: #f8fafc;
   border-color: #e2e8f0;
 }
 
-.lms-amount-box:nth-child(2) {
-  background: #f0fdf4;
+.fp-summary-bar.is-paid {
+  background-color: #f0fdf4;
   border-color: #bbf7d0;
 }
 
-.lms-amount-box--balance {
-  background: #eff6ff;
+.fp-summary-bar.is-balance {
+  background-color: #eff6ff;
   border-color: #bfdbfe;
 }
 
-.lms-amount-title {
-  display: block;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #475569;
-  margin-bottom: 4px;
+.fp-balance-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
-.lms-amount-val {
-  display: block;
-  font-size: 19px;
+.fp-bar-label {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.fp-bar-amount {
+  font-size: 1.08rem;
   font-weight: 800;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.fp-bar-amount.is-paid {
+  color: #15803d;
+}
+
+.fp-bar-amount.is-balance {
+  font-size: 1.18rem;
   color: #0f172a;
 }
 
-.lms-pay-btn {
-  padding: 9px 24px;
-  border-radius: 8px;
-  border: none;
-  background: #94a3b8;
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: not-allowed;
+.fp-balance-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex-shrink: 0;
-  transition: background-color 0.15s ease, transform 0.12s ease;
 }
 
-.lms-pay-btn.active {
-  background: #2563eb;
+.fp-upi-qr-btn {
+  appearance: none;
+  padding: 8px 14px;
+  border: 1.5px solid #2563eb;
+  border-radius: 9px;
+  background-color: #ffffff;
+  color: #1d4ed8;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+  transition: background-color 0.15s ease;
 }
 
-.lms-pay-btn.active:hover {
-  background: #1d4ed8;
-  transform: translateY(-1px);
+.fp-upi-qr-btn:hover {
+  background-color: #dbeafe;
 }
 
-/* 4-Semester Quick Selector Cards */
-.lms-sem-split-grid {
+.fp-pay-btn {
+  appearance: none;
+  padding: 9px 22px;
+  border: none;
+  border-radius: 9px;
+  background-color: #2563eb;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
+  transition: background-color 0.15s ease;
+}
+
+.fp-pay-btn:hover {
+  background-color: #1d4ed8;
+}
+
+/* 4-Semester Split Cards Grid */
+.fp-semesters-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
 }
 
-.lms-sem-split-card {
-  text-align: left;
-  padding: 14px 16px;
-  border-radius: 12px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  cursor: pointer;
+.fp-sem-card {
+  appearance: none;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 5px;
+  padding: 14px 16px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+  background-color: #ffffff;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
 }
 
-.lms-sem-split-card:hover {
+.fp-sem-card:hover {
   border-color: #93c5fd;
   transform: translateY(-1px);
 }
 
-.lms-sem-split-card.active {
+.fp-sem-card.is-selected {
   border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
-  background: #f8fbff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
 }
 
-.lms-sem-split-top {
+.fp-sem-card.is-cleared {
+  border-color: #86efac;
+  background-color: #f0fdf4;
+}
+
+.fp-sem-card-top {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #334155;
 }
 
-.lms-sem-split-status {
-  font-size: 11px;
+.fp-sem-card-name {
+  font-size: 0.86rem;
   font-weight: 700;
-  padding: 2px 8px;
+  color: #1e293b;
+}
+
+.fp-sem-due-badge {
+  padding: 2px 9px;
   border-radius: 999px;
-}
-
-.lms-sem-split-status.draft {
-  background: #f1f5f9;
-  color: #475569;
-}
-
-.lms-sem-split-status.due {
-  background: #fef3c7;
+  background-color: #fef3c7;
   color: #92400e;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
-.lms-sem-split-status.paid {
-  background: #dcfce7;
+.fp-sem-due-badge.is-paid {
+  background-color: #dcfce7;
   color: #166534;
 }
 
-.lms-sem-split-amt {
-  font-size: 16px;
+.fp-sem-card-amount {
+  font-size: 1.05rem;
   font-weight: 800;
   color: #0f172a;
 }
 
-.lms-sem-split-sub {
-  font-size: 12px;
+.fp-sem-card-paid {
+  font-size: 0.78rem;
+  font-weight: 500;
   color: #64748b;
 }
 
-/* Centered PhonePe QR Popup Modal */
-.lms-upi-modal-backdrop {
+/* Official Fee Structure of CBC Breakdown Card */
+.cbc-fee-structure-box {
+  margin-top: 20px;
+  padding: 16px 20px;
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #1e40af;
+  border-radius: 12px;
+}
+
+.cbc-fee-structure-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.cbc-fee-structure-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: #0f172a;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.cbc-fee-structure-course-pill {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background-color: #dbeafe;
+  color: #1e3a8a;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.cbc-fee-structure-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 0.88rem;
+  color: #1e293b;
+  line-height: 1.5;
+}
+
+.cbc-fee-structure-muted {
+  color: #64748b;
+  font-size: 0.82rem;
+}
+
+.cbc-fee-graduation-sublist {
+  list-style: none;
+  margin: 6px 0 0 0;
+  padding-left: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cbc-fee-graduation-sublist li {
+  padding: 3px 10px;
+  border-radius: 6px;
+  width: fit-content;
+}
+
+.cbc-fee-graduation-sublist li.is-active-tier {
+  background-color: #eff6ff;
+  border: 1px solid #93c5fd;
+  color: #1e3a8a;
+  font-weight: 700;
+}
+
+/* PhonePe UPI QR Modal */
+.fp-qr-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background: rgba(15, 23, 42, 0.58);
+  background-color: rgba(15, 23, 42, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
 }
 
-.lms-upi-modal {
+.fp-qr-modal-card {
   width: 100%;
-  max-width: 390px;
-  background: #ffffff;
-  border-radius: 14px;
-  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.28);
-  overflow: hidden;
-  border: 1px solid #e2e8f0;
+  max-width: 420px;
+  background-color: #ffffff;
+  border-radius: 16px;
+  padding: 20px 22px;
+  box-shadow: 0 20px 40px rgba(15, 23, 42, 0.25);
 }
 
-.lms-upi-modal-header {
+.fp-qr-modal-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
-  border-bottom: 1px solid #e2e8f0;
-  background: #f8fafc;
+  margin-bottom: 14px;
 }
 
-.lms-upi-modal-title {
+.fp-qr-modal-title {
   margin: 0;
-  font-size: 17px;
-  font-weight: 700;
+  font-size: 1.05rem;
+  font-weight: 800;
   color: #0f172a;
 }
 
-.lms-upi-modal-subtitle {
+.fp-qr-modal-sub {
   margin: 3px 0 0;
-  font-size: 12.5px;
-  color: #64748b;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #1e40af;
 }
 
-.lms-upi-modal-close {
+.fp-qr-close-btn {
+  appearance: none;
   width: 30px;
   height: 30px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
-  background: #ffffff;
-  color: #334155;
-  font-size: 18px;
-  line-height: 1;
+  background-color: #f8fafc;
+  color: #475569;
+  font-weight: 800;
   cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 
-.lms-upi-modal-close:hover {
-  background: #f1f5f9;
-  color: #0f172a;
-}
-
-.lms-upi-modal-body {
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 14px;
-}
-
-.lms-upi-modal-qr-frame {
-  padding: 10px;
-  border-radius: 12px;
-  background: #ffffff;
-  border: 1.5px solid #d8b4fe;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
-}
-
-.lms-upi-modal-qr-img {
-  display: block;
-  width: 210px;
-  max-width: 100%;
-  height: auto;
-  object-fit: contain;
-}
-
-.lms-upi-modal-amount {
-  font-size: 16px;
-  color: #0f172a;
-}
-
-.lms-upi-modal-meta {
-  width: 100%;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 10px 14px;
-  font-size: 13px;
-  color: #334155;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  box-sizing: border-box;
-}
-
-.lms-upi-modal-vpa-row {
+.fp-qr-upi-box {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background-color: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  margin-bottom: 12px;
 }
 
-.lms-upi-copy-btn {
-  padding: 3px 10px;
-  font-size: 11.5px;
-  font-weight: 600;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
+.fp-qr-upi-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.fp-qr-upi-id {
+  font-size: 0.92rem;
+  font-weight: 800;
   color: #0f172a;
-  cursor: pointer;
 }
 
-.lms-upi-copy-btn:hover {
-  background: #e2e8f0;
-}
-
-.lms-upi-modal-actions {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 2px;
-}
-
-.lms-upi-app-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 8px 16px;
-  border-radius: 8px;
-  background: #5f259f;
+.fp-qr-copy-btn {
+  appearance: none;
+  padding: 6px 11px;
+  border: none;
+  border-radius: 7px;
+  background-color: #1e3a8a;
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.lms-upi-app-link:hover {
-  background: #4c1d82;
-}
-
-.lms-upi-modal-done-btn {
-  padding: 8px 16px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 0.78rem;
+  font-weight: 700;
   cursor: pointer;
 }
 
-.lms-upi-modal-done-btn:hover {
-  background: #f1f5f9;
+.fp-qr-modal-note {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: #475569;
 }
 
 @media (max-width: 900px) {
-  .lms-sem-split-grid {
+  .fp-semesters-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 640px) {
-  .lms-payment-card-body {
+  .fp-summary-layout {
     flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
   }
 
-  .lms-ring-wrapper {
-    margin: 0 auto;
+  .fp-summary-bars {
+    width: 100%;
   }
 
-  .lms-sem-split-grid {
+  .fp-semesters-grid {
     grid-template-columns: 1fr;
   }
 }
