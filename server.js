@@ -49,6 +49,8 @@ const {
 // Server runtime configuration
 const PORT = Number(process.env.PORT || 5000);
 const MAX_BODY_BYTES = 25 * 1024 * 1024; // 25 MB limit for JSON payloads (including base64 uploads)
+const ROUTE_TIMEOUT_MS = Number(process.env.ROUTE_TIMEOUT_MS || 12000); // Prevent pending requests on DB locks
+const DB_INIT_TIMEOUT_MS = Number(process.env.DB_INIT_TIMEOUT_MS || 4500);
 
 // Optional comma-separated CORS allowlist (defaults to `*` when unset)
 const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
@@ -58,7 +60,7 @@ const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
 
 /**
  * Ensures database tables, columns, and seed mappings are initialized once
- * per process lifetime. Resets the promise on failure so subsequent requests retry.
+ * per process lifetime with a bounded timeout so stalled DDL locks never hang routes.
  *
  * @returns {Promise<void>}
  */
@@ -70,7 +72,18 @@ const ensureDbInitialized = () => {
     return Promise.resolve();
   }
   if (!dbInitPromise) {
-    dbInitPromise = initDatabase()
+    dbInitPromise = Promise.race([
+      initDatabase(),
+      new Promise((_, reject) =>
+        setTimeout(() => {
+          const timeoutErr = new Error(
+            'Database schema initialization timed out. Check PostgreSQL connectivity or open pgAdmin locks.'
+          );
+          timeoutErr.statusCode = 504;
+          reject(timeoutErr);
+        }, DB_INIT_TIMEOUT_MS)
+      ),
+    ])
       .then(() => {
         isDbInitialized = true;
       })
@@ -264,7 +277,7 @@ const sendFormattedError = (res, err) => {
     return;
   }
 
-  // PostgreSQL unique violation (`23505`) or invalid input syntax (`22P02`)
+  // PostgreSQL unique violation (`23505`), invalid input syntax (`22P02`), or lock/query timeout (`57014`)
   let statusCode = err?.statusCode || 500;
   let message = err?.message || 'Internal server error';
 
@@ -274,6 +287,9 @@ const sendFormattedError = (res, err) => {
   } else if (err?.code === '22P02') {
     statusCode = 400;
     message = 'Invalid input format for database field.';
+  } else if (err?.code === '57014' || err?.code === 'ETIMEDOUT' || err?.code === 'ECONNREFUSED') {
+    statusCode = 504;
+    message = 'Database connection or query timed out. Verify PostgreSQL is running with no open locks.';
   }
 
   if (!res.headersSent) {
@@ -367,8 +383,8 @@ const handleCurriculumCatalog = async (res) => {
 
 /**
  * Unified HTTP and Vercel Serverless request handler.
- * Applies CORS headers, initializes PostgreSQL, handles public/health endpoints,
- * and delegates feature routes to modular handlers in `./backend/`.
+ * Applies CORS headers, installs a safety timeout guard so requests never stay
+ * stuck in `(pending)`, initializes PostgreSQL, and delegates domain routes.
  *
  * @param {import('http').IncomingMessage} req - Incoming HTTP request
  * @param {import('http').ServerResponse} res - Outgoing HTTP response
@@ -383,6 +399,23 @@ const requestHandler = async (req, res) => {
     res.end();
     return;
   }
+
+  // Safety timer: guarantee no HTTP request hangs indefinitely in `(pending)`
+  const timeoutTimer = setTimeout(() => {
+    if (!res.headersSent && !res.writableEnded) {
+      res.writeHead(504, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error:
+            'Server request timed out. Please verify PostgreSQL has no uncommitted locks and try again.',
+        })
+      );
+    }
+  }, ROUTE_TIMEOUT_MS);
+
+  const clearRouteTimer = () => clearTimeout(timeoutTimer);
+  res.on('finish', clearRouteTimer);
+  res.on('close', clearRouteTimer);
 
   try {
     const protocol = req.headers['x-forwarded-proto'] || 'http';
@@ -468,11 +501,15 @@ const requestHandler = async (req, res) => {
     if (await handleChatbotRoutes(req, res, url, parseBody)) return;
 
     // Fallback 404 JSON response for unmatched API/server paths
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: `API route not found: ${req.method} ${url.pathname}` }));
+    if (!res.headersSent) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: `API route not found: ${req.method} ${url.pathname}` }));
+    }
   } catch (err) {
     console.error('Server request error:', err);
     sendFormattedError(res, err);
+  } finally {
+    clearRouteTimer();
   }
 };
 
@@ -490,6 +527,10 @@ if (require.main === module) {
   const server = http.createServer(requestHandler);
   server.listen(PORT, () => {
     console.log(`CBC Manager API server running on http://localhost:${PORT}`);
+    // Warm up database initialization asynchronously on startup
+    ensureDbInitialized()
+      .then(() => console.log('PostgreSQL database schema & seed ready.'))
+      .catch((err) => console.error('Initial DB warmup failed:', err.message));
   });
 }
 

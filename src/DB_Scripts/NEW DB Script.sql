@@ -1150,3 +1150,103 @@ UPDATE public.students s
 SET roll_no = n.generated_roll_no
 FROM numbered_students n
 WHERE s.ctid = n.row_ctid;
+
+---------------=================================================================================================
+------------------------Checks Messages in pgAdmin for RAISE NOTICE lines showing every student id 
+------------------------that was reassigned and its new roll_no.Guarantees zero collisions in BATCH 8, BATCH 9, 
+---------------or any other batch before creating idx_students_batch_roll_no_unique.   
+------------------Remember to replace idx_students_roll_no_unique with idx_students_batch_roll_no_unique 
+------------------------in backend/db.js so your Node server uses the same per-batch index on startup.   
+------------------------
+------------------------
+
+DO $$
+DECLARE
+  rec RECORD;
+  v_raw_course TEXT;
+  v_course_code TEXT;
+  v_batch_no TEXT;
+  v_adm_year INT;
+  v_seq INT;
+  v_candidate TEXT;
+BEGIN
+  -- Loop over every duplicate row (keeping the oldest id per batch + roll_no)
+  FOR rec IN
+    SELECT id, course, batch, roll_no, admitted_at, created_at
+    FROM (
+      SELECT
+        id,
+        course,
+        batch,
+        roll_no,
+        admitted_at,
+        created_at,
+        ROW_NUMBER() OVER (
+          PARTITION BY UPPER(TRIM(batch)), UPPER(TRIM(roll_no))
+          ORDER BY id ASC
+        ) AS rn
+      FROM public.students
+      WHERE roll_no IS NOT NULL AND TRIM(roll_no) <> ''
+        AND batch IS NOT NULL AND TRIM(batch) <> ''
+    ) sub
+    WHERE rn > 1
+    ORDER BY id ASC
+  LOOP
+    v_raw_course := UPPER(TRIM(COALESCE(rec.course, '')));
+    v_course_code := COALESCE(
+      NULLIF(REGEXP_REPLACE(COALESCE(rec.course, ''), '[^A-Za-z0-9]', '', 'g'), ''),
+      'STU'
+    );
+    v_batch_no := LPAD(
+      COALESCE(NULLIF(SUBSTRING(COALESCE(rec.batch, '') FROM '(\d+)'), ''), '0'),
+      2,
+      '0'
+    );
+    v_adm_year := EXTRACT(YEAR FROM COALESCE(rec.admitted_at, rec.created_at, CURRENT_TIMESTAMP))::INT;
+
+    -- Start from the current max trailing number in this batch + 1
+    SELECT COALESCE(
+      MAX(NULLIF(SUBSTRING(TRIM(roll_no) FROM '(\d+)$'), '')::INT),
+      0
+    ) + 1
+    INTO v_seq
+    FROM public.students
+    WHERE UPPER(TRIM(COALESCE(batch, ''))) = UPPER(TRIM(rec.batch))
+      AND roll_no IS NOT NULL
+      AND TRIM(roll_no) <> '';
+
+    -- Increment until a completely unused roll_no in this batch is found
+    LOOP
+      IF v_raw_course = 'BTC' THEN
+        v_candidate := 'BTC_' || v_batch_no || '_' || LPAD(v_seq::TEXT, 2, '0');
+      ELSIF v_raw_course LIKE '%M.DIV%' OR v_raw_course LIKE '%MDIV%' THEN
+        v_candidate := 'CBC_MDIV_' || v_adm_year || '_' || LPAD(v_seq::TEXT, 2, '0');
+      ELSE
+        v_candidate := 'CBC_' || UPPER(v_course_code) || '_' || v_adm_year || '_' || LPAD(v_seq::TEXT, 2, '0');
+      END IF;
+
+      EXIT WHEN NOT EXISTS (
+        SELECT 1
+        FROM public.students
+        WHERE UPPER(TRIM(COALESCE(batch, ''))) = UPPER(TRIM(rec.batch))
+          AND UPPER(TRIM(roll_no)) = UPPER(TRIM(v_candidate))
+      );
+
+      v_seq := v_seq + 1;
+    END LOOP;
+
+    UPDATE public.students
+    SET roll_no = v_candidate
+    WHERE id = rec.id;
+
+    RAISE NOTICE 'Reassigned student id=% (batch=%) from % -> %', rec.id, rec.batch, rec.roll_no, v_candidate;
+  END LOOP;
+END $$;
+
+-- Now create the per-batch unique index
+CREATE UNIQUE INDEX IF NOT EXISTS idx_students_batch_roll_no_unique
+ON public.students (UPPER(TRIM(batch)), UPPER(TRIM(roll_no)))
+WHERE roll_no IS NOT NULL AND TRIM(roll_no) <> ''
+  AND batch IS NOT NULL AND TRIM(batch) <> '';
+
+  --------------======================================

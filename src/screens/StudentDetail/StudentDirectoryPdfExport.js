@@ -3,7 +3,8 @@
  * @file StudentDirectoryPdfExport.js
  * @description Printable PDF export helpers for the Student Management directory
  *              (filtered student list) and individual student admission profiles,
- *              formatting non-BTC roll numbers as CBC_<COURSE>_<YEAR>_<IDNO>.
+ *              displaying persisted or formatted roll numbers (BTC_<BATCH>_<SEQ>
+ *              for BTC; CBC_<COURSE>_<YEAR>_<SEQ> for other courses).
  * ============================================================================
  */
 
@@ -52,7 +53,7 @@ const getTodayDateSegment = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-// Resolve formatted roll number (<COURSE>_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> otherwise)
+// Resolve formatted roll number (BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> otherwise)
 const resolveDisplayRollNo = (student = {}) =>
   formatStudentRollNo(student, { useYearForNonBtc: true }) || String(student.id ?? '—');
 
@@ -113,7 +114,7 @@ const openPdfPrintWindow = (htmlContent, documentTitle) => {
 
 /**
  * Exports the currently filtered student directory table as a landscape A4 PDF
- * using formatted roll numbers (CBC_<COURSE>_<YEAR>_<IDNO> for non-BTC).
+ * using persisted or formatted roll numbers.
  */
 export function downloadStudentDirectoryPdf({
   rows = [],
@@ -152,31 +153,32 @@ export function downloadStudentDirectoryPdf({
     rows.length === 0
       ? `<tr><td colspan="${isAdmin ? 10 : 9}" class="empty">No student records match the current filters.</td></tr>`
       : rows
-        .map((row, idx) => {
-          const rollNo = resolveDisplayRollNo(row);
-          const fullName = formatStudentFullName(row);
-          const location = [row.district, row.city, row.state]
-            .filter(Boolean)
-            .join(', ');
-          const admissionStatus = row.is_batch_admitted
-            ? `Admitted (${row.batch || ''})`
-            : 'Pending Admission';
-          const decision = resolveEffectiveOfficeDecision(row);
+          .map((row, idx) => {
+            const rollNo = resolveDisplayRollNo(row);
+            const fullName = formatStudentFullName(row);
+            const location = [row.district, row.city, row.state]
+              .filter(Boolean)
+              .join(', ');
+            const admissionStatus = row.is_batch_admitted
+              ? `Admitted (${row.batch || ''})`
+              : 'Pending Admission';
+            const decision = resolveEffectiveOfficeDecision(row);
 
-          return `
+            return `
               <tr>
                 <td>${idx + 1}</td>
                 <td><strong>${escapeHtml(rollNo)}</strong></td>
                 <td>
                   <strong>${escapeHtml(fullName || '—')}</strong>
-                  ${row.gender || row.age
-              ? `<div class="sub">${escapeHtml(
-                [row.gender, row.age ? `${row.age} yrs` : '']
-                  .filter(Boolean)
-                  .join(' • ')
-              )}</div>`
-              : ''
-            }
+                  ${
+                    row.gender || row.age
+                      ? `<div class="sub">${escapeHtml(
+                          [row.gender, row.age ? `${row.age} yrs` : '']
+                            .filter(Boolean)
+                            .join(' • ')
+                        )}</div>`
+                      : ''
+                  }
                 </td>
                 <td>${escapeHtml(row.phone || '—')}</td>
                 <td>${escapeHtml(row.email || '—')}</td>
@@ -186,20 +188,21 @@ export function downloadStudentDirectoryPdf({
                     ${escapeHtml(admissionStatus)}
                   </span>
                 </td>
-                ${isAdmin
-              ? `<td>
+                ${
+                  isAdmin
+                    ? `<td>
                         <span class="badge badge-${decision.toLowerCase()}">
                           ${escapeHtml(decision)}
                         </span>
                       </td>`
-              : ''
-            }
+                    : ''
+                }
                 <td>${escapeHtml(location || '—')}</td>
                 <td>${escapeHtml(row.country || 'India')}</td>
               </tr>
             `;
-        })
-        .join('');
+          })
+          .join('');
 
   const html = `
     <!DOCTYPE html>
@@ -371,8 +374,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
   }
   const qualificationRows = Array.isArray(parsedQualifications)
     ? parsedQualifications.filter(
-      (q) => q && (q.degree || q.institution || q.year)
-    )
+        (q) => q && (q.degree || q.institution || q.year)
+      )
     : [];
 
   const qualificationTableHtml =
@@ -389,8 +392,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
           </thead>
           <tbody>
             ${qualificationRows
-        .map(
-          (q, i) => `
+              .map(
+                (q, i) => `
               <tr>
                 <td>${i + 1}</td>
                 <td>${escapeHtml(q.degree || '—')}</td>
@@ -398,8 +401,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
                 <td>${escapeHtml(q.year || '—')}</td>
               </tr>
             `
-        )
-        .join('')}
+              )
+              .join('')}
           </tbody>
         </table>
       `
@@ -509,8 +512,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
           <div>
             <h1>Student Registration Profile</h1>
             <div><strong>Roll No / ID:</strong> ${escapeHtml(rollNo)} &nbsp;|&nbsp; <strong>Course:</strong> ${escapeHtml(
-    row.course || '—'
-  )} &nbsp;|&nbsp; <strong>Batch:</strong> ${escapeHtml(row.batch || '—')}</div>
+              row.course || '—'
+            )} &nbsp;|&nbsp; <strong>Batch:</strong> ${escapeHtml(row.batch || '—')}</div>
           </div>
           ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" class="photo" alt="Photo" />` : ''}
         </div>
@@ -594,11 +597,12 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
         <h2>Educational Qualification &amp; College Reference</h2>
         ${qualificationTableHtml}
         <p class="note-line"><strong>How did you know about Christ Bible College?:</strong> ${escapeHtml(
-    row.how_did_you_know_cbc || '—'
-  )}</p>
+          row.how_did_you_know_cbc || '—'
+        )}</p>
 
-        ${isAdmin
-      ? `
+        ${
+          isAdmin
+            ? `
           <div class="office-box">
             <h2>FOR OFFICE USE ONLY</h2>
             <table>
@@ -627,8 +631,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             </table>
           </div>
         `
-      : ''
-    }
+            : ''
+        }
       </body>
     </html>
   `;

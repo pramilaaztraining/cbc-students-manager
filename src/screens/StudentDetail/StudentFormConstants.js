@@ -51,14 +51,14 @@ export const isBatchBlocked = (batchValue) => {
   return BLOCKED_BATCH_NUMBERS.has(Number(match[1]));
 };
 
-// Returns true when a student record/state is already admitted into a batch
+// Returns true when a student record/state is admitted into an active batch
 export const isStudentAdmitted = (record = {}) => {
   if (!record || typeof record !== 'object') return false;
-  return Boolean(record.is_batch_admitted) || isBatchBlocked(record.batch);
+  return Boolean(record.is_batch_admitted);
 };
 
 // Resolves effective office decision ('Approved' | 'Rejected' | 'Pending')
-// so admitted students automatically show as 'Approved' unless 'Rejected'
+// so admitted students automatically show as 'Approved' unless explicitly 'Rejected'
 export const resolveEffectiveOfficeDecision = (record = {}) => {
   const raw = String(record?.office_decision || '').trim();
   if (raw.toLowerCase() === 'rejected') return 'Rejected';
@@ -206,7 +206,7 @@ export const EMPTY_RESET_STATE = {
   state: '',
   country: 'India',
   phone: '',
-  phone_dial_code: '+91',
+  phone_country_code: '+91',
   date_of_birth: '',
   age: '',
   mother_tongue: '',

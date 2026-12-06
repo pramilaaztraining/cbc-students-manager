@@ -2,7 +2,8 @@
  * ============================================================================
  * @file StudentEducationSection.jsx
  * @description Student educational qualification table (Degree, Institution,
- *              Year) and referral field ("How did you know about Christ Bible *              College?") for the student registration and admission workflow.
+ *              Year) and referral field ("How did you know about Christ Bible
+ *              College?") for the student registration and admission workflow.
  * ============================================================================
  */
 
@@ -157,8 +158,9 @@ export default function StudentEducationSection({
         </div>
 
         <div
-          className={`sfs-edu-table-wrap ${errors.qualifications ? 'sfs-input-error' : ''
-            }`}
+          className={`sfs-edu-table-wrap ${
+            errors.qualifications ? 'sfs-input-error' : ''
+          }`}
         >
           <table className="sfs-edu-table">
             <thead>

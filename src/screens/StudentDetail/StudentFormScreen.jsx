@@ -1,9 +1,10 @@
 /**
  * ============================================================================
  * @file StudentFormScreen.jsx
- * @description Section 1: Initial Student Detail Creation & Directory Screen,
- *              displaying formatted roll numbers (CBC_<COURSE>_<YEAR>_<IDNO> for
- *              non-BTC courses) when editing existing records.
+ * @description Section 1: Initial Student Detail Creation & Self-Profile Screen,
+ *              supporting new student registration, self-record editing for
+ *              students/guests, admin office-use review, and formatted roll
+ *              numbers (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>).
  * ============================================================================
  */
 
@@ -39,6 +40,7 @@ import {
 } from './StudentFormConstants';
 import './StudentFormScreen.css';
 
+// Returns current local date as YYYY-MM-DD for HTML date inputs
 function getTodayIsoDate() {
   const now = new Date();
   const yyyy = now.getFullYear();
@@ -47,6 +49,7 @@ function getTodayIsoDate() {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+// Returns current local date as DD-MM-YYYY for human-readable status notes
 function getTodayDisplayDate() {
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, '0');
@@ -160,9 +163,9 @@ export default function StudentFormScreen({
 
   const hasPhotoSelected = Boolean(
     formData.photo instanceof File ||
-    formData.photoUrl ||
-    formData.photo_url ||
-    formData.photoLink
+      formData.photoUrl ||
+      formData.photo_url ||
+      formData.photoLink
   );
 
   // Enforce India (+91) as the default country & phone dial code
@@ -224,16 +227,22 @@ export default function StudentFormScreen({
     }
   }, [hasPhotoSelected, formData.office_photograph_received, setFormData]);
 
+  // Clear browser autofilled login email on brand-new forms when creating another student
   useEffect(() => {
     if (didSanitizeNewEmailRef.current) return;
-    if (!isExistingRecord && currentUser?.email && formData.email === currentUser.email) {
+    if (
+      canManageDirectory &&
+      !isExistingRecord &&
+      currentUser?.email &&
+      formData.email === currentUser.email
+    ) {
       didSanitizeNewEmailRef.current = true;
       setFormData((prev) => ({
         ...prev,
         email: '',
       }));
     }
-  }, [isExistingRecord, currentUser?.email, formData.email, setFormData]);
+  }, [canManageDirectory, isExistingRecord, currentUser?.email, formData.email, setFormData]);
 
   const handlePhotoUploadChange = (e) => {
     handleFileChange(e);
@@ -417,9 +426,9 @@ export default function StudentFormScreen({
 
     const hasDocument = Boolean(
       data.aadhar_card instanceof File ||
-      data.aadhar_card_url ||
-      data.education_document instanceof File ||
-      data.education_doc_url
+        data.aadhar_card_url ||
+        data.education_document instanceof File ||
+        data.education_doc_url
     );
     if (!hasDocument) {
       nextErrors.document =
@@ -453,14 +462,14 @@ export default function StudentFormScreen({
     setFormData((prev) =>
       !prev.id
         ? {
-          ...prev,
-          email: '',
-          country: 'India',
-          phone_country_code: '+91',
-          office_application_received: todayIso,
-          office_decision_date: todayIso,
-          office_photograph_received: '',
-        }
+            ...prev,
+            email: '',
+            country: 'India',
+            phone_country_code: '+91',
+            office_application_received: todayIso,
+            office_decision_date: todayIso,
+            office_photograph_received: '',
+          }
         : prev
     );
   };
@@ -696,8 +705,9 @@ export default function StudentFormScreen({
                     value={formData.age || ''}
                     readOnly
                     placeholder="Select Date of Birth"
-                    className={`sfs-input sfs-input-readonly ${errors.age ? 'sfs-input-error' : ''
-                      }`}
+                    className={`sfs-input sfs-input-readonly ${
+                      errors.age ? 'sfs-input-error' : ''
+                    }`}
                   />
                   {errors.age && <span className="sfs-error-text">{errors.age}</span>}
                 </div>

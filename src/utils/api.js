@@ -1,3 +1,15 @@
+/**
+ * ============================================================================
+ * Frontend API Client Utility (`src/utils/api.js`)
+ * ============================================================================
+ * Resolves local vs. production API base URLs, handles FormData boundaries,
+ * enforces a client-side request timeout so buttons never stay stuck in
+ * loading states, and safely parses JSON responses.
+ * ============================================================================
+ */
+
+const DEFAULT_TIMEOUT_MS = 12000;
+
 // Determine the default backend base URL depending on whether the app is running locally or on Vercel
 const getDefaultBaseUrl = () => {
   if (typeof window !== 'undefined') {
@@ -37,17 +49,75 @@ export async function parseJsonSafely(response) {
   }
 }
 
-// Wrapper around fetch that resolves API endpoints and lets the browser set multipart boundaries for FormData
+/**
+ * Wrapper around `fetch` that resolves API endpoints, strips manual `Content-Type`
+ * on `FormData` bodies, and aborts hung requests after `timeoutMs` (default 12s)
+ * so login/submit buttons never remain stuck indefinitely.
+ *
+ * @param {string} endpoint - Relative API path or absolute URL
+ * @param {RequestInit & { timeoutMs?: number }} [options] - Fetch options
+ * @returns {Promise<Response>}
+ */
 export async function apiFetch(endpoint, options = {}) {
   const url = resolveApiUrl(endpoint);
-  const headers = { ...(options.headers || {}) };
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: externalSignal, ...fetchOptions } = options;
+  const headers = { ...(fetchOptions.headers || {}) };
 
-  if (options.body instanceof FormData) {
+  if (fetchOptions.body instanceof FormData) {
     delete headers['Content-Type'];
   }
 
-  return fetch(url, {
-    ...options,
-    headers,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  // Propagate caller abort signal if provided
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+
+  try {
+    return await fetch(url, {
+      ...fetchOptions,
+      headers,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error(
+        'Server took too long to respond. Please ensure the backend server and PostgreSQL database are running.'
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Convenience helper that executes `apiFetch`, parses JSON safely, and throws
+ * an `Error` populated with `data.error` / `data.message` on non-2xx responses.
+ *
+ * @param {string} endpoint - Relative API path or absolute URL
+ * @param {RequestInit & { timeoutMs?: number }} [options] - Fetch options
+ * @returns {Promise<any>}
+ */
+export async function apiJson(endpoint, options = {}) {
+  const response = await apiFetch(endpoint, options);
+  const data = await parseJsonSafely(response);
+
+  if (!response.ok) {
+    const err = new Error(
+      data.error || data.message || `Request failed with status ${response.status}`
+    );
+    err.status = response.status;
+    err.code = data.code;
+    err.data = data;
+    throw err;
+  }
+
+  return data;
 }

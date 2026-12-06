@@ -3,17 +3,18 @@
  * @description 4-Semester Course Fee, Installment History & Courseware Curriculum APIs.
  *              Applies uniform CBC fee structure across all fee-applicable courses:
  *              - Application & Admission Fee: Rs. 1,000
- *              - Tuition Fee (Monthly): Rs. 500/mo x 20 months = Rs. 10,000
+ *              - Tuition Fee (Monthly): Rs. 500/mo x 24 months = Rs. 12,000
  *              - Graduation, Certificate & Marks Memo Fee: Rs. 5,000
  *              - Total Course Fee (D.Th, B.Th, M.Min / M.Div, M.Th): Rs. 18,000 (Rs. 4,500/sem)
  *              - BTC & C.Th: Free (Rs. 0)
  */
 
 const { pool } = require('./db');
+const { authorizeRoles } = require('./auth');
 
 const APPLICATION_ADMISSION_FEE = 1000;
 const MONTHLY_TUITION_FEE = 500;
-const COURSE_MONTHS = 20;
+const COURSE_MONTHS = 24;
 const UNIFORM_GRAD_CERT_MEMO_FEE = 5000;
 const UNIFORM_TOTAL_COURSE_FEE =
   APPLICATION_ADMISSION_FEE + MONTHLY_TUITION_FEE * COURSE_MONTHS + UNIFORM_GRAD_CERT_MEMO_FEE;
@@ -107,10 +108,24 @@ async function recalculateSemesterFee(client, semesterFeeId) {
 }
 
 async function getSemesterFees(req, res) {
+  const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
+  if (!authorized) return;
+
   try {
     const { batch, semester, studentId, course } = req.query;
     const conditions = [];
     const params = [];
+
+    if (authorized.role === 'student') {
+      params.push(authorized.userId || 0);
+      params.push(authorized.email || '');
+      conditions.push(
+        `(s.created_by_user_id = $${params.length - 1} OR ($${params.length} <> '' AND LOWER(TRIM(s.email)) = LOWER(TRIM($${params.length}))))`
+      );
+    } else if (authorized.role === 'anonymous') {
+      params.push(authorized.userId || 0);
+      conditions.push(`s.created_by_user_id = $${params.length}`);
+    }
 
     if (batch) {
       params.push(batch);
@@ -134,6 +149,7 @@ async function getSemesterFees(req, res) {
     const feesQuery = await pool.query(
       `SELECT
          f.*,
+         s.roll_no,
          TRIM(CONCAT_WS(' ', s.title_prefix, s.first_name, s.last_name)) AS student_name,
          s.course,
          s.batch,
@@ -171,6 +187,9 @@ async function getSemesterFees(req, res) {
 }
 
 async function upsertSemesterFeePlan(req, res) {
+  const authorized = authorizeRoles(req, res, 'admin', 'faculty');
+  if (!authorized) return;
+
   const client = await pool.connect();
   try {
     const { student_id, semester_number, academic_year, total_fee, total_installments } = req.body;
@@ -215,11 +234,10 @@ async function upsertSemesterFeePlan(req, res) {
   }
 }
 
-/**
- * POST /api/fees/seed-4-semesters
- * Generates or updates a 4-semester fee schedule by splitting total_course_fee across 4 semesters.
- */
 async function seedFourSemesterPlan(req, res) {
+  const authorized = authorizeRoles(req, res, 'admin', 'faculty');
+  if (!authorized) return;
+
   const client = await pool.connect();
   try {
     const {
@@ -301,6 +319,9 @@ async function seedFourSemesterPlan(req, res) {
 }
 
 async function recordInstallmentPayment(req, res) {
+  const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
+  if (!authorized) return;
+
   const client = await pool.connect();
   try {
     const {
@@ -322,6 +343,9 @@ async function recordInstallmentPayment(req, res) {
       });
     }
 
+    // Students may submit payment proofs as 'Pending' verification; only staff can mark 'Paid' directly
+    const effectiveStatus = authorized.role === 'student' ? 'Pending' : status;
+
     await client.query('BEGIN');
 
     const feeRes = await client.query(
@@ -336,7 +360,7 @@ async function recordInstallmentPayment(req, res) {
     const fee = feeRes.rows[0];
     const payAmount = Number(amount);
 
-    if (status === 'Paid' && payAmount > Number(fee.pending_fee)) {
+    if (effectiveStatus === 'Paid' && payAmount > Number(fee.pending_fee)) {
       await client.query('ROLLBACK');
       return res.status(400).json({
         success: false,
@@ -360,9 +384,9 @@ async function recordInstallmentPayment(req, res) {
         transaction_ref || '',
         payment_date || new Date().toISOString().slice(0, 10),
         remarks || '',
-        recorded_by || 'Admin',
+        recorded_by || authorized.email || 'Admin',
         fee_category,
-        status,
+        effectiveStatus,
       ]
     );
 

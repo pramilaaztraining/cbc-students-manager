@@ -1,9 +1,9 @@
 /**
  * ============================================================================
  * @file FilterableSelect.jsx
- * @description Filterable select dropdown used in the student registration form
- *              (such as Country and State selection) with searchable filtering,
- *              clear action, and keyboard support.
+ * @description Searchable dropdown select component used in student registration
+ *              (Country and State/Region fields) with case-insensitive filtering,
+ *              clear action, outside-click dismissal, and Escape/Enter shortcuts.
  * ============================================================================
  */
 
@@ -47,7 +47,7 @@ export default function FilterableSelect({
   const filteredOptions = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();
     if (!q) return options;
-    return options.filter((opt) => opt.label.toLowerCase().includes(q));
+    return options.filter((opt) => String(opt.label || '').toLowerCase().includes(q));
   }, [options, filterQuery]);
 
   const handleToggleOpen = () => {
@@ -81,8 +81,9 @@ export default function FilterableSelect({
         onClick={handleToggleOpen}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        className={`sfs-input sfs-filter-trigger ${hasError ? 'sfs-input-error' : ''} ${isOpen ? 'is-open' : ''
-          }`}
+        className={`sfs-input sfs-filter-trigger ${hasError ? 'sfs-input-error' : ''} ${
+          isOpen ? 'is-open' : ''
+        }`}
       >
         <span className={value ? 'sfs-filter-value' : 'sfs-filter-placeholder'}>
           {value || placeholder}
@@ -134,7 +135,8 @@ export default function FilterableSelect({
             ) : (
               filteredOptions.map((opt) => {
                 const isSelected =
-                  opt.value.toLowerCase() === String(value || '').trim().toLowerCase();
+                  String(opt.value || '').toLowerCase() ===
+                  String(value || '').trim().toLowerCase();
                 return (
                   <li
                     key={`${opt.isoCode || opt.value}`}

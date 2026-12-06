@@ -3,7 +3,7 @@
  * @file StudentPhoneField.jsx
  * @description Student mobile phone input with a compact country dial-code
  *              picker (~5-character width, defaulting to +91), 10–12 digit
- *              country-aware phone limits/validation, and country-aware Pin/
+ *              country-aware phone limits/validation, and country-aware Pin /
  *              Postal Code validation.
  * ============================================================================
  */

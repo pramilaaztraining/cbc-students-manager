@@ -7,6 +7,7 @@
  */
 
 const { pool } = require('./db');
+const { authorizeRoles } = require('./auth');
 
 const sendJson = (res, statusCode, payload) => {
   if (!res.headersSent) {
@@ -329,10 +330,14 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
   try {
     await ensureExamTables();
 
-    // 1. GET /api/exams/questions
+    // 1. GET /api/exams/questions (Strip correct_option for non-staff roles)
     if (pathname === '/api/exams/questions' && req.method === 'GET') {
+      const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
+      if (!authorized) return true;
+
+      const isStaff = ['admin', 'faculty'].includes(authorized.role);
       const subject = url.searchParams.get('subject');
-      const includeInactive = url.searchParams.get('includeInactive') === 'true';
+      const includeInactive = isStaff && url.searchParams.get('includeInactive') === 'true';
 
       if (!subject) {
         sendJson(res, 400, { error: 'Subject parameter is required.' });
@@ -341,10 +346,12 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
 
       const cleanSubject = String(subject).trim().toUpperCase();
       const activeFilter = includeInactive ? '' : 'AND is_active = TRUE';
+      const columns = isStaff
+        ? 'id, subject, question_text, option_a, option_b, option_c, option_d, correct_option, marks, is_active'
+        : 'id, subject, question_text, option_a, option_b, option_c, option_d, marks, is_active';
 
       const result = await pool.query(
-        `SELECT id, subject, question_text, option_a, option_b, option_c, option_d,
-                correct_option, marks, is_active
+        `SELECT ${columns}
          FROM exam_questions
          WHERE UPPER(TRIM(subject)) = $1 ${activeFilter}
          ORDER BY id ASC`,
@@ -355,8 +362,11 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 2. POST /api/exams/questions
+    // 2. POST /api/exams/questions (Admin/Faculty only)
     if (pathname === '/api/exams/questions' && req.method === 'POST') {
+      const authorized = authorizeRoles(req, res, 'admin', 'faculty');
+      if (!authorized) return true;
+
       const body = await parseBody(req);
       const {
         subject,
@@ -404,9 +414,12 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 3. PUT /api/exams/questions/:id
+    // 3. PUT /api/exams/questions/:id (Admin/Faculty only)
     const questionIdMatch = pathname.match(/^\/api\/exams\/questions\/(\d+)$/);
     if (questionIdMatch && req.method === 'PUT') {
+      const authorized = authorizeRoles(req, res, 'admin', 'faculty');
+      if (!authorized) return true;
+
       const id = Number(questionIdMatch[1]);
       const body = await parseBody(req);
       const {
@@ -460,20 +473,28 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 4. DELETE /api/exams/questions/:id
+    // 4. DELETE /api/exams/questions/:id (Admin/Faculty only)
     if (questionIdMatch && req.method === 'DELETE') {
+      const authorized = authorizeRoles(req, res, 'admin', 'faculty');
+      if (!authorized) return true;
+
       const id = Number(questionIdMatch[1]);
       await pool.query('DELETE FROM exam_questions WHERE id = $1', [id]);
       sendJson(res, 200, { success: true, message: 'Question deleted.' });
       return true;
     }
 
-    // 5. POST /api/exams/submit (Require all questions answered, grade against DB, store breakdown & mark Exam Written)
+    // 5. POST /api/exams/submit
     if (pathname === '/api/exams/submit' && req.method === 'POST') {
+      const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
+      if (!authorized) return true;
+
       const body = await parseBody(req);
       const { studentName, studentId, email, subject, answers, examDate } = body;
       const cleanSubject = String(subject || '').trim().toUpperCase();
-      const cleanEmail = String(email || '').trim();
+      const cleanEmail = String(
+        authorized.role === 'student' && authorized.email ? authorized.email : email || ''
+      ).trim();
 
       if (!cleanSubject || !answers || typeof answers !== 'object' || Array.isArray(answers)) {
         sendJson(res, 400, { error: 'Subject and answers are required.' });
@@ -493,7 +514,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
         return true;
       }
 
-      // Enforce that every active question has a valid option selected before grading
       const unansweredNumbers = [];
       const unansweredQuestionIds = [];
       qRes.rows.forEach((q, idx) => {
@@ -632,8 +652,11 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 6. DELETE /api/exams/submissions/reset
+    // 6. DELETE /api/exams/submissions/reset (Admin/Faculty only)
     if (pathname === '/api/exams/submissions/reset' && req.method === 'DELETE') {
+      const authorized = authorizeRoles(req, res, 'admin', 'faculty');
+      if (!authorized) return true;
+
       const subject = url.searchParams.get('subject');
       const studentId = url.searchParams.get('studentId');
       const email = url.searchParams.get('email');
@@ -685,8 +708,29 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 7. GET /api/exams/submissions
+    // 7. GET /api/exams/submissions (Students see only their own submissions)
     if (pathname === '/api/exams/submissions' && req.method === 'GET') {
+      const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
+      if (!authorized) return true;
+
+      if (authorized.role === 'student') {
+        const result = await pool.query(
+          `SELECT id, student_id, student_name, email, subject,
+                  TO_CHAR(exam_date, 'YYYY-MM-DD') AS exam_date,
+                  score, total_marks, answers_breakdown, submitted_at
+           FROM exam_submissions
+           WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))
+              OR student_id IN (
+                SELECT id FROM students
+                WHERE created_by_user_id = $2 OR LOWER(TRIM(email)) = LOWER(TRIM($1))
+              )
+           ORDER BY submitted_at DESC`,
+          [authorized.email || '', authorized.userId || 0]
+        );
+        sendJson(res, 200, result.rows);
+        return true;
+      }
+
       const result = await pool.query(
         `SELECT id, student_id, student_name, email, subject,
                 TO_CHAR(exam_date, 'YYYY-MM-DD') AS exam_date,
@@ -703,6 +747,9 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       (pathname === '/api/exams/schedule' || pathname === '/api/exams/schedules') &&
       req.method === 'GET'
     ) {
+      const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
+      if (!authorized) return true;
+
       const date = url.searchParams.get('date');
       const batch = url.searchParams.get('batch');
 
@@ -735,7 +782,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 9. POST / PUT /api/exams/schedule
+    // 9. POST / PUT /api/exams/schedule (Admin/Faculty only)
     if (
       (pathname === '/api/exams/schedule' ||
         pathname === '/api/exams/schedules' ||
@@ -743,6 +790,9 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
         pathname === '/api/exams/schedules/toggle') &&
       (req.method === 'POST' || req.method === 'PUT')
     ) {
+      const authorized = authorizeRoles(req, res, 'admin', 'faculty');
+      if (!authorized) return true;
+
       const body = await parseBody(req);
       const subject = String(body.subject || body.subject_name || '').trim().toUpperCase();
       const subjectKey = body.subject_key ? String(body.subject_key).trim().toUpperCase() : null;
@@ -754,7 +804,9 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       const rawEnabled =
         body.is_enabled !== undefined ? body.is_enabled : body.isEnabled;
       const isEnabled = Boolean(rawEnabled);
-      const updatedBy = String(body.updated_by || body.updatedBy || body.enabledBy || '').trim();
+      const updatedBy = String(
+        body.updated_by || body.updatedBy || body.enabledBy || authorized.email || ''
+      ).trim();
 
       if (!subject) {
         sendJson(res, 400, { error: 'Subject is required.' });

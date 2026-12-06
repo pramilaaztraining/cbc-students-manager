@@ -11,16 +11,16 @@
  *
  *  1. ANONYMOUS (Guest User) & REGISTERED STUDENT (`student`):
  *     - Routed directly to StudentFormScreen (`creation`) after login/registration
- *       or starting a guest session.
+ *       or starting a guest session, with `rows` strictly isolated to their own
+ *       student record (never exposing any other student's data), whether admitted
+ *       or Pending Office Approval (`is_batch_admitted === false`).
  *     - Guest users (`anonymous`) can also open Fee Payments (`fees`) in read-only
  *       mode to browse course fee schedules and semester breakdowns.
- *     - Full student creation validation is enforced (Title, First Name, Valid Phone
- *       Number >= 7 digits, Course, Batch, District, Passport Photo, 1 Supporting Doc,
- *       plus extended Admission Form fields with Age > 18, Indian States, and Country
- *       when Course is not BTC).
+ *     - Once `office_decision` is `'Approved'` (or `is_batch_admitted === true`),
+ *       registered students unlock Academic Evaluations (`academics`) to edit
+ *       their own info and Fee Payments (`fees`) to view/pay their own fees.
  *     - Batch-admitted students (`is_batch_admitted === true` and `batch !== 'ALL'`)
- *       can view and submit their own Academic Evaluations, access Stay Calendar,
- *       and view their Semester Fee & Installment records (`fees`).
+ *       additionally unlock Campus Accommodation & Stay Calendar (`stayCalendar`).
  *
  *  2. FACULTY (`faculty`) & ADMIN (`admin`):
  *     - Full searchable/filterable Registered Student Directory below the form.
@@ -66,8 +66,17 @@ import BatchesScreen from './screens/Batches/BatchesScreen';
 import AdmissionsPopup from './components/AdmissionsPopup';
 import CbcChatbot from './components/CbcChatbot';
 
+// Student helpers & normalization utilities
+import {
+  EMPTY_RESET_STATE,
+  isExtendedCourse,
+  calculateAgeFromDob,
+  resolveEffectiveOfficeDecision,
+} from './screens/StudentDetail/StudentFormConstants';
+import { normalizeQualifications } from './screens/StudentDetail/StudentEducationSection';
+
 // Application-wide Authentication & Database Curriculum Providers
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { CurriculumProvider } from './context/CurriculumContext';
 import { apiFetch } from './utils/api';
 
@@ -82,96 +91,17 @@ const PUBLIC_SCREENS = [
   'login',
 ];
 
-// Default blank state for creating or resetting the student profile form
-const EMPTY_FORM_STATE = {
-  id: null,
-  title_prefix: '',
-  first_name: '',
-  last_name: '',
-  email: '',
-  course: '',
-  batch: '',
-  district: '',
-  phone: '',
-  // Extended Admission Details for D.Th, B.Th, M.Min / M.Div, and M.Th
-  date_of_birth: '',
-  age: '',
-  mother_tongue: '',
-  other_languages: '',
-  gender: '',
-  permanent_address: '',
-  town: '',
-  city: '',
-  state: '',
-  country: 'India',
-  pin_code: '',
-  nationality: 'Indian',
-  father_name: '',
-  mother_name: '',
-  marital_status: '',
-  spouse_name: '',
-  spouse_occupation: '',
-  children_count: '0',
-  occupation: '',
-  // Admin-only FOR OFFICE USE ONLY fields
-  office_application_received: '',
-  office_application_fee_received: '',
-  office_photograph_received: '',
-  office_reviewed_by: '',
-  office_decision: 'Pending',
-  office_decision_date: '',
-  office_remarks: '',
-  // Media & academic tracking
-  interest: [],
-  photo: null,
-  photoLink: '',
-  photoUrl: '',
-  photo_url: '',
-  supporting_doc_type: 'document',
-  aadhar_card: null,
-  aadhar_card_url: '',
-  education_document: null,
-  education_doc_url: '',
-  is_batch_admitted: false,
-  admitted_at: null,
-  evaluations: [],
-};
+function AppContent() {
+  const authContext = useAuth();
 
-// Returns true for non-BTC courses (D.Th, B.Th, M.Min / M.Div, M.Th)
-const isExtendedCourse = (courseValue) => {
-  const normalized = String(courseValue || '').trim().toUpperCase();
-  return Boolean(normalized && normalized !== 'BTC');
-};
-
-// Computes completed years from a YYYY-MM-DD Date of Birth
-const calculateAgeFromDob = (dobString) => {
-  if (!dobString) return '';
-  const parts = String(dobString).trim().split('-');
-  if (parts.length !== 3) return '';
-  const year = Number(parts[0]);
-  const month = Number(parts[1]) - 1;
-  const day = Number(parts[2]);
-  const dob = new Date(year, month, day);
-  if (Number.isNaN(dob.getTime())) return '';
-
-  const today = new Date();
-  let age = today.getFullYear() - dob.getFullYear();
-  const monthDiff = today.getMonth() - dob.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
-    age -= 1;
-  }
-  return age >= 0 ? String(age) : '';
-};
-
-function App() {
-  // Authentication & active user/student state
+  // Authentication & active user/student state (kept strictly in memory)
   const [token, setToken] = useState('');
   const [currentUser, setCurrentUser] = useState(null);
   const [ownStudentRecord, setOwnStudentRecord] = useState(null);
 
   // Student directory rows, form state, and active view navigation
   const [rows, setRows] = useState([]);
-  const [formData, setFormData] = useState(EMPTY_FORM_STATE);
+  const [formData, setFormData] = useState(EMPTY_RESET_STATE);
   const [isEditing, setIsEditing] = useState(false);
   const [activeScreen, setActiveScreen] = useState('home');
   const [calendarFilterDate, setCalendarFilterDate] = useState('');
@@ -196,8 +126,14 @@ function App() {
   // A student is batch-admitted only after Admin sets is_batch_admitted = true and assigns a batch
   const isBatchAdmitted = Boolean(
     ownStudentRecord?.is_batch_admitted &&
-    ownStudentRecord?.batch &&
-    String(ownStudentRecord.batch).trim().toUpperCase() !== 'ALL'
+      ownStudentRecord?.batch &&
+      String(ownStudentRecord.batch).trim().toUpperCase() !== 'ALL'
+  );
+
+  // A student unlocks Academic Evaluations & Fee Payments once office_decision is 'Approved' (or admitted)
+  const isStudentApproved = Boolean(
+    ownStudentRecord &&
+      (resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' || isBatchAdmitted)
   );
 
   // Determine whether the current user can open a given screen
@@ -219,7 +155,8 @@ function App() {
 
       if (userRole === 'student') {
         if (screenName === 'creation' || screenName === 'examinationScore') return true;
-        if (['academics', 'stayCalendar', 'fees'].includes(screenName)) return isBatchAdmitted;
+        if (['academics', 'fees'].includes(screenName)) return isStudentApproved;
+        if (screenName === 'stayCalendar') return isBatchAdmitted;
         return false;
       }
 
@@ -229,10 +166,10 @@ function App() {
 
       return false;
     },
-    [currentUser, userRole, isBatchAdmitted]
+    [currentUser, userRole, isStudentApproved, isBatchAdmitted]
   );
 
-  // Wrapper around apiFetch that attaches the active JWT Bearer token to every API call
+  // Wrapper around apiFetch that attaches the active JWT Bearer token and timeout protection
   const authorizedApiFetch = useCallback(
     (url, options = {}) => {
       const headers = {
@@ -274,9 +211,10 @@ function App() {
 
     setIsEditing(true);
     setFormData({
-      ...EMPTY_FORM_STATE,
+      ...EMPTY_RESET_STATE,
       ...existingStudent,
       id: existingStudent.id,
+      roll_no: existingStudent.roll_no || '',
       title_prefix: existingStudent.title_prefix || '',
       first_name: existingStudent.first_name || '',
       last_name: existingStudent.last_name || '',
@@ -285,6 +223,7 @@ function App() {
       batch: existingStudent.batch || '',
       district: existingStudent.district || '',
       phone: existingStudent.phone || '',
+      phone_country_code: existingStudent.phone_country_code || '+91',
       date_of_birth: formattedDob,
       age:
         derivedAge !== ''
@@ -312,6 +251,8 @@ function App() {
           ? String(existingStudent.children_count)
           : '0',
       occupation: existingStudent.occupation || '',
+      qualifications: normalizeQualifications(existingStudent.qualifications),
+      how_did_you_know_cbc: existingStudent.how_did_you_know_cbc || '',
       office_application_received: existingStudent.office_application_received || '',
       office_application_fee_received: existingStudent.office_application_fee_received || '',
       office_photograph_received: existingStudent.office_photograph_received || '',
@@ -333,7 +274,8 @@ function App() {
     });
   }, []);
 
-  // Fetch all students for Admin/Faculty, or fetch only the logged-in user's own student profile
+  // Fetch all students for Admin/Faculty, or fetch ONLY the logged-in user's own student profile
+  // (works whether is_batch_admitted is true OR false / Pending Office Approval)
   const fetchStudents = useCallback(async () => {
     if (!currentUser) {
       setRows([]);
@@ -354,13 +296,26 @@ function App() {
     }
 
     try {
-      const res = await authorizedApiFetch('/api/students/me');
+      const params = new URLSearchParams();
+      if (currentUser?.full_name) {
+        params.set('first_name', currentUser.full_name);
+      }
+      const queryStr = params.toString();
+      const res = await authorizedApiFetch(
+        `/api/students/me${queryStr ? `?${queryStr}` : ''}`
+      );
       if (res.ok) {
         const data = await res.json();
-        if (data.student) {
-          setOwnStudentRecord(data.student);
-          setRows([data.student]);
-          loadExistingProfileForEdit(data.student);
+        const matchedRecords = Array.isArray(data.students) && data.students.length > 0
+          ? data.students
+          : data.student
+            ? [data.student]
+            : [];
+
+        if (matchedRecords.length > 0) {
+          setOwnStudentRecord(matchedRecords[0]);
+          setRows(matchedRecords);
+          loadExistingProfileForEdit(matchedRecords[0]);
         } else {
           setOwnStudentRecord(null);
           setRows([]);
@@ -385,17 +340,25 @@ function App() {
       try {
         const params = new URLSearchParams();
         if (phone) params.set('phone', phone);
-        if (first_name) params.set('first_name', first_name);
+        if (first_name || currentUser?.full_name) {
+          params.set('first_name', first_name || currentUser.full_name);
+        }
         const queryStr = params.toString();
         const res = await authorizedApiFetch(
           `/api/students/me${queryStr ? `?${queryStr}` : ''}`
         );
         if (!res.ok) return null;
         const data = await res.json();
-        if (data.student) {
-          setOwnStudentRecord(data.student);
-          setRows([data.student]);
-          return data.student;
+        const matchedRecords = Array.isArray(data.students) && data.students.length > 0
+          ? data.students
+          : data.student
+            ? [data.student]
+            : [];
+
+        if (matchedRecords.length > 0) {
+          setOwnStudentRecord(matchedRecords[0]);
+          setRows(matchedRecords);
+          return matchedRecords[0];
         }
         return null;
       } catch (err) {
@@ -464,6 +427,7 @@ function App() {
     setToken(activeToken);
     setCurrentUser(user);
     setOwnStudentRecord(null);
+    authContext?.login?.(user, activeToken);
 
     const role = (
       user?.role || (user?.is_anonymous ? 'anonymous' : 'student')
@@ -471,12 +435,12 @@ function App() {
 
     if (role === 'anonymous') {
       setIsEditing(false);
-      setFormData(EMPTY_FORM_STATE);
+      setFormData(EMPTY_RESET_STATE);
       setActiveScreen('creation');
     } else if (role === 'student') {
       setIsEditing(false);
       setFormData({
-        ...EMPTY_FORM_STATE,
+        ...EMPTY_RESET_STATE,
         email: user?.email || '',
         first_name: user?.full_name || '',
       });
@@ -515,12 +479,13 @@ function App() {
     localStorage.removeItem('cbc_token');
     sessionStorage.removeItem('cbc_user');
     sessionStorage.removeItem('cbc_token');
+    authContext?.logout?.();
     setToken('');
     setCurrentUser(null);
     setOwnStudentRecord(null);
     setRows([]);
     setIsEditing(false);
-    setFormData(EMPTY_FORM_STATE);
+    setFormData(EMPTY_RESET_STATE);
     setActiveScreen('home');
   };
 
@@ -568,12 +533,12 @@ function App() {
         mother_tongue: '',
         other_languages: '',
         gender: '',
-        permanent_address: '',
-        town: '',
-        city: '',
-        state: '',
-        country: '',
-        pin_code: '',
+        permanent_address: targetData.permanent_address || '',
+        town: targetData.town || '',
+        city: targetData.city || '',
+        state: targetData.state || '',
+        country: targetData.country || 'India',
+        pin_code: targetData.pin_code || '',
         nationality: '',
         father_name: '',
         mother_name: '',
@@ -582,10 +547,12 @@ function App() {
         spouse_occupation: '',
         children_count: '0',
         occupation: '',
+        qualifications: JSON.stringify(targetData.qualifications || []),
+        how_did_you_know_cbc: targetData.how_did_you_know_cbc || '',
       };
     }
 
-    const hasSpouse = ['Married', 'Engaged'].includes(
+    const hasSpouse = ['Married', 'Widowed'].includes(
       String(targetData.marital_status || '').trim()
     );
     const derivedAge = calculateAgeFromDob(targetData.date_of_birth);
@@ -618,6 +585,8 @@ function App() {
           ? String(targetData.children_count)
           : '0',
       occupation: targetData.occupation || '',
+      qualifications: JSON.stringify(targetData.qualifications || []),
+      how_did_you_know_cbc: targetData.how_did_you_know_cbc || '',
     };
   };
 
@@ -646,17 +615,28 @@ function App() {
     const targetData = customPayload || formData;
     const isUpdate = Boolean(targetData.id && Number(targetData.id) > 0);
 
+    // Prevent a student from submitting an update for any ID other than their own record
+    if (
+      isUpdate &&
+      ['student', 'anonymous'].includes(userRole) &&
+      ownStudentRecord &&
+      Number(targetData.id) !== Number(ownStudentRecord.id)
+    ) {
+      alert('Access denied: you can only edit your own student record.');
+      return;
+    }
+
     const hasPhoto = Boolean(
       targetData.photo instanceof File ||
-      targetData.photoUrl ||
-      targetData.photo_url ||
-      targetData.photoLink
+        targetData.photoUrl ||
+        targetData.photo_url ||
+        targetData.photoLink
     );
     const hasDocument = Boolean(
       targetData.aadhar_card instanceof File ||
-      targetData.aadhar_card_url ||
-      targetData.education_document instanceof File ||
-      targetData.education_doc_url
+        targetData.aadhar_card_url ||
+        targetData.education_document instanceof File ||
+        targetData.education_doc_url
     );
 
     if (
@@ -735,6 +715,7 @@ function App() {
         fd.append('last_name', targetData.last_name || '');
         fd.append('district', targetData.district || '');
         fd.append('phone', targetData.phone || '');
+        fd.append('phone_country_code', targetData.phone_country_code || '+91');
         fd.append('email', targetData.email || '');
         fd.append('course', targetData.course || '');
         fd.append('batch', targetData.batch || '');
@@ -779,12 +760,14 @@ function App() {
           last_name: targetData.last_name || '',
           district: targetData.district || '',
           phone: targetData.phone || '',
+          phone_country_code: targetData.phone_country_code || '+91',
           email: targetData.email || '',
           course: targetData.course || '',
           batch: targetData.batch || '',
           ...extendedFields,
           ...officeUseFields,
           interest: targetData.interest || [],
+          evaluations: Array.isArray(targetData.evaluations) ? targetData.evaluations : undefined,
           photo_url: targetData.photo_url || targetData.photoUrl || null,
           aadhar_card_url: targetData.aadhar_card_url || null,
           education_doc_url: targetData.education_doc_url || null,
@@ -824,7 +807,7 @@ function App() {
       } else {
         await fetchStudents();
         setIsEditing(false);
-        setFormData(EMPTY_FORM_STATE);
+        setFormData(EMPTY_RESET_STATE);
       }
 
       alert(
@@ -842,6 +825,16 @@ function App() {
   const handleEdit = async (row, targetScreen = 'creation') => {
     if (!['admin', 'faculty', 'student', 'anonymous'].includes(userRole)) {
       alert('You do not have permission to edit student records.');
+      return;
+    }
+
+    // Enforce strict self-only access for students & guests
+    if (
+      ['student', 'anonymous'].includes(userRole) &&
+      ownStudentRecord &&
+      Number(row?.id) !== Number(ownStudentRecord.id)
+    ) {
+      alert('Access denied: you can only view and edit your own record.');
       return;
     }
 
@@ -870,7 +863,7 @@ function App() {
         await fetchStudents();
         if (formData.id === id) {
           setIsEditing(false);
-          setFormData(EMPTY_FORM_STATE);
+          setFormData(EMPTY_RESET_STATE);
         }
       } catch (err) {
         console.error('Error deleting student:', err);
@@ -881,14 +874,25 @@ function App() {
 
   const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
 
+  // Strictly scope student rows passed into child screens so students never see other records
+  const scopedStudentRows = ['student', 'anonymous'].includes(userRole)
+    ? ownStudentRecord
+      ? [ownStudentRecord]
+      : []
+    : rows;
+
   // Reusable restricted-access view for roles or admission states lacking screen access
   const renderAccessDenied = (requiredRolesLabel) => (
     <div className="cbc-access-denied-card">
       <h2 className="cbc-access-denied-title">Access Restricted</h2>
       <p>
         Your current role is <strong>{userRole.toUpperCase()}</strong>
-        {userRole === 'student' && !isBatchAdmitted ? ' (Pending Admin Batch Admission)' : ''}.
-        This screen is restricted to <strong>{requiredRolesLabel}</strong>.
+        {userRole === 'student' && !isStudentApproved
+          ? ' (Pending Office Approval)'
+          : userRole === 'student' && !isBatchAdmitted
+            ? ' (Pending Admin Batch Admission)'
+            : ''}
+        . This screen is restricted to <strong>{requiredRolesLabel}</strong>.
       </p>
       {userRole === 'student' && !isBatchAdmitted && (
         <button
@@ -912,224 +916,226 @@ function App() {
   );
 
   return (
-    <div className="app-layout">
-      <FloatingSocialBar />
+    <CurriculumProvider>
+      <div className="app-layout">
+        <FloatingSocialBar />
 
-      {/* Sticky top navigation, announcements, session bar, and CBC Manager tabs */}
-      <div className="sticky-top-all-container">
-        <Navbar
-          activeScreen={activeScreen}
-          setCurrentScreen={handleScreenChange}
-          currentUser={currentUser}
-          isAdmissionsMinimized={isAdmissionsMinimized}
-          onExpandAdmissions={() => setIsAdmissionsMinimized(false)}
-        />
-        <FlashAnnouncement />
+        {/* Sticky top navigation, announcements, session bar, and CBC Manager tabs */}
+        <div className="sticky-top-all-container">
+          <Navbar
+            activeScreen={activeScreen}
+            setCurrentScreen={handleScreenChange}
+            currentUser={currentUser}
+            isAdmissionsMinimized={isAdmissionsMinimized}
+            onExpandAdmissions={() => setIsAdmissionsMinimized(false)}
+          />
+          <FlashAnnouncement />
 
-        {currentUser && (
-          <div
-            className={`cbc-session-bar ${currentUser.is_anonymous ? 'is-anonymous' : ''}`}
-          >
-            <span>
-              👤 Logged in as:{' '}
-              <b>
-                {currentUser.full_name ||
-                  currentUser.email ||
-                  currentUser.anonymous_id ||
-                  'Guest'}
-              </b>{' '}
-              (Role: <b>{userRole.toUpperCase()}</b>
-              {userRole === 'student'
-                ? isBatchAdmitted
-                  ? ` • Admitted: ${ownStudentRecord.batch}`
-                  : ' • Pending Batch Admission'
-                : ''}
-              )
-            </span>
+          {currentUser && (
+            <div
+              className={`cbc-session-bar ${currentUser.is_anonymous ? 'is-anonymous' : ''}`}
+            >
+              <span>
+                👤 Logged in as:{' '}
+                <b>
+                  {currentUser.full_name ||
+                    currentUser.email ||
+                    currentUser.anonymous_id ||
+                    'Guest'}
+                </b>{' '}
+                (Role: <b>{userRole.toUpperCase()}</b>
+                {userRole === 'student'
+                  ? isBatchAdmitted
+                    ? ` • Admitted: ${ownStudentRecord.batch}`
+                    : isStudentApproved
+                      ? ' • Application Approved'
+                      : ' • Pending Office Approval'
+                  : ''}
+                )
+              </span>
 
-            <div className="cbc-session-actions">
-              {currentUser.is_anonymous && (
+              <div className="cbc-session-actions">
+                {currentUser.is_anonymous && (
+                  <button
+                    type="button"
+                    className="cbc-session-upgrade-btn"
+                    onClick={() => setActiveScreen('login')}
+                  >
+                    Upgrade to Registered Account
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  className="cbc-session-upgrade-btn"
-                  onClick={() => setActiveScreen('login')}
+                  className="cbc-session-logout-btn"
+                  onClick={handleLogout}
                 >
-                  Upgrade to Registered Account
+                  Logout
                 </button>
-              )}
-
-              <button
-                type="button"
-                className="cbc-session-logout-btn"
-                onClick={handleLogout}
-              >
-                Logout
-              </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {isManagerScreen && currentUser && (
-          <Header
-            activeScreen={activeScreen}
-            setActiveScreen={handleScreenChange}
-            currentUser={currentUser}
-            isBatchAdmitted={isBatchAdmitted}
-          />
-        )}
+          {isManagerScreen && currentUser && (
+            <Header
+              activeScreen={activeScreen}
+              setActiveScreen={handleScreenChange}
+              currentUser={currentUser}
+              isBatchAdmitted={isStudentApproved}
+              isApproved={isStudentApproved}
+            />
+          )}
+        </div>
+
+        {/* Main screen router */}
+        <main className="container">
+          {activeScreen === 'home' ? (
+            <HomeScreen setActiveScreen={handleScreenChange} />
+          ) : activeScreen === 'courses' ? (
+            <CoursesScreen />
+          ) : activeScreen === 'batches' ? (
+            <BatchesScreen setCurrentScreen={handleScreenChange} />
+          ) : activeScreen === 'contact' ? (
+            <ContactScreen />
+          ) : activeScreen === 'leadership' ? (
+            <LeadershipScreen />
+          ) : activeScreen === 'donate' ? (
+            <DonateScreen />
+          ) : activeScreen === 'login' ? (
+            <Login
+              currentUser={currentUser}
+              onLoginSuccess={handleLoginSuccess}
+            />
+          ) : currentUser ? (
+            <>
+              {/* Section 1: Student Profile Creation & Directory */}
+              {activeScreen === 'creation' &&
+                (canAccessScreen('creation') ? (
+                  <StudentFormScreen
+                    formData={formData}
+                    setFormData={setFormData}
+                    isEditing={isEditing}
+                    handleSubmit={handleSubmit}
+                    handleFileChange={handleFileChange}
+                    handleChange={handleChange}
+                    rows={scopedStudentRows}
+                    handleEdit={(row) => handleEdit(row, 'creation')}
+                    handleDelete={handleDelete}
+                    handleAdmitStudentToBatch={handleAdmitStudentToBatch}
+                    setIsEditing={setIsEditing}
+                    currentUser={currentUser}
+                    lookupOwnProfile={lookupOwnProfile}
+                  />
+                ) : (
+                  renderAccessDenied('Admin, Faculty, Registered Students, or Guests')
+                ))}
+
+              {/* Section 2: Academic Evaluations & Devotions (Unlocked once office_decision is Approved) */}
+              {activeScreen === 'academics' &&
+                (canAccessScreen('academics') ? (
+                  <AcademicEvaluationsScreen
+                    formData={formData}
+                    setFormData={setFormData}
+                    handleSubmit={handleSubmit}
+                    rows={scopedStudentRows}
+                    handleEdit={(row) => handleEdit(row, 'academics')}
+                    currentUser={currentUser}
+                    authorizedApiFetch={authorizedApiFetch}
+                  />
+                ) : (
+                  renderAccessDenied('Admin, Faculty, or Approved Students')
+                ))}
+
+              {/* Section 3: Examination Scores & Online Exam Portal */}
+              {activeScreen === 'examinationScore' &&
+                (canAccessScreen('examinationScore') ? (
+                  <ExaminationScoreScreen
+                    currentUser={currentUser}
+                    authorizedApiFetch={authorizedApiFetch}
+                  />
+                ) : (
+                  renderAccessDenied('Admin, Faculty, or Registered Students')
+                ))}
+
+              {/* Section 4: Campus Accommodation & Stay Calendar */}
+              {activeScreen === 'stayCalendar' &&
+                (canAccessScreen('stayCalendar') ? (
+                  <StayCalendarScreen
+                    rows={scopedStudentRows}
+                    refreshStudents={fetchStudents}
+                    handleEdit={handleEdit}
+                    calendarFilterDate={calendarFilterDate}
+                    setCalendarFilterDate={setCalendarFilterDate}
+                    currentUser={currentUser}
+                    authorizedApiFetch={authorizedApiFetch}
+                    isBatchAdmitted={isBatchAdmitted}
+                  />
+                ) : (
+                  renderAccessDenied('Admin, Faculty, or Batch-Admitted Students')
+                ))}
+
+              {/* Section 5: Semester Fee Plans & Installment Payments */}
+              {activeScreen === 'fees' &&
+                (canAccessScreen('fees') ? (
+                  <FeePaymentsScreen
+                    userRole={userRole}
+                    currentUser={currentUser}
+                    ownStudentRecord={ownStudentRecord}
+                    authorizedApiFetch={authorizedApiFetch}
+                  />
+                ) : (
+                  renderAccessDenied('Admin, Faculty, Approved Students, or Guests')
+                ))}
+
+              {/* Section 6: Faculty Resources & Student Distribution (DB-driven Courses & Subjects) */}
+              {activeScreen === 'facultyResources' &&
+                (canAccessScreen('facultyResources') ? (
+                  <FacultyResourcesScreen
+                    rows={rows}
+                    currentUser={currentUser}
+                    authorizedApiFetch={authorizedApiFetch}
+                  />
+                ) : (
+                  renderAccessDenied('Faculty or Admin')
+                ))}
+            </>
+          ) : (
+            <Login onLoginSuccess={handleLoginSuccess} />
+          )}
+        </main>
+
+        {/* Always mounted: expands in bottom-right or docks next to Donate in Navbar when minimized */}
+        <AdmissionsPopup
+          onExploreCourses={() => handleScreenChange('courses')}
+          isMinimized={isAdmissionsMinimized}
+          onMinimize={() => setIsAdmissionsMinimized(true)}
+          onExpand={() => setIsAdmissionsMinimized(false)}
+        />
+
+        {/* Bottom-left Help Assistant Chatbot (clear of right-side social bar & admissions popup) */}
+        <CbcChatbot
+          currentUser={currentUser}
+          authorizedApiFetch={authorizedApiFetch}
+          onToggleOpen={setIsChatOpen}
+        />
+
+        <Footer
+          setActiveScreen={handleScreenChange}
+          onNavigate={handleFooterNavigate}
+        />
       </div>
-
-      {/* Main screen router */}
-      <main className="container">
-        {activeScreen === 'home' ? (
-          <HomeScreen setActiveScreen={handleScreenChange} />
-        ) : activeScreen === 'courses' ? (
-          <CoursesScreen />
-        ) : activeScreen === 'batches' ? (
-          <BatchesScreen setCurrentScreen={handleScreenChange} />
-        ) : activeScreen === 'contact' ? (
-          <ContactScreen />
-        ) : activeScreen === 'leadership' ? (
-          <LeadershipScreen />
-        ) : activeScreen === 'donate' ? (
-          <DonateScreen />
-        ) : activeScreen === 'login' ? (
-          <Login
-            currentUser={currentUser}
-            onLoginSuccess={handleLoginSuccess}
-          />
-        ) : currentUser ? (
-          <>
-            {/* Section 1: Student Profile Creation & Directory */}
-            {activeScreen === 'creation' &&
-              (canAccessScreen('creation') ? (
-                <StudentFormScreen
-                  formData={formData}
-                  setFormData={setFormData}
-                  isEditing={isEditing}
-                  handleSubmit={handleSubmit}
-                  handleFileChange={handleFileChange}
-                  handleChange={handleChange}
-                  rows={rows}
-                  handleEdit={(row) => handleEdit(row, 'creation')}
-                  handleDelete={handleDelete}
-                  handleAdmitStudentToBatch={handleAdmitStudentToBatch}
-                  setIsEditing={setIsEditing}
-                  currentUser={currentUser}
-                  lookupOwnProfile={lookupOwnProfile}
-                />
-              ) : (
-                renderAccessDenied('Admin, Faculty, Registered Students, or Guests')
-              ))}
-
-            {/* Section 2: Academic Evaluations & Devotions */}
-            {activeScreen === 'academics' &&
-              (canAccessScreen('academics') ? (
-                <AcademicEvaluationsScreen
-                  formData={formData}
-                  setFormData={setFormData}
-                  handleSubmit={handleSubmit}
-                  rows={rows}
-                  handleEdit={(row) => handleEdit(row, 'academics')}
-                  currentUser={currentUser}
-                  authorizedApiFetch={authorizedApiFetch}
-                />
-              ) : (
-                renderAccessDenied('Admin, Faculty, or Batch-Admitted Students')
-              ))}
-
-            {/* Section 3: Examination Scores & Online Exam Portal */}
-            {activeScreen === 'examinationScore' &&
-              (canAccessScreen('examinationScore') ? (
-                <ExaminationScoreScreen
-                  currentUser={currentUser}
-                  authorizedApiFetch={authorizedApiFetch}
-                />
-              ) : (
-                renderAccessDenied('Admin, Faculty, or Registered Students')
-              ))}
-
-            {/* Section 4: Campus Accommodation & Stay Calendar */}
-            {activeScreen === 'stayCalendar' &&
-              (canAccessScreen('stayCalendar') ? (
-                <StayCalendarScreen
-                  rows={rows}
-                  refreshStudents={fetchStudents}
-                  handleEdit={handleEdit}
-                  calendarFilterDate={calendarFilterDate}
-                  setCalendarFilterDate={setCalendarFilterDate}
-                  currentUser={currentUser}
-                  authorizedApiFetch={authorizedApiFetch}
-                  isBatchAdmitted={isBatchAdmitted}
-                />
-              ) : (
-                renderAccessDenied('Admin, Faculty, or Batch-Admitted Students')
-              ))}
-
-            {/* Section 5: Semester Fee Plans & Installment Payments */}
-            {activeScreen === 'fees' &&
-              (canAccessScreen('fees') ? (
-                <FeePaymentsScreen
-                  userRole={userRole}
-                  currentUser={currentUser}
-                  ownStudentRecord={ownStudentRecord}
-                  authorizedApiFetch={authorizedApiFetch}
-                />
-              ) : (
-                renderAccessDenied('Admin, Faculty, Batch-Admitted Students, or Guests')
-              ))}
-
-            {/* Section 6: Faculty Resources & Student Distribution (DB-driven Courses & Subjects) */}
-            {activeScreen === 'facultyResources' &&
-              (canAccessScreen('facultyResources') ? (
-                <FacultyResourcesScreen
-                  rows={rows}
-                  currentUser={currentUser}
-                  authorizedApiFetch={authorizedApiFetch}
-                />
-              ) : (
-                renderAccessDenied('Faculty or Admin')
-              ))}
-          </>
-        ) : (
-          <Login onLoginSuccess={handleLoginSuccess} />
-        )}
-      </main>
-
-      {/* Always mounted: expands in bottom-right or docks next to Donate in Navbar when minimized */}
-      <AdmissionsPopup
-        onExploreCourses={() => handleScreenChange('courses')}
-        isMinimized={isAdmissionsMinimized}
-        onMinimize={() => setIsAdmissionsMinimized(true)}
-        onExpand={() => setIsAdmissionsMinimized(false)}
-      />
-
-      {/* Bottom-left Help Assistant Chatbot (clear of right-side social bar & admissions popup) */}
-      <CbcChatbot
-        currentUser={currentUser}
-        authorizedApiFetch={authorizedApiFetch}
-        onToggleOpen={setIsChatOpen}
-      />
-
-      <Footer
-        setActiveScreen={handleScreenChange}
-        onNavigate={handleFooterNavigate}
-      />
-    </div>
+    </CurriculumProvider>
   );
 }
 
 /**
  * Root Application Wrapper
- * Provides global Authentication (`AuthProvider`) and Database-Driven
- * Courses/Sections/Subjects (`CurriculumProvider`) to all screens.
+ * Provides global Authentication (`AuthProvider`) to the application tree.
  */
 export default function AppWithAuth() {
   return (
     <AuthProvider>
-      <CurriculumProvider>
-        <App />
-      </CurriculumProvider>
+      <AppContent />
     </AuthProvider>
   );
 }

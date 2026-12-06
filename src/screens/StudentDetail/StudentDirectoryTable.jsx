@@ -1,11 +1,11 @@
 /**
  * ============================================================================
  * @file StudentDirectoryTable.jsx
- * @description Renders the student management directory table with searchable
- *              StudentSearchSelect, formatted roll numbers (CBC_<COURSE>_<YEAR>_<IDNO>
- *              for non-BTC), batch/course/status filtering, self-record lookup
- *              for students, single-line batch admission/update controls,
- *              row editing/deletion, and PDF report export.
+ * @description Renders the student directory table (full directory for Admin/
+ *              Faculty; strictly self-only record for Students/Guests) with
+ *              searchable StudentSearchSelect, formatted roll numbers
+ *              (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>), batch/course/
+ *              status filters, inline batch admission, and PDF export.
  * ============================================================================
  */
 

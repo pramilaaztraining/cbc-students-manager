@@ -1,0 +1,35 @@
+It has been running for 4 minutes and 39 seconds because of one of two things:   
+image.png
+
+A table lock (most likely): Your local Node.js server (node server.js), another pgAdmin query tab, or an uncommitted transaction is holding a lock on public.students. Both UPDATE public.students and CREATE UNIQUE INDEX must wait until all active transactions on that table finish before they can acquire a lock.   
+server.js
++ 1
+
+An infinite loop on a row with non-numeric roll_no: If a row in students had a weird format where v_candidate kept colliding or v_seq didn't advance properly, the inner LOOP wouldn't exit. (However, since v_seq := v_seq + 1 increments unconditionally, a table lock is much more likely.)
+
+How to fix it right now
+Click the Stop (■) button in the pgAdmin toolbar to cancel the stuck query.   
+image.png
+
+Check and terminate any blocking sessions in a new pgAdmin tab:
+
+SQL
+SELECT
+  pid,
+  state,
+  wait_event_type,
+  wait_event,
+  now() - query_start AS duration,
+  LEFT(query, 100) AS query
+FROM pg_stat_activity
+WHERE datname = 'cbc_db'
+  AND pid <> pg_backend_pid();
+If you see idle-in-transaction or stuck queries holding locks on students, terminate them (or temporarily stop your Node server in VS Code):
+
+SQL
+SELECT pg_terminate_backend(pid)
+FROM pg_stat_activity
+WHERE datname = 'cbc_db'
+  AND pid <> pg_backend_pid()
+  AND state <> 'idle';
+Run the deduplication and index creation again once locks are cleared—it should finish in less than 1 second.
