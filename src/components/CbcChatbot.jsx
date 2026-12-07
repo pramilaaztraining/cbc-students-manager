@@ -39,7 +39,11 @@ const getLocalFallbackReply = (message) => {
         '• **M.Min** (Master of Ministry) / **M.Div** (Master of Divinity)\n' +
         '• **M.Th** (Master of Theology)\n\n' +
         'Core subjects cover Pentateuch, Synoptic Gospels, Historical Books, Life of Christ, Acts & Letters, Poetic Books, General Epistles & Revelation, Evangelism, Homiletics, and Major Prophets.',
-      suggestions: ['Which batches are open?', 'Documents needed to register', 'Tell me about exams'],
+      suggestions: [
+        'Which batches are open?',
+        'Documents needed to register',
+        'Tell me about exams',
+      ],
     };
   }
 
@@ -140,6 +144,18 @@ export default function CbcChatbot({
     }
   };
 
+  const handleCloseChat = () => {
+    handleToggleChat(false);
+  };
+
+  const handleLauncherToggle = () => {
+    handleToggleChat(!isOpen);
+  };
+
+  const handleInputChange = (e) => {
+    setInput(e.target.value);
+  };
+
   /** Automatically scrolls message feed to the latest reply */
   useEffect(() => {
     if (isOpen) {
@@ -207,6 +223,13 @@ export default function CbcChatbot({
     }
   };
 
+  const handleChipClick = (e) => {
+    const chipText = e.currentTarget.dataset.chip;
+    if (chipText) {
+      sendMessage(chipText);
+    }
+  };
+
   /** Form submission handler for the text input bar */
   const handleFormSubmit = (e) => {
     e.preventDefault();
@@ -238,7 +261,11 @@ export default function CbcChatbot({
   return (
     <div className="cbc-chatbot-wrapper">
       {isOpen && (
-        <div className="cbc-chatbot-window" role="dialog" aria-label="CBC Help Assistant">
+        <div
+          className="cbc-chatbot-window"
+          role="dialog"
+          aria-label="CBC Help Assistant"
+        >
           {/* Header */}
           <div className="cbc-chatbot-header">
             <div>
@@ -252,7 +279,7 @@ export default function CbcChatbot({
             <button
               type="button"
               className="cbc-chatbot-close"
-              onClick={() => handleToggleChat(false)}
+              onClick={handleCloseChat}
               aria-label="Close chat"
             >
               ✕
@@ -283,8 +310,9 @@ export default function CbcChatbot({
               <button
                 key={chip}
                 type="button"
+                data-chip={chip}
                 className="cbc-suggestion-chip"
-                onClick={() => sendMessage(chip)}
+                onClick={handleChipClick}
                 disabled={loading}
               >
                 {chip}
@@ -297,7 +325,7 @@ export default function CbcChatbot({
             <input
               type="text"
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={handleInputChange}
               placeholder="Ask about courses, batches, exams..."
               disabled={loading}
             />
@@ -312,7 +340,7 @@ export default function CbcChatbot({
       <button
         type="button"
         className="cbc-chatbot-launcher"
-        onClick={() => handleToggleChat(!isOpen)}
+        onClick={handleLauncherToggle}
         aria-label="Toggle CBC Assistant Chat"
       >
         {isOpen ? '✕ Close Help' : '💬 Ask CBC Help'}

@@ -1,0 +1,306 @@
+/**
+ * ============================================================================
+ * @file src/screens/AboutUs/CbcBooks/CbcBooksScreen.jsx
+ * @description Public "CBC Digital Library • ఉచిత పుస్తకాలు" screen for free
+ *              theological books, study guides, and Bible training resources.
+ *              Contains zero inline CSS and zero inline JSX arrow handlers.
+ * ============================================================================
+ */
+
+import React, { useState, useMemo } from 'react';
+import './CbcBooksScreen.css';
+
+const CBC_DIGITAL_BOOKS = [
+  {
+    id: 'btc-handbook-en',
+    title: 'Bible Training Course (BTC) – Complete Study Handbook',
+    teluguTitle: 'బైబిల్ ట్రైనింగ్ కోర్సు (BTC) – పూర్తి అధ్యయన పుస్తకం',
+    author: 'Prof. Stephen Suresh Babu & CBC Faculty',
+    category: 'BTC Core Curriculum',
+    language: 'English',
+    pages: '148 Pages',
+    description:
+      'Foundational doctrines of the Holy Bible, salvation, Christian living, and practical evangelism prepared for BTC students.',
+    downloadUrl: '/books/CBC_BTC_Handbook_English.pdf',
+  },
+  {
+    id: 'btc-handbook-te',
+    title: 'Bible Training Course (BTC) – Telugu Study Guide',
+    teluguTitle: 'బైబిల్ ట్రైనింగ్ కోర్సు (BTC) – తెలుగు అధ్యయన కరదీపిక',
+    author: 'Prof. Stephen Suresh Babu & CBC Faculty',
+    category: 'BTC Core Curriculum',
+    language: 'Telugu',
+    pages: '162 Pages',
+    description:
+      'బైబిల్ ప్రాథమిక సిద్ధాంతాలు, రక్షణ, క్రైస్తవ జీవితం మరియు సువార్త పరిచర్యపై పూర్తి తెలుగు పాఠ్యపుస్తకం.',
+    downloadUrl: '/books/CBC_BTC_Handbook_Telugu.pdf',
+  },
+  {
+    id: 'ot-survey',
+    title: 'Old Testament Survey: Genesis to Malachi',
+    teluguTitle: 'పాత నిబంధన సర్వే: ఆదికాండము నుండి మలాకీ వరకు',
+    author: 'CBC Theological Department',
+    category: 'Biblical Studies',
+    language: 'English & Telugu',
+    pages: '112 Pages',
+    description:
+      'Book-by-book overview, historical timeline, key themes, and Christ-centered typology across the 39 Old Testament books.',
+    downloadUrl: '/books/CBC_Old_Testament_Survey.pdf',
+  },
+  {
+    id: 'nt-survey',
+    title: 'New Testament Survey: Gospels to Revelation',
+    teluguTitle: 'క్రొత్త నిబంధన సర్వే: సువార్తల నుండి ప్రకటన గ్రంథము వరకు',
+    author: 'CBC Theological Department',
+    category: 'Biblical Studies',
+    language: 'English & Telugu',
+    pages: '104 Pages',
+    description:
+      'Comprehensive study of the life of Christ, Acts of the Apostles, Pauline epistles, and New Testament church order.',
+    downloadUrl: '/books/CBC_New_Testament_Survey.pdf',
+  },
+  {
+    id: 'evangelism-missions',
+    title: 'Personal Evangelism & Village Church Planting',
+    teluguTitle: 'వ్యక్తిగత సువార్త మరియు గ్రామ సంఘ స్థాపన',
+    author: 'Rev. G. Ruben Ravi Kumar',
+    category: 'Ministry & Missions',
+    language: 'Telugu',
+    pages: '84 Pages',
+    description:
+      'Practical field guide for sharing the Gospel, prayerful outreach, discipleship follow-up, and nurturing local congregations.',
+    downloadUrl: '/books/CBC_Evangelism_Missions_Telugu.pdf',
+  },
+  {
+    id: 'homiletics-guide',
+    title: 'Biblical Hermeneutics & Sermon Preparation',
+    teluguTitle: 'బైబిల్ వ్యాఖ్యాన శాస్త్రము మరియు ప్రసంగ సిద్ధపాటు',
+    author: 'Prof. Ratna Raju',
+    category: 'Pastoral Leadership',
+    language: 'English',
+    pages: '96 Pages',
+    description:
+      'Step-by-step principles for sound scripture interpretation, expository outlining, and effective pulpit preaching.',
+    downloadUrl: '/books/CBC_Hermeneutics_Homiletics.pdf',
+  },
+];
+
+const CATEGORIES = [
+  'All',
+  'BTC Core Curriculum',
+  'Biblical Studies',
+  'Ministry & Missions',
+  'Pastoral Leadership',
+];
+
+const LANGUAGES = ['All', 'English', 'Telugu', 'English & Telugu'];
+
+export default function CbcBooksScreen() {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedLanguage, setSelectedLanguage] = useState('All');
+  const [noticeBookTitle, setNoticeBookTitle] = useState('');
+
+  const filteredBooks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return CBC_DIGITAL_BOOKS.filter((book) => {
+      const matchesCategory =
+        selectedCategory === 'All' || book.category === selectedCategory;
+      const matchesLanguage =
+        selectedLanguage === 'All' || book.language === selectedLanguage;
+      const matchesSearch =
+        !q ||
+        book.title.toLowerCase().includes(q) ||
+        book.teluguTitle.toLowerCase().includes(q) ||
+        book.author.toLowerCase().includes(q) ||
+        book.description.toLowerCase().includes(q);
+      return matchesCategory && matchesLanguage && matchesSearch;
+    });
+  }, [searchQuery, selectedCategory, selectedLanguage]);
+
+  const handleSearchChange = (e) => {
+    setSearchQuery(e.target.value);
+  };
+
+  const handleCategoryClick = (e) => {
+    const category = e.currentTarget.getAttribute('data-category');
+    if (category) setSelectedCategory(category);
+  };
+
+  const handleLanguageChange = (e) => {
+    setSelectedLanguage(e.target.value);
+  };
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedCategory('All');
+    setSelectedLanguage('All');
+  };
+
+  const handleBookDownloadClick = (e) => {
+    const title = e.currentTarget.getAttribute('data-book-title') || '';
+    setNoticeBookTitle(title);
+  };
+
+  const handleCloseNotice = () => {
+    setNoticeBookTitle('');
+  };
+
+  return (
+    <div className="cbc-books-page-wrapper">
+      {/* Hero Header Card */}
+      <section className="cbc-books-hero-card">
+        <div className="cbc-books-hero-top">
+          <div>
+            <span className="cbc-books-eyebrow">
+              FREE THEOLOGICAL RESOURCES • ఉచిత ఆత్మీయ పుస్తకాలు
+            </span>
+            <h1 className="cbc-books-title">
+              CBC Digital Library • ఉచిత పుస్తకాలు
+            </h1>
+            <p className="cbc-books-subtitle">
+              Free Bible study handbooks, theological notes, and ministry
+              guides provided by Christ Bible College (CBC), Bangalore for
+              students, pastors, and believers.
+            </p>
+          </div>
+          <div className="cbc-books-count-badge">
+            <span className="cbc-books-count-number">
+              {CBC_DIGITAL_BOOKS.length}
+            </span>
+            <span className="cbc-books-count-label">Free Study Books</span>
+          </div>
+        </div>
+
+        {/* Search & Filter Toolbar */}
+        <div className="cbc-books-toolbar">
+          <input
+            type="text"
+            className="cbc-books-search-input"
+            placeholder="Search by book title, Telugu title, topic, or author..."
+            value={searchQuery}
+            onChange={handleSearchChange}
+            aria-label="Search CBC Digital Library books"
+          />
+
+          <select
+            className="cbc-books-language-select"
+            value={selectedLanguage}
+            onChange={handleLanguageChange}
+            aria-label="Filter by book language"
+          >
+            {LANGUAGES.map((lang) => (
+              <option key={lang} value={lang}>
+                {lang === 'All' ? 'All Languages / అన్ని భాషలు' : lang}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Category Filter Pills */}
+        <div className="cbc-books-category-pills">
+          {CATEGORIES.map((category) => (
+            <button
+              key={category}
+              type="button"
+              data-category={category}
+              onClick={handleCategoryClick}
+              className={`cbc-books-pill ${
+                selectedCategory === category ? 'is-active' : ''
+              }`}
+            >
+              {category}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Download Status Banner */}
+      {noticeBookTitle && (
+        <div className="cbc-books-notice-banner" role="status">
+          <span>
+            📖 Opening <strong>{noticeBookTitle}</strong>. If the PDF file is
+            not yet uploaded to <code>public/books/</code>, contact CBC Office
+            at <strong>+91 8074852725</strong> for the study copy.
+          </span>
+          <button
+            type="button"
+            className="cbc-books-notice-close"
+            onClick={handleCloseNotice}
+            aria-label="Dismiss notification"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Books Grid */}
+      {filteredBooks.length === 0 ? (
+        <div className="cbc-books-empty-card">
+          <h3>No matching books found</h3>
+          <p>
+            Try clearing your search text or selecting another category or
+            language filter.
+          </p>
+          <button
+            type="button"
+            className="cbc-books-reset-btn"
+            onClick={handleResetFilters}
+          >
+            Reset Filters
+          </button>
+        </div>
+      ) : (
+        <div className="cbc-books-grid">
+          {filteredBooks.map((book) => (
+            <article key={book.id} className="cbc-book-card">
+              <div className="cbc-book-card-top">
+                <span className="cbc-book-category-tag">{book.category}</span>
+                <span className="cbc-book-lang-tag">{book.language}</span>
+              </div>
+
+              <div className="cbc-book-icon-row">
+                <div className="cbc-book-cover-badge" aria-hidden="true">
+                  PDF
+                </div>
+                <div className="cbc-book-headings">
+                  <h2 className="cbc-book-title">{book.title}</h2>
+                  <p className="cbc-book-telugu-title">{book.teluguTitle}</p>
+                </div>
+              </div>
+
+              <p className="cbc-book-description">{book.description}</p>
+
+              <div className="cbc-book-meta">
+                <span>✍️ {book.author}</span>
+                <span>📄 {book.pages}</span>
+              </div>
+
+              <div className="cbc-book-actions">
+                <a
+                  href={book.downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-book-title={book.title}
+                  onClick={handleBookDownloadClick}
+                  className="cbc-book-btn cbc-book-btn--read"
+                >
+                  Read Online
+                </a>
+                <a
+                  href={book.downloadUrl}
+                  download
+                  data-book-title={book.title}
+                  onClick={handleBookDownloadClick}
+                  className="cbc-book-btn cbc-book-btn--download"
+                >
+                  Download PDF
+                </a>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

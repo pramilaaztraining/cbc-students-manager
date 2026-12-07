@@ -1,3 +1,9 @@
+/* ============================================================================
+ * @file src/screens/Leadership/LeadershipScreen.css
+ * @description External stylesheet for About Christ Bible College (CBC) &
+ *              Leadership / Faculty Directory (zero inline styles).
+ * ============================================================================ */
+
 .leadership-page-wrapper {
   max-width: 1350px;
   width: 92%;
@@ -40,7 +46,9 @@
 }
 
 .section-highlight {
-  box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.25), 0 8px 24px rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 0 0 3px rgba(30, 58, 138, 0.25),
+    0 8px 24px rgba(15, 23, 42, 0.08);
   transition: box-shadow 0.3s ease;
 }
 
@@ -266,15 +274,22 @@
   border-left: 3px solid #cbd5e1;
   padding: 12px 20px;
   background: #f8fafc;
-  margin-bottom: 30px;
+  margin-bottom: 24px;
   border-radius: 0 6px 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.leader-quote-box p {
+.leader-quote-box:last-child {
+  margin-bottom: 0;
+}
+
+.leader-quote-paragraph {
   margin: 0;
   font-size: 14px;
   color: #475569;
-  line-height: 1.6;
+  line-height: 1.65;
 }
 
 .leader-bio-content {

@@ -1,0 +1,150 @@
+/* ============================================================================
+ * @file KeyContactsSection.css
+ * @description Full-bleed deep-navy Key Contacts directory band aligned to the
+ *              exact container width (1240px / 92%) and spacing rhythm of
+ *              PrayerRequestSection.css. Zero inline CSS.
+ * ============================================================================ */
+
+.key-contacts-band {
+  width: 100%;
+  background-color: #192447;
+  color: #ffffff;
+  padding: 60px 0 68px;
+  margin-top: 0;
+  box-sizing: border-box;
+}
+
+.key-contacts-inner {
+  max-width: 1240px;
+  width: 92%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+/* Header */
+.key-contacts-header {
+  text-align: center;
+  margin-bottom: 40px;
+}
+
+.key-contacts-eyebrow {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f3c64f;
+  margin-bottom: 10px;
+}
+
+.key-contacts-title {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 2.3rem;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+}
+
+.key-contacts-accent-line {
+  width: 68px;
+  height: 3px;
+  margin: 22px 0 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f6d365 0%, #f08a6c 100%);
+}
+
+/* Two-Column Grid */
+.key-contacts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 56px;
+  align-items: start;
+}
+
+.key-contacts-column {
+  display: flex;
+  flex-direction: column;
+}
+
+.key-contacts-col-title {
+  margin: 0 0 18px;
+  padding-bottom: 14px;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #f3c64f;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.key-contacts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.key-contacts-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 20px;
+  padding: 4px 0;
+}
+
+.key-contacts-role {
+  font-size: 0.92rem;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+.key-contacts-value {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #ffffff;
+  text-decoration: none;
+  text-align: right;
+  white-space: nowrap;
+  transition: color 0.18s ease;
+}
+
+.key-contacts-value:hover {
+  color: #f3c64f;
+  text-decoration: underline;
+}
+
+@media (max-width: 960px) {
+  .key-contacts-grid {
+    grid-template-columns: 1fr;
+    gap: 36px;
+  }
+}
+
+@media (max-width: 640px) {
+  .key-contacts-band {
+    padding: 48px 0 56px;
+  }
+
+  .key-contacts-inner {
+    width: 94%;
+  }
+
+  .key-contacts-title {
+    font-size: 1.9rem;
+  }
+
+  .key-contacts-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .key-contacts-value {
+    text-align: left;
+    white-space: normal;
+  }
+}

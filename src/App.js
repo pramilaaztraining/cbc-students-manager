@@ -70,7 +70,8 @@ import SemesterAssignmentsScreen from './screens/SemesterAssignments/SemesterAss
 import ExaminationScoreScreen from './screens/ExaminationScoreScreen/ExaminationScoreScreen';
 import CoursesScreen from './screens/Courses/CoursesScreen';
 import ContactScreen from './screens/Contact/ContactScreen';
-import LeadershipScreen from './screens/Leadership/LeadershipScreen';
+import LeadershipScreen from './screens/AboutUs/Leadership/LeadershipScreen';
+import CbcBooksScreen from './screens/AboutUs/CbcBooks/CbcBooksScreen';
 import DonateScreen from './screens/Donate/DonateScreen';
 import StayCalendarScreen from './screens/CampusAccomodationDetails/CampusAccomodationCalendarScreen';
 import FeePaymentsScreen from './screens/FeePayments/FeePaymentsScreen';
@@ -109,6 +110,7 @@ const PUBLIC_SCREENS = [
   'batches',
   'contact',
   'leadership',
+  'cbc-digital-library',
   'donate',
   'login',
 ];
@@ -1208,6 +1210,8 @@ function AppContent() {
             <ContactScreen />
           ) : activeScreen === 'leadership' ? (
             <LeadershipScreen />
+          ) : activeScreen === 'cbc-digital-library' ? (
+            <CbcBooksScreen />
           ) : activeScreen === 'donate' ? (
             <DonateScreen />
           ) : activeScreen === 'login' ? (

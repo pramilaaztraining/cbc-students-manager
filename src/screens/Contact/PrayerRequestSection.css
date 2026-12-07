@@ -1,0 +1,216 @@
+/* ============================================================================
+ * @file PrayerRequestSection.css
+ * @description Matches the exact container width (1240px), border radius,
+ *              top accent border, and shadow of ContactScreen.css.
+ *              Zero inline CSS.
+ * ============================================================================ */
+
+.prayer-request-section {
+  max-width: 1240px;
+  width: 92%;
+  margin: 0 auto 64px;
+  box-sizing: border-box;
+}
+
+.prayer-request-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-top: 3px solid #0284c7;
+  border-radius: 12px;
+  padding: 28px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+}
+
+.prayer-top-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.prayer-request-kicker {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+}
+
+.prayer-top-banner h2 {
+  margin: 0 0 6px;
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.prayer-request-subtitle {
+  margin: 0;
+  max-width: 680px;
+  color: #475569;
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.prayer-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 14px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.prayer-checkbox-label input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: #0284c7;
+  cursor: pointer;
+}
+
+.prayer-feedback {
+  padding: 12px 16px;
+  border-radius: 8px;
+  margin-bottom: 18px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.prayer-feedback--success {
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+}
+
+.prayer-feedback--error {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+}
+
+.prayer-request-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.prayer-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.prayer-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prayer-field label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.prayer-field input,
+.prayer-field select,
+.prayer-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 13px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 0.92rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.prayer-field textarea {
+  resize: vertical;
+  min-height: 105px;
+  line-height: 1.5;
+}
+
+.prayer-field input:disabled {
+  background: #f1f5f9;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.prayer-field input:focus,
+.prayer-field select:focus,
+.prayer-field textarea:focus {
+  outline: none;
+  border-color: #0284c7;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.12);
+}
+
+.prayer-submit-row {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 2px;
+}
+
+.prayer-submit-btn {
+  background: #0284c7;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 11px 24px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.prayer-submit-btn:hover:not(:disabled) {
+  background: #0369a1;
+}
+
+.prayer-submit-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+@media (max-width: 900px) {
+  .prayer-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .prayer-request-section {
+    width: 94%;
+    margin-bottom: 48px;
+  }
+
+  .prayer-request-card {
+    padding: 18px;
+  }
+
+  .prayer-checkbox-label {
+    width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+  }
+
+  .prayer-submit-btn {
+    width: 100%;
+  }
+}

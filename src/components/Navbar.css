@@ -187,7 +187,6 @@
 }
 
 @keyframes cbcNavDotPulse {
-
   0%,
   100% {
     opacity: 1;
@@ -208,20 +207,22 @@
   left: 0;
   background: #ffffff;
   border: 1px solid #e2e8f0;
+  border-top: 3px solid #1e3a8a;
   border-radius: 10px;
   box-shadow: 0 12px 24px -4px rgba(15, 23, 42, 0.16);
   padding: 6px 0;
   display: none;
-  min-width: 170px;
+  min-width: 255px;
   z-index: 100;
 }
 
-.nav-dropdown-wrapper:hover .nav-dropdown-menu {
+.nav-dropdown-wrapper:hover .nav-dropdown-menu,
+.nav-dropdown-wrapper:focus-within .nav-dropdown-menu {
   display: block;
 }
 
 .dropdown-link {
-  padding: 9px 16px;
+  padding: 10px 16px;
   font-size: 13px;
   font-weight: 600;
   color: #334155;
@@ -229,11 +230,14 @@
   text-decoration: none;
   text-align: left;
   width: 100%;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.dropdown-link:hover {
+.dropdown-link:hover,
+.dropdown-link.active-dropdown-link {
   background: #eff6ff;
   color: #1d4ed8;
+  font-weight: 700;
 }
 
 @media (max-width: 900px) {
@@ -252,4 +256,19 @@
     justify-content: center;
     gap: 12px;
   }
+}
+
+.nav-dropdown-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-top: 3px solid #1e3a8a;
+  border-radius: 10px;
+  box-shadow: 0 12px 24px -4px rgba(15, 23, 42, 0.16);
+  padding: 6px 0;
+  display: none;
+  min-width: 280px;
+  z-index: 100;
 }
