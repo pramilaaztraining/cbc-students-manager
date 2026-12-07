@@ -75,7 +75,7 @@ export default function Header({
             </button>
           )}
 
-          {/* 3. Semester Assignments — Approved Students, Admin & Faculty */}
+          {/* 3. Semester Assignments — Approved Students, Admin & Faculty 
           {canViewApprovedStudentTabs && (
             <button
               type="button"
@@ -87,6 +87,7 @@ export default function Header({
               3. Semester Assignments
             </button>
           )}
+          */}
 
           {/* 4. Examination Score — Approved Students, Admin & Faculty */}
           {canViewApprovedStudentTabs && (
@@ -95,7 +96,7 @@ export default function Header({
               className={`cbc-mgmt-tab ${activeScreen === 'examinationScore' ? 'active' : ''}`}
               onClick={() => setActiveScreen('examinationScore')}
             >
-              4. Examination Score
+              3. Examination Score
             </button>
           )}
 
@@ -106,7 +107,7 @@ export default function Header({
               className={`cbc-mgmt-tab ${activeScreen === 'stayCalendar' ? 'active' : ''}`}
               onClick={() => setActiveScreen('stayCalendar')}
             >
-              5. Campus Accommodation
+              4. Campus Accommodation
             </button>
           )}
 
@@ -128,7 +129,7 @@ export default function Header({
               className={`cbc-mgmt-tab ${activeScreen === 'facultyResources' ? 'active' : ''}`}
               onClick={() => setActiveScreen('facultyResources')}
             >
-              7. Faculty Resources
+              5. Faculty Resources
             </button>
           )}
         </nav>

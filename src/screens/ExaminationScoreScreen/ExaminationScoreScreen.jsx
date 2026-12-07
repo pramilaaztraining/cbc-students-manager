@@ -1,407 +1,537 @@
 /**
+ * ============================================================================
  * @file ExaminationScoreScreen.jsx
- * @description Section 4: Examination Portal & Score Management container with
- * Examiner Batch Schedule, Live Exam Portal, and Master Score Sheet.
- * - Students see only their own enrolled course across Live Exam Portal & My Exam Scores.
- * - Batch details are displayed ONLY when the course is BTC.
+ * @description Section 3: Examination Portal & Score Management screen.
+ *              Auto-populates and locks the course to studentProfile.course
+ *              for students while allowing staff to switch courses.
+ * ============================================================================
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import {
-  buildCurriculumIndex,
-  formatCourseWithOptionalBatch,
-  formatStudentFullName,
-  getTodayDateString,
-  isBtcCourse,
-  resolveCourseTrackKey,
-} from './ExaminationHelpers';
-import ExaminerBatchSchedule from './ExaminerBatchSchedule';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import LiveExamPortal from './LiveExamPortal';
 import MasterScoreSheet from './MasterScoreSheet';
+import EnableExamsControl from './EnableExamsControl';
+import ExamQuestionManager from './ExamQuestionManager';
+import {
+  buildCurriculumIndex,
+  formatStudentFullName,
+  getTodayDateString,
+  resolveCourseTrackKey,
+} from './ExaminationHelpers';
+import { formatCourseAndBatch } from '../../utils/courseBatchUtils';
 import './ExaminationScoreScreen.css';
 
-const ExaminationScoreScreen = ({ currentUser, authorizedApiFetch }) => {
+export default function ExaminationScoreScreen({
+  currentUser,
+  studentProfile,
+  authorizedApiFetch = fetch,
+  courses: externalCourses,
+  sectionsByTrack: externalSectionsByTrack,
+  subjectsByTrack: externalSubjectsByTrack,
+  schedules: externalSchedules = [],
+  submissions: externalSubmissions = [],
+  students: externalStudents = [],
+  batches: externalBatches,
+  targetBatch: externalTargetBatch = 'ALL',
+  onBatchChange: externalOnBatchChange,
+  onToggleExam: externalOnToggleExam,
+  onRefreshAll,
+}) {
   const userRole = (
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
   ).toLowerCase();
   const isStaff = ['admin', 'faculty'].includes(userRole);
 
-  const [curriculumRaw, setCurriculumRaw] = useState({
-    courses: [],
-    sections: [],
+  const [activeView, setActiveView] = useState('lobby');
+
+  const [curriculum, setCurriculum] = useState({
+    courses: externalCourses || [],
+    sectionsByTrack: externalSectionsByTrack || {},
+    subjectsByTrack: externalSubjectsByTrack || {},
     subjects: [],
   });
-  const [loadingCurriculum, setLoadingCurriculum] = useState(true);
-  const [curriculumError, setCurriculumError] = useState('');
-
-  const [activeTab, setActiveTab] = useState(isStaff ? 'schedule' : 'portal');
-  const [selectedTrackKey, setSelectedTrackKey] = useState('ALL');
-
-  const [selectedDate, setSelectedDate] = useState(getTodayDateString());
-  const [selectedBatch, setSelectedBatch] = useState('ALL');
-  const [schedules, setSchedules] = useState([]);
-  const [submissions, setSubmissions] = useState([]);
-  const [students, setStudents] = useState([]);
-  const [studentProfile, setStudentProfile] = useState(null);
+  const [schedules, setSchedules] = useState(externalSchedules);
+  const [submissions, setSubmissions] = useState(externalSubmissions);
+  const [students, setStudents] = useState(externalStudents);
+  const [selectedCourseTrack, setSelectedCourseTrack] = useState('');
+  const [localTargetBatch, setLocalTargetBatch] = useState(externalTargetBatch || 'ALL');
   const [loadingData, setLoadingData] = useState(false);
-
-  const curriculumIndex = useMemo(
-    () => buildCurriculumIndex(curriculumRaw),
-    [curriculumRaw]
-  );
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
-    if (!isStaff && activeTab === 'schedule') {
-      setActiveTab('portal');
-    } else if (isStaff && !['schedule', 'portal', 'scores'].includes(activeTab)) {
-      setActiveTab('schedule');
-    }
-  }, [isStaff, activeTab]);
-
-  const fetchCurriculum = useCallback(async () => {
-    setLoadingCurriculum(true);
-    setCurriculumError('');
-    try {
-      const res = await authorizedApiFetch('/api/curriculum');
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'Failed to load curriculum from PostgreSQL');
-      }
-      const data = await res.json();
-      setCurriculumRaw({
-        courses: data.courses || [],
-        sections: data.sections || [],
-        subjects: data.subjects || [],
-      });
-    } catch (err) {
-      console.error('Error fetching /api/curriculum:', err);
-      setCurriculumError(err.message || 'Unable to load curriculum.');
-    } finally {
-      setLoadingCurriculum(false);
-    }
-  }, [authorizedApiFetch]);
+    if (Array.isArray(externalSchedules)) setSchedules(externalSchedules);
+  }, [externalSchedules]);
 
   useEffect(() => {
-    fetchCurriculum();
-  }, [fetchCurriculum]);
-
-  const fetchStudentContext = useCallback(async () => {
-    if (!currentUser) return;
-    try {
-      if (isStaff) {
-        const res = await authorizedApiFetch('/api/students');
-        if (res.ok) {
-          const list = await res.json();
-          setStudents(Array.isArray(list) ? list : []);
-        }
-      } else {
-        let profile = null;
-        const meRes = await authorizedApiFetch('/api/students/me');
-        if (meRes.ok) {
-          const meData = await meRes.json();
-          profile =
-            meData.student ||
-            (Array.isArray(meData.students) && meData.students.length > 0
-              ? meData.students[0]
-              : null);
-        }
-
-        if (!profile && currentUser.email) {
-          const byEmailRes = await authorizedApiFetch(
-            `/api/students/by-email?email=${encodeURIComponent(currentUser.email)}`
-          );
-          if (byEmailRes.ok) {
-            profile = await byEmailRes.json();
-          }
-        }
-
-        if (profile) {
-          setStudentProfile(profile);
-          if (isBtcCourse(profile.course) && profile.batch) {
-            setSelectedBatch(profile.batch);
-          } else {
-            setSelectedBatch('ALL');
-          }
-        }
-      }
-    } catch (err) {
-      console.error('Error loading student context for exams:', err);
-    }
-  }, [currentUser, isStaff, authorizedApiFetch]);
+    if (Array.isArray(externalSubmissions)) setSubmissions(externalSubmissions);
+  }, [externalSubmissions]);
 
   useEffect(() => {
-    fetchStudentContext();
-  }, [fetchStudentContext]);
+    if (Array.isArray(externalStudents)) setStudents(externalStudents);
+  }, [externalStudents]);
 
-  const studentTrackKey = useMemo(() => {
-    if (isStaff || !studentProfile?.course || !curriculumIndex.courses.length) {
-      return null;
-    }
-    return resolveCourseTrackKey(studentProfile.course, curriculumIndex.courses);
-  }, [isStaff, studentProfile?.course, curriculumIndex.courses]);
-
-  // Keep student's active track strictly locked to their enrolled course
   useEffect(() => {
-    if (!curriculumIndex.courses.length) return;
-    if (!isStaff && studentTrackKey) {
-      setSelectedTrackKey(studentTrackKey);
-    }
-  }, [curriculumIndex.courses, isStaff, studentTrackKey]);
+    if (externalTargetBatch) setLocalTargetBatch(externalTargetBatch);
+  }, [externalTargetBatch]);
 
-  const fetchSchedulesAndSubmissions = useCallback(async () => {
+  const fetchExamPortalData = useCallback(async () => {
     setLoadingData(true);
+    setLoadError('');
     try {
-      const schedParams = new URLSearchParams({ date: selectedDate });
-      if (selectedBatch && selectedBatch !== 'ALL') {
-        schedParams.set('batch', selectedBatch);
-      }
-
-      const [schedRes, subRes] = await Promise.all([
-        authorizedApiFetch(`/api/exams/schedule?${schedParams.toString()}`),
+      const [currRes, schedRes, subRes] = await Promise.allSettled([
+        authorizedApiFetch('/api/curriculum'),
+        authorizedApiFetch('/api/exams/schedules'),
         authorizedApiFetch('/api/exams/submissions'),
       ]);
 
-      if (schedRes.ok) {
-        const schedData = await schedRes.json();
-        setSchedules(Array.isArray(schedData.schedules) ? schedData.schedules : []);
+      if (currRes.status === 'fulfilled' && currRes.value.ok) {
+        const currJson = await currRes.value.json().catch(() => ({}));
+        const built = buildCurriculumIndex(currJson);
+        setCurriculum(built);
       }
 
-      if (subRes.ok) {
-        const subData = await subRes.json();
-        setSubmissions(Array.isArray(subData) ? subData : []);
+      if (schedRes.status === 'fulfilled' && schedRes.value.ok) {
+        const schedJson = await schedRes.value.json().catch(() => ({}));
+        setSchedules(
+          Array.isArray(schedJson)
+            ? schedJson
+            : Array.isArray(schedJson.schedules)
+              ? schedJson.schedules
+              : []
+        );
+      }
+
+      if (subRes.status === 'fulfilled' && subRes.value.ok) {
+        const subJson = await subRes.value.json().catch(() => ({}));
+        setSubmissions(
+          Array.isArray(subJson)
+            ? subJson
+            : Array.isArray(subJson.submissions)
+              ? subJson.submissions
+              : []
+        );
+      }
+
+      if (isStaff) {
+        const stuRes = await authorizedApiFetch('/api/students').catch(() => null);
+        if (stuRes && stuRes.ok) {
+          const stuJson = await stuRes.json().catch(() => ({}));
+          setStudents(
+            Array.isArray(stuJson)
+              ? stuJson
+              : Array.isArray(stuJson.students)
+                ? stuJson.students
+                : []
+          );
+        }
       }
     } catch (err) {
-      console.error('Error loading exam schedules/submissions:', err);
+      console.error('Failed to load examination portal data:', err);
+      setLoadError(err.message || 'Unable to load examination data.');
     } finally {
       setLoadingData(false);
     }
-  }, [authorizedApiFetch, selectedDate, selectedBatch]);
+  }, [authorizedApiFetch, isStaff]);
 
   useEffect(() => {
-    fetchSchedulesAndSubmissions();
-  }, [fetchSchedulesAndSubmissions]);
+    fetchExamPortalData();
+  }, [fetchExamPortalData]);
 
-  const availableBatches = useMemo(() => {
-    const batchSet = new Set(['ALL', 'Batch 8', 'Batch 9', 'Batch 10', 'Batch 11', 'Batch 12']);
-    students.forEach((s) => {
-      if (isBtcCourse(s.course) && s.batch && String(s.batch).trim()) {
-        batchSet.add(String(s.batch).trim());
-      }
-    });
-    if (isBtcCourse(studentProfile?.course) && studentProfile?.batch) {
-      batchSet.add(String(studentProfile.batch).trim());
+  const effectiveCourses = useMemo(() => {
+    if (Array.isArray(externalCourses) && externalCourses.length > 0) {
+      return externalCourses;
     }
-    return Array.from(batchSet);
-  }, [students, studentProfile]);
+    return curriculum.courses || [];
+  }, [externalCourses, curriculum.courses]);
 
-  const visibleScoreCourses = useMemo(() => {
-    if (isStaff) return curriculumIndex.courses;
-    if (studentTrackKey) {
-      return curriculumIndex.courses.filter((c) => c.track_key === studentTrackKey);
+  const effectiveSectionsByTrack = useMemo(() => {
+    if (
+      externalSectionsByTrack &&
+      Object.keys(externalSectionsByTrack).length > 0
+    ) {
+      return externalSectionsByTrack;
     }
-    return [];
-  }, [isStaff, curriculumIndex.courses, studentTrackKey]);
+    return curriculum.sectionsByTrack || {};
+  }, [externalSectionsByTrack, curriculum.sectionsByTrack]);
 
-  const activeCourseForScores = useMemo(() => {
-    if (!isStaff && studentTrackKey) {
-      return (
-        curriculumIndex.courses.find((c) => c.track_key === studentTrackKey) ||
-        null
-      );
+  const effectiveSubjectsByTrack = useMemo(() => {
+    if (
+      externalSubjectsByTrack &&
+      Object.keys(externalSubjectsByTrack).length > 0
+    ) {
+      return externalSubjectsByTrack;
     }
+    return curriculum.subjectsByTrack || {};
+  }, [externalSubjectsByTrack, curriculum.subjectsByTrack]);
+
+  // Students are always bound to their enrolled profile course; staff can switch courses
+  const studentProfileTrackKey = useMemo(() => {
+    if (!studentProfile?.course || effectiveCourses.length === 0) return '';
+    return resolveCourseTrackKey(studentProfile.course, effectiveCourses);
+  }, [studentProfile?.course, effectiveCourses]);
+
+  useEffect(() => {
+    if (!isStaff && studentProfileTrackKey) {
+      setSelectedCourseTrack(studentProfileTrackKey);
+    }
+  }, [isStaff, studentProfileTrackKey]);
+
+  const resolvedTrackKey = useMemo(() => {
+    if (!isStaff) {
+      if (studentProfileTrackKey) return studentProfileTrackKey;
+      return String(effectiveCourses[0]?.track_key || 'btc').toLowerCase();
+    }
+    if (selectedCourseTrack) {
+      return String(selectedCourseTrack).toLowerCase();
+    }
+    return String(effectiveCourses[0]?.track_key || 'btc').toLowerCase();
+  }, [isStaff, studentProfileTrackKey, effectiveCourses, selectedCourseTrack]);
+
+  const activeCourseObj = useMemo(() => {
     return (
-      curriculumIndex.courses.find((c) => c.track_key === selectedTrackKey) ||
-      curriculumIndex.courses[0] ||
+      effectiveCourses.find(
+        (c) => String(c.track_key || '').toLowerCase() === resolvedTrackKey
+      ) ||
+      effectiveCourses[0] ||
       null
     );
-  }, [isStaff, studentTrackKey, curriculumIndex.courses, selectedTrackKey]);
+  }, [effectiveCourses, resolvedTrackKey]);
 
-  const activeSubjectsForScores = useMemo(() => {
-    const trackKey = activeCourseForScores?.track_key;
-    return trackKey ? curriculumIndex.subjectsByTrack[trackKey] || [] : [];
-  }, [curriculumIndex.subjectsByTrack, activeCourseForScores]);
-
-  if (loadingCurriculum) {
+  const lockedCourseDisplayName = useMemo(() => {
     return (
-      <div className="exam-score-container">
-        <div className="exam-empty-box">
-          Loading Curriculum &amp; Examination Portal...
-        </div>
-      </div>
+      studentProfile?.course ||
+      activeCourseObj?.course_name ||
+      resolvedTrackKey.toUpperCase()
     );
-  }
+  }, [studentProfile?.course, activeCourseObj?.course_name, resolvedTrackKey]);
 
-  if (curriculumError) {
-    return (
-      <div className="exam-score-container">
-        <div className="exam-alert-error">
-          <strong>Curriculum Load Error:</strong> {curriculumError}
-        </div>
-        <button type="button" onClick={fetchCurriculum} className="exam-retry-btn">
-          Retry Loading Curriculum
-        </button>
-      </div>
+  const activeTrackSubjects = useMemo(() => {
+    return Array.isArray(effectiveSubjectsByTrack[resolvedTrackKey])
+      ? effectiveSubjectsByTrack[resolvedTrackKey]
+      : [];
+  }, [effectiveSubjectsByTrack, resolvedTrackKey]);
+
+  const totalCredits = useMemo(() => {
+    return activeTrackSubjects.reduce(
+      (sum, s) => sum + (Number(s.credit_hours) || 0),
+      0
     );
-  }
+  }, [activeTrackSubjects]);
 
-  const displayName =
+  const completedCount = useMemo(() => {
+    const subjectSet = new Set(
+      activeTrackSubjects.map((s) =>
+        String(s.subject_name || '').trim().toLowerCase()
+      )
+    );
+    const matchingSubs = isStaff
+      ? submissions
+      : submissions.filter((sub) => {
+          const matchesId =
+            studentProfile?.id &&
+            sub.student_id &&
+            Number(sub.student_id) === Number(studentProfile.id);
+          const targetEmail = (
+            studentProfile?.email ||
+            currentUser?.email ||
+            ''
+          )
+            .trim()
+            .toLowerCase();
+          const matchesEmail =
+            targetEmail &&
+            sub.email &&
+            String(sub.email).trim().toLowerCase() === targetEmail;
+          return matchesId || matchesEmail;
+        });
+
+    const uniqueCompleted = new Set(
+      matchingSubs
+        .map((sub) => String(sub.subject || '').trim().toLowerCase())
+        .filter((subj) => subjectSet.has(subj))
+    );
+    return uniqueCompleted.size;
+  }, [activeTrackSubjects, submissions, isStaff, studentProfile, currentUser]);
+
+  const enabledTodayCount = useMemo(() => {
+    const todayDate = getTodayDateString();
+    const subjectSet = new Set(
+      activeTrackSubjects.map((s) =>
+        String(s.subject_name || '').trim().toLowerCase()
+      )
+    );
+    const enabledSet = new Set(
+      (schedules || [])
+        .filter(
+          (sc) =>
+            Boolean(sc.is_enabled) &&
+            (!sc.exam_date || String(sc.exam_date).slice(0, 10) === todayDate) &&
+            subjectSet.has(String(sc.subject || '').trim().toLowerCase())
+        )
+        .map((sc) => String(sc.subject || '').trim().toLowerCase())
+    );
+    return enabledSet.size;
+  }, [activeTrackSubjects, schedules]);
+
+  const allSubjectNames = useMemo(() => {
+    const names = new Set();
+    Object.values(effectiveSubjectsByTrack).forEach((list) => {
+      if (Array.isArray(list)) {
+        list.forEach((s) => {
+          if (s?.subject_name) names.add(s.subject_name);
+        });
+      }
+    });
+    return Array.from(names);
+  }, [effectiveSubjectsByTrack]);
+
+  const handleBatchChange = useCallback(
+    (nextBatch) => {
+      setLocalTargetBatch(nextBatch);
+      externalOnBatchChange?.(nextBatch);
+    },
+    [externalOnBatchChange]
+  );
+
+  const handleToggleExam = useCallback(
+    async (examObj, courseLabel) => {
+      if (externalOnToggleExam) {
+        await externalOnToggleExam(examObj, courseLabel);
+        await fetchExamPortalData();
+        return;
+      }
+
+      const todayDate = getTodayDateString();
+      const nextEnabled = !examObj.isEnabled;
+      try {
+        const res = await authorizedApiFetch('/api/exams/schedules/toggle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subject: examObj.subject_key || examObj.title,
+            batch: localTargetBatch || 'ALL',
+            exam_date: todayDate,
+            is_enabled: nextEnabled,
+          }),
+        });
+        if (res.ok) {
+          await fetchExamPortalData();
+        }
+      } catch (err) {
+        console.error('Failed to toggle exam schedule:', err);
+      }
+    },
+    [externalOnToggleExam, fetchExamPortalData, authorizedApiFetch, localTargetBatch]
+  );
+
+  const handleExamSubmitted = useCallback(async () => {
+    await fetchExamPortalData();
+    await onRefreshAll?.();
+  }, [fetchExamPortalData, onRefreshAll]);
+
+  const userDisplayName =
     formatStudentFullName(studentProfile) ||
     currentUser?.full_name ||
     currentUser?.email ||
-    'Guest';
+    'CBC College';
 
-  const studentBadgeCourseLabel = formatCourseWithOptionalBatch(
-    studentProfile?.course || 'Course',
+  const userCourseBatchLabel = formatCourseAndBatch(
+    studentProfile?.course ||
+      (isStaff ? (userRole || 'Staff').toUpperCase() : 'Student'),
     studentProfile?.batch
   );
 
+  const accessBadgeText = `ACCESS: ${(userRole || 'STUDENT').toUpperCase()}`;
+
   return (
     <div className="exam-score-container">
-      {/* Zone 1: Page Header & Mode Navigation */}
-      <div className="exam-header-panel">
-        <div className="section-intro-row">
-          <div>
-            <h2>4. Examination Portal &amp; Score Management</h2>
-            <p className="subtitle">
-              Manage exam schedules (7:00 AM – 10:00 PM), take live assessments, and review master scores.
+      <div className="exam-unified-shell">
+        <div className="exam-banner-header">
+          <div className="exam-banner-left">
+            <h2>Examination Portal &amp; Score Management</h2>
+            <p className="exam-banner-subtitle">
+              Take live assessments (7:00 AM – 10:00 PM IST), review scores, and download answer sheets.
             </p>
+            <div className="exam-banner-meta">
+              <span>{userDisplayName}</span>
+              <span>•</span>
+              <span>{userCourseBatchLabel}</span>
+            </div>
           </div>
 
-          <div className="logged-user-batch-badge">
-            <span>{displayName}</span>
-            <span className="logged-user-batch-divider">|</span>
-            <span>
-              {isStaff ? `Role: ${userRole.toUpperCase()}` : studentBadgeCourseLabel}
-            </span>
+          <div className="exam-banner-right">
+            <span className="exam-access-pill">{accessBadgeText}</span>
+
+            {isStaff ? (
+              effectiveCourses.length > 0 && (
+                <div className="exam-top-course-control">
+                  <label htmlFor="exam-header-course-select">Course</label>
+                  <select
+                    id="exam-header-course-select"
+                    value={resolvedTrackKey}
+                    onChange={(e) => setSelectedCourseTrack(e.target.value)}
+                  >
+                    {effectiveCourses.map((course) => {
+                      const tk = String(course.track_key || '').toLowerCase();
+                      return (
+                        <option key={tk || course.course_name} value={tk}>
+                          {course.course_name}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )
+            ) : (
+              <div
+                className="exam-locked-course-badge"
+                title="Course is automatically assigned from your student profile"
+              >
+                <span className="exam-locked-course-label">Course:</span>
+                <strong>{lockedCourseDisplayName}</strong>
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="exam-mode-nav-bar" role="tablist">
-          {isStaff && (
+        <div className="exam-stats-grid">
+          <div className="exam-stat-card accent-slate">
+            <span className="exam-stat-label">Total Subjects</span>
+            <strong className="exam-stat-value">{activeTrackSubjects.length}</strong>
+            <span className="exam-stat-sub">
+              {lockedCourseDisplayName}
+              {totalCredits > 0 ? ` • ${totalCredits} Credits` : ''}
+            </span>
+          </div>
+
+          <div className="exam-stat-card accent-blue">
+            <span className="exam-stat-label">Completed Exams</span>
+            <strong className="exam-stat-value">{completedCount}</strong>
+            <span className="exam-stat-sub">
+              {activeTrackSubjects.length - completedCount} remaining
+            </span>
+          </div>
+
+          <div className="exam-stat-card accent-amber">
+            <span className="exam-stat-label">Enabled Today</span>
+            <strong className="exam-stat-value">{enabledTodayCount}</strong>
+            <span className="exam-stat-sub">{getTodayDateString()}</span>
+          </div>
+
+          <div className="exam-stat-card accent-green">
+            <span className="exam-stat-label">Active Window</span>
+            <strong className="exam-stat-value exam-stat-value--sm">
+              7 AM – 10 PM
+            </strong>
+            <span className="exam-stat-sub">IST Daily Schedule</span>
+          </div>
+        </div>
+
+        <div className="exam-pill-toolbar">
+          <div className="exam-pill-tabs" role="tablist" aria-label="Examination Views">
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'schedule'}
-              className={`exam-mode-tab ${activeTab === 'schedule' ? 'active' : ''}`}
-              onClick={() => setActiveTab('schedule')}
+              aria-selected={activeView === 'lobby'}
+              className={`exam-pill-tab ${activeView === 'lobby' ? 'active' : ''}`}
+              onClick={() => setActiveView('lobby')}
             >
-              🗓️ Examiner Exam Schedule ({selectedDate})
+              Live Exam Portal
             </button>
-          )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'portal'}
-            className={`exam-mode-tab ${activeTab === 'portal' ? 'active' : ''}`}
-            onClick={() => setActiveTab('portal')}
-          >
-            📝 Live Exam Portal
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'scores'}
+              className={`exam-pill-tab ${activeView === 'scores' ? 'active' : ''}`}
+              onClick={() => setActiveView('scores')}
+            >
+              My Exam Scores
+            </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'scores'}
-            className={`exam-mode-tab ${activeTab === 'scores' ? 'active' : ''}`}
-            onClick={() => setActiveTab('scores')}
-          >
-            📊 {isStaff ? 'Master Score Sheet' : 'My Exam Scores'}
-          </button>
-        </div>
-      </div>
-
-      {/* Zone 2: Course Category Selector Cards (Master Score Sheet / My Exam Scores) */}
-      {activeTab === 'scores' && visibleScoreCourses.length > 0 && (
-        <div className="exam-course-selector-panel">
-          <span className="exam-zone-kicker">
-            {isStaff ? 'Step 1 • Select Academic Program' : 'Enrolled Academic Program'}
-          </span>
-          <div className="exam-course-cards-grid">
-            {visibleScoreCourses.map((course) => {
-              const isSelected = activeCourseForScores?.track_key === course.track_key;
-              const subCount = (curriculumIndex.subjectsByTrack[course.track_key] || []).length;
-              return (
+            {isStaff && (
+              <>
                 <button
-                  key={course.track_key}
                   type="button"
-                  disabled={!isStaff}
-                  className={`exam-course-select-card ${isSelected ? 'active' : ''}`}
-                  onClick={() => {
-                    if (isStaff) setSelectedTrackKey(course.track_key);
-                  }}
+                  role="tab"
+                  aria-selected={activeView === 'schedule'}
+                  className={`exam-pill-tab ${activeView === 'schedule' ? 'active' : ''}`}
+                  onClick={() => setActiveView('schedule')}
                 >
-                  <div className="exam-course-card-top">
-                    <span className="exam-course-card-name">
-                      {!isStaff && studentProfile?.course
-                        ? `${studentProfile.course} (${course.course_name})`
-                        : course.course_name}
-                    </span>
-                    <span className="exam-course-card-badge">{subCount} Subjects</span>
-                  </div>
-                  <span className="exam-course-card-sub">
-                    {course.subtitle || 'View Year & Semester Score Breakdown'}
-                  </span>
+                  Exam Schedule
                 </button>
-              );
-            })}
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeView === 'questions'}
+                  className={`exam-pill-tab ${activeView === 'questions' ? 'active' : ''}`}
+                  onClick={() => setActiveView('questions')}
+                >
+                  Question Bank
+                </button>
+              </>
+            )}
           </div>
         </div>
-      )}
 
-      {/* Zone 3 & 4: Active View Content */}
-      {activeTab === 'schedule' && isStaff && (
-        <ExaminerBatchSchedule
-          currentUser={currentUser}
-          courses={curriculumIndex.courses}
-          sectionsByTrack={curriculumIndex.sectionsByTrack}
-          subjectsByTrack={curriculumIndex.subjectsByTrack}
-          selectedDate={selectedDate}
-          setSelectedDate={setSelectedDate}
-          selectedBatch={selectedBatch}
-          setSelectedBatch={setSelectedBatch}
-          availableBatches={availableBatches}
-          schedules={schedules}
-          loadingData={loadingData}
-          authorizedApiFetch={authorizedApiFetch}
-          onRefreshSchedules={fetchSchedulesAndSubmissions}
-        />
-      )}
+        {loadError && (
+          <div className="exam-alert-error" role="alert">
+            <div>{loadError}</div>
+            <button
+              type="button"
+              className="exam-retry-btn"
+              onClick={fetchExamPortalData}
+            >
+              Retry Loading
+            </button>
+          </div>
+        )}
 
-      {activeTab === 'portal' && (
-        <LiveExamPortal
-          currentUser={currentUser}
-          studentProfile={studentProfile}
-          courses={curriculumIndex.courses}
-          sectionsByTrack={curriculumIndex.sectionsByTrack}
-          subjectsByTrack={curriculumIndex.subjectsByTrack}
-          selectedCourseTrack={selectedTrackKey}
-          onCourseTrackChange={(nextTrack) => {
-            if (isStaff) setSelectedTrackKey(nextTrack);
-          }}
-          schedules={schedules}
-          submissions={submissions}
-          authorizedApiFetch={authorizedApiFetch}
-          onExamSubmitted={fetchSchedulesAndSubmissions}
-        />
-      )}
-
-      {activeTab === 'scores' && (
-        <MasterScoreSheet
-          isStaff={isStaff}
-          courses={visibleScoreCourses}
-          activeCourse={activeCourseForScores}
-          subjects={activeSubjectsForScores}
-          students={students}
-          studentProfile={studentProfile}
-          submissions={submissions}
-          availableBatches={availableBatches}
-          loadingData={loadingData}
-          onRefresh={fetchSchedulesAndSubmissions}
-        />
-      )}
+        {loadingData && schedules.length === 0 && submissions.length === 0 ? (
+          <div className="exam-empty-box">Loading examination portal...</div>
+        ) : activeView === 'scores' ? (
+          <MasterScoreSheet
+            currentUser={currentUser}
+            studentProfile={studentProfile}
+            courses={effectiveCourses}
+            sectionsByTrack={effectiveSectionsByTrack}
+            subjectsByTrack={effectiveSubjectsByTrack}
+            submissions={submissions}
+            students={students}
+            selectedCourseTrack={resolvedTrackKey}
+            onRefresh={fetchExamPortalData}
+          />
+        ) : activeView === 'schedule' && isStaff ? (
+          <EnableExamsControl
+            courses={effectiveCourses}
+            examsList={schedules}
+            batches={externalBatches}
+            targetBatch={localTargetBatch}
+            onBatchChange={handleBatchChange}
+            onToggleExam={handleToggleExam}
+          />
+        ) : activeView === 'questions' && isStaff ? (
+          <ExamQuestionManager
+            subjects={allSubjectNames.length > 0 ? allSubjectNames : ['PENTATEUCH']}
+            authorizedApiFetch={authorizedApiFetch}
+          />
+        ) : (
+          <LiveExamPortal
+            currentUser={currentUser}
+            studentProfile={studentProfile}
+            courses={effectiveCourses}
+            sectionsByTrack={effectiveSectionsByTrack}
+            subjectsByTrack={effectiveSubjectsByTrack}
+            selectedCourseTrack={resolvedTrackKey}
+            onCourseTrackChange={isStaff ? setSelectedCourseTrack : undefined}
+            schedules={schedules}
+            submissions={submissions}
+            authorizedApiFetch={authorizedApiFetch}
+            onExamSubmitted={handleExamSubmitted}
+          />
+        )}
+      </div>
     </div>
   );
-};
-
-export default ExaminationScoreScreen;
+}

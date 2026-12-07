@@ -2,8 +2,8 @@
  * ============================================================================
  * @file LiveExamPortal.jsx
  * @description Student & Staff Live Examination Portal.
- *              Displays all subjects in a horizontal row per Course, Year,
- *              and Semester, and applies batch checks exclusively to BTC.
+ *              Renders a single unified subject list directly inside the parent
+ *              Examination shell without duplicate headers or empty credit badges.
  * ============================================================================
  */
 
@@ -32,7 +32,6 @@ export default function LiveExamPortal({
   sectionsByTrack = {},
   subjectsByTrack = {},
   selectedCourseTrack = 'ALL',
-  onCourseTrackChange,
   schedules = [],
   submissions = [],
   authorizedApiFetch,
@@ -44,7 +43,6 @@ export default function LiveExamPortal({
   const isStaff = ['admin', 'faculty'].includes(userRole);
 
   const [now, setNow] = useState(() => new Date());
-  const [selectedSectionFilter, setSelectedSectionFilter] = useState('ALL');
   const [activeExamSubject, setActiveExamSubject] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
@@ -60,7 +58,6 @@ export default function LiveExamPortal({
 
   const todayDate = getTodayDateString();
 
-  // Determine active track key (students are locked to their enrolled course track)
   const effectiveTrackKey = useMemo(() => {
     if (!isStaff && studentProfile?.course && courses.length > 0) {
       return resolveCourseTrackKey(studentProfile.course, courses);
@@ -95,10 +92,6 @@ export default function LiveExamPortal({
     if (!isBtcProgram) return 'ALL';
     return String(studentProfile?.batch || 'ALL').trim() || 'ALL';
   }, [isBtcProgram, studentProfile?.batch]);
-
-  useEffect(() => {
-    setSelectedSectionFilter('ALL');
-  }, [effectiveTrackKey]);
 
   const studentSubmissions = useMemo(() => {
     if (isStaff) return submissions;
@@ -140,98 +133,67 @@ export default function LiveExamPortal({
       : [];
   }, [sectionsByTrack, effectiveTrackKey]);
 
-  // Group all subjects by Course Year & Semester so every semester renders its subjects in a single horizontal row
-  const groupedSubjectSections = useMemo(() => {
-    const knownKeys = new Set(trackSections.map((s) => s.section_key));
+  const hasAnyCredits = useMemo(() => {
+    return trackSubjects.some((s) => Number(s.credit_hours) > 0);
+  }, [trackSubjects]);
 
-    const mappedSections = trackSections
-      .map((sec) => {
-        const items = trackSubjects
-          .filter((sub) => sub.section_key === sec.section_key)
-          .map((sub) => {
-            const sched = findScheduleForSubject(
-              schedules,
-              sub,
-              isBtcProgram ? studentBatch : 'ALL',
-              todayDate
-            );
-            const submission = findSubmissionForSubject(studentSubmissions, sub);
-            const windowStatus = getExamWindowStatus(
-              sched?.exam_date || todayDate,
-              Boolean(sched?.is_enabled),
-              now
-            );
-            return {
-              ...sub,
-              scheduleRow: sched,
-              submissionRow: submission,
-              windowStatus,
-            };
-          });
+  // Single unified subject group for the active course
+  const singleCourseGroup = useMemo(() => {
+    if (trackSubjects.length === 0) return null;
 
-        return {
-          key: sec.section_key,
-          badge_code:
-            sec.badge_code || String(sec.section_key || 'SEC').toUpperCase(),
-          label: sec.label || sec.section_key,
-          telugu_label: sec.telugu_label || '',
-          tone: 'blue',
-          items,
-        };
-      })
-      .filter((sec) => sec.items.length > 0);
+    const firstSec = trackSections[0] || {};
+    const courseLabel =
+      activeCourseObj?.course_name || effectiveTrackKey.toUpperCase();
+    const badgeCode = isBtcProgram
+      ? 'BTC'
+      : String(effectiveTrackKey || 'COURSE').toUpperCase();
 
-    // Fallback grouping for any subjects without a matching section_key
-    const remaining = trackSubjects
-      .filter((sub) => !knownKeys.has(sub.section_key))
-      .map((sub) => {
-        const sched = findScheduleForSubject(
-          schedules,
-          sub,
-          isBtcProgram ? studentBatch : 'ALL',
-          todayDate
-        );
-        const submission = findSubmissionForSubject(studentSubmissions, sub);
-        const windowStatus = getExamWindowStatus(
-          sched?.exam_date || todayDate,
-          Boolean(sched?.is_enabled),
-          now
-        );
-        return {
-          ...sub,
-          scheduleRow: sched,
-          submissionRow: submission,
-          windowStatus,
-        };
-      });
+    const groupTitle = isBtcProgram
+      ? firstSec.label || 'Core Bible Training Subjects'
+      : `${courseLabel} — Subject Examinations`;
 
-    if (remaining.length > 0) {
-      mappedSections.push({
-        key: 'general_subjects',
-        badge_code: 'ALL',
-        label: 'Course Subjects',
-        telugu_label: '',
-        tone: 'teal',
-        items: remaining,
-      });
-    }
+    const teluguTitle = isBtcProgram ? firstSec.telugu_label || '' : '';
 
-    return mappedSections;
+    const items = trackSubjects.map((sub) => {
+      const sched = findScheduleForSubject(
+        schedules,
+        sub,
+        isBtcProgram ? studentBatch : 'ALL',
+        todayDate
+      );
+      const submission = findSubmissionForSubject(studentSubmissions, sub);
+      const windowStatus = getExamWindowStatus(
+        sched?.exam_date || todayDate,
+        Boolean(sched?.is_enabled),
+        now
+      );
+      return {
+        ...sub,
+        scheduleRow: sched,
+        submissionRow: submission,
+        windowStatus,
+      };
+    });
+
+    return {
+      key: `${effectiveTrackKey}_single_group`,
+      badge_code: badgeCode,
+      label: groupTitle,
+      telugu_label: teluguTitle,
+      items,
+    };
   }, [
     trackSubjects,
     trackSections,
-    schedules,
+    activeCourseObj,
+    effectiveTrackKey,
     isBtcProgram,
+    schedules,
     studentBatch,
     todayDate,
     studentSubmissions,
     now,
   ]);
-
-  const visibleSections = useMemo(() => {
-    if (selectedSectionFilter === 'ALL') return groupedSubjectSections;
-    return groupedSubjectSections.filter((s) => s.key === selectedSectionFilter);
-  }, [groupedSubjectSections, selectedSectionFilter]);
 
   const handleStartExam = useCallback(
     async (subjectObj) => {
@@ -351,12 +313,12 @@ export default function LiveExamPortal({
     studentProfile?.batch
   );
 
-  // Active Exam Runner View
+  // Active Exam Runner
   if (activeExamSubject) {
     const progress = findUnansweredQuestions(questions, answers);
 
     return (
-      <div className="live-exam-portal-card">
+      <div className="live-exam-runner-panel">
         <div className="live-exam-runner-header">
           <div>
             <span className="live-exam-eyebrow">
@@ -464,39 +426,9 @@ export default function LiveExamPortal({
     );
   }
 
-  // Subject Lobby View
+  // Unified Single-Group Subject List (No Redundant Outer Card or Duplicate Window Header)
   return (
-    <div className="live-exam-portal-card">
-      <div className="live-exam-header">
-        <div>
-          <span className="live-exam-eyebrow">
-            STUDENT EXAMINATION LOBBY • {headerCourseLabel}
-          </span>
-          <h3>Available Subject Examinations ({todayDate})</h3>
-          <p className="live-exam-subtext">
-            Exam links remain active between{' '}
-            <strong>7:00 AM – 10:00 PM IST</strong> when enabled by the examiner.
-          </p>
-        </div>
-
-        {isStaff && courses.length > 0 && (
-          <div className="live-exam-staff-course-picker">
-            <label htmlFor="portal-course-select">Preview Course:</label>
-            <select
-              id="portal-course-select"
-              value={effectiveTrackKey}
-              onChange={(e) => onCourseTrackChange?.(e.target.value)}
-            >
-              {courses.map((c) => (
-                <option key={c.track_key} value={String(c.track_key).toLowerCase()}>
-                  {c.course_name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
-
+    <div className="live-exam-flat-wrap">
       {latestResult && (
         <div className="live-exam-result-banner">
           <div>
@@ -535,142 +467,133 @@ export default function LiveExamPortal({
         </div>
       )}
 
-      {/* Year / Semester Filter Pills */}
-      {groupedSubjectSections.length > 1 && (
-        <div className="live-exam-section-pills">
-          <button
-            type="button"
-            className={`live-exam-pill ${
-              selectedSectionFilter === 'ALL' ? 'active' : ''
-            }`}
-            onClick={() => setSelectedSectionFilter('ALL')}
-          >
-            All Sections ({trackSubjects.length})
-          </button>
-          {groupedSubjectSections.map((sec) => (
-            <button
-              key={sec.key}
-              type="button"
-              className={`live-exam-pill ${
-                selectedSectionFilter === sec.key ? 'active' : ''
-              }`}
-              onClick={() => setSelectedSectionFilter(sec.key)}
-            >
-              {sec.label} ({sec.items.length})
-            </button>
-          ))}
-        </div>
-      )}
-
-      {visibleSections.length === 0 ? (
+      {!singleCourseGroup ? (
         <div className="exam-empty-box">
           No subjects found for this academic program.
         </div>
       ) : (
-        <div className="live-exam-sections-stack">
-          {visibleSections.map((sec) => (
-            <div key={sec.key} className="live-exam-section-block">
-              <div className="live-exam-section-header">
-                <div className="live-exam-section-header-left">
-                  <span className={`live-exam-section-pill tone-${sec.tone}`}>
-                    {sec.badge_code}
-                  </span>
-                  <h4>
-                    {sec.label}
-                    {sec.telugu_label ? ` (${sec.telugu_label})` : ''}
-                  </h4>
-                </div>
-                <span className="live-exam-section-count-pill">
-                  {sec.items.length} Subjects
-                </span>
-              </div>
-
-              <div className="live-exam-subjects-grid">
-                {sec.items.map((sub) => {
-                  const subRec = sub.submissionRow;
-                  const isCompleted = Boolean(subRec);
-                  const canStart = !isCompleted && (sub.windowStatus.isOpen || isStaff);
-
-                  return (
-                    <div
-                      key={sub.subject_key}
-                      className={`live-exam-subject-card ${
-                        isCompleted
-                          ? 'is-completed'
-                          : sub.windowStatus.isOpen
-                            ? 'is-open'
-                            : 'is-locked'
-                      }`}
-                    >
-                      <div className="live-exam-card-top">
-                        <strong>{sub.subject_name}</strong>
-                        {sub.credit_hours && (
-                          <span className="live-exam-credit-tag">
-                            {sub.credit_hours} Credits
-                          </span>
-                        )}
-                      </div>
-
-                      {isCompleted ? (
-                        <div className="live-exam-completed-box">
-                          <span className="live-exam-score-badge">
-                            ✓ Completed: {subRec.score}/{subRec.total_marks} (
-                            {calculatePercentage(subRec.score, subRec.total_marks)}%)
-                          </span>
-                          <button
-                            type="button"
-                            className="live-exam-pdf-btn"
-                            onClick={() =>
-                              exportStudentAnswerSheetPdf({
-                                studentName:
-                                  subRec.student_name ||
-                                  formatStudentFullName(studentProfile) ||
-                                  'Student',
-                                email:
-                                  subRec.email || studentProfile?.email || '',
-                                batch: isBtcProgram ? studentBatch : '',
-                                course:
-                                  studentProfile?.course ||
-                                  activeCourseObj?.course_name ||
-                                  '',
-                                subject: subRec.subject || sub.subject_name,
-                                examDate: subRec.exam_date || todayDate,
-                                score: subRec.score,
-                                totalMarks: subRec.total_marks,
-                                breakdown: Array.isArray(subRec.answers_breakdown)
-                                  ? subRec.answers_breakdown
-                                  : [],
-                              })
-                            }
-                          >
-                            📄 Answer Sheet PDF
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="live-exam-action-box">
-                          <span className="live-exam-window-badge">
-                            {sub.windowStatus.badgeText}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={!canStart}
-                            className={`live-exam-start-btn ${
-                              canStart ? 'enabled' : 'disabled'
-                            }`}
-                            onClick={() => handleStartExam(sub)}
-                          >
-                            {isStaff && !sub.windowStatus.isOpen
-                              ? 'Preview Exam (Staff)'
-                              : sub.windowStatus.buttonText}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+        <div className="live-exam-section-block">
+          <div className="live-exam-section-header">
+            <div className="live-exam-section-header-left">
+              <span className="live-exam-section-pill">
+                {singleCourseGroup.badge_code}
+              </span>
+              <h4>
+                {singleCourseGroup.label}
+                {singleCourseGroup.telugu_label
+                  ? ` (${singleCourseGroup.telugu_label})`
+                  : ''}
+              </h4>
             </div>
-          ))}
+            <span className="live-exam-section-count-pill">
+              {singleCourseGroup.items.length} Subjects • {todayDate}
+            </span>
+          </div>
+
+          <div className="live-exam-subjects-rows">
+            {singleCourseGroup.items.map((sub, idx) => {
+              const subRec = sub.submissionRow;
+              const isCompleted = Boolean(subRec);
+              const canStart = !isCompleted && (sub.windowStatus.isOpen || isStaff);
+
+              return (
+                <div
+                  key={sub.subject_key || `${singleCourseGroup.key}-${idx}`}
+                  className={`live-exam-subject-row ${
+                    hasAnyCredits ? 'has-credits' : 'no-credits'
+                  } ${
+                    isCompleted
+                      ? 'is-completed'
+                      : sub.windowStatus.isOpen
+                        ? 'is-open'
+                        : 'is-locked'
+                  }`}
+                >
+                  <div className="live-exam-row-subject">
+                    <span className="live-exam-row-index">
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <strong className="live-exam-row-name">
+                      {sub.subject_name}
+                    </strong>
+                  </div>
+
+                  {hasAnyCredits && (
+                    <div className="live-exam-row-credits">
+                      {sub.credit_hours ? (
+                        <span className="live-exam-credit-tag">
+                          {sub.credit_hours} Credits
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
+
+                  <div className="live-exam-row-status">
+                    {isCompleted ? (
+                      <span className="live-exam-score-badge">
+                        ✓ Completed: {subRec.score}/{subRec.total_marks} (
+                        {calculatePercentage(subRec.score, subRec.total_marks)}%)
+                      </span>
+                    ) : (
+                      <span
+                        className={`live-exam-window-badge ${
+                          sub.windowStatus.isOpen ? 'is-live' : 'is-closed'
+                        }`}
+                      >
+                        {sub.windowStatus.badgeText}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="live-exam-row-actions">
+                    {isCompleted ? (
+                      <button
+                        type="button"
+                        className="live-exam-pdf-btn"
+                        onClick={() =>
+                          exportStudentAnswerSheetPdf({
+                            studentName:
+                              subRec.student_name ||
+                              formatStudentFullName(studentProfile) ||
+                              'Student',
+                            email:
+                              subRec.email || studentProfile?.email || '',
+                            batch: isBtcProgram ? studentBatch : '',
+                            course:
+                              studentProfile?.course ||
+                              activeCourseObj?.course_name ||
+                              '',
+                            subject: subRec.subject || sub.subject_name,
+                            examDate: subRec.exam_date || todayDate,
+                            score: subRec.score,
+                            totalMarks: subRec.total_marks,
+                            breakdown: Array.isArray(subRec.answers_breakdown)
+                              ? subRec.answers_breakdown
+                              : [],
+                          })
+                        }
+                      >
+                        📄 Answer Sheet PDF
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!canStart}
+                        className={`live-exam-start-btn ${
+                          canStart ? 'enabled' : 'disabled'
+                        }`}
+                        onClick={() => handleStartExam(sub)}
+                      >
+                        {isStaff && !sub.windowStatus.isOpen
+                          ? 'Preview Exam (Staff)'
+                          : sub.windowStatus.buttonText}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

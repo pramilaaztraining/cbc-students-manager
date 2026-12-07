@@ -640,3 +640,10 @@ a:focus-visible,
     padding: 9px 12px;
   }
 }
+
+/* Hide the 3rd tab button ("3. Semester Assignments") in the CBC Manager top nav */
+.cbc-manager-tabs button:nth-child(3),
+.manager-nav-tabs button:nth-child(3),
+.admin-tabs button:nth-child(3) {
+  display: none !important;
+}
