@@ -4,17 +4,16 @@
  * @description Public Courses Offered screen for Christ Bible College:
  *  - Displays all 5 theology programs (`BTC`, `D.Th`, `B.Th`, `M.Min / M.Div`, `M.Th`).
  *  - Prospectus / Syllabus rows provide `👁️ View` (opens PDF in new tab) and
- *    `⬇️ Download PDF` (downloads printable brochure).
- *  - Application Form rows render a clean, full-width `📝 View Application Form`
- *    action button (no PDF download button) that starts an anonymous Guest
- *    session, shows a confirmation alert, and navigates directly to
- *    `1. Student Details Creation` (`creation`) with that course pre-selected.
+ *    `⬇️ Download PDF` (stamps diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark
+ *    across every page before downloading and shows a friendly notice if a file
+ *    is unavailable, without throwing errors or pop-up alerts).
  * ============================================================================
  */
 
 import React, { useState } from 'react';
 import './CoursesScreen.css';
 import { cbcCoursesPoster } from '../../assets/images';
+import { downloadPdfWithWatermark } from '../../utils/pdfWatermark';
 
 const DOCS_BASE_URL = `${process.env.PUBLIC_URL}/documents`;
 
@@ -33,8 +32,8 @@ const COURSES = [
     documents: [
       {
         label: 'BTC Syllabus / Guide',
-        fileName: 'Bible Training Course (BTC).pdf',
-        downloadName: 'Bible Training Course (BTC).pdf',
+        fileName: 'CBC-Prospectus_New.pdf',
+        downloadName: 'CBC_BTC-Prospectus.pdf',
         variant: 'secondary',
         isApplicationForm: false,
       },
@@ -145,17 +144,41 @@ const CONTACT_PHONES = [
 export default function CoursesScreen({ onOpenApplicationForm }) {
   const [isPosterOpen, setIsPosterOpen] = useState(false);
   const [openingCourse, setOpeningCourse] = useState('');
+  const [downloadingDoc, setDownloadingDoc] = useState('');
+  const [statusNotice, setStatusNotice] = useState('');
 
   const handleViewApplicationForm = async (e, courseCode) => {
     e.preventDefault();
     if (openingCourse) return;
     setOpeningCourse(courseCode);
+    setStatusNotice('');
     try {
       if (typeof onOpenApplicationForm === 'function') {
         await onOpenApplicationForm(courseCode);
       }
     } finally {
       setOpeningCourse('');
+    }
+  };
+
+  const handleDownloadWatermarkedDoc = async (e, fileUrl, downloadName, docLabel) => {
+    e.preventDefault();
+    if (downloadingDoc) return;
+    setDownloadingDoc(docLabel);
+    setStatusNotice('');
+
+    const result = await downloadPdfWithWatermark(fileUrl, downloadName);
+    setDownloadingDoc('');
+
+    if (result.ok) {
+      setStatusNotice(
+        `Downloaded "${docLabel}" with the CHRIST BIBLE COLLEGE (CBC) watermark.`
+      );
+    } else {
+      setStatusNotice(
+        result.message ||
+          'This document is currently being updated. Please try again shortly.'
+      );
     }
   };
 
@@ -171,6 +194,20 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
           🌐 Medium of Instruction: <strong>English, Telugu, Kannada &amp; Hindi</strong>
         </p>
       </div>
+
+      {statusNotice && (
+        <div className="courses-notice-banner" role="status" aria-live="polite">
+          <span>ℹ️ {statusNotice}</span>
+          <button
+            type="button"
+            className="courses-notice-dismiss"
+            onClick={() => setStatusNotice('')}
+            aria-label="Dismiss message"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Courses List */}
       <div className="courses-grid-card">
@@ -234,6 +271,9 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
                   }
 
                   const fileUrl = buildDocUrl(doc.fileName);
+                  const targetDownloadName = doc.downloadName || doc.fileName;
+                  const isDownloading = downloadingDoc === doc.label;
+
                   return (
                     <div key={doc.label} className="course-doc-group">
                       <span className="course-doc-label">{doc.label}</span>
@@ -249,13 +289,23 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
 
                         <a
                           href={fileUrl}
-                          download={doc.downloadName || doc.fileName}
-                          className={`doc-btn ${doc.variant === 'secondary'
+                          download={targetDownloadName}
+                          onClick={(e) =>
+                            handleDownloadWatermarkedDoc(
+                              e,
+                              fileUrl,
+                              targetDownloadName,
+                              doc.label
+                            )
+                          }
+                          aria-disabled={Boolean(downloadingDoc)}
+                          className={`doc-btn ${
+                            doc.variant === 'secondary'
                               ? 'doc-btn--secondary'
                               : 'doc-btn--download'
-                            }`}
+                          }${isDownloading ? ' doc-btn--busy' : ''}`}
                         >
-                          ⬇️ Download PDF
+                          {isDownloading ? '⏳ Preparing...' : '⬇️ Download PDF'}
                         </a>
                       </div>
                     </div>

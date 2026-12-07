@@ -647,3 +647,21 @@ a:focus-visible,
 .admin-tabs button:nth-child(3) {
   display: none !important;
 }
+
+/* Global Print & Save-as-PDF Watermark */
+@media print {
+  body::after {
+    content: "CHRIST BIBLE COLLEGE (CBC)";
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-35deg);
+    font-size: 46px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: rgba(30, 58, 138, 0.12);
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 9999;
+  }
+}

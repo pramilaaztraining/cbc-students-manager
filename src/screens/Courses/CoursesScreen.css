@@ -231,16 +231,18 @@
   transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease, opacity 0.15s ease;
 }
 
-.doc-btn:hover:not(:disabled) {
+.doc-btn:hover:not(:disabled):not(.doc-btn--busy) {
   transform: translateY(-1px);
   box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12);
 }
 
-.doc-btn:disabled {
+.doc-btn:disabled,
+.doc-btn--busy {
   opacity: 0.68;
   cursor: wait;
   transform: none;
   box-shadow: none;
+  pointer-events: none;
 }
 
 .doc-btn--view {
@@ -249,7 +251,7 @@
   border: 1px solid #93c5fd;
 }
 
-.doc-btn--view:hover:not(:disabled) {
+.doc-btn--view:hover:not(:disabled):not(.doc-btn--busy) {
   background: #eff6ff;
 }
 
@@ -521,4 +523,28 @@
   .doc-btn {
     flex: 1;
   }
+}
+
+.courses-notice-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  color: #1e3a8a;
+  border-radius: 12px;
+  padding: 12px 18px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.courses-notice-dismiss {
+  background: transparent;
+  border: none;
+  color: #1e3a8a;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 2px 6px;
 }

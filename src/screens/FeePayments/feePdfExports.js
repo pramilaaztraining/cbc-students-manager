@@ -2,7 +2,8 @@
  * ============================================================================
  * @file src/screens/FeePayments/feePdfExports.js
  * @description Printable PDF receipt and overview report generators for
- *              FeePaymentsScreen.
+ *              FeePaymentsScreen with centered diagonal "CHRIST BIBLE COLLEGE (CBC)"
+ *              watermark on every printed page and zero inline CSS attributes.
  *
  *              - Uses studentIdentityUtils to display Roll Number instead of
  *                ID and keep Student Name separate from Roll Number.
@@ -19,6 +20,8 @@ import {
   getStudentBasicDetails,
 } from '../../utils/studentIdentityUtils';
 
+const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
+
 /**
  * Escapes HTML special characters before interpolating into printable templates.
  */
@@ -28,6 +31,36 @@ const escapeHtml = (value) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+
+/**
+ * Shared CSS for the diagonal "CHRIST BIBLE COLLEGE (CBC)" page watermark.
+ */
+const CBC_WATERMARK_CSS = `
+  .cbc-watermark {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-35deg);
+    font-size: 38px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: rgba(30, 58, 138, 0.11);
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+    z-index: 9999;
+    text-transform: uppercase;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .cbc-watermark--landscape {
+    font-size: 46px;
+  }
+  .receipt-box, .report-header, .meta-bar, table {
+    position: relative;
+    z-index: 1;
+  }
+`;
 
 /**
  * Opens a printable payment receipt for a single paid installment.
@@ -56,8 +89,16 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
   <meta charset="utf-8" />
   <title>CBC Fee Receipt - Sem ${escapeHtml(inst.semester_number)} Inst ${escapeHtml(inst.installment_no)}</title>
   <style>
-    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; padding: 32px; margin: 0; }
-    .receipt-box { max-width: 680px; margin: 0 auto; border: 2px solid #1e3a8a; border-radius: 10px; padding: 28px; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      color: #0f172a;
+      padding: 32px;
+      margin: 0;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    ${CBC_WATERMARK_CSS}
+    .receipt-box { max-width: 680px; margin: 0 auto; border: 2px solid #1e3a8a; border-radius: 10px; padding: 28px; background: rgba(255, 255, 255, 0.92); }
     .header { text-align: center; border-bottom: 1px solid #cbd5e1; padding-bottom: 16px; margin-bottom: 20px; }
     .header h1 { margin: 0 0 4px; font-size: 20px; color: #1e3a8a; }
     .header p { margin: 0; font-size: 13px; color: #475569; }
@@ -72,6 +113,7 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
   </style>
 </head>
 <body>
+  <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
   <div class="receipt-box">
     <div class="header">
       <h1>CHRIST BIBLE COLLEGE (CBC)</h1>
@@ -192,7 +234,16 @@ export function openFeeOverviewPdf({
   <meta charset="utf-8" />
   <title>CBC Student Fee Status Report - ${escapeHtml(scopeLabel)}</title>
   <style>
-    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; padding: 24px; margin: 0; font-size: 12px; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      color: #0f172a;
+      padding: 24px;
+      margin: 0;
+      font-size: 12px;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    ${CBC_WATERMARK_CSS}
     .report-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #1e3a8a; padding-bottom: 12px; margin-bottom: 16px; }
     .report-header h1 { margin: 0 0 4px; font-size: 18px; color: #1e3a8a; }
     .report-header p { margin: 0; color: #475569; font-size: 12px; }
@@ -200,13 +251,14 @@ export function openFeeOverviewPdf({
     table { width: 100%; border-collapse: collapse; }
     th { background: #1e3a8a; color: #ffffff; text-align: left; padding: 8px 10px; font-size: 11px; text-transform: uppercase; }
     td { padding: 7px 10px; border-bottom: 1px solid #e2e8f0; }
-    tr:nth-child(even) td { background: #f8fafc; }
+    tr:nth-child(even) td { background: rgba(248, 250, 252, 0.85); }
     th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
     tfoot td { background: #eff6ff !important; font-weight: 800; border-top: 2px solid #1e3a8a; color: #1e3a8a; }
     @media print { body { padding: 0; } @page { size: landscape; margin: 12mm; } }
   </style>
 </head>
 <body>
+  <div class="cbc-watermark cbc-watermark--landscape" aria-hidden="true">${WATERMARK_LABEL}</div>
   <div class="report-header">
     <div>
       <h1>CHRIST BIBLE COLLEGE (CBC) — STUDENT FEE STATUS REPORT</h1>

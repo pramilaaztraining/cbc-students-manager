@@ -9,6 +9,7 @@
 
 import React, { useState, useMemo } from 'react';
 import './CbcBooksScreen.css';
+import { downloadPdfWithWatermark } from '../../../utils/pdfWatermark';
 
 const CBC_DIGITAL_BOOKS = [
   {
@@ -137,9 +138,22 @@ export default function CbcBooksScreen() {
     setSelectedLanguage('All');
   };
 
-  const handleBookDownloadClick = (e) => {
+  const handleBookDownloadClick = async (e) => {
+    const url = e.currentTarget.getAttribute('href');
     const title = e.currentTarget.getAttribute('data-book-title') || '';
+    const isDownload = e.currentTarget.hasAttribute('download');
+
     setNoticeBookTitle(title);
+
+    if (isDownload && url) {
+      e.preventDefault();
+      try {
+        const safeFileName = `${title.replace(/[^a-z0-9]+/gi, '_')}_CBC.pdf`;
+        await downloadPdfWithWatermark(url, safeFileName);
+      } catch (err) {
+        console.error('Watermarked PDF download failed:', err);
+      }
+    }
   };
 
   const handleCloseNotice = () => {
@@ -205,9 +219,8 @@ export default function CbcBooksScreen() {
               type="button"
               data-category={category}
               onClick={handleCategoryClick}
-              className={`cbc-books-pill ${
-                selectedCategory === category ? 'is-active' : ''
-              }`}
+              className={`cbc-books-pill ${selectedCategory === category ? 'is-active' : ''
+                }`}
             >
               {category}
             </button>

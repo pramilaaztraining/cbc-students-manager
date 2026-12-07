@@ -1,12 +1,13 @@
 /**
  * ============================================================================
- * @file StudentDirectoryPdfExport.js
+ * @file src/screens/StudentDetail/StudentDirectoryPdfExport.js
  * @description Printable PDF export helpers for the Student Management directory
  *              (filtered student list) and individual student admission profiles,
  *              displaying the "Student Registration Profile" heading, formatted
  *              roll numbers (BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ>
- *              for other courses), Generated date & time, and a concise non-
- *              repeating PDF filename (Student_Profile_<ROLL_NO>_<FULL_NAME>_<DATE>).
+ *              for other courses), Generated date & time, concise filename
+ *              (Student_Profile_<ROLL_NO>_<FULL_NAME>_<DATE>), diagonal
+ *              "CHRIST BIBLE COLLEGE (CBC)" watermark, and zero inline CSS.
  * ============================================================================
  */
 
@@ -18,6 +19,8 @@ import {
   resolveMediaUrl,
 } from './StudentFormConstants';
 
+const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
+
 const STATUS_FILTER_LABELS = {
   ALL: 'All Statuses',
   ADMITTED: 'Admitted',
@@ -26,6 +29,30 @@ const STATUS_FILTER_LABELS = {
   PENDING_REVIEW: 'Pending Review',
   REJECTED: 'Rejected',
 };
+
+// Shared diagonal watermark CSS rendered across every printed page
+const CBC_WATERMARK_CSS = `
+  .cbc-watermark {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-35deg);
+    font-size: 40px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: rgba(30, 58, 138, 0.11);
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+    z-index: 9999;
+    text-transform: uppercase;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .cbc-watermark--landscape {
+    font-size: 46px;
+  }
+`;
 
 // Escape dynamic student and filter strings before injecting into print HTML
 const escapeHtml = (value) => {
@@ -233,15 +260,19 @@ export function downloadStudentDirectoryPdf({
         <style>
           @page {
             size: A4 landscape;
-            margin: 12mm;
+            margin: 0;
           }
           body {
             font-family: 'Segoe UI', Arial, sans-serif;
             color: #0f172a;
             margin: 0;
-            padding: 0;
+            padding: 12mm;
+            box-sizing: border-box;
             font-size: 11px;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
           }
+          ${CBC_WATERMARK_CSS}
           .header {
             display: flex;
             justify-content: space-between;
@@ -285,7 +316,7 @@ export function downloadStudentDirectoryPdf({
             word-break: break-word;
           }
           tr:nth-child(even) td {
-            background: #f8fafc;
+            background: rgba(248, 250, 252, 0.85);
           }
           .sub {
             font-size: 9.5px;
@@ -324,6 +355,7 @@ export function downloadStudentDirectoryPdf({
         </style>
       </head>
       <body>
+        <div class="cbc-watermark cbc-watermark--landscape" aria-hidden="true">${WATERMARK_LABEL}</div>
         <div class="header">
           <div>
             <h1>Registered Student Directory (${rows.length})</h1>
@@ -448,7 +480,10 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             margin: 0;
             padding: 14mm;
             box-sizing: border-box;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
           }
+          ${CBC_WATERMARK_CSS}
           .top {
             display: flex;
             justify-content: space-between;
@@ -520,7 +555,7 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
           }
           td.lbl {
             font-weight: 700;
-            background: #f8fafc;
+            background: rgba(248, 250, 252, 0.85);
             color: #334155;
           }
           .note-line {
@@ -541,6 +576,7 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
         </style>
       </head>
       <body>
+        <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
         <div class="top">
           <div>
             <h1>Student Registration Profile</h1>

@@ -1,13 +1,17 @@
 /**
- * @file ExamAnswerSheetPdf.js
+ * @file src/screens/ExaminationScoreScreen/ExamAnswerSheetPdf.js
  * @description Generates clean A4 Portrait Academic Score Reports using the
  * unified first-design layout (`Student Name | [BTC Batch or Course] | Email / ID | Grand Total`
  * metadata table + Year & Semester `# | Subject | Credits | Marks | % | Status` tables)
- * for both individual students and the full Master Score Sheet roster.
+ * for both individual students and the full Master Score Sheet roster, with a
+ * centered diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark on every page and
+ * zero inline CSS attributes.
  * Batch details are displayed ONLY when the course is BTC.
  */
 
 import { formatCourseWithOptionalBatch, isBtcCourse } from './ExaminationHelpers';
+
+const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
 
 const escapeHtml = (val) =>
   String(val ?? '')
@@ -27,6 +31,26 @@ const openPrintWindow = (htmlContent) => {
   printWindow.document.close();
 };
 
+const CBC_WATERMARK_CSS = `
+  .cbc-watermark {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-35deg);
+    font-size: 38px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: rgba(30, 58, 138, 0.11);
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+    z-index: 9999;
+    text-transform: uppercase;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+`;
+
 const SHARED_REPORT_STYLES = `
   @page { size: A4 portrait; margin: 13mm 12mm; }
   * { box-sizing: border-box; }
@@ -37,7 +61,10 @@ const SHARED_REPORT_STYLES = `
     font-size: 9.8pt;
     line-height: 1.4;
     background: #ffffff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
+  ${CBC_WATERMARK_CSS}
   .student-report-page {
     page-break-after: always;
   }
@@ -87,7 +114,17 @@ const SHARED_REPORT_STYLES = `
     text-align: left;
   }
   .report-table td { padding: 6px 9px; border: 1px solid #cbd5e1; }
-  .report-table tbody tr:nth-child(even) { background: #f8fafc; }
+  .report-table tbody tr:nth-child(even) { background: rgba(248, 250, 252, 0.85); }
+  .col-idx { width: 38px; text-align: center; }
+  .col-credits { width: 68px; text-align: center; }
+  .col-marks { width: 92px; text-align: center; }
+  .col-pct { width: 72px; text-align: center; }
+  .col-status-cell { width: 115px; text-align: center; }
+  .cell-center { text-align: center; }
+  .cell-marks { text-align: center; font-weight: 700; }
+  .status-pending { color: #64748b; }
+  .status-pass { color: #166534; font-weight: 700; }
+  .status-review { color: #b45309; font-weight: 700; }
   .footer-note { margin-top: 14px; font-size: 8.5pt; color: #64748b; text-align: right; }
   @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 `;
@@ -119,23 +156,23 @@ const renderSingleStudentReportBody = ({
             semMax += Number(item.totalMarks) || 0;
           }
           const isPass = item.percentage !== null && item.percentage >= 40;
-          const statusStyle =
+          const statusClass =
             item.score === null
-              ? 'color:#64748b;'
+              ? 'status-pending'
               : isPass
-                ? 'color:#166534; font-weight:700;'
-                : 'color:#b45309; font-weight:700;';
+                ? 'status-pass'
+                : 'status-review';
 
           return `
           <tr>
-            <td style="text-align:center;">${idx + 1}</td>
+            <td class="cell-center">${idx + 1}</td>
             <td><strong>${escapeHtml(item.subjectName)}</strong></td>
-            <td style="text-align:center;">${escapeHtml(item.credits || '—')}</td>
-            <td style="text-align:center; font-weight:700;">${item.score !== null ? `${item.score} / ${item.totalMarks}` : '—'
+            <td class="cell-center">${escapeHtml(item.credits || '—')}</td>
+            <td class="cell-marks">${item.score !== null ? `${item.score} / ${item.totalMarks}` : '—'
             }</td>
-            <td style="text-align:center;">${item.percentage !== null ? `${item.percentage}%` : '—'
+            <td class="cell-center">${item.percentage !== null ? `${item.percentage}%` : '—'
             }</td>
-            <td style="text-align:center; ${statusStyle}">${escapeHtml(item.status)}</td>
+            <td class="cell-center ${statusClass}">${escapeHtml(item.status)}</td>
           </tr>
         `;
         })
@@ -158,12 +195,12 @@ const renderSingleStudentReportBody = ({
           <table class="report-table">
             <thead>
               <tr>
-                <th style="width:38px; text-align:center;">#</th>
+                <th class="col-idx">#</th>
                 <th>Subject</th>
-                <th style="width:68px; text-align:center;">Credits</th>
-                <th style="width:92px; text-align:center;">Marks</th>
-                <th style="width:72px; text-align:center;">%</th>
-                <th style="width:115px; text-align:center;">Status</th>
+                <th class="col-credits">Credits</th>
+                <th class="col-marks">Marks</th>
+                <th class="col-pct">%</th>
+                <th class="col-status-cell">Status</th>
               </tr>
             </thead>
             <tbody>${rows}</tbody>
@@ -257,7 +294,7 @@ export const exportStudentAnswerSheetPdf = ({
       .join('')
     : `
       <tr>
-        <td colspan="5" style="text-align:center; padding: 20px; color: #64748b;">
+        <td colspan="5" class="empty-answers">
           Detailed question-by-question answers were not recorded for this earlier submission.
         </td>
       </tr>
@@ -283,7 +320,10 @@ export const exportStudentAnswerSheetPdf = ({
       font-size: 10.5pt;
       line-height: 1.45;
       background: #ffffff;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
+    ${CBC_WATERMARK_CSS}
     .header-banner {
       background: #1e3a8a;
       color: #ffffff;
@@ -317,13 +357,14 @@ export const exportStudentAnswerSheetPdf = ({
       border: 1px solid #1e293b;
       font-size: 9pt;
     }
-    .row-pass { background: #f0fdf4; }
-    .row-fail { background: #fef2f2; }
+    .row-pass { background: rgba(240, 253, 244, 0.88); }
+    .row-fail { background: rgba(254, 242, 242, 0.88); }
     .col-num { width: 44px; font-weight: 700; color: #1e3a8a; text-align: center; }
     .col-q { width: 40%; }
     .col-ans { width: 22%; }
     .col-key { width: 22%; font-weight: 600; color: #166534; }
     .col-status { width: 95px; text-align: center; }
+    .empty-answers { text-align: center; padding: 20px; color: #64748b; }
     .badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 8.5pt; font-weight: 700; }
     .badge-pass { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
     .badge-fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
@@ -332,6 +373,7 @@ export const exportStudentAnswerSheetPdf = ({
   </style>
 </head>
 <body>
+  <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
   <div class="header-banner">
     <h1>CBC Student Examination — Evaluated Answer Sheet</h1>
     <p>Official Submitted Response &amp; Database Answer Key Verification Report</p>
@@ -417,6 +459,7 @@ export const exportStudentScoreReportPdf = ({
   <style>${SHARED_REPORT_STYLES}</style>
 </head>
 <body>
+  <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
   ${pageBody}
   <script>window.onload = function () { setTimeout(function () { window.print(); }, 250); };</script>
 </body>
@@ -506,6 +549,7 @@ export const exportMasterScoreSheetPdf = ({
   <style>${SHARED_REPORT_STYLES}</style>
 </head>
 <body>
+  <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
   ${allPagesHtml}
   <script>window.onload = function () { setTimeout(function () { window.print(); }, 250); };</script>
 </body>

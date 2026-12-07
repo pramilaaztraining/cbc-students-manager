@@ -1,18 +1,38 @@
-// src/utils/exportUtils.js
+/**
+ * ============================================================================
+ * @file src/utils/exportUtils.js
+ * @description PDF and Excel/CSV export helpers with a centered diagonal
+ *              "CHRIST BIBLE COLLEGE (CBC)" watermark on printed PDFs,
+ *              UTF-8 BOM encoding for Excel exports, and zero inline CSS.
+ * ============================================================================
+ */
+
+const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
+
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 
 export const exportToPDF = (sortedRows) => {
   const printWindow = window.open('', '_blank');
-  
+  if (!printWindow) {
+    alert('Please allow pop-ups in your browser to download the PDF.');
+    return;
+  }
+
   const now = new Date();
   const formattedDate = now.toLocaleDateString('en-GB', {
     day: 'numeric',
     month: 'short',
-    year: 'numeric'
+    year: 'numeric',
   });
   const formattedTime = now.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
-    hour12: true
+    hour12: true,
   });
   const generationTimestamp = `${formattedDate}, ${formattedTime}`;
 
@@ -20,11 +40,12 @@ export const exportToPDF = (sortedRows) => {
     <!DOCTYPE html>
     <html>
       <head>
+        <meta charset="utf-8" />
         <title>Registered Students Directory</title>
         <style>
           @page {
             size: A4 portrait;
-            margin: 10mm 15mm; 
+            margin: 10mm 15mm;
           }
           body {
             font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
@@ -33,6 +54,24 @@ export const exportToPDF = (sortedRows) => {
             padding: 10px;
             background-color: #ffffff;
             -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          .cbc-watermark {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(-35deg);
+            font-size: 38px;
+            font-weight: 800;
+            letter-spacing: 3px;
+            color: rgba(30, 58, 138, 0.11);
+            white-space: nowrap;
+            pointer-events: none;
+            user-select: none;
+            z-index: 9999;
+            text-transform: uppercase;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
           }
           .report-header {
             display: table;
@@ -70,7 +109,7 @@ export const exportToPDF = (sortedRows) => {
             line-height: 1.4;
           }
           .summary-card {
-            background: #f8fafc;
+            background: rgba(248, 250, 252, 0.9);
             border: 1px solid #e2e8f0;
             border-radius: 6px;
             padding: 10px 14px;
@@ -96,14 +135,26 @@ export const exportToPDF = (sortedRows) => {
             text-align: left;
             border: 1px solid #334155;
           }
+          .col-id {
+            width: 40px;
+          }
+          .col-title {
+            width: 55px;
+          }
+          .col-course {
+            width: 70px;
+          }
+          .col-batch {
+            width: 80px;
+          }
           td {
             border: 1px solid #cbd5e1;
             padding: 8px 10px;
             vertical-align: middle;
             color: #334155;
           }
-          tr:nth-child(even) {
-            background-color: #f8fafc;
+          tr:nth-child(even) td {
+            background-color: rgba(248, 250, 252, 0.85);
           }
           .footer {
             display: table;
@@ -125,6 +176,7 @@ export const exportToPDF = (sortedRows) => {
         </style>
       </head>
       <body>
+        <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
         <div class="report-header">
           <div class="report-title-cell">
             <p>Christ Bible College (CBC) Bangalore</p>
@@ -132,7 +184,7 @@ export const exportToPDF = (sortedRows) => {
           </div>
           <div class="report-meta-cell">
             <div><strong>Report Generated:</strong></div>
-            <div>${generationTimestamp}</div>
+            <div>${escapeHtml(generationTimestamp)}</div>
           </div>
         </div>
 
@@ -143,38 +195,43 @@ export const exportToPDF = (sortedRows) => {
         <table>
           <thead>
             <tr>
-              <th style="width: 40px;">ID</th>
-              <th style="width: 55px;">Title</th>
+              <th class="col-id">ID</th>
+              <th class="col-title">Title</th>
               <th>First Name</th>
               <th>Last Name</th>
               <th>District</th>
-              <th style="width: 70px;">Course</th>
-              <th style="width: 80px;">Batch</th>
+              <th class="col-course">Course</th>
+              <th class="col-batch">Batch</th>
             </tr>
           </thead>
           <tbody>
-            ${sortedRows.map(row => `
+            ${sortedRows
+      .map(
+        (row) => `
               <tr>
-                <td>#${row.id}</td>
-                <td>${row.title_prefix}</td>
-                <td><b>${row.first_name}</b></td>
-                <td>${row.last_name || 'N/A'}</td>
-                <td>${row.district}</td>
-                <td>${row.course}</td>
-                <td>${row.batch}</td>
+                <td>#${escapeHtml(row.id)}</td>
+                <td>${escapeHtml(row.title_prefix)}</td>
+                <td><b>${escapeHtml(row.first_name)}</b></td>
+                <td>${escapeHtml(row.last_name || 'N/A')}</td>
+                <td>${escapeHtml(row.district)}</td>
+                <td>${escapeHtml(row.course)}</td>
+                <td>${escapeHtml(row.batch)}</td>
               </tr>
-            `).join('')}
+            `
+      )
+      .join('')}
           </tbody>
         </table>
 
         <div class="footer">
-          <span class="footer-left">CBC Academic Records & Campus Stay Management</span>
+          <span class="footer-left">CBC Academic Records &amp; Campus Stay Management</span>
           <span class="footer-right">Page 1 of 1</span>
         </div>
       </body>
     </html>
   `;
-  
+
+  printWindow.document.open();
   printWindow.document.write(htmlContent);
   printWindow.document.close();
   printWindow.focus();
@@ -187,20 +244,23 @@ export const exportToExcel = (sortedRows) => {
   const headers = ['ID', 'Title', 'First Name', 'Last Name', 'District', 'Course', 'Batch'];
   const csvRows = [headers.join(',')];
 
-  sortedRows.forEach(row => {
+  sortedRows.forEach((row) => {
     const values = [
       row.id,
-      `"${row.title_prefix || ''}"`,
-      `"${row.first_name || ''}"`,
-      `"${row.last_name || ''}"`,
-      `"${row.district || ''}"`,
-      `"${row.course || ''}"`,
-      `"${row.batch || ''}"`
+      `"${String(row.title_prefix || '').replace(/"/g, '""')}"`,
+      `"${String(row.first_name || '').replace(/"/g, '""')}"`,
+      `"${String(row.last_name || '').replace(/"/g, '""')}"`,
+      `"${String(row.district || '').replace(/"/g, '""')}"`,
+      `"${String(row.course || '').replace(/"/g, '""')}"`,
+      `"${String(row.batch || '').replace(/"/g, '""')}"`,
     ];
     csvRows.push(values.join(','));
   });
 
-  const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  // Prefix UTF-8 BOM so bilingual English & Telugu text renders cleanly in Excel
+  const blob = new Blob(['\uFEFF' + csvRows.join('\n')], {
+    type: 'text/csv;charset=utf-8;',
+  });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.setAttribute('href', url);
@@ -208,4 +268,5 @@ export const exportToExcel = (sortedRows) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 };
