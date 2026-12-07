@@ -1,14 +1,16 @@
 /**
  * ============================================================================
- * Top Floating Navigation Bar
- * ============================================================================
+ * @file src/components/Navbar.jsx
+ * @description Top Floating Navigation Bar
+ *
  * Menu Order:
- *   HOME | ABOUT ▾ | COURSES | BATCHES | CONTACT | DONATE | [ADMISSIONS OPEN] | CBC MANAGER
+ *   HOME | ABOUT ▾ | COURSES | BATCHES | STUDENT LIFE | CONTACT | DONATE | [ADMISSIONS OPEN] | CBC MANAGER
  *
  * Behavior:
  *  - All public pages navigate directly without requiring login.
  *  - ABOUT ▾ includes "Our Leadership" (`leadership`) and
  *    "CBC Digital Library • ఉచిత పుస్తకాలు" (`cbc-digital-library`).
+ *  - STUDENT LIFE navigates directly to the public Student Life @ CBC screen.
  *  - When AdmissionsPopup is minimized, its "Admissions Open" pill docks right
  *    next to the DONATE link and expands the popup when clicked.
  *  - Clicking "CBC MANAGER" (at the end) opens the Login screen if no user
@@ -35,6 +37,7 @@ export default function Navbar({
   const isManagerActive = [
     'creation',
     'academics',
+    'semesterAssignments',
     'examinationScore',
     'stayCalendar',
     'fees',
@@ -166,6 +169,17 @@ export default function Navbar({
             }`}
           >
             BATCHES
+          </button>
+
+          <button
+            type="button"
+            data-screen="student-life"
+            onClick={handleScreenButtonClick}
+            className={`nav-item nav-btn-reset ${
+              activeScreen === 'student-life' ? 'active-nav-item' : ''
+            }`}
+          >
+            STUDENT LIFE
           </button>
 
           <button

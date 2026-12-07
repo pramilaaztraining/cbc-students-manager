@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import './HomeScreen.css';
-import { heroBannerImage as heroBgImage } from '../../assets/images';
+import { heroBannerImage as fallbackHeroBgImage } from '../../assets/images';
 import { apiFetch, resolveApiUrl } from '../../utils/api';
 
 const GOOGLE_REGISTRATION_FORM_URL =
@@ -48,6 +48,49 @@ const OTHER_BRANCHES = [
     email: CONTACT_EMAIL,
   },
 ];
+
+// Automatically load all images from src/assets/images/HeroBannerImages
+function getHeroBannerSlides() {
+  try {
+    const req = require.context(
+      '../../assets/images/HeroBannerImages',
+      false,
+      /\.(png|jpe?g|webp|gif|avif)$/i
+    );
+    const slides = req
+      .keys()
+      .sort()
+      .map((key) => {
+        const mod = req(key);
+        const url = typeof mod === 'string' ? mod : mod?.default || '';
+        const label = key
+          .replace(/^\.\//, '')
+          .replace(/\.[^/.]+$/, '')
+          .replace(/[-_]+/g, ' ')
+          .trim();
+        return {
+          name: key.replace('./', ''),
+          url,
+          alt: label ? `${label} — Christ Bible College` : 'Christ Bible College Banner',
+        };
+      })
+      .filter((item) => Boolean(item.url));
+
+    if (slides.length > 0) return slides;
+  } catch (e) {
+    // Fall back to default heroBannerImage if folder is empty or unavailable
+  }
+
+  return fallbackHeroBgImage
+    ? [
+        {
+          name: 'default-hero',
+          url: fallbackHeroBgImage,
+          alt: 'Christ Bible College Hero Banner',
+        },
+      ]
+    : [];
+}
 
 // Fallback loader for local/static builds from src/assets/images/Announcements
 function getBundledAnnouncements() {
@@ -121,8 +164,50 @@ function BranchCard({ branch }) {
 }
 
 export default function HomeScreen({ setActiveScreen }) {
+  const heroSlides = useMemo(() => getHeroBannerSlides(), []);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [isHeroPaused, setIsHeroPaused] = useState(false);
+
   const [announcements, setAnnouncements] = useState(() => getBundledAnnouncements());
   const [lightboxImage, setLightboxImage] = useState(null);
+
+  const handlePrevHero = useCallback(() => {
+    if (heroSlides.length <= 1) return;
+    setHeroIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length);
+  }, [heroSlides.length]);
+
+  const handleNextHero = useCallback(() => {
+    if (heroSlides.length <= 1) return;
+    setHeroIndex((prev) => (prev + 1) % heroSlides.length);
+  }, [heroSlides.length]);
+
+  const handleDotSelect = useCallback((event) => {
+    const rawIdx = event.currentTarget.getAttribute('data-slide-index');
+    const idx = Number(rawIdx);
+    if (!Number.isNaN(idx)) {
+      setHeroIndex(idx);
+    }
+  }, []);
+
+  // Pause auto-scroll when the user switches browser tabs
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      setIsHeroPaused(document.hidden);
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
+
+  // Automatically scroll through HeroBannerImages slides every 4.5 seconds
+  useEffect(() => {
+    if (heroSlides.length <= 1 || isHeroPaused) return undefined;
+
+    const slideTimer = window.setInterval(() => {
+      setHeroIndex((prev) => (prev + 1) % heroSlides.length);
+    }, 4500);
+
+    return () => window.clearInterval(slideTimer);
+  }, [heroSlides.length, isHeroPaused]);
 
   const fetchAnnouncements = useCallback(async () => {
     try {
@@ -162,13 +247,29 @@ export default function HomeScreen({ setActiveScreen }) {
 
   return (
     <div className="home-screen-wrapper">
-      {/* Hero Section with Blurred Batch 6 Oath Ceremony Background Image */}
+      {/* Auto-Scrolling Hero Section using HeroBannerImages */}
       <div
         className="hero-banner-container"
-        style={{
-          '--hero-bg-image': `url(${heroBgImage})`,
-        }}
+        onMouseEnter={() => setIsHeroPaused(true)}
+        onMouseLeave={() => setIsHeroPaused(false)}
       >
+        <div className="hero-slides-track" aria-hidden="true">
+          {heroSlides.map((slide, idx) => (
+            <div
+              key={`${slide.name}-${idx}`}
+              className={`hero-slide-item ${idx === heroIndex ? 'is-active' : ''}`}
+            >
+              <img
+                src={slide.url}
+                alt={slide.alt}
+                className="hero-slide-img"
+                loading={idx === 0 ? 'eager' : 'lazy'}
+                decoding="async"
+              />
+            </div>
+          ))}
+        </div>
+
         <div className="hero-overlay-content">
           <p className="welcome-tagline-small">WELCOME TO CHRIST BIBLE COLLEGE (CBC), BANGALORE</p>
           <h1 className="hero-main-title">Bible Training Course</h1>
@@ -196,6 +297,42 @@ export default function HomeScreen({ setActiveScreen }) {
             </button>
           </div>
         </div>
+
+        {heroSlides.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={handlePrevHero}
+              className="hero-slide-arrow is-prev"
+              aria-label="Previous hero banner slide"
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              onClick={handleNextHero}
+              className="hero-slide-arrow is-next"
+              aria-label="Next hero banner slide"
+            >
+              ›
+            </button>
+
+            <div className="hero-slide-dots" role="tablist" aria-label="Hero slides">
+              {heroSlides.map((slide, idx) => (
+                <button
+                  key={`hero-dot-${slide.name}-${idx}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={idx === heroIndex}
+                  aria-label={`Hero slide ${idx + 1}: ${slide.name}`}
+                  data-slide-index={idx}
+                  onClick={handleDotSelect}
+                  className={`hero-slide-dot ${idx === heroIndex ? 'is-active' : ''}`}
+                />
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       {/* Branches & Announcements Section */}

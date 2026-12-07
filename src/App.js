@@ -5,8 +5,9 @@
  *
  * Complete Scenarios Covered:
  *  0. PUBLIC PAGES vs. CBC MANAGER LOGIN & DIRECT GUEST REGISTRATION:
- *     - All public pages (Home, About/Leadership, Courses, Batches, Contact, Donate)
- *       are accessible immediately WITHOUT logging in.
+ *     - All public pages (Home, About/Leadership, CBC Digital Library, Courses,
+ *       Batches, Student Life, Contact, Donate) are accessible immediately
+ *       WITHOUT logging in.
  *     - Clicking "CBC MANAGER" or any protected management screen prompts for login
  *       on fresh load or browser refresh (strictly in-memory session).
  *     - Clicking "📝 [Course] Application Form — View & Apply →" on `CoursesScreen`
@@ -76,6 +77,7 @@ import DonateScreen from './screens/Donate/DonateScreen';
 import StayCalendarScreen from './screens/CampusAccomodationDetails/CampusAccomodationCalendarScreen';
 import FeePaymentsScreen from './screens/FeePayments/FeePaymentsScreen';
 import FacultyResourcesScreen from './screens/FacultyResources/FacultyResourcesScreen';
+import StudentLifeScreen from './screens/StudentLife/StudentLifeScreen';
 
 // Shell chrome, authentication, chatbot, and public info components
 import Header from './components/Header';
@@ -108,6 +110,7 @@ const PUBLIC_SCREENS = [
   'home',
   'courses',
   'batches',
+  'student-life',
   'contact',
   'leadership',
   'cbc-digital-library',
@@ -1206,6 +1209,8 @@ function AppContent() {
             />
           ) : activeScreen === 'batches' ? (
             <BatchesScreen setCurrentScreen={handleScreenChange} />
+          ) : activeScreen === 'student-life' ? (
+            <StudentLifeScreen onNavigate={handleScreenChange} />
           ) : activeScreen === 'contact' ? (
             <ContactScreen />
           ) : activeScreen === 'leadership' ? (

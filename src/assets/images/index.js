@@ -169,6 +169,9 @@ function loadBatchesFromContext(context) {
         });
 
       const sortedImages = sortedItems.map((item) => item.src);
+      const groupOnlyImages = sortedItems
+        .filter((item) => !item.isPoster)
+        .map((item) => item.src);
 
       return {
         id: batch.id,
@@ -177,8 +180,41 @@ function loadBatchesFromContext(context) {
         heading: batch.heading,
         cover: sortedImages[0] || '',
         images: sortedImages,
+        groupImages: groupOnlyImages,
       };
     });
+}
+
+function buildHeroBannerSlides(batches, defaultOathBanner) {
+  const slides = [];
+
+  if (defaultOathBanner) {
+    slides.push({
+      id: 'graduating-oath',
+      batchLabel: '6th & 7th Batch Graduation Oath',
+      caption: '6th & 7th Batch Graduation — Bible Training Course',
+      src: defaultOathBanner,
+    });
+  }
+
+  batches.forEach((batch) => {
+    const photos =
+      batch.groupImages && batch.groupImages.length > 0
+        ? batch.groupImages
+        : batch.images;
+
+    photos.forEach((imgSrc, idx) => {
+      if (!imgSrc) return;
+      slides.push({
+        id: `${batch.id}-slide-${idx + 1}`,
+        batchLabel: `${batch.label} Group Picture ${idx + 1}`,
+        caption: `${batch.label} — Bible Training Course`,
+        src: imgSrc,
+      });
+    });
+  });
+
+  return slides;
 }
 
 const batchContext = require.context(
@@ -188,6 +224,7 @@ const batchContext = require.context(
 );
 
 export let dynamicBatches = loadBatchesFromContext(batchContext);
+export let heroBannerSlides = buildHeroBannerSlides(dynamicBatches, heroBannerImage);
 
 if (module.hot) {
   module.hot.accept(batchContext.id, () => {
@@ -197,7 +234,10 @@ if (module.hot) {
       /\.(png|jpe?g|webp|gif)$/i
     );
     dynamicBatches = loadBatchesFromContext(updatedContext);
-    window.dispatchEvent(new CustomEvent('cbc-batches-updated', { detail: dynamicBatches }));
+    heroBannerSlides = buildHeroBannerSlides(dynamicBatches, heroBannerImage);
+    window.dispatchEvent(
+      new CustomEvent('cbc-batches-updated', { detail: dynamicBatches })
+    );
   });
 }
 

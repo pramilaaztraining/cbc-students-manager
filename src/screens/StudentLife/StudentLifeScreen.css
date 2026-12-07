@@ -1,0 +1,726 @@
+/* ============================================================================
+ * @file src/screens/StudentLife/StudentLifeScreen.css
+ * @description External stylesheet for Student Life @ CBC.
+ *              Implements compact, well-proportioned alternating light (#f8fafc)
+ *              and navy (#0f2447) full-width bands with warm gold (#fbbf24 /
+ *              #f59e0b) accents, refined hero spacing, elevated card surfaces,
+ *              and a closing CTA strip.
+ *              Contains zero inline styles.
+ * ============================================================================ */
+
+.cbc-student-life-page {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+/* ============================================================================
+ * 1. HERO BANNER SECTION (Compact & Elegant Editorial Proportion)
+ * ============================================================================ */
+.csl-hero {
+    position: relative;
+    width: 100%;
+    min-height: 290px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    overflow: hidden;
+    background-color: #0b1d3a;
+    box-shadow: inset 0 -1px 0 rgba(251, 191, 36, 0.35);
+}
+
+.csl-hero::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg,
+            transparent 0%,
+            rgba(245, 158, 11, 0.45) 20%,
+            #fbbf24 50%,
+            rgba(245, 158, 11, 0.45) 80%,
+            transparent 100%);
+    z-index: 3;
+}
+
+.csl-hero-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 24%;
+    transform: scale(1.02);
+}
+
+.csl-hero-overlay {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center,
+            rgba(15, 36, 71, 0.58) 0%,
+            rgba(8, 21, 44, 0.88) 100%),
+        linear-gradient(180deg, rgba(8, 21, 44, 0.68) 0%, rgba(11, 29, 58, 0.84) 100%);
+    z-index: 1;
+}
+
+.csl-hero-inner {
+    position: relative;
+    z-index: 2;
+    max-width: 780px;
+    padding: 40px 24px 44px;
+    color: #ffffff;
+}
+
+.csl-hero-eyebrow {
+    display: inline-block;
+    padding: 5px 15px;
+    border-radius: 999px;
+    background: rgba(251, 191, 36, 0.14);
+    border: 1px solid rgba(251, 191, 36, 0.42);
+    backdrop-filter: blur(4px);
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    color: #fbbf24;
+    margin-bottom: 12px;
+}
+
+.csl-hero-title {
+    margin: 0 0 12px 0;
+    font-size: clamp(30px, 4vw, 42px);
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: #ffffff;
+    text-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.csl-hero-subtitle {
+    margin: 0 auto;
+    font-size: 15.5px;
+    line-height: 1.65;
+    color: #e2e8f0;
+    max-width: 650px;
+}
+
+/* ============================================================================
+ * SHARED BANDS & CONTAINER RHYTHM
+ * ============================================================================ */
+.csl-band {
+    width: 100%;
+    padding: 52px 0;
+}
+
+.csl-band--light {
+    background-color: #f8fafc;
+    color: #0f172a;
+}
+
+.csl-band--navy {
+    background-color: #0f2447;
+    color: #ffffff;
+}
+
+.csl-container {
+    max-width: 1200px;
+    width: 90%;
+    margin: 0 auto;
+}
+
+/* ============================================================================
+ * SPLIT TWO-COLUMN LAYOUTS (BANDS 2 & 4)
+ * ============================================================================ */
+.csl-split-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 42px;
+    align-items: center;
+}
+
+.csl-photo-wrapper {
+    position: relative;
+}
+
+.csl-photo-frame {
+    position: relative;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 16px 34px rgba(15, 23, 42, 0.14), 6px 6px 0 #f59e0b;
+    border: 3px solid #ffffff;
+    background-color: #0f2447;
+}
+
+.csl-split-photo {
+    width: 100%;
+    height: 335px;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.4s ease;
+}
+
+.csl-photo-frame:hover .csl-split-photo {
+    transform: scale(1.03);
+}
+
+.csl-photo-caption {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    padding: 5px 13px;
+    border-radius: 999px;
+    background: rgba(11, 29, 58, 0.88);
+    border: 1px solid rgba(251, 191, 36, 0.45);
+    color: #fbbf24;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+}
+
+.csl-photo-fallback {
+    height: 320px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fbbf24;
+    font-weight: 800;
+    font-size: 18px;
+}
+
+.csl-section-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+}
+
+.csl-section-tag--gold {
+    color: #d97706;
+}
+
+.csl-band--navy .csl-section-tag--gold {
+    color: #fbbf24;
+}
+
+.csl-heading {
+    margin: 0 0 14px 0;
+    font-size: clamp(24px, 2.8vw, 31px);
+    font-weight: 800;
+    line-height: 1.22;
+    letter-spacing: -0.01em;
+}
+
+.csl-heading--dark {
+    color: #0f2447;
+}
+
+.csl-heading--gold {
+    color: #fbbf24;
+}
+
+.csl-body-text {
+    margin: 0 0 14px 0;
+    font-size: 15px;
+    line-height: 1.7;
+    color: #475569;
+}
+
+.csl-body-text:last-child {
+    margin-bottom: 0;
+}
+
+/* ============================================================================
+ * BAND 3: FORMED THROUGH SHARED LIFE (3 PILLAR CARDS)
+ * ============================================================================ */
+.csl-centered-header {
+    text-align: center;
+    max-width: 700px;
+    margin: 0 auto 32px auto;
+}
+
+.csl-subheading--light {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.6;
+    color: #cbd5e1;
+}
+
+.csl-pillars-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 22px;
+}
+
+.csl-pillar-card {
+    background: linear-gradient(180deg, #173463 0%, #122a52 100%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-top: 3px solid #f59e0b;
+    border-radius: 14px;
+    padding: 24px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: 0 12px 26px rgba(7, 17, 36, 0.26);
+    transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.csl-pillar-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(251, 191, 36, 0.5);
+    box-shadow: 0 18px 34px rgba(7, 17, 36, 0.36);
+}
+
+.csl-pillar-icon-badge {
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+    background: rgba(251, 191, 36, 0.14);
+    border: 1px solid rgba(251, 191, 36, 0.32);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    margin-bottom: 4px;
+}
+
+.csl-pillar-title {
+    margin: 0;
+    font-size: 19.5px;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.csl-pillar-telugu {
+    font-size: 13px;
+    font-weight: 700;
+    color: #fbbf24;
+}
+
+.csl-pillar-desc {
+    margin: 4px 0 14px 0;
+    font-size: 14px;
+    line-height: 1.6;
+    color: #dbeafe;
+    flex: 1;
+}
+
+.csl-pillar-btn {
+    width: 100%;
+    padding: 11px 16px;
+    border: none;
+    border-radius: 8px;
+    background-color: #f59e0b;
+    color: #0f172a;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.csl-pillar-btn:hover {
+    background-color: #fbbf24;
+    transform: translateY(-1px);
+}
+
+/* ============================================================================
+ * BAND 4: INCLUSION CHECKLIST & THE CBC COMMONS CALLOUT
+ * ============================================================================ */
+.csl-checklist {
+    list-style: none;
+    margin: 16px 0 20px 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.csl-checklist-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    padding: 10px 13px;
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 11px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.csl-check-badge {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background-color: #fef3c7;
+    border: 1px solid #fcd34d;
+    color: #b45309;
+    font-size: 12px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+.csl-check-en {
+    display: block;
+    font-size: 14px;
+    color: #0f172a;
+    margin-bottom: 1px;
+}
+
+.csl-check-te {
+    display: block;
+    font-size: 12.5px;
+    color: #64748b;
+}
+
+.csl-commons-callout {
+    background-color: #0f2447;
+    color: #ffffff;
+    border-left: 4px solid #f59e0b;
+    border-radius: 12px;
+    padding: 18px 20px;
+    box-shadow: 0 12px 26px rgba(15, 36, 71, 0.16);
+}
+
+.csl-commons-title {
+    margin: 0 0 6px 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: #fbbf24;
+}
+
+.csl-commons-text {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: #e2e8f0;
+    font-style: italic;
+}
+
+/* ============================================================================
+ * BAND 5: LIFE BEYOND THE CLASSROOM (4 ACTIVITY CARDS) & CLOSING CTA
+ * ============================================================================ */
+.csl-recreation-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 28px;
+}
+
+.csl-hashtag {
+    padding: 5px 13px;
+    border-radius: 999px;
+    background: rgba(251, 191, 36, 0.12);
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #fbbf24;
+    letter-spacing: 0.4px;
+}
+
+.csl-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.csl-activity-card {
+    background-color: #16315c;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 10px 24px rgba(7, 17, 36, 0.24);
+    transition: transform 0.22s ease, border-color 0.22s ease;
+}
+
+.csl-activity-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(251, 191, 36, 0.45);
+}
+
+.csl-activity-media {
+    position: relative;
+    height: 175px;
+    background-color: #0b1d3a;
+    overflow: hidden;
+}
+
+.csl-activity-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.35s ease;
+}
+
+.csl-activity-card:hover .csl-activity-img {
+    transform: scale(1.05);
+}
+
+.csl-activity-placeholder {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fbbf24;
+    font-weight: 800;
+}
+
+.csl-activity-tag {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: rgba(11, 29, 58, 0.9);
+    border: 1px solid rgba(251, 191, 36, 0.4);
+    color: #fbbf24;
+    font-size: 10px;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.csl-activity-body {
+    padding: 18px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+}
+
+.csl-activity-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    color: #ffffff;
+}
+
+.csl-activity-desc {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: #cbd5e1;
+}
+
+/* Closing Enrollment Call-to-Action Strip */
+.csl-cta-banner {
+    margin-top: 36px;
+    padding: 26px 30px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #173463 0%, #0b1d3a 100%);
+    border: 1px solid rgba(251, 191, 36, 0.4);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+    box-shadow: 0 14px 30px rgba(7, 17, 36, 0.32);
+}
+
+.csl-cta-eyebrow {
+    display: block;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.3px;
+    color: #fbbf24;
+    margin-bottom: 5px;
+}
+
+.csl-cta-title {
+    margin: 0 0 5px 0;
+    font-size: 20.5px;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.csl-cta-subtitle {
+    margin: 0;
+    font-size: 14px;
+    color: #cbd5e1;
+}
+
+.csl-cta-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.csl-cta-btn {
+    padding: 11px 20px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.csl-cta-btn--primary {
+    background-color: #f59e0b;
+    border: 1px solid #f59e0b;
+    color: #0f172a;
+}
+
+.csl-cta-btn--primary:hover {
+    background-color: #fbbf24;
+    transform: translateY(-1px);
+}
+
+.csl-cta-btn--outline {
+    background-color: transparent;
+    border: 1.5px solid rgba(255, 255, 255, 0.45);
+    color: #ffffff;
+}
+
+.csl-cta-btn--outline:hover {
+    border-color: #fbbf24;
+    color: #fbbf24;
+    background-color: rgba(251, 191, 36, 0.08);
+}
+
+/* ============================================================================
+ * RESPONSIVE BREAKPOINTS
+ * ============================================================================ */
+@media (max-width: 992px) {
+    .csl-split-grid {
+        grid-template-columns: 1fr;
+        gap: 28px;
+    }
+
+    .csl-pillars-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .csl-cards-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .csl-hero {
+        min-height: 250px;
+    }
+
+    .csl-hero-inner {
+        padding: 32px 18px 36px;
+    }
+
+    .csl-band {
+        padding: 40px 0;
+    }
+
+    .csl-cards-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .csl-cta-banner {
+        padding: 22px 18px;
+    }
+}
+
+/* ============================================================================
+ * 1. HERO BANNER SECTION (Tight Compact Header so Band 2 Fits Above the Fold)
+ * ============================================================================ */
+.csl-hero {
+  position: relative;
+  width: 100%;
+  min-height: 195px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  overflow: hidden;
+  background-color: #0b1d3a;
+  box-shadow: inset 0 -1px 0 rgba(251, 191, 36, 0.35);
+}
+
+.csl-hero-inner {
+  position: relative;
+  z-index: 2;
+  max-width: 780px;
+  padding: 24px 24px 28px;
+  color: #ffffff;
+}
+
+.csl-hero-eyebrow {
+  display: inline-block;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  backdrop-filter: blur(4px);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: #fbbf24;
+  margin-bottom: 8px;
+}
+
+.csl-hero-title {
+  margin: 0 0 8px 0;
+  font-size: clamp(28px, 3.6vw, 38px);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.csl-hero-subtitle {
+  margin: 0 auto;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: #e2e8f0;
+  max-width: 650px;
+}
+
+/* ============================================================================
+ * SHARED BANDS & CONTAINER RHYTHM
+ * ============================================================================ */
+.csl-band {
+  width: 100%;
+  padding: 32px 0 46px;
+}
+
+.csl-split-photo {
+  width: 100%;
+  height: 300px;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+  transition: transform 0.4s ease;
+}
+
+.csl-split-photo {
+  width: 100%;
+  height: auto;
+  max-height: 330px;
+  object-fit: contain;
+  object-position: center;
+  background-color: #0f2447;
+  display: block;
+  transition: transform 0.35s ease;
+}
+
+.csl-photo-frame:hover .csl-split-photo {
+  transform: scale(1.015);
+}
