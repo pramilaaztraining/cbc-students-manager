@@ -3,8 +3,8 @@
  * @description Complete external stylesheet for FeePaymentDetailsCard
  *              (single-line color-coded fee category breakdown strip,
  *              executive KPI stat cards, circular progress ring, 4-semester
- *              split cards with mini progress bars, and the floating 3-Window
- *              Payment Options Modal).
+ *              split cards with native <progress> bars, and the floating
+ *              3-Window Payment Options Modal). Zero inline CSS.
  * ============================================================================ */
 
 .fp-details-card {
@@ -472,19 +472,32 @@
   color: #0f172a;
 }
 
-.fp-sem-mini-track {
+/* Native <progress> Mini Bar (Zero Inline CSS) */
+.fp-sem-mini-progress {
+  appearance: none;
+  -webkit-appearance: none;
   width: 100%;
   height: 5px;
+  border: none;
   border-radius: 999px;
   background-color: #e2e8f0;
   overflow: hidden;
 }
 
-.fp-sem-mini-fill {
-  height: 100%;
+.fp-sem-mini-progress::-webkit-progress-bar {
+  background-color: #e2e8f0;
   border-radius: 999px;
+}
+
+.fp-sem-mini-progress::-webkit-progress-value {
   background-color: #16a34a;
+  border-radius: 999px;
   transition: width 0.3s ease;
+}
+
+.fp-sem-mini-progress::-moz-progress-bar {
+  background-color: #16a34a;
+  border-radius: 999px;
 }
 
 .fp-sem-card-paid {
@@ -514,6 +527,7 @@
   from {
     opacity: 0;
   }
+
   to {
     opacity: 1;
   }
@@ -523,12 +537,13 @@
   width: 100%;
   max-width: 780px;
   max-height: 92vh;
-  overflow-y: auto;
   background-color: #ffffff;
   border-radius: 20px;
   border: 1px solid #cbd5e1;
   box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.45);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .cbc-pay-window-header {
@@ -1075,6 +1090,7 @@
 }
 
 @media (max-width: 960px) {
+
   .fp-kpi-overview-row,
   .fp-kpi-cards-grid {
     grid-template-columns: 1fr;
@@ -1086,6 +1102,7 @@
 }
 
 @media (max-width: 720px) {
+
   .fp-semesters-grid,
   .cbc-pay-option-tabs,
   .cbc-win-upi-layout,

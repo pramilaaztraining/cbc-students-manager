@@ -2,8 +2,13 @@
  * ============================================================================
  * @file ExaminationScoreScreen.jsx
  * @description Section 3: Examination Portal & Score Management screen.
- *              Auto-populates and locks the course to studentProfile.course
- *              for students while allowing staff to switch courses.
+ *              - Auto-populates and locks the course to `studentProfile.course`
+ *                for students while allowing staff (Admin/Faculty) to switch
+ *                between individual courses (`BTC`, `D.Th`, `B.Th`,
+ *                `M.Min / M.Div`, `M.Th`).
+ *              - Displays live summary metrics (Total Subjects, Completed Exams,
+ *                Enabled Today, Active Window) and routes between Live Exam
+ *                Portal, My Exam Scores, Exam Schedule, and Question Bank.
  * ============================================================================
  */
 
@@ -20,6 +25,72 @@ import {
 } from './ExaminationHelpers';
 import { formatCourseAndBatch } from '../../utils/courseBatchUtils';
 import './ExaminationScoreScreen.css';
+
+/**
+ * Expands combined curriculum tracks (`dth_bth`, `mdiv_mth`) into individual
+ * selectable course options (`D.Th`, `B.Th`, `M.Min / M.Div`, `M.Th`) while
+ * preserving the underlying `track_key` for curriculum and schedule queries.
+ *
+ * @param {Array<Object>} courses - Raw curriculum course records
+ * @returns {Array<Object>} Expanded course options for dropdowns and headers
+ */
+const expandCourseDropdownOptions = (courses = []) => {
+  const options = [];
+
+  courses.forEach((c) => {
+    const tk = String(c.track_key || '').toLowerCase();
+    const upperName = String(c.course_name || '').toUpperCase();
+
+    if (tk === 'dth_bth' || upperName.includes('D.TH & B.TH')) {
+      options.push(
+        {
+          ...c,
+          option_key: 'dth_bth::D.Th',
+          track_key: tk,
+          course_name: 'D.Th',
+          subtitle: 'First Year & Second Year (First & Second Semester)',
+        },
+        {
+          ...c,
+          option_key: 'dth_bth::B.Th',
+          track_key: tk,
+          course_name: 'B.Th',
+          subtitle: 'First Year & Second Year (First & Second Semester)',
+        }
+      );
+    } else if (
+      tk === 'mdiv_mth' ||
+      upperName.includes('M.DIV & M.TH') ||
+      upperName.includes('M.MIN & M.TH')
+    ) {
+      options.push(
+        {
+          ...c,
+          option_key: 'mdiv_mth::M.Min / M.Div',
+          track_key: tk,
+          course_name: 'M.Min / M.Div',
+          subtitle: 'Master of Divinity / Master of Ministry Curriculum',
+        },
+        {
+          ...c,
+          option_key: 'mdiv_mth::M.Th',
+          track_key: tk,
+          course_name: 'M.Th',
+          subtitle: 'Master of Theology Curriculum',
+        }
+      );
+    } else {
+      options.push({
+        ...c,
+        option_key: `${tk}::${c.course_name || tk.toUpperCase()}`,
+        track_key: tk,
+        course_name: c.course_name || tk.toUpperCase(),
+      });
+    }
+  });
+
+  return options;
+};
 
 export default function ExaminationScoreScreen({
   currentUser,
@@ -42,6 +113,7 @@ export default function ExaminationScoreScreen({
   ).toLowerCase();
   const isStaff = ['admin', 'faculty'].includes(userRole);
 
+  // Active sub-tab: 'lobby' | 'scores' | 'schedule' | 'questions'
   const [activeView, setActiveView] = useState('lobby');
 
   const [curriculum, setCurriculum] = useState({
@@ -53,11 +125,14 @@ export default function ExaminationScoreScreen({
   const [schedules, setSchedules] = useState(externalSchedules);
   const [submissions, setSubmissions] = useState(externalSubmissions);
   const [students, setStudents] = useState(externalStudents);
-  const [selectedCourseTrack, setSelectedCourseTrack] = useState('');
-  const [localTargetBatch, setLocalTargetBatch] = useState(externalTargetBatch || 'ALL');
+  const [selectedOptionKey, setSelectedOptionKey] = useState('');
+  const [localTargetBatch, setLocalTargetBatch] = useState(
+    externalTargetBatch || 'ALL'
+  );
   const [loadingData, setLoadingData] = useState(false);
   const [loadError, setLoadError] = useState('');
 
+  // Keep state synced when parent props update
   useEffect(() => {
     if (Array.isArray(externalSchedules)) setSchedules(externalSchedules);
   }, [externalSchedules]);
@@ -74,9 +149,14 @@ export default function ExaminationScoreScreen({
     if (externalTargetBatch) setLocalTargetBatch(externalTargetBatch);
   }, [externalTargetBatch]);
 
+  /**
+   * Loads curriculum hierarchy, exam schedules, student submissions, and
+   * (for staff) student directory records from PostgreSQL APIs.
+   */
   const fetchExamPortalData = useCallback(async () => {
     setLoadingData(true);
     setLoadError('');
+
     try {
       const [currRes, schedRes, subRes] = await Promise.allSettled([
         authorizedApiFetch('/api/curriculum'),
@@ -113,7 +193,9 @@ export default function ExaminationScoreScreen({
       }
 
       if (isStaff) {
-        const stuRes = await authorizedApiFetch('/api/students').catch(() => null);
+        const stuRes = await authorizedApiFetch('/api/students').catch(
+          () => null
+        );
         if (stuRes && stuRes.ok) {
           const stuJson = await stuRes.json().catch(() => ({}));
           setStudents(
@@ -137,12 +219,18 @@ export default function ExaminationScoreScreen({
     fetchExamPortalData();
   }, [fetchExamPortalData]);
 
+  // Prefer external props when passed, falling back to fetched curriculum state
   const effectiveCourses = useMemo(() => {
     if (Array.isArray(externalCourses) && externalCourses.length > 0) {
       return externalCourses;
     }
     return curriculum.courses || [];
   }, [externalCourses, curriculum.courses]);
+
+  const expandedCourseOptions = useMemo(
+    () => expandCourseDropdownOptions(effectiveCourses),
+    [effectiveCourses]
+  );
 
   const effectiveSectionsByTrack = useMemo(() => {
     if (
@@ -164,47 +252,86 @@ export default function ExaminationScoreScreen({
     return curriculum.subjectsByTrack || {};
   }, [externalSubjectsByTrack, curriculum.subjectsByTrack]);
 
-  // Students are always bound to their enrolled profile course; staff can switch courses
+  // Resolve student's enrolled profile course track
   const studentProfileTrackKey = useMemo(() => {
     if (!studentProfile?.course || effectiveCourses.length === 0) return '';
     return resolveCourseTrackKey(studentProfile.course, effectiveCourses);
   }, [studentProfile?.course, effectiveCourses]);
 
-  useEffect(() => {
-    if (!isStaff && studentProfileTrackKey) {
-      setSelectedCourseTrack(studentProfileTrackKey);
+  // Determine the active course option (locked for students, switchable for staff)
+  const activeCourseOption = useMemo(() => {
+    if (!expandedCourseOptions.length) return null;
+
+    if (!isStaff) {
+      const targetCourse = String(studentProfile?.course || '')
+        .trim()
+        .toLowerCase();
+      return (
+        expandedCourseOptions.find(
+          (opt) => opt.course_name.toLowerCase() === targetCourse
+        ) ||
+        expandedCourseOptions.find(
+          (opt) => opt.track_key === studentProfileTrackKey
+        ) ||
+        expandedCourseOptions[0]
+      );
     }
-  }, [isStaff, studentProfileTrackKey]);
+
+    if (selectedOptionKey) {
+      const matched = expandedCourseOptions.find(
+        (opt) => opt.option_key === selectedOptionKey
+      );
+      if (matched) return matched;
+    }
+
+    return expandedCourseOptions[0];
+  }, [
+    expandedCourseOptions,
+    isStaff,
+    studentProfile?.course,
+    studentProfileTrackKey,
+    selectedOptionKey,
+  ]);
 
   const resolvedTrackKey = useMemo(() => {
-    if (!isStaff) {
-      if (studentProfileTrackKey) return studentProfileTrackKey;
-      return String(effectiveCourses[0]?.track_key || 'btc').toLowerCase();
-    }
-    if (selectedCourseTrack) {
-      return String(selectedCourseTrack).toLowerCase();
+    if (activeCourseOption?.track_key) {
+      return String(activeCourseOption.track_key).toLowerCase();
     }
     return String(effectiveCourses[0]?.track_key || 'btc').toLowerCase();
-  }, [isStaff, studentProfileTrackKey, effectiveCourses, selectedCourseTrack]);
-
-  const activeCourseObj = useMemo(() => {
-    return (
-      effectiveCourses.find(
-        (c) => String(c.track_key || '').toLowerCase() === resolvedTrackKey
-      ) ||
-      effectiveCourses[0] ||
-      null
-    );
-  }, [effectiveCourses, resolvedTrackKey]);
+  }, [activeCourseOption, effectiveCourses]);
 
   const lockedCourseDisplayName = useMemo(() => {
     return (
-      studentProfile?.course ||
-      activeCourseObj?.course_name ||
+      (!isStaff && studentProfile?.course) ||
+      activeCourseOption?.course_name ||
       resolvedTrackKey.toUpperCase()
     );
-  }, [studentProfile?.course, activeCourseObj?.course_name, resolvedTrackKey]);
+  }, [
+    isStaff,
+    studentProfile?.course,
+    activeCourseOption?.course_name,
+    resolvedTrackKey,
+  ]);
 
+  // Inject the selected course label and subtitle into the track metadata passed to child views
+  const customizedCoursesForPortal = useMemo(() => {
+    if (!effectiveCourses.length) return [];
+    return effectiveCourses.map((c) => {
+      if (
+        String(c.track_key || '').toLowerCase() === resolvedTrackKey &&
+        activeCourseOption
+      ) {
+        return {
+          ...c,
+          course_name: activeCourseOption.course_name,
+          subtitle: activeCourseOption.subtitle || c.subtitle,
+        };
+      }
+      return c;
+    });
+  }, [effectiveCourses, resolvedTrackKey, activeCourseOption]);
+
+  // Subjects belonging to the currently active curriculum track
   const activeTrackSubjects = useMemo(() => {
     return Array.isArray(effectiveSubjectsByTrack[resolvedTrackKey])
       ? effectiveSubjectsByTrack[resolvedTrackKey]
@@ -218,41 +345,45 @@ export default function ExaminationScoreScreen({
     );
   }, [activeTrackSubjects]);
 
+  // Count completed exams for the current student (or across students for staff)
   const completedCount = useMemo(() => {
     const subjectSet = new Set(
       activeTrackSubjects.map((s) =>
         String(s.subject_name || '').trim().toLowerCase()
       )
     );
+
     const matchingSubs = isStaff
       ? submissions
       : submissions.filter((sub) => {
-          const matchesId =
-            studentProfile?.id &&
-            sub.student_id &&
-            Number(sub.student_id) === Number(studentProfile.id);
-          const targetEmail = (
-            studentProfile?.email ||
-            currentUser?.email ||
-            ''
-          )
-            .trim()
-            .toLowerCase();
-          const matchesEmail =
-            targetEmail &&
-            sub.email &&
-            String(sub.email).trim().toLowerCase() === targetEmail;
-          return matchesId || matchesEmail;
-        });
+        const matchesId =
+          studentProfile?.id &&
+          sub.student_id &&
+          Number(sub.student_id) === Number(studentProfile.id);
+        const targetEmail = (
+          studentProfile?.email ||
+          currentUser?.email ||
+          ''
+        )
+          .trim()
+          .toLowerCase();
+        const matchesEmail =
+          targetEmail &&
+          sub.email &&
+          String(sub.email).trim().toLowerCase() === targetEmail;
+        return matchesId || matchesEmail;
+      });
 
     const uniqueCompleted = new Set(
       matchingSubs
         .map((sub) => String(sub.subject || '').trim().toLowerCase())
         .filter((subj) => subjectSet.has(subj))
     );
+
     return uniqueCompleted.size;
   }, [activeTrackSubjects, submissions, isStaff, studentProfile, currentUser]);
 
+  // Count subjects enabled for today's IST exam date
   const enabledTodayCount = useMemo(() => {
     const todayDate = getTodayDateString();
     const subjectSet = new Set(
@@ -260,6 +391,7 @@ export default function ExaminationScoreScreen({
         String(s.subject_name || '').trim().toLowerCase()
       )
     );
+
     const enabledSet = new Set(
       (schedules || [])
         .filter(
@@ -270,9 +402,11 @@ export default function ExaminationScoreScreen({
         )
         .map((sc) => String(sc.subject || '').trim().toLowerCase())
     );
+
     return enabledSet.size;
   }, [activeTrackSubjects, schedules]);
 
+  // Flat list of all subject names across tracks for Question Bank management
   const allSubjectNames = useMemo(() => {
     const names = new Set();
     Object.values(effectiveSubjectsByTrack).forEach((list) => {
@@ -303,6 +437,7 @@ export default function ExaminationScoreScreen({
 
       const todayDate = getTodayDateString();
       const nextEnabled = !examObj.isEnabled;
+
       try {
         const res = await authorizedApiFetch('/api/exams/schedules/toggle', {
           method: 'POST',
@@ -321,13 +456,32 @@ export default function ExaminationScoreScreen({
         console.error('Failed to toggle exam schedule:', err);
       }
     },
-    [externalOnToggleExam, fetchExamPortalData, authorizedApiFetch, localTargetBatch]
+    [
+      externalOnToggleExam,
+      fetchExamPortalData,
+      authorizedApiFetch,
+      localTargetBatch,
+    ]
   );
 
   const handleExamSubmitted = useCallback(async () => {
     await fetchExamPortalData();
     await onRefreshAll?.();
   }, [fetchExamPortalData, onRefreshAll]);
+
+  // Synchronizes course selection when changed from LiveExamPortal's filter bar
+  const handlePortalTrackChange = useCallback(
+    (nextTrackKey) => {
+      if (!isStaff) return;
+      const matched = expandedCourseOptions.find(
+        (opt) => opt.track_key === String(nextTrackKey || '').toLowerCase()
+      );
+      if (matched) {
+        setSelectedOptionKey(matched.option_key);
+      }
+    },
+    [isStaff, expandedCourseOptions]
+  );
 
   const userDisplayName =
     formatStudentFullName(studentProfile) ||
@@ -337,7 +491,7 @@ export default function ExaminationScoreScreen({
 
   const userCourseBatchLabel = formatCourseAndBatch(
     studentProfile?.course ||
-      (isStaff ? (userRole || 'Staff').toUpperCase() : 'Student'),
+    (isStaff ? (userRole || 'Staff').toUpperCase() : 'Student'),
     studentProfile?.batch
   );
 
@@ -346,6 +500,7 @@ export default function ExaminationScoreScreen({
   return (
     <div className="exam-score-container">
       <div className="exam-unified-shell">
+        {/* Top Banner Header */}
         <div className="exam-banner-header">
           <div className="exam-banner-left">
             <h2>Examination Portal &amp; Score Management</h2>
@@ -363,22 +518,19 @@ export default function ExaminationScoreScreen({
             <span className="exam-access-pill">{accessBadgeText}</span>
 
             {isStaff ? (
-              effectiveCourses.length > 0 && (
+              expandedCourseOptions.length > 0 && (
                 <div className="exam-top-course-control">
                   <label htmlFor="exam-header-course-select">Course</label>
                   <select
                     id="exam-header-course-select"
-                    value={resolvedTrackKey}
-                    onChange={(e) => setSelectedCourseTrack(e.target.value)}
+                    value={activeCourseOption?.option_key || ''}
+                    onChange={(e) => setSelectedOptionKey(e.target.value)}
                   >
-                    {effectiveCourses.map((course) => {
-                      const tk = String(course.track_key || '').toLowerCase();
-                      return (
-                        <option key={tk || course.course_name} value={tk}>
-                          {course.course_name}
-                        </option>
-                      );
-                    })}
+                    {expandedCourseOptions.map((opt) => (
+                      <option key={opt.option_key} value={opt.option_key}>
+                        {opt.course_name}
+                      </option>
+                    ))}
                   </select>
                 </div>
               )
@@ -394,10 +546,13 @@ export default function ExaminationScoreScreen({
           </div>
         </div>
 
+        {/* 4 Summary Metric Cards */}
         <div className="exam-stats-grid">
           <div className="exam-stat-card accent-slate">
             <span className="exam-stat-label">Total Subjects</span>
-            <strong className="exam-stat-value">{activeTrackSubjects.length}</strong>
+            <strong className="exam-stat-value">
+              {activeTrackSubjects.length}
+            </strong>
             <span className="exam-stat-sub">
               {lockedCourseDisplayName}
               {totalCredits > 0 ? ` • ${totalCredits} Credits` : ''}
@@ -427,13 +582,19 @@ export default function ExaminationScoreScreen({
           </div>
         </div>
 
+        {/* Navigation Pill Tabs */}
         <div className="exam-pill-toolbar">
-          <div className="exam-pill-tabs" role="tablist" aria-label="Examination Views">
+          <div
+            className="exam-pill-tabs"
+            role="tablist"
+            aria-label="Examination Views"
+          >
             <button
               type="button"
               role="tab"
               aria-selected={activeView === 'lobby'}
-              className={`exam-pill-tab ${activeView === 'lobby' ? 'active' : ''}`}
+              className={`exam-pill-tab ${activeView === 'lobby' ? 'active' : ''
+                }`}
               onClick={() => setActiveView('lobby')}
             >
               Live Exam Portal
@@ -443,7 +604,8 @@ export default function ExaminationScoreScreen({
               type="button"
               role="tab"
               aria-selected={activeView === 'scores'}
-              className={`exam-pill-tab ${activeView === 'scores' ? 'active' : ''}`}
+              className={`exam-pill-tab ${activeView === 'scores' ? 'active' : ''
+                }`}
               onClick={() => setActiveView('scores')}
             >
               My Exam Scores
@@ -455,7 +617,8 @@ export default function ExaminationScoreScreen({
                   type="button"
                   role="tab"
                   aria-selected={activeView === 'schedule'}
-                  className={`exam-pill-tab ${activeView === 'schedule' ? 'active' : ''}`}
+                  className={`exam-pill-tab ${activeView === 'schedule' ? 'active' : ''
+                    }`}
                   onClick={() => setActiveView('schedule')}
                 >
                   Exam Schedule
@@ -465,7 +628,8 @@ export default function ExaminationScoreScreen({
                   type="button"
                   role="tab"
                   aria-selected={activeView === 'questions'}
-                  className={`exam-pill-tab ${activeView === 'questions' ? 'active' : ''}`}
+                  className={`exam-pill-tab ${activeView === 'questions' ? 'active' : ''
+                    }`}
                   onClick={() => setActiveView('questions')}
                 >
                   Question Bank
@@ -475,6 +639,7 @@ export default function ExaminationScoreScreen({
           </div>
         </div>
 
+        {/* Error Alert */}
         {loadError && (
           <div className="exam-alert-error" role="alert">
             <div>{loadError}</div>
@@ -488,13 +653,14 @@ export default function ExaminationScoreScreen({
           </div>
         )}
 
+        {/* Active View Content */}
         {loadingData && schedules.length === 0 && submissions.length === 0 ? (
           <div className="exam-empty-box">Loading examination portal...</div>
         ) : activeView === 'scores' ? (
           <MasterScoreSheet
             currentUser={currentUser}
             studentProfile={studentProfile}
-            courses={effectiveCourses}
+            courses={customizedCoursesForPortal}
             sectionsByTrack={effectiveSectionsByTrack}
             subjectsByTrack={effectiveSubjectsByTrack}
             submissions={submissions}
@@ -513,18 +679,20 @@ export default function ExaminationScoreScreen({
           />
         ) : activeView === 'questions' && isStaff ? (
           <ExamQuestionManager
-            subjects={allSubjectNames.length > 0 ? allSubjectNames : ['PENTATEUCH']}
+            subjects={
+              allSubjectNames.length > 0 ? allSubjectNames : ['PENTATEUCH']
+            }
             authorizedApiFetch={authorizedApiFetch}
           />
         ) : (
           <LiveExamPortal
             currentUser={currentUser}
             studentProfile={studentProfile}
-            courses={effectiveCourses}
+            courses={customizedCoursesForPortal}
             sectionsByTrack={effectiveSectionsByTrack}
             subjectsByTrack={effectiveSubjectsByTrack}
             selectedCourseTrack={resolvedTrackKey}
-            onCourseTrackChange={isStaff ? setSelectedCourseTrack : undefined}
+            onCourseTrackChange={isStaff ? handlePortalTrackChange : undefined}
             schedules={schedules}
             submissions={submissions}
             authorizedApiFetch={authorizedApiFetch}

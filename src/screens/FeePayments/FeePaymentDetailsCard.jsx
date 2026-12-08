@@ -8,7 +8,7 @@
  *              - 3-column executive KPI stat cards (Total Course Fee, Paid
  *                Amount, and Balance Due with prominent Pay button)
  *              - Circular completion progress ring + 4 clickable Semester cards
- *                with individual mini progress bars
+ *                with individual mini progress bars (zero inline CSS)
  *              - Floating 3-Option Payment Window Modal (UPI QR, Bank/DD, Online)
  * ============================================================================
  */
@@ -39,7 +39,8 @@ const BANK_DETAILS = {
 };
 
 // Legacy totals that should auto-upgrade to the updated 24-month CBC fee structure
-const LEGACY_FEE_TOTALS = new Set([4000, 12700, 14500, 15700, 17700, 19000, 19700]);
+
+const LEGACY_FEE_TOTALS = new Set([4000, 12700, 14500, 15700, 17700, 19700]);
 
 export default function FeePaymentDetailsCard({
   selectedStudent,
@@ -264,6 +265,7 @@ export default function FeePaymentDetailsCard({
     setShowPayModal(false);
     if (onOpenPayDrawer) {
       onOpenPayDrawer({
+        course: activeCourse,
         semester: activeSemIndex >= 0 ? activeSemIndex + 1 : 1,
         suggestedAmount: displayedBalanceAmount,
       });
@@ -509,13 +511,13 @@ export default function FeePaymentDetailsCard({
                   Rs. {semFee.toLocaleString('en-IN')}/-
                 </div>
 
-                {/* Mini Semester Progress Track */}
-                <div className="fp-sem-mini-track" aria-hidden="true">
-                  <div
-                    className="fp-sem-mini-fill"
-                    style={{ width: `${semPercent}%` }}
-                  />
-                </div>
+                {/* Native Progress Element (Zero Inline CSS) */}
+                <progress
+                  className="fp-sem-mini-progress"
+                  max="100"
+                  value={semPercent}
+                  aria-label={`Semester ${semNumber} ${semPercent}% paid`}
+                />
 
                 <div className="fp-sem-card-paid">
                   Paid: Rs. {semPaid.toLocaleString('en-IN')}/-
@@ -709,7 +711,9 @@ export default function FeePaymentDetailsCard({
                         <h5 className="cbc-bank-navy-title">Bank Transfer</h5>
                         <span className="cbc-bank-navy-sub">(India Only)</span>
                       </div>
-                      <span className="cbc-bank-tag-pill">NEFT / IMPS / RTGS</span>
+                      <span className="cbc-bank-tag-pill">
+                        NEFT / IMPS / RTGS
+                      </span>
                     </div>
 
                     <div className="cbc-bank-spec-list">
@@ -775,7 +779,9 @@ export default function FeePaymentDetailsCard({
                     </div>
 
                     <div className="cbc-bank-info-box">
-                      <div className="cbc-bank-box-label">DEMAND DRAFT (DD)</div>
+                      <div className="cbc-bank-box-label">
+                        DEMAND DRAFT (DD)
+                      </div>
                       <div className="cbc-bank-box-line">
                         Please make DD in favour of:
                       </div>
@@ -801,7 +807,9 @@ export default function FeePaymentDetailsCard({
               {activePayTab === 'online' && (
                 <div className="cbc-win-panel cbc-win-online-grid">
                   <div className="cbc-online-subcard">
-                    <span className="cbc-win-badge">RECOMMENDED &amp; SECURE</span>
+                    <span className="cbc-win-badge">
+                      RECOMMENDED &amp; SECURE
+                    </span>
                     <h5 className="cbc-win-heading">Online Payment Portal</h5>
                     <p className="cbc-win-desc">
                       Fast and convenient fee payment via net banking,
@@ -827,7 +835,9 @@ export default function FeePaymentDetailsCard({
 
                   <div className="cbc-online-subcard">
                     <span className="cbc-win-badge is-amber">OUTSIDE INDIA</span>
-                    <h5 className="cbc-win-heading">International Assistance</h5>
+                    <h5 className="cbc-win-heading">
+                      International Assistance
+                    </h5>
                     <p className="cbc-win-desc">
                       For fee payments from outside India, our finance and
                       administrative team will guide you through the transfer

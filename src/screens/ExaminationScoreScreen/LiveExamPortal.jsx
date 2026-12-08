@@ -2,8 +2,15 @@
  * ============================================================================
  * @file LiveExamPortal.jsx
  * @description Student & Staff Live Examination Portal.
- *              Renders a single unified subject list directly inside the parent
- *              Examination shell without duplicate headers or empty credit badges.
+ *              - When BTC is selected: displays the dropdown as
+ *                "BTC SECTION:" with `ALL SECTIONS`, `OT`, `NT`, and
+ *                `Life of Christ`, filtering subjects by that BTC division.
+ *              - For all non-BTC courses: displays "YEAR / SEM:" with
+ *                `ALL SEMESTERS` plus Year/Semester options and filters by
+ *                Year/Semester.
+ *              - Supports inline expandable Live Question Paper accordion
+ *                (`Start Exam` / `Hide Exam`, answered counter, 30:00 timer,
+ *                bilingual question lines, and 4-column A/B/C/D options).
  * ============================================================================
  */
 
@@ -18,12 +25,117 @@ import {
   getTodayDateString,
   resolveCourseTrackKey,
 } from './ExaminationHelpers';
-import {
-  formatCourseAndBatch,
-  isBtcCourse,
-} from '../../utils/courseBatchUtils';
+import { isBtcCourse } from '../../utils/courseBatchUtils';
 import { exportStudentAnswerSheetPdf } from './ExamAnswerSheetPdf';
 import './LiveExamPortal.css';
+
+const EXAM_DURATION_SECONDS = 30 * 60; // 30:00 timer per live exam
+
+/* BTC Division Definitions */
+const BTC_DIVISIONS = [
+  {
+    key: 'OT',
+    optionLabel: 'OT',
+    badge_code: 'OT',
+    label: 'Old Testament',
+    telugu_label: 'పాత నిబంధన',
+    tone: 'amber',
+  },
+  {
+    key: 'NT',
+    optionLabel: 'NT',
+    badge_code: 'NT',
+    label: 'New Testament',
+    telugu_label: 'కొత్త నిబంధన',
+    tone: 'blue',
+  },
+  {
+    key: 'LIFE_OF_CHRIST',
+    optionLabel: 'Life of Christ',
+    badge_code: 'LIFE OF CHRIST',
+    label: 'Life of Christ',
+    telugu_label: 'క్రీస్తు జీవిత చరిత్ర',
+    tone: 'teal',
+  },
+];
+
+/* Standard Telugu Subtitles for Year & Semester Cards */
+const SECTION_TELUGU_FALLBACKS = {
+  y1_s1: 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్',
+  y1_s2: 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్',
+  y2_s1: 'రెండవ సంవత్సరం • మొదటి సెమిస్టర్',
+  y2_s2: 'రెండవ సంవత్సరం • రెండవ సెమిస్టర్',
+};
+
+const toCompactToken = (val) =>
+  String(val || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+
+/**
+ * Classifies a BTC subject into 'OT', 'NT', or 'LIFE_OF_CHRIST'.
+ * Includes Life of Christ as well as the Four Gospels (Matthew, Mark, Luke, John),
+ * while keeping 1/2/3 John epistles under NT.
+ */
+const resolveBtcDivisionKey = (sub) => {
+  const raw = `${sub?.subject_key || ''} ${sub?.subject_name || ''}`.toLowerCase();
+  const compact = toCompactToken(raw);
+
+  const lifeOfChristKeywords = [
+    'lifeofchrist',
+    'christlife',
+    'gospel',
+    'matthew',
+    'mark',
+    'luke',
+    'john',
+  ];
+
+  // Exclude 1/2/3 John epistles so they remain under NT
+  const isJohnEpistle =
+    compact.includes('1john') ||
+    compact.includes('2john') ||
+    compact.includes('3john') ||
+    compact.includes('firstjohn') ||
+    compact.includes('secondjohn') ||
+    compact.includes('thirdjohn') ||
+    compact.includes('epistle');
+
+  if (
+    !isJohnEpistle &&
+    (lifeOfChristKeywords.some((kw) => compact.includes(kw)) ||
+      (raw.includes('life') && raw.includes('christ')))
+  ) {
+    return 'LIFE_OF_CHRIST';
+  }
+
+  const otKeywords = [
+    'pentateuch',
+    'torah',
+    'historical',
+    'poetic',
+    'poetry',
+    'psalm',
+    'proverb',
+    'ecclesiastes',
+    'songofsolomon',
+    'majorprophet',
+    'minorprophet',
+  ];
+
+  if (otKeywords.some((kw) => compact.includes(kw))) {
+    return 'OT';
+  }
+
+  return 'NT';
+};
+
+const formatCountdown = (totalSeconds) => {
+  const safe = Math.max(0, Number(totalSeconds) || 0);
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
 
 export default function LiveExamPortal({
   currentUser,
@@ -32,6 +144,7 @@ export default function LiveExamPortal({
   sectionsByTrack = {},
   subjectsByTrack = {},
   selectedCourseTrack = 'ALL',
+  onCourseTrackChange,
   schedules = [],
   submissions = [],
   authorizedApiFetch,
@@ -43,10 +156,18 @@ export default function LiveExamPortal({
   const isStaff = ['admin', 'faculty'].includes(userRole);
 
   const [now, setNow] = useState(() => new Date());
-  const [activeExamSubject, setActiveExamSubject] = useState(null);
+  const [enabledTodayOnly, setEnabledTodayOnly] = useState(false);
+
+  // Separate filter states: BTC uses `selectedBtcDivision`; non-BTC uses `selectedYearSem`
+  const [selectedBtcDivision, setSelectedBtcDivision] = useState('ALL');
+  const [selectedYearSem, setSelectedYearSem] = useState('ALL');
+
+  // Inline expanded exam accordion state
+  const [expandedSubjectKey, setExpandedSubjectKey] = useState('');
   const [questions, setQuestions] = useState([]);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
   const [answers, setAnswers] = useState({});
+  const [secondsLeft, setSecondsLeft] = useState(EXAM_DURATION_SECONDS);
   const [submitting, setSubmitting] = useState(false);
   const [examError, setExamError] = useState('');
   const [latestResult, setLatestResult] = useState(null);
@@ -55,6 +176,15 @@ export default function LiveExamPortal({
     const timer = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(timer);
   }, []);
+
+  // Countdown tick while a live exam accordion is open
+  useEffect(() => {
+    if (!expandedSubjectKey || loadingQuestions || submitting) return;
+    const interval = setInterval(() => {
+      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [expandedSubjectKey, loadingQuestions, submitting]);
 
   const todayDate = getTodayDateString();
 
@@ -86,7 +216,18 @@ export default function LiveExamPortal({
       isBtcCourse(effectiveTrackKey) ||
       isBtcCourse(activeCourseObj?.course_name)
     );
-  }, [isStaff, studentProfile?.course, effectiveTrackKey, activeCourseObj?.course_name]);
+  }, [
+    isStaff,
+    studentProfile?.course,
+    effectiveTrackKey,
+    activeCourseObj?.course_name,
+  ]);
+
+  // Reset active filter whenever switching between BTC and other courses
+  useEffect(() => {
+    setSelectedBtcDivision('ALL');
+    setSelectedYearSem('ALL');
+  }, [effectiveTrackKey, isBtcProgram]);
 
   const studentBatch = useMemo(() => {
     if (!isBtcProgram) return 'ALL';
@@ -133,28 +274,34 @@ export default function LiveExamPortal({
       : [];
   }, [sectionsByTrack, effectiveTrackKey]);
 
-  const hasAnyCredits = useMemo(() => {
-    return trackSubjects.some((s) => Number(s.credit_hours) > 0);
-  }, [trackSubjects]);
+  // Year / Semester options for non-BTC courses
+  const availableYearSemOptions = useMemo(() => {
+    const optionsMap = new Map();
 
-  // Single unified subject group for the active course
-  const singleCourseGroup = useMemo(() => {
+    trackSections.forEach((sec) => {
+      if (sec?.section_key) {
+        optionsMap.set(sec.section_key, sec.label || sec.section_key);
+      }
+    });
+
+    trackSubjects.forEach((sub) => {
+      const key = sub.section_key || sub.semester;
+      if (key && !optionsMap.has(key)) {
+        optionsMap.set(key, sub.semester || sub.section_key);
+      }
+    });
+
+    return Array.from(optionsMap.entries()).map(([value, label]) => ({
+      value,
+      label,
+    }));
+  }, [trackSections, trackSubjects]);
+
+  // Build Course Wrapper -> Inner Section Card(s)
+  const courseGroupLayout = useMemo(() => {
     if (trackSubjects.length === 0) return null;
 
-    const firstSec = trackSections[0] || {};
-    const courseLabel =
-      activeCourseObj?.course_name || effectiveTrackKey.toUpperCase();
-    const badgeCode = isBtcProgram
-      ? 'BTC'
-      : String(effectiveTrackKey || 'COURSE').toUpperCase();
-
-    const groupTitle = isBtcProgram
-      ? firstSec.label || 'Core Bible Training Subjects'
-      : `${courseLabel} — Subject Examinations`;
-
-    const teluguTitle = isBtcProgram ? firstSec.telugu_label || '' : '';
-
-    const items = trackSubjects.map((sub) => {
+    const enrichSubject = (sub) => {
       const sched = findScheduleForSubject(
         schedules,
         sub,
@@ -169,18 +316,145 @@ export default function LiveExamPortal({
       );
       return {
         ...sub,
+        btcDivisionKey: resolveBtcDivisionKey(sub),
         scheduleRow: sched,
         submissionRow: submission,
         windowStatus,
       };
+    };
+
+    const allEnriched = trackSubjects.map(enrichSubject);
+
+    const filteredSubjects = allEnriched.filter((sub) => {
+      if (enabledTodayOnly && !sub.windowStatus.isOpen) {
+        return false;
+      }
+      if (isBtcProgram) {
+        if (
+          selectedBtcDivision !== 'ALL' &&
+          sub.btcDivisionKey !== selectedBtcDivision
+        ) {
+          return false;
+        }
+      } else if (selectedYearSem !== 'ALL') {
+        const matchesSection =
+          sub.section_key === selectedYearSem ||
+          sub.semester === selectedYearSem;
+        if (!matchesSection) {
+          return false;
+        }
+      }
+      return true;
     });
 
+    const totalCredits = filteredSubjects.reduce(
+      (sum, s) => sum + (Number(s.credit_hours) || 0),
+      0
+    );
+
+    const courseBadgeText =
+      activeCourseObj?.course_name || effectiveTrackKey.toUpperCase();
+
+    const courseBannerTitle = isBtcProgram
+      ? `${filteredSubjects.length} Core Foundation ${
+          filteredSubjects.length === 1 ? 'Subject' : 'Subjects'
+        }`
+      : totalCredits > 0
+        ? `${
+            activeCourseObj?.subtitle ||
+            activeCourseObj?.title ||
+            `${courseBadgeText} Curriculum`
+          } — ${filteredSubjects.length} ${
+            filteredSubjects.length === 1 ? 'Subject' : 'Subjects'
+          } (${totalCredits} Credits)`
+        : activeCourseObj?.subtitle ||
+          activeCourseObj?.title ||
+          `${courseBadgeText} Curriculum`;
+
+    const batchPillText = isBtcProgram
+      ? studentBatch === 'ALL'
+        ? 'ALL BATCHES'
+        : studentBatch
+      : 'ALL BATCHES';
+
+    let sectionCards = [];
+
+    if (isBtcProgram) {
+      // Group BTC subjects into OT, NT, and Life of Christ cards
+      const divisionsToRender =
+        selectedBtcDivision === 'ALL'
+          ? BTC_DIVISIONS
+          : BTC_DIVISIONS.filter((d) => d.key === selectedBtcDivision);
+
+      sectionCards = divisionsToRender
+        .map((div) => ({
+          key: div.key,
+          badge_code: div.badge_code,
+          tone: div.tone,
+          label: div.label,
+          telugu_label: div.telugu_label,
+          items: filteredSubjects.filter((s) => s.btcDivisionKey === div.key),
+        }))
+        .filter((sec) => sec.items.length > 0);
+    } else if (trackSections.length > 0) {
+      const knownKeys = new Set(trackSections.map((s) => s.section_key));
+
+      sectionCards = trackSections
+        .map((sec) => {
+          const secKeyLower = String(sec.section_key || '').toLowerCase();
+          return {
+            key: sec.section_key,
+            badge_code:
+              sec.badge_code ||
+              String(sec.section_key || 'SEM')
+                .toUpperCase()
+                .replace('_', '-'),
+            tone: 'teal',
+            label: sec.label || sec.section_key,
+            telugu_label:
+              sec.telugu_label || SECTION_TELUGU_FALLBACKS[secKeyLower] || '',
+            items: filteredSubjects.filter(
+              (s) =>
+                s.section_key === sec.section_key ||
+                s.semester === sec.label
+            ),
+          };
+        })
+        .filter((sec) => sec.items.length > 0);
+
+      const unmapped = filteredSubjects.filter(
+        (s) => !knownKeys.has(s.section_key)
+      );
+      if (unmapped.length > 0) {
+        sectionCards.push({
+          key: 'general_subjects',
+          badge_code: 'GEN',
+          tone: 'teal',
+          label: 'General Subjects',
+          telugu_label: '',
+          items: unmapped,
+        });
+      }
+    } else if (filteredSubjects.length > 0) {
+      sectionCards = [
+        {
+          key: 'all_subjects',
+          badge_code: effectiveTrackKey.toUpperCase(),
+          tone: 'blue',
+          label: `${courseBadgeText} Subjects`,
+          telugu_label: '',
+          items: filteredSubjects,
+        },
+      ];
+    }
+
     return {
-      key: `${effectiveTrackKey}_single_group`,
-      badge_code: badgeCode,
-      label: groupTitle,
-      telugu_label: teluguTitle,
-      items,
+      trackKey: effectiveTrackKey,
+      courseBadgeText,
+      courseBannerTitle,
+      totalSubjects: filteredSubjects.length,
+      batchPillText,
+      sectionCards,
     };
   }, [
     trackSubjects,
@@ -193,15 +467,30 @@ export default function LiveExamPortal({
     todayDate,
     studentSubmissions,
     now,
+    selectedBtcDivision,
+    selectedYearSem,
+    enabledTodayOnly,
   ]);
 
-  const handleStartExam = useCallback(
+  const handleToggleExamAccordion = useCallback(
     async (subjectObj) => {
+      const subKey = subjectObj.subject_key || subjectObj.subject_name;
+
+      // Collapse if already expanded ("Hide Exam")
+      if (expandedSubjectKey === subKey) {
+        setExpandedSubjectKey('');
+        setQuestions([]);
+        setAnswers({});
+        setExamError('');
+        return;
+      }
+
       setExamError('');
       setLatestResult(null);
       setAnswers({});
+      setSecondsLeft(EXAM_DURATION_SECONDS);
       setLoadingQuestions(true);
-      setActiveExamSubject(subjectObj);
+      setExpandedSubjectKey(subKey);
 
       try {
         const query = new URLSearchParams({
@@ -231,7 +520,7 @@ export default function LiveExamPortal({
         setLoadingQuestions(false);
       }
     },
-    [authorizedApiFetch, isBtcProgram, studentBatch]
+    [expandedSubjectKey, authorizedApiFetch, isBtcProgram, studentBatch]
   );
 
   const handleSelectOption = (qKey, optionLetter) => {
@@ -242,9 +531,9 @@ export default function LiveExamPortal({
     }));
   };
 
-  const handleSubmitExam = async (e) => {
+  const handleSubmitExam = async (e, subjectObj) => {
     e.preventDefault();
-    if (!activeExamSubject || submitting) return;
+    if (!subjectObj || submitting) return;
 
     const check = findUnansweredQuestions(questions, answers);
     if (!check.allAnswered) {
@@ -271,7 +560,7 @@ export default function LiveExamPortal({
       email: studentProfile?.email || currentUser?.email || '',
       course: studentProfile?.course || activeCourseObj?.course_name || '',
       batch: isBtcProgram ? studentBatch : '',
-      subject: activeExamSubject.subject_name,
+      subject: subjectObj.subject_name,
       exam_date: todayDate,
       answers,
     };
@@ -289,7 +578,7 @@ export default function LiveExamPortal({
       }
 
       setLatestResult(data.submission || data);
-      setActiveExamSubject(null);
+      setExpandedSubjectKey('');
       setQuestions([]);
       setAnswers({});
       await onExamSubmitted?.();
@@ -301,134 +590,96 @@ export default function LiveExamPortal({
     }
   };
 
-  const handleCloseExamRunner = () => {
-    setActiveExamSubject(null);
-    setQuestions([]);
-    setAnswers({});
-    setExamError('');
-  };
+  const toolbarBatchLabel = isBtcProgram
+    ? studentBatch === 'ALL'
+      ? 'ALL BATCHES'
+      : studentBatch
+    : activeCourseObj?.course_name || effectiveTrackKey.toUpperCase();
 
-  const headerCourseLabel = formatCourseAndBatch(
-    studentProfile?.course || activeCourseObj?.course_name || 'Program',
-    studentProfile?.batch
-  );
-
-  // Active Exam Runner
-  if (activeExamSubject) {
-    const progress = findUnansweredQuestions(questions, answers);
-
-    return (
-      <div className="live-exam-runner-panel">
-        <div className="live-exam-runner-header">
-          <div>
-            <span className="live-exam-eyebrow">
-              LIVE ASSESSMENT • {headerCourseLabel}
-            </span>
-            <h3>{activeExamSubject.subject_name}</h3>
-            <p className="live-exam-subtext">
-              Answered {progress.answeredCount} of {progress.totalQuestions} Questions
-            </p>
-          </div>
-
-          <button
-            type="button"
-            className="live-exam-back-btn"
-            onClick={handleCloseExamRunner}
-            disabled={submitting}
-          >
-            ← Back to Subjects
-          </button>
-        </div>
-
-        {examError && (
-          <div className="exam-alert-error" role="alert">
-            {examError}
-          </div>
-        )}
-
-        {loadingQuestions ? (
-          <div className="exam-empty-box">Loading question paper...</div>
-        ) : questions.length === 0 ? (
-          <div className="exam-empty-box">
-            No questions have been configured for {activeExamSubject.subject_name} yet.
-          </div>
-        ) : (
-          <form onSubmit={handleSubmitExam} className="live-exam-questions-form">
-            {questions.map((q, idx) => {
-              const qKey = q?.id ?? q?.question_number ?? idx;
-              const selectedVal = answers[qKey] ?? answers[String(qKey)] ?? '';
-              const options = [
-                { key: 'A', text: q.option_a },
-                { key: 'B', text: q.option_b },
-                { key: 'C', text: q.option_c },
-                { key: 'D', text: q.option_d },
-              ].filter(
-                (opt) =>
-                  opt.text !== undefined &&
-                  opt.text !== null &&
-                  String(opt.text).trim() !== ''
-              );
-
-              return (
-                <div key={qKey} className="live-exam-question-card">
-                  <div className="live-exam-question-title">
-                    <span className="live-exam-qnum">Q{idx + 1}.</span>
-                    <span>{q.question_text || q.question}</span>
-                  </div>
-
-                  <div className="live-exam-options-grid">
-                    {options.map((opt) => {
-                      const isChecked = selectedVal === opt.key;
-                      return (
-                        <label
-                          key={opt.key}
-                          className={`live-exam-option-label ${
-                            isChecked ? 'selected' : ''
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name={`question_${qKey}`}
-                            value={opt.key}
-                            checked={isChecked}
-                            onChange={() => handleSelectOption(qKey, opt.key)}
-                          />
-                          <span className="live-exam-opt-key">{opt.key}.</span>
-                          <span className="live-exam-opt-text">{opt.text}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-
-            <div className="live-exam-submit-bar">
-              <button
-                type="button"
-                className="live-exam-back-btn"
-                onClick={handleCloseExamRunner}
-                disabled={submitting}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="live-exam-submit-btn"
-                disabled={submitting}
-              >
-                {submitting ? 'Submitting Answers...' : 'Submit Final Exam'}
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
-    );
-  }
-
-  // Unified Single-Group Subject List (No Redundant Outer Card or Duplicate Window Header)
   return (
     <div className="live-exam-flat-wrap">
+      {/* Top Filter Toolbar Card */}
+      <div className="live-exam-toolbar-card">
+        <div>
+          <span className="live-exam-eyebrow">
+            STUDENT LIVE EXAMINATION PORTAL
+          </span>
+          <h3 className="live-exam-toolbar-title">
+            Available Exams for Today ({todayDate}) • {toolbarBatchLabel}
+          </h3>
+          <p className="live-exam-subtext">
+            Exam links are active daily from 7:00 AM to 10:00 PM (automatically disabled from 10:00 PM to 7:00 AM).
+          </p>
+        </div>
+
+        <div className="live-exam-filter-bar">
+          <label className="live-exam-checkbox-pill">
+            <input
+              type="checkbox"
+              checked={enabledTodayOnly}
+              onChange={(e) => setEnabledTodayOnly(e.target.checked)}
+            />
+            <span>ENABLED TODAY ONLY</span>
+          </label>
+
+          {isStaff && courses.length > 0 && (
+            <div className="live-exam-select-pill">
+              <label htmlFor="portal-course-filter">COURSE:</label>
+              <select
+                id="portal-course-filter"
+                value={effectiveTrackKey}
+                onChange={(e) => onCourseTrackChange?.(e.target.value)}
+              >
+                {courses.map((c) => {
+                  const tk = String(c.track_key || '').toLowerCase();
+                  return (
+                    <option key={tk || c.course_name} value={tk}>
+                      {c.course_name}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
+
+          {/* BTC shows OT / NT / Life of Christ dropdown; all other courses show YEAR / SEM */}
+          {isBtcProgram ? (
+            <div className="live-exam-select-pill">
+              <label htmlFor="portal-btc-division-filter">BTC SECTION:</label>
+              <select
+                id="portal-btc-division-filter"
+                value={selectedBtcDivision}
+                onChange={(e) => setSelectedBtcDivision(e.target.value)}
+              >
+                <option value="ALL">ALL SECTIONS</option>
+                {BTC_DIVISIONS.map((div) => (
+                  <option key={div.key} value={div.key}>
+                    {div.optionLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="live-exam-select-pill">
+              <label htmlFor="portal-sem-filter">YEAR / SEM:</label>
+              <select
+                id="portal-sem-filter"
+                value={selectedYearSem}
+                onChange={(e) => setSelectedYearSem(e.target.value)}
+              >
+                <option value="ALL">ALL SEMESTERS</option>
+                {availableYearSemOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Submission Confirmation Banner */}
       {latestResult && (
         <div className="live-exam-result-banner">
           <div>
@@ -467,132 +718,359 @@ export default function LiveExamPortal({
         </div>
       )}
 
-      {!singleCourseGroup ? (
+      {/* Course Wrapper -> Inner Section Card -> Subject Accordion Rows */}
+      {!courseGroupLayout || courseGroupLayout.sectionCards.length === 0 ? (
         <div className="exam-empty-box">
-          No subjects found for this academic program.
+          {enabledTodayOnly
+            ? 'No exams are currently enabled for today. Uncheck "ENABLED TODAY ONLY" to view all subjects.'
+            : 'No subjects match the selected filter.'}
         </div>
       ) : (
-        <div className="live-exam-section-block">
-          <div className="live-exam-section-header">
-            <div className="live-exam-section-header-left">
-              <span className="live-exam-section-pill">
-                {singleCourseGroup.badge_code}
+        <div
+          className={`live-exam-course-wrapper track-${courseGroupLayout.trackKey}`}
+        >
+          {/* Course Group Header */}
+          <div className="live-exam-course-header">
+            <div className="live-exam-course-header-left">
+              <span className="live-exam-course-badge">
+                {courseGroupLayout.courseBadgeText}
               </span>
-              <h4>
-                {singleCourseGroup.label}
-                {singleCourseGroup.telugu_label
-                  ? ` (${singleCourseGroup.telugu_label})`
-                  : ''}
-              </h4>
+              <h3 className="live-exam-course-title">
+                {courseGroupLayout.courseBannerTitle}
+              </h3>
             </div>
-            <span className="live-exam-section-count-pill">
-              {singleCourseGroup.items.length} Subjects • {todayDate}
+
+            <span className="live-exam-course-total-pill">
+              {courseGroupLayout.totalSubjects}{' '}
+              {courseGroupLayout.totalSubjects === 1 ? 'Subject' : 'Subjects'}
             </span>
           </div>
 
-          <div className="live-exam-subjects-rows">
-            {singleCourseGroup.items.map((sub, idx) => {
-              const subRec = sub.submissionRow;
-              const isCompleted = Boolean(subRec);
-              const canStart = !isCompleted && (sub.windowStatus.isOpen || isStaff);
-
-              return (
-                <div
-                  key={sub.subject_key || `${singleCourseGroup.key}-${idx}`}
-                  className={`live-exam-subject-row ${
-                    hasAnyCredits ? 'has-credits' : 'no-credits'
-                  } ${
-                    isCompleted
-                      ? 'is-completed'
-                      : sub.windowStatus.isOpen
-                        ? 'is-open'
-                        : 'is-locked'
-                  }`}
-                >
-                  <div className="live-exam-row-subject">
-                    <span className="live-exam-row-index">
-                      {String(idx + 1).padStart(2, '0')}
+          {/* Inner Section Cards */}
+          <div className="live-exam-sections-stack">
+            {courseGroupLayout.sectionCards.map((sec) => (
+              <div key={sec.key} className="live-exam-section-block">
+                <div className="live-exam-section-header">
+                  <div className="live-exam-section-header-left">
+                    <span
+                      className={`live-exam-section-pill tone-${sec.tone}`}
+                    >
+                      {sec.badge_code}
                     </span>
-                    <strong className="live-exam-row-name">
-                      {sub.subject_name}
-                    </strong>
-                  </div>
-
-                  {hasAnyCredits && (
-                    <div className="live-exam-row-credits">
-                      {sub.credit_hours ? (
-                        <span className="live-exam-credit-tag">
-                          {sub.credit_hours} Credits
+                    <div className="live-exam-section-titles">
+                      <h4>{sec.label}</h4>
+                      {sec.telugu_label && (
+                        <span className="live-exam-section-telugu">
+                          {sec.telugu_label}
                         </span>
-                      ) : null}
+                      )}
                     </div>
-                  )}
-
-                  <div className="live-exam-row-status">
-                    {isCompleted ? (
-                      <span className="live-exam-score-badge">
-                        ✓ Completed: {subRec.score}/{subRec.total_marks} (
-                        {calculatePercentage(subRec.score, subRec.total_marks)}%)
-                      </span>
-                    ) : (
-                      <span
-                        className={`live-exam-window-badge ${
-                          sub.windowStatus.isOpen ? 'is-live' : 'is-closed'
-                        }`}
-                      >
-                        {sub.windowStatus.badgeText}
-                      </span>
-                    )}
                   </div>
 
-                  <div className="live-exam-row-actions">
-                    {isCompleted ? (
-                      <button
-                        type="button"
-                        className="live-exam-pdf-btn"
-                        onClick={() =>
-                          exportStudentAnswerSheetPdf({
-                            studentName:
-                              subRec.student_name ||
-                              formatStudentFullName(studentProfile) ||
-                              'Student',
-                            email:
-                              subRec.email || studentProfile?.email || '',
-                            batch: isBtcProgram ? studentBatch : '',
-                            course:
-                              studentProfile?.course ||
-                              activeCourseObj?.course_name ||
-                              '',
-                            subject: subRec.subject || sub.subject_name,
-                            examDate: subRec.exam_date || todayDate,
-                            score: subRec.score,
-                            totalMarks: subRec.total_marks,
-                            breakdown: Array.isArray(subRec.answers_breakdown)
-                              ? subRec.answers_breakdown
-                              : [],
-                          })
-                        }
-                      >
-                        📄 Answer Sheet PDF
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!canStart}
-                        className={`live-exam-start-btn ${
-                          canStart ? 'enabled' : 'disabled'
-                        }`}
-                        onClick={() => handleStartExam(sub)}
-                      >
-                        {isStaff && !sub.windowStatus.isOpen
-                          ? 'Preview Exam (Staff)'
-                          : sub.windowStatus.buttonText}
-                      </button>
-                    )}
-                  </div>
+                  <span className="live-exam-section-count-pill">
+                    {sec.items.length}{' '}
+                    {sec.items.length === 1 ? 'Exam' : 'Exams'} •{' '}
+                    {courseGroupLayout.batchPillText} • {todayDate}
+                  </span>
                 </div>
-              );
-            })}
+
+                {/* Subject Rows with Inline Question Paper Accordion */}
+                <div className="live-exam-subjects-rows">
+                  {sec.items.map((sub, idx) => {
+                    const subKey = sub.subject_key || sub.subject_name;
+                    const subRec = sub.submissionRow;
+                    const isCompleted = Boolean(subRec);
+                    const isOpen = !isCompleted && sub.windowStatus.isOpen;
+                    const isExpanded = expandedSubjectKey === subKey;
+                    const progress = isExpanded
+                      ? findUnansweredQuestions(questions, answers)
+                      : null;
+
+                    return (
+                      <div
+                        key={subKey || `${sec.key}-${idx}`}
+                        className={`live-exam-subject-card ${
+                          isExpanded
+                            ? 'is-expanded'
+                            : isCompleted
+                              ? 'is-completed'
+                              : isOpen
+                                ? 'is-open'
+                                : 'is-locked'
+                        }`}
+                      >
+                        <div className="live-exam-subject-row">
+                          <div className="live-exam-row-subject">
+                            <span className="live-exam-row-name">
+                              {String(sub.subject_name || '').toUpperCase()}
+                            </span>
+
+                            {Number(sub.credit_hours) > 0 && (
+                              <span className="live-exam-credit-tag">
+                                {sub.credit_hours} Credits
+                              </span>
+                            )}
+
+                            {isExpanded && progress && (
+                              <>
+                                <span className="live-exam-answered-pill">
+                                  {progress.answeredCount}/
+                                  {progress.totalQuestions} Answered
+                                </span>
+                                <span
+                                  className={`live-exam-timer-pill ${
+                                    secondsLeft <= 300 ? 'is-urgent' : ''
+                                  }`}
+                                >
+                                  ⏱️ {formatCountdown(secondsLeft)}
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          <div className="live-exam-row-controls">
+                            {isExpanded ? (
+                              <button
+                                type="button"
+                                className="live-exam-start-btn hide-exam"
+                                onClick={() => handleToggleExamAccordion(sub)}
+                                disabled={submitting}
+                              >
+                                Hide Exam
+                              </button>
+                            ) : isCompleted ? (
+                              <>
+                                <span className="live-exam-score-badge">
+                                  ✓ Completed: {subRec.score}/
+                                  {subRec.total_marks} (
+                                  {calculatePercentage(
+                                    subRec.score,
+                                    subRec.total_marks
+                                  )}
+                                  %)
+                                </span>
+                                <button
+                                  type="button"
+                                  className="live-exam-pdf-btn"
+                                  onClick={() =>
+                                    exportStudentAnswerSheetPdf({
+                                      studentName:
+                                        subRec.student_name ||
+                                        formatStudentFullName(studentProfile) ||
+                                        'Student',
+                                      email:
+                                        subRec.email ||
+                                        studentProfile?.email ||
+                                        '',
+                                      batch: isBtcProgram ? studentBatch : '',
+                                      course:
+                                        studentProfile?.course ||
+                                        activeCourseObj?.course_name ||
+                                        '',
+                                      subject:
+                                        subRec.subject || sub.subject_name,
+                                      examDate: subRec.exam_date || todayDate,
+                                      score: subRec.score,
+                                      totalMarks: subRec.total_marks,
+                                      breakdown: Array.isArray(
+                                        subRec.answers_breakdown
+                                      )
+                                        ? subRec.answers_breakdown
+                                        : [],
+                                    })
+                                  }
+                                >
+                                  📄 Answer Sheet PDF
+                                </button>
+                              </>
+                            ) : isOpen ? (
+                              <>
+                                <span className="live-exam-window-badge is-live">
+                                  {sub.windowStatus.badgeText}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="live-exam-start-btn enabled"
+                                  onClick={() => handleToggleExamAccordion(sub)}
+                                >
+                                  Start Exam
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <span className="live-exam-locked-pill">
+                                  {sub.windowStatus.badgeText}
+                                </span>
+                                {isStaff && (
+                                  <button
+                                    type="button"
+                                    className="live-exam-start-btn staff-preview"
+                                    onClick={() =>
+                                      handleToggleExamAccordion(sub)
+                                    }
+                                  >
+                                    Preview Exam
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Inline Live Question Paper Accordion */}
+                        {isExpanded && (
+                          <div className="live-exam-inline-drawer">
+                            {examError && (
+                              <div className="exam-alert-error" role="alert">
+                                {examError}
+                              </div>
+                            )}
+
+                            {loadingQuestions ? (
+                              <div className="exam-empty-box">
+                                Loading question paper...
+                              </div>
+                            ) : questions.length === 0 ? (
+                              <div className="exam-empty-box">
+                                No questions have been configured for{' '}
+                                {sub.subject_name} yet.
+                              </div>
+                            ) : (
+                              <form
+                                onSubmit={(e) => handleSubmitExam(e, sub)}
+                                className="live-exam-questions-form"
+                              >
+                                <div className="live-exam-paper-subbar">
+                                  <span className="live-exam-paper-label">
+                                    LIVE QUESTION PAPER — {sub.subject_name} (
+                                    {courseGroupLayout.courseBadgeText}) •{' '}
+                                    {progress?.answeredCount || 0}/
+                                    {questions.length} Selected
+                                  </span>
+
+                                  <button
+                                    type="submit"
+                                    className="live-exam-submit-btn"
+                                    disabled={submitting}
+                                  >
+                                    {submitting
+                                      ? 'Submitting...'
+                                      : 'Submit All Answers →'}
+                                  </button>
+                                </div>
+
+                                {questions.map((q, qIdx) => {
+                                  const qKey =
+                                    q?.id ?? q?.question_number ?? qIdx;
+                                  const selectedVal =
+                                    answers[qKey] ??
+                                    answers[String(qKey)] ??
+                                    '';
+                                  const rawText = String(
+                                    q.question_text || q.question || ''
+                                  );
+                                  const lines = rawText
+                                    .split('\n')
+                                    .map((l) => l.trim())
+                                    .filter(Boolean);
+
+                                  const options = [
+                                    { key: 'A', text: q.option_a },
+                                    { key: 'B', text: q.option_b },
+                                    { key: 'C', text: q.option_c },
+                                    { key: 'D', text: q.option_d },
+                                  ].filter(
+                                    (opt) =>
+                                      opt.text !== undefined &&
+                                      opt.text !== null &&
+                                      String(opt.text).trim() !== ''
+                                  );
+
+                                  return (
+                                    <div
+                                      key={qKey}
+                                      className="live-exam-question-card"
+                                    >
+                                      <div className="live-exam-question-header">
+                                        <span className="live-exam-qnum">
+                                          Q{qIdx + 1}.
+                                        </span>
+                                        <div className="live-exam-qtext-lines">
+                                          {lines.length > 1 ? (
+                                            <>
+                                              <span className="live-exam-qline-primary">
+                                                {lines[0]}
+                                              </span>
+                                              <span className="live-exam-qline-secondary">
+                                                {lines.slice(1).join(' ')}
+                                              </span>
+                                            </>
+                                          ) : (
+                                            <span className="live-exam-qline-primary">
+                                              {rawText}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      <div className="live-exam-options-grid-4col">
+                                        {options.map((opt) => {
+                                          const isChecked =
+                                            selectedVal === opt.key;
+                                          return (
+                                            <label
+                                              key={opt.key}
+                                              className={`live-exam-option-label ${
+                                                isChecked ? 'selected' : ''
+                                              }`}
+                                            >
+                                              <input
+                                                type="radio"
+                                                name={`question_${qKey}`}
+                                                value={opt.key}
+                                                checked={isChecked}
+                                                onChange={() =>
+                                                  handleSelectOption(
+                                                    qKey,
+                                                    opt.key
+                                                  )
+                                                }
+                                              />
+                                              <span className="live-exam-opt-key">
+                                                {opt.key}.
+                                              </span>
+                                              <span className="live-exam-opt-text">
+                                                {opt.text}
+                                              </span>
+                                            </label>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+
+                                <div className="live-exam-submit-bottom-bar">
+                                  <button
+                                    type="submit"
+                                    className="live-exam-submit-btn"
+                                    disabled={submitting}
+                                  >
+                                    {submitting
+                                      ? 'Submitting Answers...'
+                                      : 'Submit All Answers →'}
+                                  </button>
+                                </div>
+                              </form>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}

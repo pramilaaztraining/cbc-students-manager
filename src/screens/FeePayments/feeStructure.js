@@ -4,12 +4,12 @@
  * @description Official CBC Course Fee Structure, Semester Metadata & 4-Semester
  *              Split Helpers (with full backward-compatible constant & helper exports):
  *   1. Application & Admission fee: Rs. 1,000/-
- *   2. Tuition fee (Monthly): Rs. 500/- (24 months = Rs. 12,000/-)
+ *   2. Tuition fee (Monthly): Rs. 500/- (20 months = Rs. 10,000/-)
  *   3. Graduation fee, Certificate fee & Marks Memo etc.:
- *      - C.Th & D.Th: Rs. 5,000/-  (Total: Rs. 18,000/- | Rs. 4,500/sem)
- *      - B.Th:        Rs. 8,000/-  (Total: Rs. 21,000/- | Rs. 5,250/sem)
- *      - M.Div/M.Min: Rs. 10,000/- (Total: Rs. 23,000/- | Rs. 5,750/sem)
- *      - M.Th:        Rs. 12,000/- (Total: Rs. 25,000/- | Rs. 6,250/sem)
+ *      - C.Th & D.Th: Rs. 5,000/-  (Total: Rs. 16,000/- | Rs. 4,000/sem)
+ *      - B.Th:        Rs. 8,000/-  (Total: Rs. 19,000/- | Rs. 4,750/sem)
+ *      - M.Div/M.Min: Rs. 10,000/- (Total: Rs. 21,000/- | Rs. 5,250/sem)
+ *      - M.Th:        Rs. 12,000/- (Total: Rs. 23,000/- | Rs. 5,750/sem)
  *   - BTC: Free (Rs. 0/-)
  * ============================================================================
  */
@@ -32,16 +32,16 @@ export const COURSE_MONTHS = 20;
 export const TOTAL_COURSE_MONTHS = 20;
 export const TUITION_MONTHS = 20;
 export const FEE_MONTHS = 20;
-export const SEMESTER_MONTHS = 6;
+export const SEMESTER_MONTHS = 5;
 
 export const CBC_TOTAL_TUITION_FEE =
-  CBC_MONTHLY_TUITION_FEE * CBC_COURSE_DURATION_MONTHS; // Rs. 12,000/-
+  CBC_MONTHLY_TUITION_FEE * CBC_COURSE_DURATION_MONTHS; // Rs. 10,000/-
 export const TOTAL_TUITION_FEE = CBC_TOTAL_TUITION_FEE;
 
 export const CBC_SEMESTER_COUNT = 4;
 export const SEMESTER_COUNT = 4;
 export const DEFAULT_INSTALLMENTS_PER_SEMESTER = 4;
-export const DEFAULT_TOTAL_FEE = 21000; // Default B.Th total (1,000 + 12,000 + 8,000)
+export const DEFAULT_TOTAL_FEE = 19000; // Default B.Th total (1,000 + 10,000 + 8,000)
 
 export const GRADUATION_FEE_CTH_DTH = 5000;
 export const GRADUATION_FEE_BTH = 8000;
@@ -119,51 +119,51 @@ export const COURSE_FEE_RULES = {
     isFree: false,
     applicationFee: 1000,
     monthlyTuitionFee: 500,
-    monthsCount: 24,
-    totalTuitionFee: 12000,
+    monthsCount: 20,
+    totalTuitionFee: 10000,
     graduationFee: 5000,
-    totalCourseFee: 18000,
-    perSemesterFee: 4500,
+    totalCourseFee: 16000,
+    perSemesterFee: 4000,
   },
   'D.Th': {
     isFree: false,
     applicationFee: 1000,
     monthlyTuitionFee: 500,
-    monthsCount: 24,
-    totalTuitionFee: 12000,
+    monthsCount: 20,
+    totalTuitionFee: 10000,
     graduationFee: 5000,
-    totalCourseFee: 18000,
-    perSemesterFee: 4500,
+    totalCourseFee: 16000,
+    perSemesterFee: 4000,
   },
   'B.Th': {
     isFree: false,
     applicationFee: 1000,
     monthlyTuitionFee: 500,
-    monthsCount: 24,
-    totalTuitionFee: 12000,
+    monthsCount: 20,
+    totalTuitionFee: 10000,
     graduationFee: 8000,
-    totalCourseFee: 21000,
-    perSemesterFee: 5250,
+    totalCourseFee: 19000,
+    perSemesterFee: 4750,
   },
   'M.Div / M.Min': {
     isFree: false,
     applicationFee: 1000,
     monthlyTuitionFee: 500,
-    monthsCount: 24,
-    totalTuitionFee: 12000,
+    monthsCount: 20,
+    totalTuitionFee: 10000,
     graduationFee: 10000,
-    totalCourseFee: 23000,
-    perSemesterFee: 5750,
+    totalCourseFee: 21000,
+    perSemesterFee: 5250,
   },
   'M.Th': {
     isFree: false,
     applicationFee: 1000,
     monthlyTuitionFee: 500,
-    monthsCount: 24,
-    totalTuitionFee: 12000,
+    monthsCount: 20,
+    totalTuitionFee: 10000,
     graduationFee: 12000,
-    totalCourseFee: 25000,
-    perSemesterFee: 6250,
+    totalCourseFee: 23000,
+    perSemesterFee: 5750,
   },
 };
 
@@ -351,8 +351,8 @@ export function normalizeFeePlan(plan, courseName = '') {
   }
 
   const rawTotal = Number(plan?.total_fee);
-  // Migrate legacy default totals (4000 or old 12700/15700/17700/19700) to updated CBC structure
-  const legacyTotals = new Set([4000, 12700, 15700, 17700, 19700]);
+  // Migrate legacy default totals to the 20-month CBC fee structure
+  const legacyTotals = new Set([4000, 12700, 14500, 15700, 17700, 19700]);
   const effectiveTotal =
     Number.isFinite(rawTotal) && rawTotal > 0 && !legacyTotals.has(rawTotal)
       ? Math.round(rawTotal)
@@ -384,7 +384,7 @@ export function buildSemesterSplitRecords(totalAmount, installments = []) {
       (item) =>
         Number(item?.semester) === sem.number ||
         String(item?.semester || '').trim().toLowerCase() ===
-          sem.label.toLowerCase()
+        sem.label.toLowerCase()
     );
     const paidAmount = semRows.reduce(
       (sum, item) =>

@@ -292,7 +292,7 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
             alt={`${batch.label || batch.heading} — Slide ${slideIndex + 1}`}
             loading="eager"
             decoding="async"
-            fetchPriority="high"
+            fetchpriority="high"
             draggable={false}
             onLoad={() => {
               decodedCache.add(activeSrc);
