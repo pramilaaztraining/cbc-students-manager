@@ -3,7 +3,7 @@
  * @file PrayerRequestSection.jsx
  * @description Clean, spacious Prayer Request submission section for the CBC
  *              Contact page with a top header bar, streamlined form controls,
- *              anonymous toggle, category selection, and status alerts.
+ *              privacy toggle, category selection, and status alerts.
  *              Zero inline CSS and zero inline JSX arrow functions.
  * ============================================================================
  */
@@ -12,14 +12,24 @@ import React, { useState } from 'react';
 import './PrayerRequestSection.css';
 
 const PRAYER_CATEGORIES = [
-    { value: 'healing', label: 'Healing & Strength • స్వస్థత & బలము' },
-    { value: 'family', label: 'Family & Relationships • కుటుంబం' },
-    {
-        value: 'ministry_studies',
-        label: 'Ministry & Bible Studies • పరిచర్య & చదువు',
-    },
-    { value: 'guidance', label: 'Guidance & Provision • మార్గదర్శనం & అవసరం' },
-    { value: 'thanksgiving', label: 'Thanksgiving & Praise • కృతజ్ఞత' },
+  { value: 'healing', label: 'Healing & Strength • స్వస్థత & బలము' },
+  { value: 'family', label: 'Family & Relationships • కుటుంబం' },
+  {
+    value: 'ministry_studies',
+    label: 'Ministry & Bible Studies • పరిచర్య & చదువు',
+  },
+  {
+    value: 'church_evangelism',
+    label: 'Church Planting & Evangelism • సంఘ స్థాపన & సువార్త',
+  },
+  {
+    value: 'exams_graduation',
+    label: 'Exams & Ordination • పరీక్షలు & అభిషేకం',
+  },
+  { value: 'guidance', label: 'Guidance & Provision • మార్గదర్శనం & అవసరం' },
+  { value: 'salvation', label: 'Salvation of Loved Ones • ఆత్మీయ రక్షణ' },
+  { value: 'thanksgiving', label: 'Thanksgiving & Praise • కృతజ్ఞత' },
+  { value: 'other', label: 'General / Other • ఇతర ప్రార్థన అంశములు' },
 ];
 
 export default function PrayerRequestSection({ onSubmitRequest }) {
@@ -32,7 +42,7 @@ export default function PrayerRequestSection({ onSubmitRequest }) {
     const [submittedNote, setSubmittedNote] = useState('');
     const [errorMsg, setErrorMsg] = useState('');
 
-    /** Toggles anonymous mode and clears personal contact fields when enabled. */
+    /** Toggles private mode and clears personal contact fields when enabled. */
     const handleAnonymousToggle = (e) => {
         const checked = e.target.checked;
         setIsAnonymous(checked);
@@ -148,7 +158,7 @@ export default function PrayerRequestSection({ onSubmitRequest }) {
                             checked={isAnonymous}
                             onChange={handleAnonymousToggle}
                         />
-                        <span>Submit anonymously • గోప్యంగా పంపండి</span>
+                        <span>Keep my details private • నా వివరాలు గుప్తంగా ఉంచండి</span>
                     </label>
                 </div>
 
@@ -172,7 +182,7 @@ export default function PrayerRequestSection({ onSubmitRequest }) {
                                 id="prayer-name"
                                 type="text"
                                 disabled={isAnonymous}
-                                placeholder={isAnonymous ? 'Anonymous' : 'Your name'}
+                                placeholder={isAnonymous ? 'Kept private • గుప్తంగా ఉంచబడింది' : 'Your name'}
                                 value={requesterName}
                                 onChange={handleNameChange}
                             />
@@ -186,7 +196,7 @@ export default function PrayerRequestSection({ onSubmitRequest }) {
                                 disabled={isAnonymous}
                                 placeholder={
                                     isAnonymous
-                                        ? 'Hidden in anonymous mode'
+                                        ? 'Kept private • గుప్తంగా ఉంచబడింది'
                                         : 'Optional phone or email'
                                 }
                                 value={contactInfo}
