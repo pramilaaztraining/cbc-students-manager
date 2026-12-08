@@ -2,60 +2,6 @@
  * ============================================================================
  * @file src/App.js
  * @description CBC Student Manager & Exam Portal — Main Application Router & RBAC Guard
- *
- * Complete Scenarios Covered:
- *  0. PUBLIC PAGES vs. CBC MANAGER LOGIN & DIRECT GUEST REGISTRATION:
- *     - All public pages (Home, About/Leadership, CBC Digital Library, Courses,
- *       Batches, Student Life, Contact, Donate) are accessible immediately
- *       WITHOUT logging in.
- *     - Clicking "CBC MANAGER" or any protected management screen prompts for login
- *       on fresh load or browser refresh (strictly in-memory session).
- *     - Clicking "📝 [Course] Application Form — View & Apply →" on `CoursesScreen`
- *       (`handleOpenCourseApplicationForm`) automatically creates an anonymous
- *       Guest session via `POST /api/auth/anonymous` (if not already signed in),
- *       passes the Guest Application Welcome Banner into `StudentFormScreen`,
- *       pre-selects that exact course, and sets batch to `To Be Assigned` so new
- *       applicants are never blocked if they don't know their batch yet.
- *     - Clicking "⬇️ Download PDF" on any Prospectus / Syllabus continues to
- *       download the printable PDF directly.
- *
- *  1. ANONYMOUS (Guest User) & REGISTERED STUDENT (`student`):
- *     - Routed directly to `StudentFormScreen` (`creation`) after login, registration,
- *       or starting a guest session, with `scopedStudentRows` strictly isolated to
- *       their own student record (`created_by_user_id` or account `email`), never
- *       exposing or looking up any other student's data.
- *     - Synthetic guest session identifiers (`anon_...`) in the `email` column are
- *       sanitized to empty strings when loading/updating so optional Email never
- *       triggers validation errors in Edit mode.
- *     - Upon saving or updating a student record, passes `saveSuccessNotice` into
- *       `StudentFormScreen` so the confirmation banner, form, and profile grid all
- *       render inside one unified card block.
- *     - Students with Pending Office Approval (`!isStudentApproved`) can access
- *       ONLY `creation` (1. Student Details Creation) and `fees` (6. Fee Payments).
- *     - Once `office_decision` is `'Approved'` (or `is_batch_admitted === true`),
- *       registered students unlock all student screens (`creation`, `academics`,
- *       `semesterAssignments`, `examinationScore`, `stayCalendar`, `fees`) except
- *       `facultyResources`.
- *     - On `4. Examination Score`, students only see and interact with their own
- *       enrolled course across Live Exam Portal & My Exam Scores.
- *
- *  2. FACULTY (`faculty`) & ADMIN (`admin`):
- *     - Full access to all 7 screens (`creation`, `academics`, `semesterAssignments`,
- *       `examinationScore`, `stayCalendar`, `fees`, `facultyResources`).
- *     - Full searchable/filterable Registered Student Directory below the form.
- *     - Admin sees and manages the "FOR OFFICE USE ONLY" section on student records,
- *       assigns/updates the student's official batch (`Batch 8 – Batch 20`) upon
- *       approval, and sets/records Semester Fee Plans & Installment Payments (`fees`).
- *     - Faculty & Admin can submit/update Academic Evaluations and Devotions;
- *       Admin can also admit students into batches and delete records.
- *     - Faculty & Admin can upload study resources organized by Course, Year &
- *       Semester and share with students via SMTP Email or WhatsApp (`facultyResources`).
- *
- *  3. DATABASE-DRIVEN CURRICULUM CATALOG (`CurriculumProvider`):
- *     - Wraps the entire application so every screen (Faculty Resources, Exam Scores,
- *       Student Form, etc.) reads courses, sections, and subjects dynamically from
- *       PostgreSQL (`courses`, `course_sections`, `course_subjects`,
- *       `course_semester_subjects`) with zero hardcoded lists.
  * ============================================================================
  */
 
@@ -157,6 +103,15 @@ function AppContent() {
     sessionStorage.removeItem('cbc_token');
     sessionStorage.removeItem('cbc_user');
   }, []);
+
+  const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
+
+  // Keep AdmissionsPopup docked in the top Navbar whenever entering CBC Manager or Login
+  useEffect(() => {
+    if (isManagerScreen || activeScreen === 'login') {
+      setIsAdmissionsMinimized(true);
+    }
+  }, [isManagerScreen, activeScreen]);
 
   // Normalize current user role ('admin', 'faculty', 'student', 'anonymous', or '')
   const userRole = (
@@ -484,6 +439,7 @@ function AppContent() {
     setRows([]);
     setOwnStudentRecord(null);
     setSaveSuccessNotice(null);
+    setIsAdmissionsMinimized(true);
     setToken(activeToken);
     setCurrentUser(user);
     authContext?.login?.(user, activeToken);
@@ -527,6 +483,7 @@ function AppContent() {
 
   /**
    * Handles clicking any course's Application Form CTA on `CoursesScreen`:
+   *  - Minimizes AdmissionsPopup into the top Navbar pill.
    *  - If unauthenticated, immediately creates an anonymous Guest session via
    *    `POST /api/auth/anonymous`, displays a Guest Registration Welcome Banner
    *    inside `StudentFormScreen`, pre-selects `selectedCourse`, and sets batch
@@ -536,6 +493,7 @@ function AppContent() {
    */
   const handleOpenCourseApplicationForm = async (selectedCourse) => {
     const normalizedCourse = selectedCourse || '';
+    setIsAdmissionsMinimized(true);
 
     if (currentUser) {
       if (normalizedCourse && !isEditing && !ownStudentRecord) {
@@ -594,8 +552,11 @@ function AppContent() {
     }
   };
 
-  // Navigate between screens, redirecting unauthenticated users to login for protected routes
+  // Navigate between screens, immediately minimizing AdmissionsPopup into the top Navbar
+  // and redirecting unauthenticated users to login for protected routes
   const handleScreenChange = (screenName) => {
+    setIsAdmissionsMinimized(true);
+
     if (!PUBLIC_SCREENS.includes(screenName) && !currentUser) {
       setActiveScreen('login');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1030,8 +991,6 @@ function AppContent() {
     }
   };
 
-  const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
-
   // Strictly scope student rows so Admin & Faculty see all students, while Student & Anonymous
   // ONLY ever see their own record (verified by record ID, created_by_user_id, or account email).
   const scopedStudentRows = useMemo(() => {
@@ -1068,6 +1027,13 @@ function AppContent() {
     }
     return ownStudentRecord ? [ownStudentRecord] : [];
   }, [isStaffRole, currentUser, rows, ownStudentRecord]);
+
+  // Minimize AdmissionsPopup whenever user clicks any tab or item inside CBC Manager
+  const handleManagerWorkspaceInteraction = () => {
+    if (!isAdmissionsMinimized) {
+      setIsAdmissionsMinimized(true);
+    }
+  };
 
   // Reusable restricted-access view for roles or approval states lacking screen access
   const renderAccessDenied = (requiredRolesLabel) => (
@@ -1113,6 +1079,7 @@ function AppContent() {
             setCurrentScreen={handleScreenChange}
             currentUser={currentUser}
             isAdmissionsMinimized={isAdmissionsMinimized}
+            onMinimizeAdmissions={() => setIsAdmissionsMinimized(true)}
             onExpandAdmissions={() => setIsAdmissionsMinimized(false)}
           />
           <FlashAnnouncement />
@@ -1145,7 +1112,7 @@ function AppContent() {
                   <button
                     type="button"
                     className="cbc-session-upgrade-btn"
-                    onClick={() => setActiveScreen('login')}
+                    onClick={() => handleScreenChange('login')}
                   >
                     Upgrade to Registered Account
                   </button>
@@ -1170,12 +1137,20 @@ function AppContent() {
               isBatchAdmitted={isBatchAdmitted}
               isApproved={isStudentApproved}
               studentRecord={ownStudentRecord}
+              onMinimizeAdmissions={() => setIsAdmissionsMinimized(true)}
             />
           )}
         </div>
 
         {/* Main screen router */}
-        <main className="container">
+        <main
+          className="container"
+          onMouseDownCapture={
+            isManagerScreen || activeScreen === 'login'
+              ? handleManagerWorkspaceInteraction
+              : undefined
+          }
+        >
           {activeScreen === 'home' ? (
             <HomeScreen setActiveScreen={handleScreenChange} />
           ) : activeScreen === 'courses' ? (
@@ -1223,7 +1198,7 @@ function AppContent() {
                     onDismissSaveNotice={() => setSaveSuccessNotice(null)}
                     guestCourseWelcome={guestCourseWelcome}
                     onDismissGuestWelcome={() => setGuestCourseWelcome(null)}
-                    onNavigateToLogin={() => setActiveScreen('login')}
+                    onNavigateToLogin={() => handleScreenChange('login')}
                   />
                 ) : (
                   renderAccessDenied('Admin, Faculty, Registered Students, or Guests')

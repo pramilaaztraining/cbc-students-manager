@@ -4,8 +4,8 @@
  * @description Academic Evaluations management screen matching the centered
  *              card & gradient header design of Screen 1. Displays PostgreSQL
  *              curriculum subjects by Year/Semester, Morning Devotion scoring,
- *              and a searchable summary table & PDF export with formatted Roll
- *              Numbers (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>).
+ *              and a searchable summary table & watermarked PDF export with
+ *              formatted Roll Numbers (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>).
  * ============================================================================
  */
 
@@ -18,6 +18,7 @@ import CategorySubjectCard from './CategorySubjectCard';
 import './AcademicEvaluationsScreen.css';
 
 import { apiFetch, parseJsonSafely } from '../../utils/api';
+import { applyJsPdfWatermark } from '../../utils/pdfWatermark';
 
 const DEFAULT_DEVOTION_STATE = {
   preaching: false,
@@ -1063,6 +1064,7 @@ export default function AcademicEvaluationsScreen({
       headStyles: { fillColor: [37, 99, 235] },
     });
 
+    applyJsPdfWatermark(doc);
     doc.save('Academic_Records_Summary.pdf');
   };
 

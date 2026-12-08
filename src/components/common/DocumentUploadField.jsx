@@ -3,6 +3,7 @@ import {
   validateSelectedFile,
   MAX_DOCUMENT_SIZE_MB,
 } from '../../utils/fileValidation';
+import './DocumentUploadField.css';
 
 export default function DocumentUploadField({
   label,
@@ -48,28 +49,16 @@ export default function DocumentUploadField({
         disabled={disabled}
         onChange={handleFileChange}
       />
-      <small style={{ display: 'block', color: '#64748b', marginTop: '4px' }}>
+      <small className="doc-upload-hint">
         Max allowed size: {MAX_DOCUMENT_SIZE_MB} MB (PDF, JPG, PNG)
       </small>
       {selectedName && !fileError && (
-        <small style={{ display: 'block', color: '#15803d', fontWeight: 600 }}>
+        <small className="doc-upload-selected">
           Selected: {selectedName}
         </small>
       )}
       {fileError && (
-        <div
-          role="alert"
-          style={{
-            marginTop: '6px',
-            padding: '6px 10px',
-            fontSize: '12.5px',
-            fontWeight: 600,
-            color: '#b91c1c',
-            backgroundColor: '#fef2f2',
-            border: '1px solid #fecaca',
-            borderRadius: '6px',
-          }}
-        >
+        <div role="alert" className="doc-upload-error">
           {fileError}
         </div>
       )}

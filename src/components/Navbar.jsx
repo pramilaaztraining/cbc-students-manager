@@ -7,19 +7,17 @@
  *   HOME | ABOUT ▾ | COURSES | BATCHES | STUDENT LIFE | CONTACT | DONATE | [ADMISSIONS OPEN] | CBC MANAGER
  *
  * Behavior:
- *  - All public pages navigate directly without requiring login.
- *  - ABOUT ▾ includes "Our Leadership" (`leadership`) and
- *    "CBC Digital Library • ఉచిత పుస్తకాలు" (`cbc-digital-library`).
- *  - STUDENT LIFE navigates directly to the public Student Life @ CBC screen.
- *  - When AdmissionsPopup is minimized, its "Admissions Open" pill docks right
- *    next to the DONATE link and expands the popup when clicked.
- *  - Clicking "CBC MANAGER" (at the end) opens the Login screen if no user
- *    is currently authenticated, or navigates to Student Creation ('creation')
- *    when logged in.
+ *  - Clicking any menu item immediately docks AdmissionsPopup into the top
+ *    Navbar pill next to DONATE (`onMinimizeAdmissions`).
+ *  - Hovering over ABOUT ▾ opens the submenu and keeps it open while the
+ *    cursor is over ABOUT ▾ or the submenu panel.
+ *  - Clicking any submenu item navigates to that screen and immediately closes
+ *    the submenu.
+ *  - Moving the mouse completely away from ABOUT ▾ and the submenu closes it.
  * ============================================================================
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import './Navbar.css';
 import { cbcLogo } from '../assets/images';
 
@@ -28,8 +26,11 @@ export default function Navbar({
   setCurrentScreen,
   currentUser,
   isAdmissionsMinimized = false,
+  onMinimizeAdmissions,
   onExpandAdmissions,
 }) {
+  const [isAboutMenuOpen, setIsAboutMenuOpen] = useState(false);
+
   const isAboutActive = ['leadership', 'cbc-digital-library'].includes(
     activeScreen
   );
@@ -46,6 +47,10 @@ export default function Navbar({
   ].includes(activeScreen);
 
   const navigateTo = (screen) => {
+    setIsAboutMenuOpen(false);
+    if (typeof onMinimizeAdmissions === 'function') {
+      onMinimizeAdmissions();
+    }
     if (typeof setCurrentScreen === 'function') {
       setCurrentScreen(screen);
     }
@@ -64,6 +69,7 @@ export default function Navbar({
 
   const handleScreenButtonClick = (e) => {
     const target = e.currentTarget.dataset.screen;
+    e.currentTarget.blur();
     if (target) {
       navigateTo(target);
     }
@@ -71,6 +77,14 @@ export default function Navbar({
 
   const handleManagerClick = () => {
     navigateTo(currentUser ? 'creation' : 'login');
+  };
+
+  const handleAboutMouseEnter = () => {
+    setIsAboutMenuOpen(true);
+  };
+
+  const handleAboutMouseLeave = () => {
+    setIsAboutMenuOpen(false);
   };
 
   return (
@@ -110,11 +124,18 @@ export default function Navbar({
             HOME
           </button>
 
-          <div className="nav-dropdown-wrapper">
+          <div
+            className={`nav-dropdown-wrapper ${
+              isAboutMenuOpen ? 'is-open' : ''
+            }`}
+            onMouseEnter={handleAboutMouseEnter}
+            onMouseLeave={handleAboutMouseLeave}
+          >
             <button
               type="button"
               data-screen="leadership"
               onClick={handleScreenButtonClick}
+              aria-expanded={isAboutMenuOpen}
               className={`nav-item nav-btn-reset ${
                 isAboutActive ? 'active-nav-item' : ''
               }`}

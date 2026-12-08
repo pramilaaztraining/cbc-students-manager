@@ -12,7 +12,7 @@
  *                without ID prefixes.
  *              - Shows Batch filters ONLY when BTC is selected.
  *              - Displays formatted Roll Numbers (BTC_<BATCH>_<SEQ> or
- *                CBC_<COURSE>_<YEAR>_<SEQ>).
+ *                CBC_<COURSE>_<YEAR>_<SEQ>) and exports watermarked PDFs.
  * ============================================================================
  */
 
@@ -21,6 +21,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import StudentSearchSelect from '../../components/common/StudentSearchSelect';
 import { apiFetch } from '../../utils/api';
+import { applyJsPdfWatermark } from '../../utils/pdfWatermark';
 import './CampusAccomodationCalendarScreen.css';
 
 const PARENT_OPTIONS = [
@@ -964,6 +965,7 @@ export default function StayCalendarScreen({
       ],
     });
 
+    applyJsPdfWatermark(doc);
     doc.save('CBC_Campus_Accommodation_Summary.pdf');
   };
 

@@ -1,8 +1,8 @@
 /* ============================================================================
  * @file src/components/Navbar.css
  * @description Styles for the floating pill navigation bar, brand identity,
- *              nav links, dropdown menus, Donate/Admissions/Manager CTAs,
- *              and responsive tablet/mobile breakpoints.
+ *              nav links, hover-open/click-close dropdown menu, Donate/Admissions/
+ *              Manager CTAs, and responsive tablet/mobile breakpoints.
  * ============================================================================ */
 
 .floating-navbar-wrapper {
@@ -208,13 +208,16 @@
   }
 }
 
+/* Dropdown: stays open while hovering trigger or menu; closes immediately on click */
 .nav-dropdown-wrapper {
   position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
 .nav-dropdown-menu {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 8px);
   left: 0;
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -227,8 +230,18 @@
   z-index: 1050;
 }
 
-.nav-dropdown-wrapper:hover .nav-dropdown-menu,
-.nav-dropdown-wrapper:focus-within .nav-dropdown-menu {
+/* Invisible hover bridge covering the 8px gap so hovering down never closes the menu */
+.nav-dropdown-menu::before {
+  content: "";
+  position: absolute;
+  top: -12px;
+  left: 0;
+  right: 0;
+  height: 12px;
+  background: transparent;
+}
+
+.nav-dropdown-wrapper.is-open .nav-dropdown-menu {
   display: block;
 }
 

@@ -3,13 +3,18 @@
  * @file src/screens/AboutUs/CbcBooks/CbcBooksScreen.jsx
  * @description Public "CBC Digital Library • ఉచిత పుస్తకాలు" screen for free
  *              theological books, study guides, and Bible training resources.
+ *              Applies the diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark to
+ *              both "Read Online" and "Download PDF".
  *              Contains zero inline CSS and zero inline JSX arrow handlers.
  * ============================================================================
  */
 
 import React, { useState, useMemo } from 'react';
 import './CbcBooksScreen.css';
-import { downloadPdfWithWatermark } from '../../../utils/pdfWatermark';
+import {
+  downloadPdfWithWatermark,
+  openPdfWithWatermark,
+} from '../../../utils/pdfWatermark';
 
 const CBC_DIGITAL_BOOKS = [
   {
@@ -100,7 +105,8 @@ export default function CbcBooksScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedLanguage, setSelectedLanguage] = useState('All');
-  const [noticeBookTitle, setNoticeBookTitle] = useState('');
+  const [noticeMessage, setNoticeMessage] = useState('');
+  const [busyBookKey, setBusyBookKey] = useState('');
 
   const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -138,26 +144,41 @@ export default function CbcBooksScreen() {
     setSelectedLanguage('All');
   };
 
-  const handleBookDownloadClick = async (e) => {
+  const handleBookActionClick = async (e) => {
     const url = e.currentTarget.getAttribute('href');
     const title = e.currentTarget.getAttribute('data-book-title') || '';
+    const bookId = e.currentTarget.getAttribute('data-book-id') || '';
     const isDownload = e.currentTarget.hasAttribute('download');
 
-    setNoticeBookTitle(title);
+    if (!url || busyBookKey) return;
+    e.preventDefault();
 
-    if (isDownload && url) {
-      e.preventDefault();
-      try {
+    const actionKey = `${bookId}:${isDownload ? 'download' : 'read'}`;
+    setBusyBookKey(actionKey);
+    setNoticeMessage('');
+
+    try {
+      if (isDownload) {
         const safeFileName = `${title.replace(/[^a-z0-9]+/gi, '_')}_CBC.pdf`;
-        await downloadPdfWithWatermark(url, safeFileName);
-      } catch (err) {
-        console.error('Watermarked PDF download failed:', err);
+        const result = await downloadPdfWithWatermark(url, safeFileName);
+        setNoticeMessage(
+          result.ok
+            ? `Downloaded "${title}" with the CHRIST BIBLE COLLEGE (CBC) watermark.`
+            : result.message
+        );
+      } else {
+        const result = await openPdfWithWatermark(url);
+        if (!result.ok) {
+          setNoticeMessage(result.message);
+        }
       }
+    } finally {
+      setBusyBookKey('');
     }
   };
 
   const handleCloseNotice = () => {
-    setNoticeBookTitle('');
+    setNoticeMessage('');
   };
 
   return (
@@ -219,8 +240,9 @@ export default function CbcBooksScreen() {
               type="button"
               data-category={category}
               onClick={handleCategoryClick}
-              className={`cbc-books-pill ${selectedCategory === category ? 'is-active' : ''
-                }`}
+              className={`cbc-books-pill ${
+                selectedCategory === category ? 'is-active' : ''
+              }`}
             >
               {category}
             </button>
@@ -228,14 +250,10 @@ export default function CbcBooksScreen() {
         </div>
       </section>
 
-      {/* Download Status Banner */}
-      {noticeBookTitle && (
+      {/* Download / Read Status Banner */}
+      {noticeMessage && (
         <div className="cbc-books-notice-banner" role="status">
-          <span>
-            📖 Opening <strong>{noticeBookTitle}</strong>. If the PDF file is
-            not yet uploaded to <code>public/books/</code>, contact CBC Office
-            at <strong>+91 8074852725</strong> for the study copy.
-          </span>
+          <span>📖 {noticeMessage}</span>
           <button
             type="button"
             className="cbc-books-notice-close"
@@ -265,53 +283,60 @@ export default function CbcBooksScreen() {
         </div>
       ) : (
         <div className="cbc-books-grid">
-          {filteredBooks.map((book) => (
-            <article key={book.id} className="cbc-book-card">
-              <div className="cbc-book-card-top">
-                <span className="cbc-book-category-tag">{book.category}</span>
-                <span className="cbc-book-lang-tag">{book.language}</span>
-              </div>
+          {filteredBooks.map((book) => {
+            const isReading = busyBookKey === `${book.id}:read`;
+            const isDownloading = busyBookKey === `${book.id}:download`;
 
-              <div className="cbc-book-icon-row">
-                <div className="cbc-book-cover-badge" aria-hidden="true">
-                  PDF
+            return (
+              <article key={book.id} className="cbc-book-card">
+                <div className="cbc-book-card-top">
+                  <span className="cbc-book-category-tag">{book.category}</span>
+                  <span className="cbc-book-lang-tag">{book.language}</span>
                 </div>
-                <div className="cbc-book-headings">
-                  <h2 className="cbc-book-title">{book.title}</h2>
-                  <p className="cbc-book-telugu-title">{book.teluguTitle}</p>
+
+                <div className="cbc-book-icon-row">
+                  <div className="cbc-book-cover-badge" aria-hidden="true">
+                    PDF
+                  </div>
+                  <div className="cbc-book-headings">
+                    <h2 className="cbc-book-title">{book.title}</h2>
+                    <p className="cbc-book-telugu-title">{book.teluguTitle}</p>
+                  </div>
                 </div>
-              </div>
 
-              <p className="cbc-book-description">{book.description}</p>
+                <p className="cbc-book-description">{book.description}</p>
 
-              <div className="cbc-book-meta">
-                <span>✍️ {book.author}</span>
-                <span>📄 {book.pages}</span>
-              </div>
+                <div className="cbc-book-meta">
+                  <span>✍️ {book.author}</span>
+                  <span>📄 {book.pages}</span>
+                </div>
 
-              <div className="cbc-book-actions">
-                <a
-                  href={book.downloadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-book-title={book.title}
-                  onClick={handleBookDownloadClick}
-                  className="cbc-book-btn cbc-book-btn--read"
-                >
-                  Read Online
-                </a>
-                <a
-                  href={book.downloadUrl}
-                  download
-                  data-book-title={book.title}
-                  onClick={handleBookDownloadClick}
-                  className="cbc-book-btn cbc-book-btn--download"
-                >
-                  Download PDF
-                </a>
-              </div>
-            </article>
-          ))}
+                <div className="cbc-book-actions">
+                  <a
+                    href={book.downloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-book-id={book.id}
+                    data-book-title={book.title}
+                    onClick={handleBookActionClick}
+                    className="cbc-book-btn cbc-book-btn--read"
+                  >
+                    {isReading ? 'Opening...' : 'Read Online'}
+                  </a>
+                  <a
+                    href={book.downloadUrl}
+                    download
+                    data-book-id={book.id}
+                    data-book-title={book.title}
+                    onClick={handleBookActionClick}
+                    className="cbc-book-btn cbc-book-btn--download"
+                  >
+                    {isDownloading ? 'Preparing...' : 'Download PDF'}
+                  </a>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

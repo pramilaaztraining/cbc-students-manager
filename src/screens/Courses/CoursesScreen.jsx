@@ -3,8 +3,8 @@
  * @file src/screens/Courses/CoursesScreen.jsx
  * @description Public Courses Offered screen for Christ Bible College:
  *  - Displays all 5 theology programs (`BTC`, `D.Th`, `B.Th`, `M.Min / M.Div`, `M.Th`).
- *  - Prospectus / Syllabus rows provide `👁️ View` (opens PDF in new tab) and
- *    `⬇️ Download PDF` (stamps diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark
+ *  - Prospectus / Syllabus rows provide `👁️ View` (opens watermarked PDF in new tab)
+ *    and `⬇️ Download PDF` (stamps diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark
  *    across every page before downloading and shows a friendly notice if a file
  *    is unavailable, without throwing errors or pop-up alerts).
  * ============================================================================
@@ -13,7 +13,10 @@
 import React, { useState } from 'react';
 import './CoursesScreen.css';
 import { cbcCoursesPoster } from '../../assets/images';
-import { downloadPdfWithWatermark } from '../../utils/pdfWatermark';
+import {
+  downloadPdfWithWatermark,
+  openPdfWithWatermark,
+} from '../../utils/pdfWatermark';
 
 const DOCS_BASE_URL = `${process.env.PUBLIC_URL}/documents`;
 
@@ -144,7 +147,7 @@ const CONTACT_PHONES = [
 export default function CoursesScreen({ onOpenApplicationForm }) {
   const [isPosterOpen, setIsPosterOpen] = useState(false);
   const [openingCourse, setOpeningCourse] = useState('');
-  const [downloadingDoc, setDownloadingDoc] = useState('');
+  const [activeDocAction, setActiveDocAction] = useState('');
   const [statusNotice, setStatusNotice] = useState('');
 
   const handleViewApplicationForm = async (e, courseCode) => {
@@ -161,14 +164,31 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
     }
   };
 
+  const handleViewWatermarkedDoc = async (e, fileUrl, docLabel) => {
+    e.preventDefault();
+    if (activeDocAction) return;
+    setActiveDocAction(`view:${docLabel}`);
+    setStatusNotice('');
+
+    const result = await openPdfWithWatermark(fileUrl);
+    setActiveDocAction('');
+
+    if (!result.ok) {
+      setStatusNotice(
+        result.message ||
+          'This document is currently being updated. Please try again shortly.'
+      );
+    }
+  };
+
   const handleDownloadWatermarkedDoc = async (e, fileUrl, downloadName, docLabel) => {
     e.preventDefault();
-    if (downloadingDoc) return;
-    setDownloadingDoc(docLabel);
+    if (activeDocAction) return;
+    setActiveDocAction(`download:${docLabel}`);
     setStatusNotice('');
 
     const result = await downloadPdfWithWatermark(fileUrl, downloadName);
-    setDownloadingDoc('');
+    setActiveDocAction('');
 
     if (result.ok) {
       setStatusNotice(
@@ -272,7 +292,8 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
 
                   const fileUrl = buildDocUrl(doc.fileName);
                   const targetDownloadName = doc.downloadName || doc.fileName;
-                  const isDownloading = downloadingDoc === doc.label;
+                  const isViewing = activeDocAction === `view:${doc.label}`;
+                  const isDownloading = activeDocAction === `download:${doc.label}`;
 
                   return (
                     <div key={doc.label} className="course-doc-group">
@@ -282,9 +303,15 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
                           href={fileUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="doc-btn doc-btn--view"
+                          onClick={(e) =>
+                            handleViewWatermarkedDoc(e, fileUrl, doc.label)
+                          }
+                          aria-disabled={Boolean(activeDocAction)}
+                          className={`doc-btn doc-btn--view${
+                            isViewing ? ' doc-btn--busy' : ''
+                          }`}
                         >
-                          👁️ View
+                          {isViewing ? '⏳ Opening...' : '👁️ View'}
                         </a>
 
                         <a
@@ -298,7 +325,7 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
                               doc.label
                             )
                           }
-                          aria-disabled={Boolean(downloadingDoc)}
+                          aria-disabled={Boolean(activeDocAction)}
                           className={`doc-btn ${
                             doc.variant === 'secondary'
                               ? 'doc-btn--secondary'

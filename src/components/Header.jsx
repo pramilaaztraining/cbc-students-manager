@@ -5,6 +5,7 @@
  *              - Students with Pending Approval: Registration (1) & Fee Payments (6) only
  *              - Approved Students: All screens (1–4, 6)
  *              - Admin & Faculty: All screens (1–6) including Faculty Resources (5)
+ *              - Clicking any tab immediately minimizes AdmissionsPopup into the top Navbar.
  * ============================================================================
  */
 
@@ -18,6 +19,7 @@ export default function Header({
   isBatchAdmitted = false,
   isApproved = false,
   studentRecord = null,
+  onMinimizeAdmissions,
 }) {
   const userRole = (
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
@@ -51,6 +53,9 @@ export default function Header({
 
   const handleTabClick = (e) => {
     const screen = e.currentTarget.dataset.screen;
+    if (typeof onMinimizeAdmissions === 'function') {
+      onMinimizeAdmissions();
+    }
     if (screen && typeof setActiveScreen === 'function') {
       setActiveScreen(screen);
     }
