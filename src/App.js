@@ -1270,6 +1270,7 @@ function AppContent() {
                 ) : (
                   renderAccessDenied('Admin, Faculty, or Approved Students')
                 ))}
+
               {/* Section 5: Campus Accommodation & Stay Calendar (Unlocked once office_decision is Approved) */}
               {activeScreen === 'stayCalendar' &&
                 (canAccessScreen('stayCalendar') ? (
@@ -1322,7 +1323,10 @@ function AppContent() {
 
         {/* Always mounted: expands in bottom-right or docks next to Donate in Navbar when minimized */}
         <AdmissionsPopup
-          onExploreCourses={() => handleScreenChange('courses')}
+          onExploreCourses={() => {
+            setIsAdmissionsMinimized(true);
+            handleScreenChange('courses');
+          }}
           isMinimized={isAdmissionsMinimized}
           onMinimize={() => setIsAdmissionsMinimized(true)}
           onExpand={() => setIsAdmissionsMinimized(false)}

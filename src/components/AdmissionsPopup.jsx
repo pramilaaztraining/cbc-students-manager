@@ -1,3 +1,12 @@
+/**
+ * ============================================================================
+ * @file src/components/AdmissionsPopup.jsx
+ * @description Floating Admissions Announcement popup that docks into the top
+ *              Navbar next to Donate when minimized or when clicking
+ *              "View All Courses & Syllabus".
+ * ============================================================================
+ */
+
 import React, { useState } from 'react';
 import './AdmissionsPopup.css';
 
@@ -30,6 +39,13 @@ export default function AdmissionsPopup({
       onExpand();
     } else {
       setInternalDismissed(false);
+    }
+  };
+
+  const handleExploreCoursesClick = () => {
+    handleMinimize();
+    if (typeof onExploreCourses === 'function') {
+      onExploreCourses();
     }
   };
 
@@ -107,7 +123,7 @@ export default function AdmissionsPopup({
           <button
             type="button"
             className="cbc-popup-secondary-link"
-            onClick={onExploreCourses}
+            onClick={handleExploreCoursesClick}
           >
             View All Courses &amp; Syllabus
           </button>
