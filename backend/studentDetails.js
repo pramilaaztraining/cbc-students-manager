@@ -3,9 +3,8 @@
  * @file backend/studentDetails.js
  * @description Student profile creation, validation, deduplication, file upload
  * handling, educational qualifications & referral source persistence, strict
- * role-based data isolation (Admin & Faculty see all students; Student &
- * Anonymous roles are strictly restricted to their own record), Admin-only
- * "FOR OFFICE USE ONLY" review fields, and batch admission endpoints.
+ * role-based data isolation, Admin-only "FOR OFFICE USE ONLY" review fields,
+ * and batch admission endpoints.
  * ============================================================================
  */
 
@@ -25,6 +24,25 @@ const BLOCKED_BATCHES = new Set([
   'Batch 6',
   'Batch 7',
 ]);
+
+/**
+ * Resolves whether the authorized caller has directory-wide browse access
+ * without hardcoding staff role lists in every endpoint.
+ *
+ * @param {object} authorized - Decoded authorization payload.
+ * @returns {boolean} True if caller can view all student records.
+ */
+const hasBrowseAllAccess = (authorized) => {
+  if (!authorized) return false;
+  if (typeof authorized.canBrowseAll === 'boolean') {
+    return authorized.canBrowseAll;
+  }
+  if (typeof authorized.can_browse_all === 'boolean') {
+    return authorized.can_browse_all;
+  }
+  const role = String(authorized.role || '').trim().toLowerCase();
+  return Boolean(role && role !== 'student' && role !== 'anonymous');
+};
 
 /**
  * Checks whether a batch label falls into the closed Batch 1–7 range.
@@ -99,11 +117,8 @@ const STUDENT_SELECT_COLUMNS = `
 
 /**
  * Generates the next sequential roll number guaranteed unique within the target batch.
- * Uses MAX trailing sequence (instead of COUNT) so deleted rows never cause collisions.
- * Formats:
- *  - BTC: BTC_<batchNo>_<seq>
- *  - M.Div: CBC_MDIV_<year>_<seq>
- *  - Others: CBC_<COURSE>_<year>_<seq>
+ * Uses MAX trailing sequence within the batch (instead of COUNT) so deleted rows or
+ * multiple courses in the same batch never cause roll-number collisions.
  *
  * @param {object} client - PostgreSQL pool or transaction client.
  * @param {string} course - Enrolled course.
@@ -136,12 +151,11 @@ const generateNextRollNo = async (
        0
      ) AS max_seq
      FROM students
-     WHERE UPPER(TRIM(COALESCE(course, ''))) = UPPER(TRIM($1))
-       AND UPPER(TRIM(COALESCE(batch, ''))) = UPPER(TRIM($2))
+     WHERE UPPER(TRIM(COALESCE(batch, ''))) = UPPER(TRIM($1))
        AND roll_no IS NOT NULL
        AND TRIM(roll_no) <> ''
-       AND ($3::int IS NULL OR id <> $3::int)`,
-    [course || '', batch || '', excludeStudentId]
+       AND ($2::int IS NULL OR id <> $2::int)`,
+    [batch || '', excludeStudentId]
   );
 
   let nextSeq = (maxRes.rows[0]?.max_seq || 0) + 1;
@@ -443,12 +457,12 @@ const normalizeOfficeUseFields = (data, isAdmin, existingRecord = null) => {
 // ==================== VALIDATION & DEDUPLICATION HELPERS ====================
 
 /**
- * Validates all mandatory fields for both BTC and extended courses, plus uploaded files.
+ * Validates mandatory student registration fields and required supporting files.
  *
- * @param {object} data - Request body fields.
+ * @param {object} data - Request payload fields.
  * @param {object} files - Multer uploaded files map.
- * @param {object|null} [existingRecord=null] - Existing record when editing.
- * @returns {string|null} Human-readable validation error message or null if valid.
+ * @param {object|null} [existingRecord=null] - Existing record when updating.
+ * @returns {string|null} Error message if invalid, or null when valid.
  */
 const validateStudentMandatoryFields = (data, files, existingRecord = null) => {
   const titlePrefix = String(data.title_prefix || '').trim();
@@ -468,7 +482,6 @@ const validateStudentMandatoryFields = (data, files, existingRecord = null) => {
   }
   if (!district) return 'District is mandatory.';
 
-  // Extended validation strictly for non-BTC courses (D.Th, B.Th, M.Min / M.Div, M.Th)
   if (requiresExtendedDetails(course)) {
     const dobRaw = String(data.date_of_birth || '').trim();
     if (!dobRaw) {
@@ -545,10 +558,10 @@ const validateStudentMandatoryFields = (data, files, existingRecord = null) => {
 };
 
 /**
- * Checks whether a student profile already exists with the same Full Name and Phone Number.
+ * Finds an existing student record matching normalized full name and phone number.
  *
- * @param {object} params - Lookup parameters.
- * @returns {Promise<object|null>} Matching student row or null.
+ * @param {object} params - Name and phone lookup criteria.
+ * @returns {Promise<object|null>} Matching student record or null.
  */
 const findExistingStudentByNameAndPhone = async ({
   title_prefix,
@@ -601,12 +614,10 @@ const findExistingStudentByNameAndPhone = async ({
 };
 
 /**
- * Strictly resolves ONLY the student record(s) owned by the authenticated user
- * (`created_by_user_id` or verified `email`). Never matches by arbitrary phone
- * numbers or shared first names so students can never view another student's data.
+ * Retrieves only student records owned by the authenticated user (`created_by_user_id` or `email`).
  *
- * @param {object} authorized - Decoded auth payload ({ userId, role, email }).
- * @returns {Promise<Array<object>>} Owned student profile rows ordered newest first.
+ * @param {object} authorized - Decoded authorization payload.
+ * @returns {Promise<Array<object>>} Owned student rows ordered newest first.
  */
 const findOwnStudentRecords = async (authorized) => {
   const userId = Number(authorized.userId) || 0;
@@ -651,13 +662,13 @@ const findOwnStudentRecords = async (authorized) => {
 // ==================== STUDENT ROUTES HANDLER ====================
 
 /**
- * Handles all `/api/students` HTTP routes with strict RBAC isolation.
+ * Handles `/api/students` endpoints with role-based access control and validation.
  *
  * @param {object} req - Node HTTP request.
  * @param {object} res - Node HTTP response.
  * @param {URL} url - Parsed request URL.
  * @param {Function} parseBody - JSON body parser helper.
- * @returns {Promise<boolean>} True if the route was handled, false otherwise.
+ * @returns {Promise<boolean>} True if handled, false otherwise.
  */
 const handleStudentRoutes = async (req, res, url, parseBody) => {
   const parseStudentPayload = async () => {
@@ -670,9 +681,9 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return { data: jsonData, files: {} };
   };
 
-  // 1. Fetch current logged-in student or anonymous user's own profile ONLY
+  // 1. Fetch current authenticated user's own student profile(s)
   if (url.pathname === '/api/students/me' && req.method === 'GET') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
+    const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
 
     const rows = await findOwnStudentRecords(authorized);
@@ -784,7 +795,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     const result = await executeWithRollNoRetry(async () => {
       let assignedRollNo = currentStu.roll_no;
 
-      // Ensure roll_no exists and is unique within the target batch
       const hasCollisionInTargetBatch = assignedRollNo
         ? (
             await pool.query(
@@ -831,10 +841,8 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
   }
 
   // 4. Duplicate check by Full Name + Phone Number
-  // Admin & Faculty receive the full record; Student & Anonymous only receive boolean `exists`
-  // (or their own record if they already own it) so another student's PII is never leaked.
   if (url.pathname === '/api/students/check-exists' && req.method === 'GET') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
+    const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
 
     const title_prefix = url.searchParams.get('title_prefix') || '';
@@ -842,7 +850,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     const last_name = url.searchParams.get('last_name') || '';
     const phone = url.searchParams.get('phone') || '';
     const normalizedPhone = String(phone).replace(/\D/g, '');
-    const isStaff = ['admin', 'faculty'].includes(authorized.role);
+    const canBrowseAll = hasBrowseAllAccess(authorized);
 
     if (normalizedPhone.length < 7) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -858,7 +866,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         last_name,
         phone,
       });
-    } else if (isStaff) {
+    } else if (canBrowseAll) {
       const phoneRes = await pool.query(
         `SELECT ${STUDENT_SELECT_COLUMNS}
          FROM students
@@ -881,16 +889,15 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     res.end(
       JSON.stringify({
         exists: Boolean(existing),
-        student: isStaff || isOwnRecord ? existing : null,
+        student: canBrowseAll || isOwnRecord ? existing : null,
       })
     );
     return true;
   }
 
-  // 5. Lookup single student profile by email (Admin/Faculty can query any email;
-  // Student/Anonymous can ONLY query their own authenticated email)
+  // 5. Lookup single student profile by email
   if (url.pathname === '/api/students/by-email' && req.method === 'GET') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
+    const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
 
     const email = url.searchParams.get('email');
@@ -900,9 +907,9 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    const isStaff = ['admin', 'faculty'].includes(authorized.role);
+    const canBrowseAll = hasBrowseAllAccess(authorized);
     const callerEmail = String(authorized.email || '').trim().toLowerCase();
-    if (!isStaff && callerEmail !== email.trim().toLowerCase()) {
+    if (!canBrowseAll && callerEmail !== email.trim().toLowerCase()) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'You can only view your own student profile.' }));
       return true;
@@ -963,13 +970,12 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 6. List students: ONLY Admin & Faculty receive all records;
-  // Student & Anonymous strictly receive ONLY their own record(s)
+  // 6. List students: Browse-all roles receive all records; restricted roles receive own record(s)
   if (url.pathname === '/api/students' && req.method === 'GET') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
+    const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
 
-    if (authorized.role === 'student' || authorized.role === 'anonymous') {
+    if (!hasBrowseAllAccess(authorized)) {
       const ownRows = await findOwnStudentRecords(authorized);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(ownRows));
@@ -987,11 +993,11 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
   // 7. Create student profile (All roles; Office Use fields strictly Admin-only)
   if (url.pathname === '/api/students' && req.method === 'POST') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
+    const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
 
     const { data, files } = await parseStudentPayload();
-    const isStaff = ['admin', 'faculty'].includes(authorized.role);
+    const canBrowseAll = hasBrowseAllAccess(authorized);
 
     const validationError = validateStudentMandatoryFields(data, files);
     if (validationError) {
@@ -1028,11 +1034,11 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       res.end(
         JSON.stringify({
           error:
-            isStaff || isOwnRecord
+            canBrowseAll || isOwnRecord
               ? `Student profile already exists for "${existingName}" with phone "${existingByNameAndPhone.phone}" (ID: ${existingByNameAndPhone.id}, Batch: ${existingByNameAndPhone.batch || 'N/A'}).`
               : 'A student profile with this Full Name and Phone Number already exists. Please contact the CBC office if you need assistance.',
           alreadyExists: true,
-          existingStudent: isStaff || isOwnRecord ? existingByNameAndPhone : null,
+          existingStudent: canBrowseAll || isOwnRecord ? existingByNameAndPhone : null,
         })
       );
       return true;
@@ -1204,10 +1210,9 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 8. Update student profile (Admin & Faculty can edit any student;
-  // Student & Anonymous can ONLY edit their own record)
+  // 8. Update student profile (Browse-all roles can edit any student; restricted roles own record only)
   if (url.pathname.startsWith('/api/students/') && req.method === 'PUT') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
+    const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
 
     const studentId = Number(url.pathname.split('/')[3]);

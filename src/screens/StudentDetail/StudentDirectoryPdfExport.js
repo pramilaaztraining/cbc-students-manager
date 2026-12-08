@@ -2,11 +2,12 @@
  * ============================================================================
  * @file src/screens/StudentDetail/StudentDirectoryPdfExport.js
  * @description Printable PDF export helpers for the Student Management directory
- *              (filtered student list) and individual student admission profiles,
- *              displaying the "Student Registration Profile" heading, formatted
- *              roll numbers (BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ>
- *              for other courses), Generated date & time, concise filename
- *              (Student_Profile_<ROLL_NO>_<FULL_NAME>_<DATE>), diagonal
+ *              (filtered student list -> Student_Directory_<BATCH>_<COURSE>
+ *              [_<STATUS>]_<DATE>) and individual student admission profiles
+ *              (Student_Profile_<ROLL_NO>_<FULL_NAME>_<DATE>). Includes
+ *              "Student Registration Profile" heading, formatted roll numbers
+ *              (BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> for
+ *              other courses), Generated date & time, diagonal
  *              "CHRIST BIBLE COLLEGE (CBC)" watermark, and zero inline CSS.
  * ============================================================================
  */
@@ -19,6 +20,7 @@ import {
   resolveMediaUrl,
 } from './StudentFormConstants';
 
+// Watermark label applied across printed landscape directory and portrait profile pages
 const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
 
 const STATUS_FILTER_LABELS = {

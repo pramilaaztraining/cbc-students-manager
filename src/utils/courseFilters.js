@@ -3,22 +3,14 @@
  * @description Shared Course Filter & Normalization Utilities across all screens.
  */
 
+import { isBtcCourse, normalizeCourseKey } from './courseBatchUtils';
+
+export { normalizeCourseKey };
+
 export const ALL_STANDARD_COURSES = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
 export const FEE_APPLICABLE_COURSES = ['D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
 
-export const normalizeCourseKey = (course) => {
-  const raw = String(course || '')
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, '');
-
-  if (raw === 'M.MIN' || raw === 'M.DIV' || raw === 'M.MIN/M.DIV') {
-    return 'M.MIN/M.DIV';
-  }
-  return raw;
-};
-
-export const isTuitionFreeCourse = (course) => normalizeCourseKey(course) === 'BTC';
+export const isTuitionFreeCourse = (course) => isBtcCourse(course);
 
 export const buildCourseOptions = (students = [], { includeBtc = true } = {}) => {
   const baseList = includeBtc ? ALL_STANDARD_COURSES : FEE_APPLICABLE_COURSES;

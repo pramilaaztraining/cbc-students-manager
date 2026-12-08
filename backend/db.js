@@ -2,10 +2,10 @@
  * ============================================================================
  * @file backend/db.js
  * @description PostgreSQL connection pool with fast connection/query timeouts,
- * upload directory resolution, idempotent schema creation (including `roles`,
- * `app_users`, `user_profiles`, `students` with educational qualifications &
- * referral source columns, and normalized curriculum tables), and safe
- * non-blocking initialization.
+ * upload directory resolution, idempotent schema creation (including `roles`
+ * with `can_browse_all`, `app_users`, `user_profiles`, `students` with
+ * educational qualifications & referral source columns, and normalized curriculum
+ * tables), and safe non-blocking initialization.
  * ============================================================================
  */
 
@@ -42,16 +42,16 @@ const isProductionDb = Boolean(
 
 const poolConfig = process.env.DATABASE_URL
   ? {
-    connectionString: process.env.DATABASE_URL,
-    ssl: isProductionDb ? { rejectUnauthorized: false } : false,
-  }
+      connectionString: process.env.DATABASE_URL,
+      ssl: isProductionDb ? { rejectUnauthorized: false } : false,
+    }
   : {
-    host: process.env.PGHOST || 'localhost',
-    port: Number(process.env.PGPORT || 5432),
-    user: process.env.PGUSER || 'postgres',
-    password: process.env.PGPASSWORD || 'postgres',
-    database: process.env.PGDATABASE || 'cbc_db',
-  };
+      host: process.env.PGHOST || 'localhost',
+      port: Number(process.env.PGPORT || 5432),
+      user: process.env.PGUSER || 'postgres',
+      password: process.env.PGPASSWORD || 'postgres',
+      database: process.env.PGDATABASE || 'cbc_db',
+    };
 
 const pool = new Pool({
   ...poolConfig,
@@ -69,26 +69,41 @@ pool.on('error', (err) => {
  * Initializes all required tables (`roles`, `app_users`, `user_profiles`,
  * `students`, `student_devotions`, `student_stays`, `examination_scores`,
  * `announcements`, fee tables, and normalized curriculum tables), seeds
- * default roles and curriculum mappings, and applies column migrations idempotently.
+ * default roles with browse permissions and curriculum mappings, and applies
+ * column migrations idempotently.
  *
  * @returns {Promise<void>}
  */
 const initDatabase = async () => {
-  // 0. RBAC roles table (required by backend/auth.js JOIN roles)
+  // 0. RBAC roles table (required by backend/auth.js JOIN roles and directory access flags)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS roles (
       id SERIAL PRIMARY KEY,
-      name VARCHAR(30) NOT NULL UNIQUE
+      name VARCHAR(30) NOT NULL UNIQUE,
+      can_browse_all BOOLEAN NOT NULL DEFAULT FALSE
     );
   `);
 
+  // Ensure `can_browse_all` exists on pre-existing `roles` tables
   await pool.query(`
-    INSERT INTO roles (name)
-    VALUES ('admin'), ('faculty'), ('student'), ('anonymous')
-    ON CONFLICT (name) DO NOTHING;
+    ALTER TABLE roles
+    ADD COLUMN IF NOT EXISTS can_browse_all BOOLEAN NOT NULL DEFAULT FALSE;
   `);
 
-  // 1. Application users table (Admin, Faculty, Student, and Anonymous/Guest accounts)
+  // Seed default roles with explicit directory-wide browse permissions
+  await pool.query(`
+    INSERT INTO roles (name, can_browse_all)
+    VALUES
+      ('admin', TRUE),
+      ('moderator', TRUE),
+      ('faculty', TRUE),
+      ('student', FALSE),
+      ('anonymous', FALSE)
+    ON CONFLICT (name) DO UPDATE SET
+      can_browse_all = EXCLUDED.can_browse_all;
+  `);
+
+  // 1. Application users table (Admin, Moderator, Faculty, Student, and Anonymous/Guest accounts)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS app_users (
       id SERIAL PRIMARY KEY,
@@ -222,7 +237,10 @@ const initDatabase = async () => {
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS education_doc_url TEXT;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS is_batch_admitted BOOLEAN DEFAULT FALSE;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS admitted_at TIMESTAMP;`);
-  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER;`);
+  await pool.query(`
+    ALTER TABLE students
+    ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL;
+  `);
 
   // Enforce per-batch roll_no uniqueness safely without blocking startup on duplicate legacy rows
   try {
@@ -356,7 +374,6 @@ const initDatabase = async () => {
   await pool.query(`
     INSERT INTO course_semester_subjects (course, semester_number, subject_name, chapters_count, assignments_count)
     VALUES
-      -- BTC
       ('BTC', 1, 'Pentateuch (Genesis - Deuteronomy)', 8, 2),
       ('BTC', 1, 'Synoptic Gospels', 8, 2),
       ('BTC', 1, 'Basic Christian Doctrines', 6, 2),
@@ -369,8 +386,6 @@ const initDatabase = async () => {
       ('BTC', 4, 'Major & Minor Prophets', 8, 2),
       ('BTC', 4, 'Pastoral Ministry & Leadership', 8, 2),
       ('BTC', 4, 'Biblical Hermeneutics', 6, 2),
-
-      -- D.Th
       ('D.Th', 1, 'O.T Survey', 8, 2),
       ('D.Th', 1, 'Basic Spirituality', 8, 2),
       ('D.Th', 1, 'Church History – I', 8, 2),
@@ -391,8 +406,6 @@ const initDatabase = async () => {
       ('D.Th', 4, 'Hermeneutics & Homiletics', 8, 2),
       ('D.Th', 4, 'Church Administration & Leadership', 8, 2),
       ('D.Th', 4, 'Apologetics', 8, 2),
-
-      -- B.Th
       ('B.Th', 1, 'O.T Survey', 8, 2),
       ('B.Th', 1, 'Basic Spirituality', 8, 2),
       ('B.Th', 1, 'Church History – I', 8, 2),
@@ -413,8 +426,6 @@ const initDatabase = async () => {
       ('B.Th', 4, 'Hermeneutics & Homiletics', 8, 2),
       ('B.Th', 4, 'Church Administration & Leadership', 8, 2),
       ('B.Th', 4, 'Apologetics', 8, 2),
-
-      -- M.Min / M.Div
       ('M.Min / M.Div', 1, 'Advan. O.T Survey', 8, 2),
       ('M.Min / M.Div', 1, 'Christian Leadership', 8, 2),
       ('M.Min / M.Div', 1, 'Indian Christian Theology', 8, 2),
@@ -435,8 +446,6 @@ const initDatabase = async () => {
       ('M.Min / M.Div', 4, 'Biblical Theology', 8, 2),
       ('M.Min / M.Div', 4, 'Practical Preaching', 8, 2),
       ('M.Min / M.Div', 4, 'Thesis Writing', 8, 2),
-
-      -- M.Th
       ('M.Th', 1, 'Advan. O.T Survey', 8, 2),
       ('M.Th', 1, 'Christian Leadership', 8, 2),
       ('M.Th', 1, 'Indian Christian Theology', 8, 2),
@@ -462,30 +471,7 @@ const initDatabase = async () => {
       assignments_count = EXCLUDED.assignments_count;
   `);
 
-  // 9. Self-heal legacy curriculum tables if an older schema without `track_key` exists
-  const legacyCurriculumCheck = await pool.query(`
-    SELECT 1
-    FROM information_schema.tables
-    WHERE table_schema = 'public'
-      AND table_name IN ('courses', 'course_sections', 'course_subjects')
-      AND NOT EXISTS (
-        SELECT 1
-        FROM information_schema.columns
-        WHERE table_schema = 'public'
-          AND table_name = information_schema.tables.table_name
-          AND column_name = 'track_key'
-      );
-  `);
-
-  if (legacyCurriculumCheck.rows.length > 0) {
-    await pool.query(`
-      DROP TABLE IF EXISTS public.course_subjects CASCADE;
-      DROP TABLE IF EXISTS public.course_sections CASCADE;
-      DROP TABLE IF EXISTS public.courses CASCADE;
-    `);
-  }
-
-  // 10. Normalized Curriculum Hierarchy Tables (Courses -> Sections -> Subjects)
+  // 9. Normalized Curriculum Hierarchy Tables (Courses -> Sections -> Subjects)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS public.courses (
       id SERIAL PRIMARY KEY,
@@ -530,6 +516,12 @@ const initDatabase = async () => {
       FOREIGN KEY (track_key, section_key)
         REFERENCES public.course_sections(track_key, section_key) ON DELETE CASCADE
     );
+  `);
+
+  // Ensure `track_key` exists if an older table was present without destructive `DROP TABLE`
+  await pool.query(`
+    ALTER TABLE public.courses
+    ADD COLUMN IF NOT EXISTS track_key VARCHAR(30);
   `);
 
   await pool.query(`

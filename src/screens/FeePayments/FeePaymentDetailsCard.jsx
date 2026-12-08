@@ -1,15 +1,17 @@
 /**
  * ============================================================================
- * @file FeePaymentDetailsCard.jsx
+ * @file src/screens/FeePayments/FeePaymentDetailsCard.jsx
  * @description Complete Fee Payment Details component with:
  *              - Color-coded high-attention fee category breakdown strip
  *                (Admission Rs. 1,000 + Tuition Rs. 12,000 [500/mo × 24 mos]
- *                + Graduation/Cert Rs. 8,000 = Rs. 21,000/-)
+ *                + Graduation/Cert = Total Course Fee)
  *              - 3-column executive KPI stat cards (Total Course Fee, Paid
  *                Amount, and Balance Due with prominent Pay button)
  *              - Circular completion progress ring + 4 clickable Semester cards
  *                with individual mini progress bars (zero inline CSS)
  *              - Floating 3-Option Payment Window Modal (UPI QR, Bank/DD, Online)
+ *              - Compatible with both `semester_number` and `semester` fields
+ *                from PostgreSQL `student_fee_installments`
  * ============================================================================
  */
 
@@ -39,7 +41,6 @@ const BANK_DETAILS = {
 };
 
 // Legacy totals that should auto-upgrade to the updated 24-month CBC fee structure
-
 const LEGACY_FEE_TOTALS = new Set([4000, 12700, 14500, 15700, 17700, 19700]);
 
 export default function FeePaymentDetailsCard({
@@ -126,7 +127,7 @@ export default function FeePaymentDetailsCard({
 
     courseInstallments.forEach((inst) => {
       const amt = Math.max(0, Number(inst?.amount_paid ?? inst?.amount ?? 0));
-      const semNum = Number(inst?.semester);
+      const semNum = Number(inst?.semester_number ?? inst?.semester);
       if (semNum >= 1 && semNum <= 4) {
         paidBySem[semNum - 1] += amt;
         countBySem[semNum - 1] += 1;
@@ -213,7 +214,8 @@ export default function FeePaymentDetailsCard({
 
   // Format header title for either a specific student or course-wide schedule
   const studentDisplayName = selectedStudent
-    ? `${selectedStudent.title_prefix ? `${selectedStudent.title_prefix} ` : ''}${selectedStudent.first_name || selectedStudent.name || ''
+    ? `${selectedStudent.title_prefix ? `${selectedStudent.title_prefix} ` : ''}${
+        selectedStudent.first_name || selectedStudent.name || ''
       } ${selectedStudent.last_name || ''}`.trim()
     : `${activeCourse} Course Fee Schedule`;
 
@@ -492,14 +494,16 @@ export default function FeePaymentDetailsCard({
                 key={semNumber}
                 type="button"
                 onClick={() => onSelectSemester?.(String(semNumber))}
-                className={`fp-sem-card ${isCardSelected ? 'is-selected' : ''} ${semDue === 0 && semFee > 0 ? 'is-cleared' : ''
-                  }`}
+                className={`fp-sem-card ${isCardSelected ? 'is-selected' : ''} ${
+                  semDue === 0 && semFee > 0 ? 'is-cleared' : ''
+                }`}
               >
                 <div className="fp-sem-card-top">
                   <span className="fp-sem-card-name">Semester {semNumber}</span>
                   <span
-                    className={`fp-sem-due-badge ${semDue === 0 && semFee > 0 ? 'is-paid' : ''
-                      }`}
+                    className={`fp-sem-due-badge ${
+                      semDue === 0 && semFee > 0 ? 'is-paid' : ''
+                    }`}
                   >
                     {semDue === 0 && semFee > 0
                       ? '✓ Paid'
@@ -576,8 +580,9 @@ export default function FeePaymentDetailsCard({
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'upi'}
-                className={`cbc-pay-tab-btn ${activePayTab === 'upi' ? 'is-active' : ''
-                  }`}
+                className={`cbc-pay-tab-btn ${
+                  activePayTab === 'upi' ? 'is-active' : ''
+                }`}
                 onClick={() => setActivePayTab('upi')}
               >
                 <span className="cbc-pay-tab-num">01</span>
@@ -591,8 +596,9 @@ export default function FeePaymentDetailsCard({
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'bank'}
-                className={`cbc-pay-tab-btn ${activePayTab === 'bank' ? 'is-active' : ''
-                  }`}
+                className={`cbc-pay-tab-btn ${
+                  activePayTab === 'bank' ? 'is-active' : ''
+                }`}
                 onClick={() => setActivePayTab('bank')}
               >
                 <span className="cbc-pay-tab-num">02</span>
@@ -606,8 +612,9 @@ export default function FeePaymentDetailsCard({
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'online'}
-                className={`cbc-pay-tab-btn ${activePayTab === 'online' ? 'is-active' : ''
-                  }`}
+                className={`cbc-pay-tab-btn ${
+                  activePayTab === 'online' ? 'is-active' : ''
+                }`}
                 onClick={() => setActivePayTab('online')}
               >
                 <span className="cbc-pay-tab-num">03</span>

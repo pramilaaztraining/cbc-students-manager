@@ -15,7 +15,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import LiveExamPortal from './LiveExamPortal';
 import MasterScoreSheet from './MasterScoreSheet';
-import EnableExamsControl from './EnableExamsControl';
+import ExaminerBatchSchedule from './ExaminerBatchSchedule';
 import ExamQuestionManager from './ExamQuestionManager';
 import {
   buildCurriculumIndex,
@@ -94,18 +94,19 @@ const expandCourseDropdownOptions = (courses = []) => {
 
 export default function ExaminationScoreScreen({
   currentUser,
-  studentProfile,
+  studentProfile: externalStudentProfile,
+  ownStudentRecord,
+  rows,
   authorizedApiFetch = fetch,
   courses: externalCourses,
   sectionsByTrack: externalSectionsByTrack,
   subjectsByTrack: externalSubjectsByTrack,
-  schedules: externalSchedules = [],
-  submissions: externalSubmissions = [],
-  students: externalStudents = [],
+  schedules: externalSchedules,
+  submissions: externalSubmissions,
+  students: externalStudents,
   batches: externalBatches,
   targetBatch: externalTargetBatch = 'ALL',
   onBatchChange: externalOnBatchChange,
-  onToggleExam: externalOnToggleExam,
   onRefreshAll,
 }) {
   const userRole = (
@@ -122,31 +123,73 @@ export default function ExaminationScoreScreen({
     subjectsByTrack: externalSubjectsByTrack || {},
     subjects: [],
   });
-  const [schedules, setSchedules] = useState(externalSchedules);
-  const [submissions, setSubmissions] = useState(externalSubmissions);
-  const [students, setStudents] = useState(externalStudents);
+  const [schedules, setSchedules] = useState(() =>
+    Array.isArray(externalSchedules) ? externalSchedules : []
+  );
+  const [submissions, setSubmissions] = useState(() =>
+    Array.isArray(externalSubmissions) ? externalSubmissions : []
+  );
+  const [students, setStudents] = useState(() =>
+    Array.isArray(externalStudents)
+      ? externalStudents
+      : Array.isArray(rows)
+        ? rows
+        : []
+  );
   const [selectedOptionKey, setSelectedOptionKey] = useState('');
+  const [selectedScheduleDate, setSelectedScheduleDate] = useState(() =>
+    getTodayDateString()
+  );
   const [localTargetBatch, setLocalTargetBatch] = useState(
     externalTargetBatch || 'ALL'
   );
   const [loadingData, setLoadingData] = useState(false);
   const [loadError, setLoadError] = useState('');
 
-  // Keep state synced when parent props update
+  // Resolve active student profile from explicit prop, ownStudentRecord, or rows
+  const studentProfile = useMemo(() => {
+    if (externalStudentProfile) return externalStudentProfile;
+    if (ownStudentRecord) return ownStudentRecord;
+    if (!isStaff && Array.isArray(rows) && rows.length > 0) {
+      const userEmail = String(currentUser?.email || '')
+        .trim()
+        .toLowerCase();
+      return (
+        rows.find(
+          (r) => String(r?.email || '').trim().toLowerCase() === userEmail
+        ) || rows[0]
+      );
+    }
+    return null;
+  }, [externalStudentProfile, ownStudentRecord, isStaff, rows, currentUser?.email]);
+
+  // Safely sync external props ONLY when valid arrays are explicitly passed
   useEffect(() => {
-    if (Array.isArray(externalSchedules)) setSchedules(externalSchedules);
+    if (Array.isArray(externalSchedules)) {
+      setSchedules(externalSchedules);
+    }
   }, [externalSchedules]);
 
   useEffect(() => {
-    if (Array.isArray(externalSubmissions)) setSubmissions(externalSubmissions);
+    if (Array.isArray(externalSubmissions)) {
+      setSubmissions(externalSubmissions);
+    }
   }, [externalSubmissions]);
 
   useEffect(() => {
-    if (Array.isArray(externalStudents)) setStudents(externalStudents);
-  }, [externalStudents]);
+    if (Array.isArray(externalStudents)) {
+      setStudents(externalStudents);
+    } else if (Array.isArray(rows) && rows.length > 0) {
+      setStudents(rows);
+    }
+  }, [externalStudents, rows]);
 
   useEffect(() => {
-    if (externalTargetBatch) setLocalTargetBatch(externalTargetBatch);
+    if (externalTargetBatch) {
+      setLocalTargetBatch((prev) =>
+        prev === externalTargetBatch ? prev : externalTargetBatch
+      );
+    }
   }, [externalTargetBatch]);
 
   /**
@@ -198,13 +241,14 @@ export default function ExaminationScoreScreen({
         );
         if (stuRes && stuRes.ok) {
           const stuJson = await stuRes.json().catch(() => ({}));
-          setStudents(
-            Array.isArray(stuJson)
-              ? stuJson
-              : Array.isArray(stuJson.students)
-                ? stuJson.students
-                : []
-          );
+          const fetchedStudents = Array.isArray(stuJson)
+            ? stuJson
+            : Array.isArray(stuJson.students)
+              ? stuJson.students
+              : [];
+          if (fetchedStudents.length > 0) {
+            setStudents(fetchedStudents);
+          }
         }
       }
     } catch (err) {
@@ -356,23 +400,23 @@ export default function ExaminationScoreScreen({
     const matchingSubs = isStaff
       ? submissions
       : submissions.filter((sub) => {
-        const matchesId =
-          studentProfile?.id &&
-          sub.student_id &&
-          Number(sub.student_id) === Number(studentProfile.id);
-        const targetEmail = (
-          studentProfile?.email ||
-          currentUser?.email ||
-          ''
-        )
-          .trim()
-          .toLowerCase();
-        const matchesEmail =
-          targetEmail &&
-          sub.email &&
-          String(sub.email).trim().toLowerCase() === targetEmail;
-        return matchesId || matchesEmail;
-      });
+          const matchesId =
+            studentProfile?.id &&
+            sub.student_id &&
+            Number(sub.student_id) === Number(studentProfile.id);
+          const targetEmail = (
+            studentProfile?.email ||
+            currentUser?.email ||
+            ''
+          )
+            .trim()
+            .toLowerCase();
+          const matchesEmail =
+            targetEmail &&
+            sub.email &&
+            String(sub.email).trim().toLowerCase() === targetEmail;
+          return matchesId || matchesEmail;
+        });
 
     const uniqueCompleted = new Set(
       matchingSubs
@@ -419,49 +463,25 @@ export default function ExaminationScoreScreen({
     return Array.from(names);
   }, [effectiveSubjectsByTrack]);
 
+  // Extract distinct BTC batches from student directory for schedule filtering
+  const availableBatches = useMemo(() => {
+    const set = new Set(
+      Array.isArray(externalBatches) ? externalBatches : ['ALL']
+    );
+    students.forEach((s) => {
+      if (s?.batch && String(s.batch).trim()) {
+        set.add(String(s.batch).trim());
+      }
+    });
+    return Array.from(set);
+  }, [externalBatches, students]);
+
   const handleBatchChange = useCallback(
     (nextBatch) => {
       setLocalTargetBatch(nextBatch);
       externalOnBatchChange?.(nextBatch);
     },
     [externalOnBatchChange]
-  );
-
-  const handleToggleExam = useCallback(
-    async (examObj, courseLabel) => {
-      if (externalOnToggleExam) {
-        await externalOnToggleExam(examObj, courseLabel);
-        await fetchExamPortalData();
-        return;
-      }
-
-      const todayDate = getTodayDateString();
-      const nextEnabled = !examObj.isEnabled;
-
-      try {
-        const res = await authorizedApiFetch('/api/exams/schedules/toggle', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            subject: examObj.subject_key || examObj.title,
-            batch: localTargetBatch || 'ALL',
-            exam_date: todayDate,
-            is_enabled: nextEnabled,
-          }),
-        });
-        if (res.ok) {
-          await fetchExamPortalData();
-        }
-      } catch (err) {
-        console.error('Failed to toggle exam schedule:', err);
-      }
-    },
-    [
-      externalOnToggleExam,
-      fetchExamPortalData,
-      authorizedApiFetch,
-      localTargetBatch,
-    ]
   );
 
   const handleExamSubmitted = useCallback(async () => {
@@ -491,7 +511,7 @@ export default function ExaminationScoreScreen({
 
   const userCourseBatchLabel = formatCourseAndBatch(
     studentProfile?.course ||
-    (isStaff ? (userRole || 'Staff').toUpperCase() : 'Student'),
+      (isStaff ? (userRole || 'Staff').toUpperCase() : 'Student'),
     studentProfile?.batch
   );
 
@@ -563,7 +583,7 @@ export default function ExaminationScoreScreen({
             <span className="exam-stat-label">Completed Exams</span>
             <strong className="exam-stat-value">{completedCount}</strong>
             <span className="exam-stat-sub">
-              {activeTrackSubjects.length - completedCount} remaining
+              {Math.max(0, activeTrackSubjects.length - completedCount)} remaining
             </span>
           </div>
 
@@ -593,8 +613,9 @@ export default function ExaminationScoreScreen({
               type="button"
               role="tab"
               aria-selected={activeView === 'lobby'}
-              className={`exam-pill-tab ${activeView === 'lobby' ? 'active' : ''
-                }`}
+              className={`exam-pill-tab ${
+                activeView === 'lobby' ? 'active' : ''
+              }`}
               onClick={() => setActiveView('lobby')}
             >
               Live Exam Portal
@@ -604,11 +625,12 @@ export default function ExaminationScoreScreen({
               type="button"
               role="tab"
               aria-selected={activeView === 'scores'}
-              className={`exam-pill-tab ${activeView === 'scores' ? 'active' : ''
-                }`}
+              className={`exam-pill-tab ${
+                activeView === 'scores' ? 'active' : ''
+              }`}
               onClick={() => setActiveView('scores')}
             >
-              My Exam Scores
+              {isStaff ? 'Student Exam Scores' : 'My Exam Scores'}
             </button>
 
             {isStaff && (
@@ -617,8 +639,9 @@ export default function ExaminationScoreScreen({
                   type="button"
                   role="tab"
                   aria-selected={activeView === 'schedule'}
-                  className={`exam-pill-tab ${activeView === 'schedule' ? 'active' : ''
-                    }`}
+                  className={`exam-pill-tab ${
+                    activeView === 'schedule' ? 'active' : ''
+                  }`}
                   onClick={() => setActiveView('schedule')}
                 >
                   Exam Schedule
@@ -628,8 +651,9 @@ export default function ExaminationScoreScreen({
                   type="button"
                   role="tab"
                   aria-selected={activeView === 'questions'}
-                  className={`exam-pill-tab ${activeView === 'questions' ? 'active' : ''
-                    }`}
+                  className={`exam-pill-tab ${
+                    activeView === 'questions' ? 'active' : ''
+                  }`}
                   onClick={() => setActiveView('questions')}
                 >
                   Question Bank
@@ -669,13 +693,20 @@ export default function ExaminationScoreScreen({
             onRefresh={fetchExamPortalData}
           />
         ) : activeView === 'schedule' && isStaff ? (
-          <EnableExamsControl
+          <ExaminerBatchSchedule
+            currentUser={currentUser}
             courses={effectiveCourses}
-            examsList={schedules}
-            batches={externalBatches}
-            targetBatch={localTargetBatch}
-            onBatchChange={handleBatchChange}
-            onToggleExam={handleToggleExam}
+            sectionsByTrack={effectiveSectionsByTrack}
+            subjectsByTrack={effectiveSubjectsByTrack}
+            selectedDate={selectedScheduleDate}
+            setSelectedDate={setSelectedScheduleDate}
+            selectedBatch={localTargetBatch}
+            setSelectedBatch={handleBatchChange}
+            availableBatches={availableBatches}
+            schedules={schedules}
+            loadingData={loadingData}
+            authorizedApiFetch={authorizedApiFetch}
+            onRefreshSchedules={fetchExamPortalData}
           />
         ) : activeView === 'questions' && isStaff ? (
           <ExamQuestionManager

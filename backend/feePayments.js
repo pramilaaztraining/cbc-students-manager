@@ -136,11 +136,19 @@ async function getSemesterFees(req, res) {
       conditions.push(`s.course = $${params.length}`);
     }
     if (semester) {
-      params.push(Number(semester));
+      const semNum = Number(semester);
+      if (!Number.isInteger(semNum) || semNum < 1) {
+        return res.status(400).json({ success: false, message: 'Invalid semester filter.' });
+      }
+      params.push(semNum);
       conditions.push(`f.semester_number = $${params.length}`);
     }
     if (studentId) {
-      params.push(Number(studentId));
+      const stuId = Number(studentId);
+      if (!Number.isInteger(stuId) || stuId < 1) {
+        return res.status(400).json({ success: false, message: 'Invalid studentId filter.' });
+      }
+      params.push(stuId);
       conditions.push(`f.student_id = $${params.length}`);
     }
 
@@ -161,17 +169,23 @@ async function getSemesterFees(req, res) {
       params
     );
 
-    const instQuery = await pool.query(
-      `SELECT * FROM student_fee_installments
-       ORDER BY semester_number ASC, installment_no ASC, id ASC`
-    );
-
+    const feeIds = feesQuery.rows.map((r) => Number(r.id)).filter((id) => Number.isInteger(id));
     const installmentsByFeeId = {};
-    for (const row of instQuery.rows) {
-      if (!installmentsByFeeId[row.semester_fee_id]) {
-        installmentsByFeeId[row.semester_fee_id] = [];
+
+    if (feeIds.length > 0) {
+      const instQuery = await pool.query(
+        `SELECT * FROM student_fee_installments
+         WHERE semester_fee_id = ANY($1::int[])
+         ORDER BY semester_number ASC, installment_no ASC, id ASC`,
+        [feeIds]
+      );
+
+      for (const row of instQuery.rows) {
+        if (!installmentsByFeeId[row.semester_fee_id]) {
+          installmentsByFeeId[row.semester_fee_id] = [];
+        }
+        installmentsByFeeId[row.semester_fee_id].push(row);
       }
-      installmentsByFeeId[row.semester_fee_id].push(row);
     }
 
     const records = feesQuery.rows.map((row) => ({
@@ -193,11 +207,24 @@ async function upsertSemesterFeePlan(req, res) {
   const client = await pool.connect();
   try {
     const { student_id, semester_number, academic_year, total_fee, total_installments } = req.body;
+    const stuId = Number(student_id);
+    const semNo = Number(semester_number);
+    const feeTotal = Number(total_fee);
+    const instTotal = Number(total_installments);
 
-    if (!student_id || !semester_number || Number(total_fee) <= 0 || Number(total_installments) < 1) {
+    if (
+      !Number.isInteger(stuId) ||
+      stuId < 1 ||
+      !Number.isInteger(semNo) ||
+      semNo < 1 ||
+      semNo > 12 ||
+      !(feeTotal > 0) ||
+      !Number.isInteger(instTotal) ||
+      instTotal < 1
+    ) {
       return res.status(400).json({
         success: false,
-        message: 'Student, semester, valid total fee, and total installments (>= 1) are required.',
+        message: 'Student, semester (1-12), valid total fee, and total installments (>= 1) are required.',
       });
     }
 
@@ -213,13 +240,7 @@ async function upsertSemesterFeePlan(req, res) {
          total_installments = EXCLUDED.total_installments,
          updated_at = CURRENT_TIMESTAMP
        RETURNING id`,
-      [
-        Number(student_id),
-        Number(semester_number),
-        academic_year || '2026-27',
-        Number(total_fee),
-        Number(total_installments),
-      ]
+      [stuId, semNo, academic_year || '2026-27', feeTotal, instTotal]
     );
 
     const updatedRecord = await recalculateSemesterFee(client, upsertRes.rows[0].id);
@@ -249,13 +270,12 @@ async function seedFourSemesterPlan(req, res) {
       installments_per_sem,
     } = req.body;
 
-    if (!student_id) {
-      return res.status(400).json({ success: false, message: 'student_id is required.' });
+    const stuId = Number(student_id);
+    if (!Number.isInteger(stuId) || stuId < 1) {
+      return res.status(400).json({ success: false, message: 'Valid student_id is required.' });
     }
 
-    const stRes = await client.query(`SELECT id, course FROM students WHERE id = $1`, [
-      Number(student_id),
-    ]);
+    const stRes = await client.query(`SELECT id, course FROM students WHERE id = $1`, [stuId]);
     if (stRes.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Student not found.' });
     }
@@ -302,7 +322,7 @@ async function seedFourSemesterPlan(req, res) {
            total_fee = EXCLUDED.total_fee,
            total_installments = EXCLUDED.total_installments
          RETURNING id`,
-        [Number(student_id), item.semester_number, academic_year, item.amount, instCount]
+        [stuId, item.semester_number, academic_year, item.amount, instCount]
       );
       await recalculateSemesterFee(client, ins.rows[0].id);
     }
@@ -336,7 +356,10 @@ async function recordInstallmentPayment(req, res) {
       status = 'Paid',
     } = req.body;
 
-    if (!semester_fee_id || Number(amount) <= 0) {
+    const feeId = Number(semester_fee_id);
+    const payAmount = Number(amount);
+
+    if (!Number.isInteger(feeId) || feeId < 1 || !(payAmount > 0)) {
       return res.status(400).json({
         success: false,
         message: 'Semester fee record and valid payment amount (> 0) are required.',
@@ -350,7 +373,7 @@ async function recordInstallmentPayment(req, res) {
 
     const feeRes = await client.query(
       `SELECT * FROM student_semester_fees WHERE id = $1 FOR UPDATE`,
-      [Number(semester_fee_id)]
+      [feeId]
     );
     if (feeRes.rows.length === 0) {
       await client.query('ROLLBACK');
@@ -358,9 +381,8 @@ async function recordInstallmentPayment(req, res) {
     }
 
     const fee = feeRes.rows[0];
-    const payAmount = Number(amount);
 
-    if (effectiveStatus === 'Paid' && payAmount > Number(fee.pending_fee)) {
+    if (payAmount > Number(fee.pending_fee)) {
       await client.query('ROLLBACK');
       return res.status(400).json({
         success: false,

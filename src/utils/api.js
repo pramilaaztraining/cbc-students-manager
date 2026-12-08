@@ -1,123 +1,114 @@
+
 /**
  * ============================================================================
- * Frontend API Client Utility (`src/utils/api.js`)
- * ============================================================================
- * Resolves local vs. production API base URLs, handles FormData boundaries,
- * enforces a client-side request timeout so buttons never stay stuck in
- * loading states, and safely parses JSON responses.
+ * @file src/utils/api.js
+ * @description Shared API base URL resolver, endpoint URL builder, safe JSON
+ * parser, and authenticated HTTP fetch helper for CBC Students Manager.
  * ============================================================================
  */
 
-const DEFAULT_TIMEOUT_MS = 12000;
+const TOKEN_STORAGE_KEYS = ['token', 'authToken', 'cbc_token', 'jwt'];
 
-// Determine the default backend base URL depending on whether the app is running locally or on Vercel
-const getDefaultBaseUrl = () => {
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    if (host === 'localhost' || host === '127.0.0.1') {
-      return 'http://localhost:5000';
+export const API_BASE_URL = String(
+  (typeof process !== 'undefined' &&
+    process.env &&
+    (process.env.REACT_APP_API_BASE_URL || process.env.REACT_APP_API_URL)) ||
+    ''
+)
+  .trim()
+  .replace(/\/+$/, '');
+
+export function resolveApiUrl(pathOrUrl = '') {
+  const raw = String(pathOrUrl || '').trim();
+  if (!raw) {
+    return API_BASE_URL;
+  }
+
+  if (/^(https?:|data:|blob:)/i.test(raw)) {
+    return raw;
+  }
+
+  const normalizedPath = raw.startsWith('/') ? raw : `/${raw}`;
+  return API_BASE_URL ? `${API_BASE_URL}${normalizedPath}` : normalizedPath;
+}
+
+function getStoredAuthToken() {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return '';
+  }
+
+  for (const key of TOKEN_STORAGE_KEYS) {
+    const value = window.localStorage.getItem(key);
+    if (value && String(value).trim()) {
+      return String(value).trim();
     }
   }
+
   return '';
-};
-
-// Use REACT_APP_API_URL when configured; otherwise use localhost:5000 locally or relative '/api' routes in production
-export const API_BASE_URL = (
-  process.env.REACT_APP_API_URL || getDefaultBaseUrl()
-).replace(/\/+$/, '');
-
-// Build a full request or media URL while preserving absolute, data, and blob URLs
-export function resolveApiUrl(path = '') {
-  if (!path) return API_BASE_URL;
-  const trimmed = String(path).trim();
-  if (/^(https?:\/\/|data:|blob:)/i.test(trimmed)) return trimmed;
-  return `${API_BASE_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
 }
 
-// Safely parse JSON from a Response without throwing "Unexpected end of JSON input" on empty bodies
-export async function parseJsonSafely(response) {
-  const rawText = await response.text();
-  if (!rawText || !rawText.trim()) {
-    return {};
+export async function parseJsonSafely(input, fallback = {}) {
+  if (input === null || input === undefined) {
+    return fallback;
   }
-  try {
-    return JSON.parse(rawText);
-  } catch {
-    throw new Error(
-      `Server returned a non-JSON response (HTTP ${response.status}). Verify Vercel API routing or REACT_APP_API_URL.`
-    );
+
+  if (typeof input === 'string') {
+    const trimmed = input.trim();
+    if (!trimmed) return fallback;
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return trimmed;
+    }
   }
+
+  if (typeof input.text === 'function') {
+    const rawText = await input.text();
+    const trimmed = rawText.trim();
+    if (!trimmed) return fallback;
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return trimmed;
+    }
+  }
+
+  return fallback;
 }
 
-/**
- * Wrapper around `fetch` that resolves API endpoints, strips manual `Content-Type`
- * on `FormData` bodies, and aborts hung requests after `timeoutMs` (default 12s)
- * so login/submit buttons never remain stuck indefinitely.
- *
- * @param {string} endpoint - Relative API path or absolute URL
- * @param {RequestInit & { timeoutMs?: number }} [options] - Fetch options
- * @returns {Promise<Response>}
- */
 export async function apiFetch(endpoint, options = {}) {
-  const url = resolveApiUrl(endpoint);
-  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: externalSignal, ...fetchOptions } = options;
-  const headers = { ...(fetchOptions.headers || {}) };
+  const token = getStoredAuthToken();
+  const isFormData =
+    typeof FormData !== 'undefined' && options.body instanceof FormData;
 
-  if (fetchOptions.body instanceof FormData) {
-    delete headers['Content-Type'];
-  }
+  const headers = {
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(options.headers || {}),
+  };
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const response = await fetch(resolveApiUrl(endpoint), {
+    ...options,
+    headers,
+  });
 
-  // Propagate caller abort signal if provided
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      controller.abort();
-    } else {
-      externalSignal.addEventListener('abort', () => controller.abort(), { once: true });
-    }
-  }
-
-  try {
-    return await fetch(url, {
-      ...fetchOptions,
-      headers,
-      signal: controller.signal,
-    });
-  } catch (err) {
-    if (err?.name === 'AbortError') {
-      throw new Error(
-        'Server took too long to respond. Please ensure the backend server and PostgreSQL database are running.'
-      );
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-/**
- * Convenience helper that executes `apiFetch`, parses JSON safely, and throws
- * an `Error` populated with `data.error` / `data.message` on non-2xx responses.
- *
- * @param {string} endpoint - Relative API path or absolute URL
- * @param {RequestInit & { timeoutMs?: number }} [options] - Fetch options
- * @returns {Promise<any>}
- */
-export async function apiJson(endpoint, options = {}) {
-  const response = await apiFetch(endpoint, options);
-  const data = await parseJsonSafely(response);
+  const payload = await parseJsonSafely(response, null);
 
   if (!response.ok) {
-    const err = new Error(
-      data.error || data.message || `Request failed with status ${response.status}`
-    );
+    const message =
+      (payload && typeof payload === 'object' && (payload.error || payload.message)) ||
+      (typeof payload === 'string' && payload) ||
+      `Request failed with status ${response.status}.`;
+    const err = new Error(message);
     err.status = response.status;
-    err.code = data.code;
-    err.data = data;
+    err.data = payload;
+    if (payload && typeof payload === 'object' && payload.code) {
+      err.code = payload.code;
+    }
     throw err;
   }
 
-  return data;
+  return payload;
 }
+
+export default apiFetch;

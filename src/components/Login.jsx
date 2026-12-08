@@ -12,7 +12,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import './Login.css';
 import { cbcLogo } from '../assets/images';
-import { apiFetch, parseJsonSafely } from '../utils/api';
+import { apiFetch } from '../utils/api';
 
 const formatCalloutBody = (title, message) => {
   const cleanMsg = String(message || '').trim();
@@ -114,37 +114,37 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc, pendingCou
 
     setLoading(true);
     try {
-      const response = await apiFetch('/api/auth/login', {
+      const data = await apiFetch('/api/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: email.trim(),
           password,
         }),
       });
 
-      const data = await parseJsonSafely(response);
-      if (!response.ok) {
-        if (data.code === 'NO_USERS_IN_DB' || data.code === 'USER_NOT_FOUND') {
-          const isFirstUser = data.code === 'NO_USERS_IN_DB';
-          setOnboardingCallout({
-            variant: isFirstUser ? 'welcome' : 'not-found',
-            title: isFirstUser ? 'Welcome to CBC Manager!' : 'Account Not Found',
-            message:
-              data.error ||
-              'No account was found for this email. Create your account in seconds to get started.',
-          });
-          triggerErrorAttention('email');
-          return;
-        }
-        throw new Error(data.error || `Sign in failed (HTTP ${response.status}).`);
-      }
-
       if (typeof onLoginSuccess === 'function') {
-        onLoginSuccess(data.user, data.token);
+        onLoginSuccess(data?.user, data?.token);
       }
     } catch (err) {
-      setErrorMessage(err.message || 'Unable to sign in. Please try again.');
+      const errCode = err?.code || err?.data?.code;
+      if (errCode === 'NO_USERS_IN_DB' || errCode === 'USER_NOT_FOUND') {
+        const isFirstUser = errCode === 'NO_USERS_IN_DB';
+        setOnboardingCallout({
+          variant: isFirstUser ? 'welcome' : 'not-found',
+          title: isFirstUser ? 'Welcome to CBC Manager!' : 'Account Not Found',
+          message:
+            err?.data?.error ||
+            err?.message ||
+            'No account was found for this email. Create your account in seconds to get started.',
+        });
+        triggerErrorAttention('email');
+        return;
+      }
+
+      setErrorMessage(
+        err?.message ||
+          (err?.status ? `Sign in failed (HTTP ${err.status}).` : 'Unable to sign in. Please try again.')
+      );
       triggerErrorAttention('password');
     } finally {
       setLoading(false);
@@ -173,9 +173,8 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc, pendingCou
 
     setLoading(true);
     try {
-      const response = await apiFetch('/api/auth/register', {
+      const data = await apiFetch('/api/auth/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           full_name: fullName.trim(),
           email: email.trim(),
@@ -185,16 +184,14 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc, pendingCou
         }),
       });
 
-      const data = await parseJsonSafely(response);
-      if (!response.ok) {
-        throw new Error(data.error || `Registration failed (HTTP ${response.status}).`);
-      }
-
       if (typeof onLoginSuccess === 'function') {
-        onLoginSuccess(data.user, data.token);
+        onLoginSuccess(data?.user, data?.token);
       }
     } catch (err) {
-      setErrorMessage(err.message || 'Unable to register account.');
+      setErrorMessage(
+        err?.message ||
+          (err?.status ? `Registration failed (HTTP ${err.status}).` : 'Unable to register account.')
+      );
       triggerErrorAttention('email');
     } finally {
       setLoading(false);
@@ -218,58 +215,49 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc, pendingCou
     setLoading(true);
     try {
       if (!otpSent) {
-        const response = await apiFetch('/api/auth/send-otp', {
+        const data = await apiFetch('/api/auth/send-otp', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: email.trim() }),
         });
 
-        const data = await parseJsonSafely(response);
-        if (!response.ok) {
-          if (response.status === 403 || response.status === 404) {
-            setOnboardingCallout({
-              variant: 'not-found',
-              title: 'Registration Needed',
-              message:
-                data.error ||
-                'We could not find an account with this email. Please create an account first.',
-            });
-            triggerErrorAttention('email');
-            return;
-          }
-          throw new Error(data.error || `Failed to send OTP (HTTP ${response.status}).`);
-        }
-
         setOtpSent(true);
-        setInfoMessage(data.message || 'A verification OTP has been sent to your email.');
+        setInfoMessage(data?.message || 'A verification OTP has been sent to your email.');
       } else {
         if (!otpCode.trim()) {
           setErrorMessage('Please enter the 6-digit verification OTP sent to your email.');
           triggerErrorAttention('otp');
-          setLoading(false);
           return;
         }
 
-        const response = await apiFetch('/api/auth/verify-otp', {
+        const data = await apiFetch('/api/auth/verify-otp', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             email: email.trim(),
             otp: otpCode.trim(),
           }),
         });
 
-        const data = await parseJsonSafely(response);
-        if (!response.ok) {
-          throw new Error(data.error || `OTP verification failed (HTTP ${response.status}).`);
-        }
-
         if (typeof onLoginSuccess === 'function') {
-          onLoginSuccess(data.user, data.token);
+          onLoginSuccess(data?.user, data?.token);
         }
       }
     } catch (err) {
-      setErrorMessage(err.message || 'OTP authentication failed.');
+      if (!otpSent && (err?.status === 403 || err?.status === 404)) {
+        setOnboardingCallout({
+          variant: 'not-found',
+          title: 'Registration Needed',
+          message:
+            err?.message ||
+            'We could not find an account with this email. Please create an account first.',
+        });
+        triggerErrorAttention('email');
+        return;
+      }
+
+      setErrorMessage(
+        err?.message ||
+          (err?.status ? `OTP request failed (HTTP ${err.status}).` : 'OTP authentication failed.')
+      );
       triggerErrorAttention(otpSent ? 'otp' : 'email');
     } finally {
       setLoading(false);
@@ -285,21 +273,19 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc, pendingCou
     setLoading(true);
 
     try {
-      const response = await apiFetch('/api/auth/anonymous', {
+      const data = await apiFetch('/api/auth/anonymous', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
       });
 
-      const data = await parseJsonSafely(response);
-      if (!response.ok) {
-        throw new Error(data.error || `Guest login failed (HTTP ${response.status}).`);
-      }
-
       if (typeof onLoginSuccess === 'function') {
-        onLoginSuccess(data.user, data.token);
+        onLoginSuccess(data?.user, data?.token);
       }
     } catch (err) {
-      setErrorMessage(err.message || 'Unable to start guest session.');
+      setErrorMessage(
+        err?.message ||
+          (err?.status ? `Guest login failed (HTTP ${err.status}).` : 'Unable to start guest session.')
+      );
       triggerErrorAttention();
     } finally {
       setLoading(false);

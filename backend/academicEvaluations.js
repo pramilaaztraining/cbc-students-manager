@@ -16,7 +16,9 @@ const normalizeCourseToTrackKey = (courseName) => {
   if (!compact) return null;
   if (compact === 'BTC') return 'btc';
   if (['D.TH', 'DTH', 'B.TH', 'BTH'].includes(compact)) return 'dth_bth';
-  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.TH', 'MTH'].includes(compact)) return 'mdiv_mth';
+  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.DIV&M.TH', 'M.TH', 'MTH'].includes(compact)) {
+    return 'mdiv_mth';
+  }
   return null;
 };
 
@@ -146,6 +148,12 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     if (!authorized) return true;
 
     const studentId = Number(evalMatch[1]);
+    if (!Number.isInteger(studentId) || studentId < 1) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid student ID' }));
+      return true;
+    }
+
     const allowed = await canAccessStudentAcademics(authorized, studentId);
     if (!allowed) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -194,6 +202,12 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     if (!authorized) return true;
 
     const studentId = Number(evalMatch[1]);
+    if (!Number.isInteger(studentId) || studentId < 1) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid student ID' }));
+      return true;
+    }
+
     const allowed = await canAccessStudentAcademics(authorized, studentId);
     if (!allowed) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -244,6 +258,12 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     if (!authorized) return true;
 
     const studentId = Number(devMatch[1]);
+    if (!Number.isInteger(studentId) || studentId < 1) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid student ID' }));
+      return true;
+    }
+
     const allowed = await canAccessStudentAcademics(authorized, studentId);
     if (!allowed) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -280,6 +300,12 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     if (!authorized) return true;
 
     const studentId = Number(devMatch[1]);
+    if (!Number.isInteger(studentId) || studentId < 1) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid student ID' }));
+      return true;
+    }
+
     const allowed = await canAccessStudentAcademics(authorized, studentId);
     if (!allowed) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -296,7 +322,10 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
     const preaching = Boolean(body.preaching);
     const hosting = Boolean(body.hosting);
     const singing = Boolean(body.singing);
-    const clampedScore = Math.max(0, Math.min(20, Number(body.attendance_score || 0)));
+    const rawScore = Number(body.attendance_score ?? 0);
+    const clampedScore = Number.isFinite(rawScore)
+      ? Math.max(0, Math.min(20, rawScore))
+      : 0;
 
     const saved = await pool.query(
       `INSERT INTO public.student_devotions (

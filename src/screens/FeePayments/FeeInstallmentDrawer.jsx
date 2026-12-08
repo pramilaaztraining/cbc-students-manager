@@ -1,25 +1,39 @@
 /**
+ * ============================================================================
  * @file src/screens/FeePayments/FeeInstallmentDrawer.jsx
- * @description Payment drawer showing PhonePe QR / SBI transfer details and
- *              Admin installment entry form with PostgreSQL persistence.
+ * @description Payment drawer displaying PhonePe QR / SBI transfer details and
+ *              the Staff (Admin / Faculty) installment entry form with
+ *              authenticated PostgreSQL persistence:
+ *              - Automatically seeds the student's 4-semester plan via
+ *                `POST /api/fees/seed-4-semesters` if not yet initialized.
+ *              - Records the installment via `POST /api/fees/installment` using
+ *                the resolved `semester_fee_id` and active Bearer token.
+ * ============================================================================
  */
 
 import React, { useState, useEffect } from 'react';
 import { ProfStefenSureshPhonepeQr } from '../../assets/images';
 import { SEMESTERS, splitTotalAcrossFourSemesters } from './feeStructure';
+import { apiFetch } from '../../utils/api';
 import './FeeInstallmentDrawer.css';
 
-const API_BASE = process.env.REACT_APP_API_URL || '';
-
+/**
+ * Returns today's local date formatted as `YYYY-MM-DD`.
+ *
+ * @returns {string} ISO calendar date string
+ */
 const getTodayIsoDate = () => new Date().toISOString().slice(0, 10);
 
 export default function FeeInstallmentDrawer({
   isAdmin = false,
+  currentUser = null,
   student = null,
   course = '',
   defaultSemester = 1,
   suggestedAmount = 0,
   feePlan = null,
+  semesterFeeMap = {},
+  authorizedApiFetch = null,
   installmentForm: externalForm,
   setInstallmentForm: externalSetForm,
   getSuggestedInstallmentAmount,
@@ -27,6 +41,20 @@ export default function FeeInstallmentDrawer({
   onSaved,
   onClose,
 }) {
+  // Use authenticated fetch wrapper from App.js so Bearer JWT is always attached
+  const runApiFetch = (url, options = {}) => {
+    if (typeof authorizedApiFetch === 'function') {
+      return authorizedApiFetch(url, options);
+    }
+    return apiFetch(url, options);
+  };
+
+  /**
+   * Calculates the default installment amount for a chosen semester number.
+   *
+   * @param {number|string} semNum - Semester index (1..4)
+   * @returns {number|string} Default numeric amount or empty string
+   */
   const computeDefaultAmount = (semNum) => {
     if (typeof getSuggestedInstallmentAmount === 'function') {
       return getSuggestedInstallmentAmount(semNum);
@@ -52,6 +80,7 @@ export default function FeeInstallmentDrawer({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
+  // Keep local form synchronized when defaultSemester or suggestedAmount changes
   useEffect(() => {
     if (externalForm) return;
     setLocalForm((prev) => ({
@@ -65,6 +94,53 @@ export default function FeeInstallmentDrawer({
   const formState = externalForm || localForm;
   const updateFormState = externalSetForm || setLocalForm;
 
+  /**
+   * Resolves the `student_semester_fees.id` row for the selected student and
+   * semester, auto-seeding the 4-semester schedule if it does not exist yet.
+   *
+   * @param {number} studentId - Target student ID
+   * @param {number} semNum - Target semester number (1..4)
+   * @returns {Promise<number>} Valid `semester_fee_id`
+   */
+  const resolveOrSeedSemesterFeeId = async (studentId, semNum) => {
+    const existingRow = semesterFeeMap?.[semNum];
+    if (existingRow?.id) {
+      return Number(existingRow.id);
+    }
+
+    // Seed the 4-semester fee plan in PostgreSQL if not yet created for this student
+    await runApiFetch('/api/fees/seed-4-semesters', {
+      method: 'POST',
+      body: JSON.stringify({
+        student_id: studentId,
+        academic_year: feePlan?.academic_year || '2026-27',
+        total_course_fee: Number(feePlan?.total_fee) || undefined,
+        installments_per_sem: Number(feePlan?.installments_per_semester) || 6,
+      }),
+    });
+
+    const refreshed = await runApiFetch(
+      `/api/fees?studentId=${encodeURIComponent(studentId)}`
+    );
+    const records = Array.isArray(refreshed?.records) ? refreshed.records : [];
+    const matched = records.find(
+      (rec) => Number(rec.semester_number) === Number(semNum)
+    );
+
+    if (!matched?.id) {
+      throw new Error(
+        `Unable to initialize Semester ${semNum} fee plan for this student.`
+      );
+    }
+
+    return Number(matched.id);
+  };
+
+  /**
+   * Validates and submits the installment payment record to `POST /api/fees/installment`.
+   *
+   * @param {React.FormEvent} e - Form submit event
+   */
   const handleFormSubmit = async (e) => {
     e.preventDefault();
     if (externalOnSubmit) {
@@ -82,36 +158,35 @@ export default function FeeInstallmentDrawer({
       return;
     }
 
+    const semNum = Number(formState.semester_number) || 1;
+
     setSubmitting(true);
     setFormError('');
 
     try {
-      const res = await fetch(`${API_BASE}/api/fees/installments`, {
+      const semesterFeeId = await resolveOrSeedSemesterFeeId(student.id, semNum);
+
+      await runApiFetch('/api/fees/installment', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          semester_fee_id: semesterFeeId,
           student_id: student.id,
           course: student.course || course,
-          semester_number: Number(formState.semester_number) || 1,
-          semester: Number(formState.semester_number) || 1,
+          semester_number: semNum,
           fee_category: formState.fee_category || 'Course Fee',
           amount: numericAmount,
-          amount_paid: numericAmount,
           status: formState.status || 'Paid',
           payment_date: formState.payment_date || getTodayIsoDate(),
           payment_mode: formState.payment_mode || 'PhonePe / UPI',
           transaction_ref: formState.transaction_ref || '',
+          recorded_by:
+            currentUser?.full_name || currentUser?.email || 'Admin',
         }),
       });
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to save installment entry.');
-      }
-
       await onSaved?.();
     } catch (err) {
-      setFormError(err.message || 'Network error while saving installment.');
+      setFormError(err.message || 'Error while saving installment entry.');
     } finally {
       setSubmitting(false);
     }

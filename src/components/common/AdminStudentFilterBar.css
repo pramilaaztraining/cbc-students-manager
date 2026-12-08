@@ -1,0 +1,63 @@
+/* Horizontal 3-column filter bar for Course, Batch, and Student selection */
+.asfb-card {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(150px, 1fr) minmax(280px, 2.4fr);
+  gap: 14px;
+  align-items: end;
+  padding: 16px 18px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  margin-bottom: 18px;
+}
+
+.asfb-field {
+  display: flex;
+  flex-direction: column;
+}
+
+.asfb-label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #1e293b;
+  margin-bottom: 6px;
+}
+
+.asfb-telugu {
+  font-weight: 500;
+  font-size: 0.82rem;
+  color: #64748b;
+  margin-left: 4px;
+}
+
+.asfb-select {
+  width: 100%;
+  height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background-color: #ffffff;
+  font-size: 0.92rem;
+  color: #0f172a;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.asfb-select:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.asfb-field--student .sss-trigger {
+  min-height: 40px;
+  box-sizing: border-box;
+}
+
+/* Stack filter controls vertically on narrow screens */
+@media (max-width: 768px) {
+  .asfb-card {
+    grid-template-columns: 1fr;
+  }
+}

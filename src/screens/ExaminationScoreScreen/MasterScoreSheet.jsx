@@ -1,322 +1,604 @@
 /**
- * @file EnableExamsControl.jsx
- * @description Examiner schedule controller. Target Batch selector and batch tags
- * are displayed ONLY when BTC is selected (non-BTC courses do not use batches).
+ * ============================================================================
+ * @file MasterScoreSheet.jsx
+ * @description Student & Staff Examination Score Report & Master Roster.
+ *              - Students see their individual subject-by-subject scores grouped
+ *                by Year & Semester, with one-click Answer Sheet PDF and Full
+ *                Score Report PDF exports.
+ *              - Admin & Faculty see the filterable Master Score Sheet roster
+ *                across batches/semesters with Master Score Report PDF export.
+ * ============================================================================
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
-  getExamWindowStatus,
-  getTodayDateString,
+  calculatePercentage,
+  findSubmissionForSubject,
+  formatStudentFullName,
   isBtcCourse,
-  validateCanEnableExam,
+  resolveCourseTrackKey,
 } from './ExaminationHelpers';
-import './EnableExamsControl.css';
+import {
+  exportMasterScoreSheetPdf,
+  exportStudentAnswerSheetPdf,
+  exportStudentScoreReportPdf,
+} from './ExamAnswerSheetPdf';
+import './MasterScoreSheet.css';
 
-const DEFAULT_COURSES = [
-  { track_key: 'btc', course_name: 'BTC', subtitle: '1-Year Certificate • Semester 1 & 2' },
-  { track_key: 'dth_bth', course_name: 'D.Th & B.Th', subtitle: '2-Year Program • Year 1 & Year 2 (Sem 1 & 2)' },
-  { track_key: 'mdiv_mth', course_name: 'M.Div & M.Th', subtitle: '2-Year Program • Year 1 & Year 2 (Sem 1 & 2)' },
-];
-
-const isRedundantSemesterLabel = (semesterLabel, sectionLabel) => {
-  if (!semesterLabel || !sectionLabel) return false;
-  const normSem = semesterLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
-  const normSec = sectionLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
-  return normSem === normSec || normSec.includes(normSem);
-};
-
-export default function EnableExamsControl({
-  courses = DEFAULT_COURSES,
-  examsList = [],
-  batches = ['ALL BATCHES', 'Batch 1', 'Batch 2', 'Batch 3', 'Batch 4', 'Batch 5', 'Batch 6'],
-  targetBatch = 'ALL',
-  onBatchChange,
-  onToggleExam,
-  todayDate = getTodayDateString(),
+export default function MasterScoreSheet({
+  currentUser,
+  studentProfile,
+  courses = [],
+  sectionsByTrack = {},
+  subjectsByTrack = {},
+  submissions = [],
+  students = [],
+  selectedCourseTrack = 'btc',
+  onRefresh,
 }) {
-  const [selectedCourse, setSelectedCourse] = useState('ALL');
-  const [selectedSemester, setSelectedSemester] = useState('ALL');
-  const [scheduleAlert, setScheduleAlert] = useState('');
-  const [now, setNow] = useState(() => new Date());
+  const userRole = (
+    currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
+  ).toLowerCase();
+  const isStaff = ['admin', 'faculty'].includes(userRole);
 
-  const showBatchControls = isBtcCourse(selectedCourse);
+  const [selectedSectionKey, setSelectedSectionKey] = useState('ALL');
+  const [selectedBatchFilter, setSelectedBatchFilter] = useState('ALL');
+  const [searchTerm, setSearchTerm] = useState('');
 
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 30000);
-    return () => clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    setScheduleAlert('');
-  }, [todayDate, targetBatch]);
-
-  // Reset Target Batch when switching away from BTC
-  useEffect(() => {
-    if (!showBatchControls && targetBatch !== 'ALL' && targetBatch !== 'ALL BATCHES') {
-      onBatchChange?.('ALL');
+  const effectiveTrackKey = useMemo(() => {
+    if (!isStaff && studentProfile?.course && courses.length > 0) {
+      return resolveCourseTrackKey(studentProfile.course, courses);
     }
-  }, [showBatchControls, targetBatch, onBatchChange]);
+    return String(selectedCourseTrack || courses[0]?.track_key || 'btc').toLowerCase();
+  }, [isStaff, studentProfile?.course, courses, selectedCourseTrack]);
 
-  const enableValidation = useMemo(
-    () => validateCanEnableExam(todayDate, now),
-    [todayDate, now]
-  );
+  const activeCourseObj = useMemo(() => {
+    return (
+      courses.find(
+        (c) => String(c.track_key || '').toLowerCase() === effectiveTrackKey
+      ) ||
+      courses[0] ||
+      null
+    );
+  }, [courses, effectiveTrackKey]);
 
-  const courseOptions = useMemo(() => {
-    const list = Array.isArray(courses) && courses.length > 0 ? courses : DEFAULT_COURSES;
-    return list.map((c) => ({
-      trackKey: String(c.track_key || c.course_name || '').toLowerCase(),
-      label: c.course_name || String(c.track_key || '').toUpperCase(),
-      subtitle: c.subtitle || '',
-    }));
-  }, [courses]);
+  const courseDisplayName =
+    (!isStaff && studentProfile?.course) ||
+    activeCourseObj?.course_name ||
+    effectiveTrackKey.toUpperCase();
 
-  const availableSemesters = useMemo(() => {
-    const semSet = new Set();
-    examsList.forEach((item) => {
-      const sem = item.semester || item.semester_label;
-      if (sem) semSet.add(sem);
+  const showBatchColumn = isBtcCourse(courseDisplayName) || isBtcCourse(effectiveTrackKey);
+
+  const trackSections = useMemo(() => {
+    return Array.isArray(sectionsByTrack[effectiveTrackKey])
+      ? sectionsByTrack[effectiveTrackKey]
+      : [];
+  }, [sectionsByTrack, effectiveTrackKey]);
+
+  const trackSubjects = useMemo(() => {
+    return Array.isArray(subjectsByTrack[effectiveTrackKey])
+      ? subjectsByTrack[effectiveTrackKey]
+      : [];
+  }, [subjectsByTrack, effectiveTrackKey]);
+
+  const filteredSubjects = useMemo(() => {
+    if (selectedSectionKey === 'ALL') return trackSubjects;
+    return trackSubjects.filter((s) => s.section_key === selectedSectionKey);
+  }, [trackSubjects, selectedSectionKey]);
+
+  const selectedSemesterLabel = useMemo(() => {
+    if (selectedSectionKey === 'ALL') return 'All Semesters & Years';
+    const matched = trackSections.find((sec) => sec.section_key === selectedSectionKey);
+    return matched?.label || selectedSectionKey;
+  }, [selectedSectionKey, trackSections]);
+
+  // Individual Student Grouped Score Breakdown
+  const studentReportData = useMemo(() => {
+    const studentSubs = submissions.filter((sub) => {
+      if (
+        studentProfile?.id &&
+        sub.student_id &&
+        Number(sub.student_id) === Number(studentProfile.id)
+      ) {
+        return true;
+      }
+      const targetEmail = (
+        studentProfile?.email ||
+        currentUser?.email ||
+        ''
+      )
+        .trim()
+        .toLowerCase();
+      return (
+        targetEmail &&
+        sub.email &&
+        String(sub.email).trim().toLowerCase() === targetEmail
+      );
     });
-    return Array.from(semSet);
-  }, [examsList]);
 
-  const groupedCourses = useMemo(() => {
-    const coursesToRender =
-      selectedCourse === 'ALL'
-        ? courseOptions
-        : courseOptions.filter((c) => c.trackKey === selectedCourse);
+    let earnedTotal = 0;
+    let maxTotal = 0;
 
-    return coursesToRender
-      .map((course) => {
-        const matchingExams = examsList
-          .filter((item) => {
-            const itemTrack = String(item.track_key || 'btc').toLowerCase();
-            if (courseOptions.length > 1 && itemTrack !== course.trackKey) {
-              return false;
-            }
-            const sem = item.semester || item.semester_label || '';
-            if (selectedSemester !== 'ALL' && sem !== selectedSemester) {
-              return false;
-            }
-            return true;
-          })
-          .map((item) => ({
-            id: item.id || item.subject_id || item.subject_key || item.title,
-            subject_key: item.subject_key || item.title,
-            title: item.subject_label || item.subject_name || item.title,
-            sectionKey: item.section_key || 'general',
-            sectionLabel: item.section_label || item.semester || item.semester_label || 'Subjects',
-            badgeCode: item.section_badge || String(item.section_key || 'SEC').toUpperCase(),
-            semester: item.semester || item.semester_label || '',
-            isEnabled: Boolean(item.is_enabled),
-            rawExam: item,
-          }));
+    const sectionMap = new Map();
+    trackSections.forEach((sec) => {
+      sectionMap.set(sec.section_key, {
+        semCode: sec.badge_code || String(sec.section_key || 'SEM').toUpperCase(),
+        semLabel: sec.label || sec.section_key,
+        items: [],
+      });
+    });
 
-        const sectionMap = new Map();
-        matchingExams.forEach((ex) => {
-          if (!sectionMap.has(ex.sectionKey)) {
-            sectionMap.set(ex.sectionKey, {
-              key: ex.sectionKey,
-              label: ex.sectionLabel,
-              badgeCode: ex.badgeCode,
-              items: [],
-            });
+    filteredSubjects.forEach((sub) => {
+      const secKey = sub.section_key || 'general';
+      if (!sectionMap.has(secKey)) {
+        sectionMap.set(secKey, {
+          semCode: sub.section_badge || 'SEM',
+          semLabel: sub.section_label || sub.semester || 'Subjects',
+          items: [],
+        });
+      }
+
+      const matchedSub = findSubmissionForSubject(studentSubs, sub);
+      if (!matchedSub) {
+        sectionMap.get(secKey).items.push({
+          subjectName: sub.subject_name,
+          credits: sub.credit_hours || '—',
+          score: null,
+          totalMarks: null,
+          percentage: null,
+          status: 'Not Attempted',
+          submission: null,
+        });
+      } else {
+        const sVal = Number(matchedSub.score) || 0;
+        const tVal = Number(matchedSub.total_marks) || 0;
+        const pct = calculatePercentage(sVal, tVal);
+        earnedTotal += sVal;
+        maxTotal += tVal;
+
+        sectionMap.get(secKey).items.push({
+          subjectName: sub.subject_name,
+          credits: sub.credit_hours || '—',
+          score: sVal,
+          totalMarks: tVal,
+          percentage: pct,
+          status: pct >= 40 ? 'PASS' : 'NEEDS REVIEW',
+          submission: matchedSub,
+        });
+      }
+    });
+
+    const groupedReport = Array.from(sectionMap.values()).filter(
+      (grp) => grp.items.length > 0
+    );
+
+    return {
+      groupedReport,
+      earnedTotal,
+      maxTotal,
+      overallPercentage: maxTotal > 0 ? Math.round((earnedTotal / maxTotal) * 100) : 0,
+    };
+  }, [submissions, studentProfile, currentUser, trackSections, filteredSubjects]);
+
+  // Staff Master Roster Records
+  const masterRosterData = useMemo(() => {
+    if (!isStaff) return { subjectsWithMeta: [], records: [], batches: ['ALL'] };
+
+    const secLookup = new Map(
+      trackSections.map((sec) => [sec.section_key, sec])
+    );
+
+    const subjectsWithMeta = filteredSubjects.map((sub) => {
+      const sec = secLookup.get(sub.section_key);
+      return {
+        ...sub,
+        _semCode: sec?.badge_code || 'SEM',
+        _semLabel: sec?.label || sub.semester || 'General',
+      };
+    });
+
+    const courseStudents = students.filter((stu) => {
+      const stuTrack = resolveCourseTrackKey(stu.course, courses);
+      if (stuTrack !== effectiveTrackKey) return false;
+      if (
+        activeCourseObj &&
+        activeCourseObj.course_name &&
+        stu.course &&
+        String(stu.course).trim().toLowerCase() !==
+          String(activeCourseObj.course_name).trim().toLowerCase() &&
+        ['dth_bth', 'mdiv_mth'].includes(effectiveTrackKey)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const batchSet = new Set(['ALL']);
+    courseStudents.forEach((stu) => {
+      if (stu.batch && String(stu.batch).trim()) {
+        batchSet.add(String(stu.batch).trim());
+      }
+    });
+
+    const query = searchTerm.trim().toLowerCase();
+
+    const records = courseStudents
+      .filter((stu) => {
+        if (
+          showBatchColumn &&
+          selectedBatchFilter !== 'ALL' &&
+          String(stu.batch || '').trim() !== selectedBatchFilter
+        ) {
+          return false;
+        }
+        if (query) {
+          const fullName = formatStudentFullName(stu).toLowerCase();
+          const email = String(stu.email || '').toLowerCase();
+          const roll = String(stu.roll_number || stu.student_id || '').toLowerCase();
+          if (
+            !fullName.includes(query) &&
+            !email.includes(query) &&
+            !roll.includes(query)
+          ) {
+            return false;
           }
-          sectionMap.get(ex.sectionKey).items.push(ex);
+        }
+        return true;
+      })
+      .map((stu) => {
+        const stuEmail = String(stu.email || '').trim().toLowerCase();
+        const stuSubs = submissions.filter(
+          (sub) =>
+            (stu.id && sub.student_id && Number(sub.student_id) === Number(stu.id)) ||
+            (stuEmail &&
+              sub.email &&
+              String(sub.email).trim().toLowerCase() === stuEmail)
+        );
+
+        let earned = 0;
+        let max = 0;
+        let attemptedCount = 0;
+
+        const subjectScores = subjectsWithMeta.map((sub) => {
+          const matched = findSubmissionForSubject(stuSubs, sub);
+          if (!matched) {
+            return { attempted: false, scoreText: '—', submission: null };
+          }
+          const sVal = Number(matched.score) || 0;
+          const tVal = Number(matched.total_marks) || 0;
+          earned += sVal;
+          max += tVal;
+          attemptedCount += 1;
+          return {
+            attempted: true,
+            scoreText: `${sVal}/${tVal}`,
+            percentage: calculatePercentage(sVal, tVal),
+            submission: matched,
+          };
         });
 
         return {
-          ...course,
-          isBtc: isBtcCourse(course.trackKey) || isBtcCourse(course.label),
-          sections: Array.from(sectionMap.values()),
+          id: stu.id || stuEmail || formatStudentFullName(stu),
+          studentName: formatStudentFullName(stu) || 'Student',
+          email: stu.email || '—',
+          batch: stu.batch || '—',
+          subjectScores,
+          attemptedCount,
+          earned,
+          max,
+          overallPct: max > 0 ? Math.round((earned / max) * 100) : null,
         };
-      })
-      .filter((cg) => cg.sections.length > 0);
-  }, [courseOptions, selectedCourse, selectedSemester, examsList]);
+      });
 
-  const handleToggleClick = (exam, courseLabel) => {
-    const nextEnabled = !exam.isEnabled;
-    if (nextEnabled) {
-      const check = validateCanEnableExam(todayDate, new Date());
-      if (!check.allowed) {
-        const alertMsg = `${String(exam.title || '').toUpperCase()}: ${check.message}`;
-        setScheduleAlert(alertMsg);
-        return;
-      }
-    }
-    setScheduleAlert('');
-    onToggleExam?.(exam.rawExam || exam, courseLabel);
-  };
+    return {
+      subjectsWithMeta,
+      records,
+      batches: Array.from(batchSet),
+    };
+  }, [
+    isStaff,
+    trackSections,
+    filteredSubjects,
+    students,
+    courses,
+    effectiveTrackKey,
+    activeCourseObj,
+    searchTerm,
+    showBatchColumn,
+    selectedBatchFilter,
+    submissions,
+  ]);
+
+  const studentDisplayName =
+    formatStudentFullName(studentProfile) ||
+    currentUser?.full_name ||
+    currentUser?.email ||
+    'Student';
 
   return (
-    <div className="examiner-schedule-card">
-      <div className="examiner-header-row">
+    <div className="master-score-card">
+      <div className="master-score-header">
         <div>
-          <span className="examiner-kicker">
-            {showBatchControls
-              ? 'EXAMINER BTC BATCH SCHEDULE CONTROL'
-              : 'EXAMINER EXAM SCHEDULE CONTROL'}
+          <span className="master-score-eyebrow">
+            {isStaff
+              ? 'ACADEMIC EXAMINATION ROSTER & SCORE REPORTS'
+              : 'OFFICIAL STUDENT ACADEMIC SCORE REPORT'}
           </span>
-          <h2>
-            Enable / Disable Exams for Today ({todayDate})
-            {showBatchControls ? ` • ${targetBatch}` : ''}
-          </h2>
-          <p className="exam-window-subnote">
-            Active Student Exam Hours: <strong>7:00 AM – 10:00 PM</strong> (Enabling is locked before 7:00 AM and after 10:00 PM)
-          </p>
+          <h3>
+            {courseDisplayName} —{' '}
+            {isStaff ? 'Master Score Sheet' : `${studentDisplayName}'s Exam Scores`}
+          </h3>
         </div>
 
-        <div className="examiner-filters-cluster">
-          <label className="examiner-filter-group">
-            <span>Course:</span>
-            <select
-              value={selectedCourse}
-              onChange={(e) => {
-                const nextCourse = e.target.value;
-                setSelectedCourse(nextCourse);
-                setSelectedSemester('ALL');
-                if (!isBtcCourse(nextCourse)) {
-                  onBatchChange?.('ALL');
-                }
-              }}
-            >
-              <option value="ALL">ALL COURSES</option>
-              {courseOptions.map((c) => (
-                <option key={c.trackKey} value={c.trackKey}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="examiner-filter-group">
-            <span>Year / Sem:</span>
-            <select
-              value={selectedSemester}
-              onChange={(e) => setSelectedSemester(e.target.value)}
-            >
-              <option value="ALL">ALL SEMESTERS</option>
-              {availableSemesters.map((sem) => (
-                <option key={sem} value={sem}>
-                  {sem}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {/* Target Batch selector shown ONLY when BTC is selected */}
-          {showBatchControls && (
-            <label className="examiner-filter-group">
-              <span>Target Batch:</span>
+        <div className="master-score-actions">
+          {trackSections.length > 0 && (
+            <div className="master-filter-group">
+              <label htmlFor="score-sem-filter">Year / Sem:</label>
               <select
-                value={targetBatch}
-                onChange={(e) => onBatchChange?.(e.target.value)}
+                id="score-sem-filter"
+                value={selectedSectionKey}
+                onChange={(e) => setSelectedSectionKey(e.target.value)}
               >
-                {batches.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
+                <option value="ALL">ALL SEMESTERS</option>
+                {trackSections.map((sec) => (
+                  <option key={sec.section_key} value={sec.section_key}>
+                    {sec.label}
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
+          )}
+
+          {isStaff && showBatchColumn && (
+            <div className="master-filter-group">
+              <label htmlFor="score-batch-filter">Batch:</label>
+              <select
+                id="score-batch-filter"
+                value={selectedBatchFilter}
+                onChange={(e) => setSelectedBatchFilter(e.target.value)}
+              >
+                {masterRosterData.batches.map((b) => (
+                  <option key={b} value={b}>
+                    {b === 'ALL' ? 'ALL BATCHES' : b}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {isStaff && (
+            <input
+              type="search"
+              className="master-search-input"
+              placeholder="Search student name or email..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          )}
+
+          {onRefresh && (
+            <button
+              type="button"
+              className="master-refresh-btn"
+              onClick={onRefresh}
+            >
+              ↻ Refresh
+            </button>
+          )}
+
+          {isStaff ? (
+            <button
+              type="button"
+              className="master-pdf-btn"
+              disabled={masterRosterData.records.length === 0}
+              onClick={() =>
+                exportMasterScoreSheetPdf({
+                  courseName: courseDisplayName,
+                  semesterFilterLabel: selectedSemesterLabel,
+                  subjects: masterRosterData.subjectsWithMeta,
+                  records: masterRosterData.records,
+                })
+              }
+            >
+              📄 Download Master Score PDF
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="master-pdf-btn"
+              onClick={() =>
+                exportStudentScoreReportPdf({
+                  studentName: studentDisplayName,
+                  email: studentProfile?.email || currentUser?.email || '',
+                  batch: showBatchColumn ? studentProfile?.batch || '' : '',
+                  courseName: courseDisplayName,
+                  semesterFilterLabel: selectedSemesterLabel,
+                  groupedReport: studentReportData.groupedReport,
+                  earnedTotal: studentReportData.earnedTotal,
+                  maxTotal: studentReportData.maxTotal,
+                })
+              }
+            >
+              📄 Download Full Score Report PDF
+            </button>
           )}
         </div>
       </div>
 
-      {(scheduleAlert || !enableValidation.allowed) && (
-        <div className="exam-alert-banner" role="alert">
-          <span className="exam-alert-banner-icon">⚠️</span>
-          <div>
-            <strong>Schedule Window Closed:</strong>{' '}
-            {scheduleAlert || enableValidation.message}
+      {/* Individual Student View */}
+      {!isStaff ? (
+        <div className="student-score-sections">
+          <div className="student-score-summary-bar">
+            <span>
+              <strong>Student:</strong> {studentDisplayName}
+            </span>
+            {showBatchColumn && studentProfile?.batch && (
+              <span>
+                <strong>Batch:</strong> {studentProfile.batch}
+              </span>
+            )}
+            <span>
+              <strong>Grand Total:</strong>{' '}
+              {studentReportData.maxTotal > 0
+                ? `${studentReportData.earnedTotal} / ${studentReportData.maxTotal} (${studentReportData.overallPercentage}%)`
+                : 'No exams attempted yet'}
+            </span>
           </div>
-        </div>
-      )}
 
-      {groupedCourses.length === 0 ? (
-        <div className="exam-empty-box">
-          No exams match the selected Course or Year / Semester filter.
+          {studentReportData.groupedReport.length === 0 ? (
+            <div className="exam-empty-box">
+              No subjects found for {courseDisplayName}.
+            </div>
+          ) : (
+            studentReportData.groupedReport.map((grp) => (
+              <div key={`${grp.semCode}-${grp.semLabel}`} className="score-sem-group">
+                <div className="score-sem-group-header">
+                  <span className="score-sem-badge">{grp.semCode}</span>
+                  <h4>{grp.semLabel}</h4>
+                </div>
+
+                <div className="master-table-wrap">
+                  <table className="master-score-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Subject</th>
+                        <th>Credits</th>
+                        <th>Marks</th>
+                        <th>Percentage</th>
+                        <th>Status</th>
+                        <th>Answer Sheet</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {grp.items.map((item, idx) => (
+                        <tr key={item.subjectName}>
+                          <td>{idx + 1}</td>
+                          <td>
+                            <strong>{item.subjectName}</strong>
+                          </td>
+                          <td>{item.credits}</td>
+                          <td>
+                            {item.score !== null
+                              ? `${item.score} / ${item.totalMarks}`
+                              : '—'}
+                          </td>
+                          <td>
+                            {item.percentage !== null ? `${item.percentage}%` : '—'}
+                          </td>
+                          <td>
+                            <span
+                              className={`score-status-pill ${
+                                item.score === null
+                                  ? 'pending'
+                                  : item.percentage >= 40
+                                    ? 'pass'
+                                    : 'review'
+                              }`}
+                            >
+                              {item.status}
+                            </span>
+                          </td>
+                          <td>
+                            {item.submission ? (
+                              <button
+                                type="button"
+                                className="live-exam-pdf-btn"
+                                onClick={() =>
+                                  exportStudentAnswerSheetPdf({
+                                    studentName: studentDisplayName,
+                                    email:
+                                      studentProfile?.email ||
+                                      currentUser?.email ||
+                                      '',
+                                    batch: showBatchColumn
+                                      ? studentProfile?.batch || ''
+                                      : '',
+                                    course: courseDisplayName,
+                                    subject: item.subjectName,
+                                    examDate:
+                                      item.submission.exam_date ||
+                                      new Date().toISOString().slice(0, 10),
+                                    score: item.score,
+                                    totalMarks: item.totalMarks,
+                                    breakdown: Array.isArray(
+                                      item.submission.answers_breakdown
+                                    )
+                                      ? item.submission.answers_breakdown
+                                      : [],
+                                  })
+                                }
+                              >
+                                📄 Answer Sheet
+                              </button>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       ) : (
-        <div className="course-groups-stack">
-          {groupedCourses.map((courseGroup) => (
-            <div key={courseGroup.trackKey} className="exam-course-block">
-              <div className="exam-course-banner">
-                <span className="course-pill">{courseGroup.label}</span>
-                {courseGroup.subtitle && (
-                  <span className="course-track-sub">{courseGroup.subtitle}</span>
-                )}
-              </div>
-
-              {courseGroup.sections.map((sec) => (
-                <div key={sec.key} className="exam-year-sem-section">
-                  <div className="year-sem-header">
-                    <span className="year-sem-badge">{sec.badgeCode}</span>
-                    <h4>{sec.label}</h4>
-                    <span className="year-sem-count">
-                      {sec.items.length} {sec.items.length === 1 ? 'Exam' : 'Exams'}
-                      {courseGroup.isBtc ? ` • ${targetBatch}` : ''} • {todayDate}
-                    </span>
-                  </div>
-
-                  <div className="exam-rows-list">
-                    {sec.items.map((exam) => {
-                      const windowStatus = getExamWindowStatus(
-                        todayDate,
-                        exam.isEnabled,
-                        now
-                      );
-                      const isEnableBlocked =
-                        !exam.isEnabled && !enableValidation.allowed;
-                      const showSemesterPill =
-                        exam.semester &&
-                        !isRedundantSemesterLabel(exam.semester, sec.label);
-
-                      return (
-                        <div key={exam.id} className="exam-schedule-row">
-                          <div className="exam-row-info">
-                            <div className="exam-row-title">
-                              <strong>{String(exam.title || '').toUpperCase()}</strong>
-                              {showSemesterPill && (
-                                <span className="exam-inline-tag">{exam.semester}</span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="exam-row-actions">
-                            <span
-                              className={`exam-status-chip ${windowStatus.isOpen ? 'enabled' : 'disabled'
-                                }`}
-                            >
-                              {windowStatus.badgeText}
-                            </span>
-
-                            <button
-                              type="button"
-                              disabled={isEnableBlocked}
-                              aria-disabled={isEnableBlocked}
-                              className={`exam-toggle-btn ${exam.isEnabled ? 'disable' : isEnableBlocked ? 'disabled' : 'enable'
-                                }`}
-                              onClick={() =>
-                                handleToggleClick(exam, courseGroup.label)
-                              }
-                            >
-                              {exam.isEnabled
-                                ? 'Disable'
-                                : isEnableBlocked
-                                  ? 'Schedule Over'
-                                  : 'Enable for Today'}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+        /* Staff Master Roster View */
+        <div className="master-table-wrap">
+          {masterRosterData.records.length === 0 ? (
+            <div className="exam-empty-box">
+              No student records match the selected course, batch, or search filter.
             </div>
-          ))}
+          ) : (
+            <table className="master-score-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Student Name</th>
+                  {showBatchColumn && <th>Batch</th>}
+                  <th>Email</th>
+                  {masterRosterData.subjectsWithMeta.map((sub) => (
+                    <th key={sub.subject_key || sub.subject_name}>
+                      {sub.subject_name}
+                    </th>
+                  ))}
+                  <th>Total</th>
+                  <th>%</th>
+                </tr>
+              </thead>
+              <tbody>
+                {masterRosterData.records.map((rec, idx) => (
+                  <tr key={rec.id}>
+                    <td>{idx + 1}</td>
+                    <td>
+                      <strong>{rec.studentName}</strong>
+                    </td>
+                    {showBatchColumn && <td>{rec.batch}</td>}
+                    <td>{rec.email}</td>
+                    {rec.subjectScores.map((sc, sIdx) => (
+                      <td key={sIdx}>
+                        {sc.attempted ? (
+                          <span className="score-cell-value">{sc.scoreText}</span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    ))}
+                    <td>
+                      <strong>
+                        {rec.max > 0 ? `${rec.earned}/${rec.max}` : '—'}
+                      </strong>
+                    </td>
+                    <td>
+                      {rec.overallPct !== null ? `${rec.overallPct}%` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
     </div>

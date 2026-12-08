@@ -60,12 +60,28 @@ export const doesCourseMatch = (courseObj, targetValue) => {
   );
 };
 
+/**
+ * Fetches and normalizes `/api/curriculum/catalog`.
+ * Supports callers passing `apiFetch` / `authorizedApiFetch` (which already return
+ * parsed JSON and throw on HTTP errors) as well as raw `fetch` `Response` objects.
+ *
+ * @param {Function} [fetcher=apiFetch]
+ * @returns {Promise<{ courses: Array, sections: Array, subjects: Array }>}
+ */
 export const fetchNormalizedCurriculum = async (fetcher = apiFetch) => {
-  const res = await fetcher('/api/curriculum/catalog');
-  if (!res.ok) {
-    throw new Error(`Failed to fetch curriculum (${res.status})`);
+  const result = await fetcher('/api/curriculum/catalog');
+
+  let data = result;
+  if (result && typeof result.json === 'function' && 'ok' in result) {
+    if (!result.ok) {
+      throw new Error(`Failed to fetch curriculum (${result.status})`);
+    }
+    data = await result.json();
   }
-  const data = await res.json();
+
+  if (!data || typeof data !== 'object') {
+    throw new Error('Invalid curriculum catalog payload');
+  }
 
   const courses = (Array.isArray(data.courses) ? data.courses : []).map((c) => {
     const code = getCourseCode(c);
@@ -157,7 +173,6 @@ export const buildStructuredSectionsForCourse = (
     });
   }
 
-  // Fallback if a course has subjects without `course_sections` rows
   const grouped = groupSubjectsBySemester(courseSubjects, courses, courseValue);
   return Object.entries(grouped).map(([label, subs], idx) => ({
     id: `fallback_${idx}`,

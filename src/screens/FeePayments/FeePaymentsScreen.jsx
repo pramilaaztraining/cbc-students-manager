@@ -1,17 +1,23 @@
 /**
  * ============================================================================
- * @file FeePaymentsScreen.jsx
+ * @file src/screens/FeePayments/FeePaymentsScreen.jsx
  * @description Clean, unified Fee Payments screen for Tab 6 ("6. Fee Payments").
- *              - Attaches Bearer auth token & credentials to all /api/* calls
- *                so Admin requests never fail with 401 Unauthorized.
- *              - Prevents infinite re-fetch loops when students array is empty
- *                or when a 401/403 response is returned.
- *              - Renders read-only boxes (no dropdown arrow) whenever Course
- *                or Student is locked/read-only.
+ *
+ * Role & API Alignment:
+ *  - Uses `authorizedApiFetch`, `currentUser`, `userRole`, and `ownStudentRecord`
+ *    passed from `src/App.js` (in-memory JWT session; zero `localStorage` reliance).
+ *  - Admin & Faculty (`admin`, `faculty`) fetch the student directory from
+ *    `GET /api/students`, auto-seed missing 4-semester plans via
+ *    `POST /api/fees/seed-4-semesters`, and record installments via
+ *    `POST /api/fees/installment`.
+ *  - Registered Students (`student`) and Anonymous Guests (`anonymous`) NEVER
+ *    call `GET /api/students` (preventing `401 Unauthorized` / `403 Forbidden`);
+ *    instead, they read strictly their own record (`ownStudentRecord` or
+ *    `GET /api/students/me`) and fetch `GET /api/fees?studentId=<id>`.
  * ============================================================================
  */
 
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   COURSES,
   SEMESTERS,
@@ -21,100 +27,15 @@ import {
 import FeePaymentDetailsCard from './FeePaymentDetailsCard';
 import FeePaymentHistorySection from './FeePaymentHistorySection';
 import FeeInstallmentDrawer from './FeeInstallmentDrawer';
+import { apiFetch } from '../../utils/api';
 import './FeePaymentsScreen.css';
-
-// Base API URL (falls back to relative path in production / Vercel)
-const API_BASE = process.env.REACT_APP_API_URL || '';
-
-/**
- * Reads persisted user/student session info from localStorage/sessionStorage
- * if currentUser prop was not passed down by the parent shell.
- */
-function readStoredUserFallback() {
-  const keys = ['cbc_user', 'user', 'currentUser', 'loggedInUser', 'authUser'];
-  const stores = [window.localStorage, window.sessionStorage];
-
-  for (const store of stores) {
-    for (const key of keys) {
-      try {
-        const raw = store.getItem(key);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') {
-            return parsed.user && typeof parsed.user === 'object'
-              ? { ...parsed.user, token: parsed.token || parsed.user.token }
-              : parsed;
-          }
-        }
-      } catch {
-        // Ignore malformed storage entries
-      }
-    }
-  }
-  return null;
-}
-
-/**
- * Extracts the JWT / session token from currentUser or browser storage.
- */
-function resolveAuthToken(userObj) {
-  if (userObj?.token) return userObj.token;
-  if (userObj?.accessToken) return userObj.accessToken;
-  if (userObj?.access_token) return userObj.access_token;
-
-  const tokenKeys = [
-    'token',
-    'authToken',
-    'auth_token',
-    'accessToken',
-    'access_token',
-    'cbc_token',
-    'jwt',
-  ];
-  const stores = [window.localStorage, window.sessionStorage];
-
-  for (const store of stores) {
-    for (const key of tokenKeys) {
-      try {
-        const val = store.getItem(key);
-        if (val && val !== 'null' && val !== 'undefined') {
-          return val.replace(/^"|"$/g, '');
-        }
-      } catch {
-        // Ignore storage read errors
-      }
-    }
-  }
-  return '';
-}
-
-/**
- * Wrapper around fetch() that automatically includes Authorization Bearer
- * headers and cookies for authenticated Admin / Student API endpoints.
- */
-function authFetch(url, options = {}, userObj = null) {
-  const token = resolveAuthToken(userObj);
-  const headers = {
-    'Content-Type': 'application/json',
-    ...(options.headers || {}),
-  };
-
-  if (token) {
-    headers.Authorization = token.startsWith('Bearer ')
-      ? token
-      : `Bearer ${token}`;
-  }
-
-  return fetch(url, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
-}
 
 /**
  * Formats a student's full display name (e.g., "Sis. Pramila Devacharana")
  * without including internal numeric database IDs or generic placeholders.
+ *
+ * @param {Object|null} student - Student profile object
+ * @returns {string} Formatted display name or empty string
  */
 function formatStudentDisplayName(student) {
   if (!student) return '';
@@ -134,7 +55,8 @@ function formatStudentDisplayName(student) {
     !combined ||
     combined.toLowerCase() === 'cbc college' ||
     combined.toLowerCase() === 'student' ||
-    combined.toLowerCase() === 'student profile'
+    combined.toLowerCase() === 'student profile' ||
+    combined.toLowerCase() === 'guest user'
   ) {
     return '';
   }
@@ -143,6 +65,9 @@ function formatStudentDisplayName(student) {
 
 /**
  * Extracts the student's Roll Number across common backend field aliases.
+ *
+ * @param {Object|null} student - Student profile object
+ * @returns {string} Roll number or empty string
  */
 function getStudentRollNumber(student) {
   if (!student) return '';
@@ -155,110 +80,223 @@ function getStudentRollNumber(student) {
   ).trim();
 }
 
+/**
+ * Aggregated `GET /api/fees` semester records into the flat `feePlan` +
+ * `installments` shape expected by `FeePaymentDetailsCard` and
+ * `FeePaymentHistorySection`.
+ *
+ * @param {Array<Object>} records - Rows returned from `GET /api/fees`
+ * @param {string} courseName - Active course label
+ * @returns {{ feePlan: Object, installments: Array<Object>, semesterFeeMap: Object }}
+ */
+function buildFeeStateFromSemesterRecords(records, courseName) {
+  const safeRecords = Array.isArray(records) ? records : [];
+  if (safeRecords.length === 0) {
+    return {
+      feePlan: normalizeFeePlan(null, courseName),
+      installments: [],
+      semesterFeeMap: {},
+    };
+  }
+
+  const semesterFeeMap = {};
+  const semAmounts = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  let totalFeeSum = 0;
+  let totalInstallmentsPerSem = 6;
+  let academicYear = '2026-27';
+  const mergedInstallments = [];
+
+  safeRecords.forEach((rec) => {
+    const semNum = Number(rec.semester_number);
+    const semFee = Number(rec.total_fee) || 0;
+    if (semNum >= 1 && semNum <= 4) {
+      semesterFeeMap[semNum] = rec;
+      semAmounts[semNum] = semFee;
+      totalFeeSum += semFee;
+    }
+    if (Number(rec.total_installments) > 0) {
+      totalInstallmentsPerSem = Number(rec.total_installments);
+    }
+    if (rec.academic_year) {
+      academicYear = rec.academic_year;
+    }
+
+    const rowInstallments = Array.isArray(rec.installments) ? rec.installments : [];
+    rowInstallments.forEach((inst) => {
+      mergedInstallments.push({
+        ...inst,
+        semester: Number(inst.semester_number ?? inst.semester ?? semNum) || 1,
+        semester_number: Number(inst.semester_number ?? inst.semester ?? semNum) || 1,
+        amount_paid: Number(inst.amount ?? inst.amount_paid ?? 0),
+        transaction_id: inst.transaction_ref || inst.transaction_id || '',
+      });
+    });
+  });
+
+  const rawPlan =
+    totalFeeSum > 0
+      ? {
+          academic_year: academicYear,
+          total_fee: totalFeeSum,
+          sem1_fee: semAmounts[1],
+          sem2_fee: semAmounts[2],
+          sem3_fee: semAmounts[3],
+          sem4_fee: semAmounts[4],
+          installments_per_semester: totalInstallmentsPerSem,
+        }
+      : null;
+
+  return {
+    feePlan: normalizeFeePlan(rawPlan, courseName),
+    installments: mergedInstallments,
+    semesterFeeMap,
+  };
+}
+
 export default function FeePaymentsScreen({
+  userRole: propUserRole = '',
   currentUser = null,
+  ownStudentRecord = null,
   students = null,
+  authorizedApiFetch = null,
 }) {
-  const effectiveUser = useMemo(
-    () => currentUser || readStoredUserFallback(),
-    [currentUser]
+  // Always use the in-memory authenticated fetcher supplied by App.js
+  const runApiFetch = useCallback(
+    (url, options = {}) => {
+      if (typeof authorizedApiFetch === 'function') {
+        return authorizedApiFetch(url, options);
+      }
+      return apiFetch(url, options);
+    },
+    [authorizedApiFetch]
   );
 
-  // Determine whether the logged-in user is a student or an admin/staff member
-  const userRole = String(effectiveUser?.role || '').toLowerCase();
-  const isStudentUser = userRole === 'student';
+  // Normalize active role ('admin', 'faculty', 'student', 'anonymous')
+  const normalizedRole = useMemo(() => {
+    const raw =
+      propUserRole ||
+      currentUser?.role ||
+      (currentUser?.is_anonymous ? 'anonymous' : '');
+    return String(raw).trim().toLowerCase();
+  }, [propUserRole, currentUser]);
 
-  // Local fallback list when parent does not pass `students` prop
-  const [fetchedStudents, setFetchedStudents] = useState([]);
-  const [authError, setAuthError] = useState('');
-  const hasFetchedStudentsRef = useRef(false);
+  const isStaffRole = normalizedRole === 'admin' || normalizedRole === 'faculty';
+  const isSelfOnlyRole =
+    normalizedRole === 'student' || normalizedRole === 'anonymous';
+
+  // Student directory state (populated ONLY for Admin & Faculty)
+  const [directoryStudents, setDirectoryStudents] = useState([]);
+  const [selfRecordFallback, setSelfRecordFallback] = useState(null);
+  const [statusNotice, setStatusNotice] = useState('');
 
   const hasParentStudents = Array.isArray(students) && students.length > 0;
 
+  // Fetch all students ONLY when signed in as Admin or Faculty;
+  // for Student or Anonymous Guest, fetch `/api/students/me` only if `ownStudentRecord` is absent.
   useEffect(() => {
-    if (hasParentStudents) return undefined;
-    if (hasFetchedStudentsRef.current) return undefined;
-
-    hasFetchedStudentsRef.current = true;
     let isMounted = true;
 
-    authFetch(`${API_BASE}/api/students`, {}, effectiveUser)
-      .then(async (res) => {
-        if (!isMounted) return;
-        if (res.status === 401 || res.status === 403) {
-          setAuthError(
-            'Session expired or unauthorized (401). Please log out and sign in again as Admin.'
+    if (!currentUser) {
+      setDirectoryStudents([]);
+      setSelfRecordFallback(null);
+      return undefined;
+    }
+
+    if (isStaffRole) {
+      if (hasParentStudents) {
+        setDirectoryStudents(students);
+        return undefined;
+      }
+
+      runApiFetch('/api/students')
+        .then((data) => {
+          if (!isMounted) return;
+          const list = Array.isArray(data)
+            ? data
+            : Array.isArray(data?.students)
+              ? data.students
+              : [];
+          setDirectoryStudents(list);
+          setStatusNotice('');
+        })
+        .catch((err) => {
+          if (!isMounted) return;
+          setDirectoryStudents([]);
+          setStatusNotice(
+            err?.message || 'Unable to load student directory for fee management.'
           );
-          setFetchedStudents([]);
-          return;
-        }
-        if (!res.ok) {
-          setFetchedStudents([]);
-          return;
-        }
-        setAuthError('');
-        const data = await res.json();
-        const list = Array.isArray(data)
-          ? data
-          : Array.isArray(data?.students)
-            ? data.students
-            : [];
-        setFetchedStudents(list);
-      })
-      .catch(() => {
-        if (isMounted) setFetchedStudents([]);
-      });
+        });
+
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    // Student / Anonymous Guest: never call GET /api/students
+    setDirectoryStudents([]);
+    if (!ownStudentRecord) {
+      runApiFetch('/api/students/me')
+        .then((data) => {
+          if (!isMounted) return;
+          const record =
+            data?.student ||
+            (Array.isArray(data?.students) && data.students.length > 0
+              ? data.students[0]
+              : null);
+          setSelfRecordFallback(record || null);
+        })
+        .catch(() => {
+          if (isMounted) setSelfRecordFallback(null);
+        });
+    }
 
     return () => {
       isMounted = false;
     };
-  }, [hasParentStudents, effectiveUser]);
+  }, [
+    currentUser,
+    isStaffRole,
+    hasParentStudents,
+    students,
+    ownStudentRecord,
+    runApiFetch,
+  ]);
 
-  // Unified student records list
-  const allStudents = useMemo(
-    () => (hasParentStudents ? students : fetchedStudents),
-    [hasParentStudents, students, fetchedStudents]
+  // Resolved student profile for Student or Anonymous Guest accounts
+  const effectiveOwnStudent = useMemo(
+    () => ownStudentRecord || selfRecordFallback || null,
+    [ownStudentRecord, selfRecordFallback]
   );
 
-  // Resolve the student record tied to a logged-in student account
-  const ownStudentRecord = useMemo(() => {
-    if (!isStudentUser) return null;
-    const matched = allStudents.find(
-      (s) =>
-        (effectiveUser?.student_id &&
-          Number(s.id) === Number(effectiveUser.student_id)) ||
-        (effectiveUser?.id && Number(s.id) === Number(effectiveUser.id)) ||
-        (effectiveUser?.email &&
-          String(s.email || '').toLowerCase() ===
-            String(effectiveUser.email).toLowerCase()) ||
-        (effectiveUser?.roll_number &&
-          getStudentRollNumber(s) === String(effectiveUser.roll_number).trim())
-    );
-    if (matched) return matched;
-    if (
-      effectiveUser?.first_name ||
-      effectiveUser?.full_name ||
-      effectiveUser?.name
-    ) {
-      return effectiveUser;
+  // Unified list of accessible students based on role
+  const accessibleStudents = useMemo(() => {
+    if (isStaffRole) {
+      return hasParentStudents ? students : directoryStudents;
     }
-    return allStudents[0] || null;
-  }, [isStudentUser, allStudents, effectiveUser]);
+    return effectiveOwnStudent ? [effectiveOwnStudent] : [];
+  }, [
+    isStaffRole,
+    hasParentStudents,
+    students,
+    directoryStudents,
+    effectiveOwnStudent,
+  ]);
 
   // Active filter states: Course, Student ID, and Semester ('all' or '1'..'4')
   const [selectedCourse, setSelectedCourse] = useState(
-    () => ownStudentRecord?.course || effectiveUser?.course || 'B.Th'
+    () => effectiveOwnStudent?.course || currentUser?.course || 'B.Th'
   );
   const [selectedStudentId, setSelectedStudentId] = useState(() =>
-    ownStudentRecord?.id ? String(ownStudentRecord.id) : ''
+    effectiveOwnStudent?.id ? String(effectiveOwnStudent.id) : ''
   );
   const [selectedSemester, setSelectedSemester] = useState('all');
 
-  // Persisted fee plan & installment payment rows for the active student
+  // Persisted fee plan, semester_fee_id lookup map, & installment rows
   const [feePlan, setFeePlan] = useState(() =>
-    normalizeFeePlan(null, ownStudentRecord?.course || 'B.Th')
+    normalizeFeePlan(null, effectiveOwnStudent?.course || 'B.Th')
   );
   const [installments, setInstallments] = useState([]);
+  const [semesterFeeMap, setSemesterFeeMap] = useState({});
   const [loadingFees, setLoadingFees] = useState(false);
 
   // Admin installment payment drawer state
@@ -268,31 +306,31 @@ export default function FeePaymentsScreen({
     suggestedAmount: 0,
   });
 
-  // Sync course and student selection when student profile loads
+  // Sync course & student ID when own student record loads/updates
   useEffect(() => {
-    if (ownStudentRecord) {
-      if (ownStudentRecord.course) {
-        setSelectedCourse(ownStudentRecord.course);
+    if (effectiveOwnStudent) {
+      if (effectiveOwnStudent.course) {
+        setSelectedCourse(effectiveOwnStudent.course);
       }
-      if (ownStudentRecord.id) {
-        setSelectedStudentId(String(ownStudentRecord.id));
+      if (effectiveOwnStudent.id) {
+        setSelectedStudentId(String(effectiveOwnStudent.id));
       }
     }
-  }, [ownStudentRecord]);
+  }, [effectiveOwnStudent]);
 
-  // Filter available students by the selected course
+  // Filter directory students by selected course (for Admin/Faculty)
   const filteredStudents = useMemo(() => {
-    if (!selectedCourse || selectedCourse === 'ALL') return allStudents;
-    return allStudents.filter(
+    if (!selectedCourse || selectedCourse === 'ALL') return accessibleStudents;
+    return accessibleStudents.filter(
       (s) =>
         String(s.course || '').trim().toLowerCase() ===
         String(selectedCourse).trim().toLowerCase()
     );
-  }, [allStudents, selectedCourse]);
+  }, [accessibleStudents, selectedCourse]);
 
-  // Auto-select the first student in the chosen course if none selected
+  // Auto-select first matching student in chosen course for Admin/Faculty
   useEffect(() => {
-    if (isStudentUser) return;
+    if (isSelfOnlyRole) return;
     if (filteredStudents.length === 0) {
       setSelectedStudentId('');
       return;
@@ -303,74 +341,65 @@ export default function FeePaymentsScreen({
     if (!stillValid) {
       setSelectedStudentId(String(filteredStudents[0].id));
     }
-  }, [isStudentUser, filteredStudents, selectedStudentId]);
+  }, [isSelfOnlyRole, filteredStudents, selectedStudentId]);
 
   // Active student object
   const activeStudent = useMemo(() => {
-    if (ownStudentRecord) return ownStudentRecord;
+    if (isSelfOnlyRole) return effectiveOwnStudent;
     return (
       filteredStudents.find(
         (s) => String(s.id) === String(selectedStudentId)
       ) || null
     );
-  }, [ownStudentRecord, filteredStudents, selectedStudentId]);
+  }, [isSelfOnlyRole, effectiveOwnStudent, filteredStudents, selectedStudentId]);
 
-  // Formatted Name and Roll Number for the active student
+  // Formatted display name and roll number
   const activeStudentName = useMemo(
     () =>
       formatStudentDisplayName(activeStudent) ||
-      formatStudentDisplayName(effectiveUser),
-    [activeStudent, effectiveUser]
+      formatStudentDisplayName(currentUser) ||
+      (normalizedRole === 'anonymous' ? 'Guest Applicant' : ''),
+    [activeStudent, currentUser, normalizedRole]
   );
+
   const activeStudentRoll = useMemo(
     () =>
       getStudentRollNumber(activeStudent) ||
-      getStudentRollNumber(effectiveUser),
-    [activeStudent, effectiveUser]
+      getStudentRollNumber(currentUser),
+    [activeStudent, currentUser]
   );
 
-  // Fetch fee plan and recorded installments for the active student
+  // Fetch semester fee records & installments from `GET /api/fees?studentId=...`
   const loadStudentFeeData = useCallback(async () => {
-    const targetId = activeStudent?.id || effectiveUser?.student_id;
+    const targetId = activeStudent?.id || currentUser?.studentId;
+    const activeCourseLabel = activeStudent?.course || selectedCourse;
+
     if (!targetId) {
-      setFeePlan(normalizeFeePlan(null, selectedCourse));
+      setFeePlan(normalizeFeePlan(null, activeCourseLabel));
       setInstallments([]);
+      setSemesterFeeMap({});
       return;
     }
 
     setLoadingFees(true);
     try {
-      const res = await authFetch(
-        `${API_BASE}/api/fees/student/${targetId}`,
-        {},
-        effectiveUser
+      const data = await runApiFetch(
+        `/api/fees?studentId=${encodeURIComponent(targetId)}`
       );
-      if (res.ok) {
-        const data = await res.json();
-        setFeePlan(
-          normalizeFeePlan(
-            data?.feePlan || data?.plan || null,
-            activeStudent?.course || selectedCourse
-          )
-        );
-        setInstallments(
-          Array.isArray(data?.installments) ? data.installments : []
-        );
-      } else {
-        setFeePlan(
-          normalizeFeePlan(null, activeStudent?.course || selectedCourse)
-        );
-        setInstallments([]);
-      }
+      const records = Array.isArray(data?.records) ? data.records : [];
+      const built = buildFeeStateFromSemesterRecords(records, activeCourseLabel);
+
+      setFeePlan(built.feePlan);
+      setInstallments(built.installments);
+      setSemesterFeeMap(built.semesterFeeMap);
     } catch {
-      setFeePlan(
-        normalizeFeePlan(null, activeStudent?.course || selectedCourse)
-      );
+      setFeePlan(normalizeFeePlan(null, activeCourseLabel));
       setInstallments([]);
+      setSemesterFeeMap({});
     } finally {
       setLoadingFees(false);
     }
-  }, [activeStudent, effectiveUser, selectedCourse]);
+  }, [activeStudent, currentUser, selectedCourse, runApiFetch]);
 
   useEffect(() => {
     loadStudentFeeData();
@@ -398,15 +427,24 @@ export default function FeePaymentsScreen({
 
   const safeInstallments = Array.isArray(installments) ? installments : [];
 
-  // Read-only flags: render plain read-only box instead of dropdown when not editable
-  const isCourseReadOnly = isStudentUser || COURSES.length <= 1;
+  // Course is locked once a student profile is saved/selected; Admin can browse all courses freely
+  const isCourseReadOnly =
+    Boolean(effectiveOwnStudent?.course) || COURSES.length <= 1;
   const isStudentReadOnly = filteredStudents.length <= 1;
 
   return (
     <div className="fp-screen-container">
-      {authError && (
+      {statusNotice && (
         <div className="fp-auth-error-banner" role="alert">
-          {authError}
+          {statusNotice}
+        </div>
+      )}
+
+      {isSelfOnlyRole && !effectiveOwnStudent && (
+        <div className="fp-guest-info-banner" role="status">
+          You are viewing the standard CBC course fee schedule. Save your
+          application in <strong>1. Student Details Creation</strong> to link
+          your personal installment history.
         </div>
       )}
 
@@ -429,7 +467,7 @@ export default function FeePaymentsScreen({
 
           {/* Right Controls: Read-Only Box when locked, Dropdown only when editable */}
           <div className="fp-simple-controls">
-            {!isStudentUser && filteredStudents.length > 0 && (
+            {isStaffRole && filteredStudents.length > 0 && (
               <div className="fp-simple-control-item">
                 <span className="fp-simple-control-label">Student</span>
                 {isStudentReadOnly ? (
@@ -544,7 +582,7 @@ export default function FeePaymentsScreen({
             feePlan={feePlan}
             installments={safeInstallments}
             onOpenPayDrawer={handleOpenPayDrawer}
-            canRecordPayments={!isStudentUser}
+            canRecordPayments={isStaffRole}
           />
         </div>
 
@@ -564,15 +602,15 @@ export default function FeePaymentsScreen({
             entries={safeInstallments}
             records={safeInstallments}
             loading={loadingFees}
-            canEdit={!isStudentUser}
+            canEdit={isStaffRole}
             onRefresh={loadStudentFeeData}
             onOpenPayDrawer={handleOpenPayDrawer}
           />
         </div>
       </div>
 
-      {/* Admin Installment Recording Drawer Modal */}
-      {!isStudentUser && drawerOpen && (
+      {/* Staff (Admin / Faculty) Installment Recording Drawer Modal */}
+      {isStaffRole && drawerOpen && (
         <div
           className="fp-drawer-backdrop"
           role="dialog"
@@ -585,13 +623,15 @@ export default function FeePaymentsScreen({
             onClick={(e) => e.stopPropagation()}
           >
             <FeeInstallmentDrawer
-              isAdmin={!isStudentUser}
-              currentUser={effectiveUser}
+              isAdmin={isStaffRole}
+              currentUser={currentUser}
               student={activeStudent}
               course={activeStudent?.course || selectedCourse}
               defaultSemester={drawerPreset.semester}
               suggestedAmount={drawerPreset.suggestedAmount}
               feePlan={feePlan}
+              semesterFeeMap={semesterFeeMap}
+              authorizedApiFetch={runApiFetch}
               onSaved={async () => {
                 await loadStudentFeeData();
                 setDrawerOpen(false);
