@@ -1,64 +1,86 @@
+/* ============================================================================
+ * @file src/screens/Donate/DonateScreen.css
+ * @description External stylesheet for Christ Bible College "Give to CBC" page,
+ *              harmonized with CoursesScreen, StudentLifeScreen, and
+ *              ContactScreen:
+ *              - Full-bleed dark-navy hero banner with gold bottom rule
+ *              - Royal-blue (#1e3a8a) top card borders and matching 1350px / 92%
+ *                container alignment
+ *              - 3-column Ways to Give grid and dark-navy Bank Transfer card
+ *              Zero inline CSS.
+ * ============================================================================ */
+
 .donate-screen-wrapper {
   width: 100%;
+  background-color: #f8fafc;
   display: flex;
   flex-direction: column;
-  gap: 44px;
+  gap: 40px;
   padding-bottom: 56px;
 }
 
-/* Section 1: Hero Banner */
+/* ============================================================================
+ * 1. HERO BANNER (Aligned with Courses, Student Life & Contact)
+ * ============================================================================ */
 .donate-hero-banner {
   position: relative;
   width: 100%;
-  min-height: 390px;
+  min-height: 310px;
   display: flex;
   align-items: center;
-  padding: 56px 8%;
-  box-sizing: border-box;
-  border-top: 3px solid #f59e0b;
+  background:
+    radial-gradient(circle at 75% 35%, rgba(30, 58, 138, 0.45) 0%, transparent 55%),
+    linear-gradient(115deg, #0b132b 0%, #172554 52%, #1e3a8a 100%);
+  border-bottom: 3px solid #f59e0b;
   overflow: hidden;
 }
 
-.donate-hero-banner::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: var(--donate-hero-bg);
-  background-size: cover;
-  background-position: center;
-  z-index: 0;
-}
-
-.donate-hero-banner::after {
-  content: '';
+.donate-hero-overlay {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     90deg,
-    rgba(19, 34, 68, 0.94) 0%,
-    rgba(24, 42, 82, 0.86) 55%,
-    rgba(24, 42, 82, 0.72) 100%
+    rgba(9, 14, 32, 0.92) 0%,
+    rgba(15, 23, 42, 0.78) 55%,
+    rgba(15, 23, 42, 0.45) 100%
   );
   z-index: 1;
+  pointer-events: none;
+}
+
+.donate-hero-inner {
+  position: relative;
+  z-index: 2;
+  max-width: 1350px;
+  width: 92%;
+  margin: 0 auto;
+  padding: 44px 0;
 }
 
 .donate-hero-content {
-  position: relative;
-  z-index: 2;
-  max-width: 650px;
+  max-width: 680px;
   color: #ffffff;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
+}
+
+.donate-hero-eyebrow {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: #fbbf24;
 }
 
 .donate-hero-title {
   margin: 0;
-  font-size: 46px;
+  font-size: clamp(30px, 4vw, 40px);
   font-weight: 800;
-  line-height: 1.15;
+  line-height: 1.18;
   color: #ffffff;
-  letter-spacing: -0.4px;
+  letter-spacing: -0.02em;
 }
 
 .donate-hero-highlight {
@@ -67,27 +89,30 @@
 
 .donate-hero-subtitle {
   margin: 0;
-  font-size: 20px;
+  font-size: 17px;
   font-style: italic;
-  color: #cbd5e1;
-  font-weight: 400;
+  font-family: Georgia, serif;
+  color: #e2e8f0;
+  line-height: 1.5;
 }
 
 .donate-hero-description {
-  margin: 6px 0 0 0;
+  margin: 4px 0 0 0;
   font-size: 15px;
-  line-height: 1.65;
-  color: #e2e8f0;
+  line-height: 1.68;
+  color: #cbd5e1;
 }
 
-/* Section 2: Ways to Give */
+/* ============================================================================
+ * 2. WAYS TO GIVE (3-Column Card Grid)
+ * ============================================================================ */
 .ways-to-give-section {
-  max-width: 1180px;
+  max-width: 1350px;
   width: 92%;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 36px;
+  gap: 32px;
 }
 
 .ways-to-give-header {
@@ -95,40 +120,55 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+
+.ways-to-give-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: #1e3a8a;
 }
 
 .ways-to-give-header h2 {
   margin: 0;
-  font-size: 34px;
+  font-size: 30px;
   font-weight: 800;
-  color: #162a56;
+  color: #0f172a;
 }
 
 .ways-to-give-underline {
   width: 64px;
   height: 3px;
   border-radius: 999px;
-  background: linear-gradient(90deg, #fbbf24 0%, #f97316 100%);
+  background: linear-gradient(90deg, #f59e0b 0%, #ea580c 100%);
 }
 
 .ways-to-give-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px;
+  gap: 26px;
   align-items: stretch;
 }
 
 .give-method-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
+  border-top: 4px solid #1e3a8a;
   border-radius: 14px;
   padding: 28px 26px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 22px;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.give-method-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
 }
 
 .give-method-top {
@@ -140,7 +180,7 @@
 .give-step-number {
   font-size: 26px;
   font-weight: 800;
-  color: #fde68a;
+  color: #f59e0b;
   line-height: 1;
 }
 
@@ -148,21 +188,21 @@
   margin: 0;
   font-size: 22px;
   font-weight: 800;
-  color: #162a56;
+  color: #0f172a;
 }
 
 .give-method-tag {
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 1px;
-  color: #ea580c;
+  color: #1e3a8a;
   text-transform: uppercase;
 }
 
 .give-method-desc {
-  margin: 8px 0 0 0;
+  margin: 6px 0 0 0;
   font-size: 14px;
-  color: #64748b;
+  color: #475569;
   line-height: 1.6;
 }
 
@@ -177,16 +217,18 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: #162a56;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
   color: #ffffff;
   text-decoration: none;
   padding: 12px 18px;
-  border-radius: 6px;
-  transition: background-color 0.18s ease, transform 0.15s ease;
+  border-radius: 8px;
+  border: 1px solid #1e40af;
+  box-shadow: 0 4px 12px rgba(30, 58, 138, 0.2);
+  transition: filter 0.18s ease, transform 0.15s ease;
 }
 
 .give-btn-primary:hover {
-  background: #1e3a8a;
+  filter: brightness(1.05);
   transform: translateY(-1px);
 }
 
@@ -198,7 +240,7 @@
 
 .give-btn-sub {
   font-size: 10.5px;
-  color: #cbd5e1;
+  color: #dbeafe;
 }
 
 .give-btn-email {
@@ -207,7 +249,8 @@
   padding: 15px 18px;
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.8px;
+  letter-spacing: 0.6px;
+  word-break: break-all;
 }
 
 .give-btn-outline {
@@ -215,11 +258,11 @@
   align-items: center;
   justify-content: center;
   background: #ffffff;
-  color: #162a56;
-  border: 1.5px solid #162a56;
+  color: #1e3a8a;
+  border: 1.5px solid #1e3a8a;
   text-decoration: none;
   padding: 13px 18px;
-  border-radius: 6px;
+  border-radius: 8px;
   font-size: 11.5px;
   font-weight: 800;
   letter-spacing: 0.9px;
@@ -227,7 +270,7 @@
 }
 
 .give-btn-outline:hover {
-  background: #f1f5f9;
+  background: #eff6ff;
 }
 
 /* UPI QR & ID Box */
@@ -246,16 +289,29 @@
 
 .give-upi-qr-link:hover {
   transform: scale(1.02);
-  box-shadow: 0 8px 20px rgba(95, 37, 159, 0.16);
+  box-shadow: 0 8px 20px rgba(30, 58, 138, 0.16);
 }
 
 .give-upi-qr-placeholder,
 .give-upi-qr-img {
   padding: 8px;
   background: #ffffff;
-  border: 1.5px solid #d8b4fe;
+  border: 1.5px solid #bfdbfe;
   border-radius: 12px;
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+.give-upi-qr-svg {
+  width: 128px;
+  height: 128px;
+  fill: #0f172a;
+  display: block;
+}
+
+.give-qr-outline {
+  fill: none;
+  stroke: #0f172a;
+  stroke-width: 6;
 }
 
 .give-upi-qr-img {
@@ -277,7 +333,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background: #5f259f;
+  background: #1e3a8a;
   color: #ffffff;
   text-decoration: none;
   font-size: 11.5px;
@@ -288,13 +344,14 @@
 }
 
 .give-qr-download-btn:hover {
-  background: #4c1d82;
+  background: #2563eb;
   transform: translateY(-1px);
 }
 
 .give-upi-id-box {
   background: #f1f5f9;
-  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
   padding: 14px 16px;
   text-align: center;
   display: flex;
@@ -320,57 +377,69 @@
 .give-upi-value {
   font-size: 16px;
   font-weight: 800;
-  color: #162a56;
+  color: #0f172a;
 }
 
 .give-copy-chip {
   background: #ffffff;
   border: 1px solid #cbd5e1;
-  color: #162a56;
+  color: #1e3a8a;
   font-size: 11px;
   font-weight: 700;
-  padding: 3px 9px;
+  padding: 3px 10px;
   border-radius: 999px;
   cursor: pointer;
 }
 
 .give-copy-chip:hover {
-  background: #e2e8f0;
+  background: #eff6ff;
 }
 
-/* Section 3: Bank Transfer Card */
+/* ============================================================================
+ * 3. BANK TRANSFER CARD (Dark-Navy Footer Card)
+ * ============================================================================ */
 .bank-transfer-card {
-  max-width: 1180px;
+  max-width: 1350px;
   width: 92%;
   margin: 0 auto;
-  background: #162a56;
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
   color: #ffffff;
-  border-radius: 12px;
-  padding: 44px 48px;
+  border-radius: 16px;
+  padding: 40px 44px;
   box-sizing: border-box;
   display: grid;
   grid-template-columns: 1.25fr 1fr;
   gap: 44px;
   align-items: center;
-  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+.bank-transfer-kicker {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #fde68a;
+  margin-bottom: 6px;
 }
 
 .bank-transfer-heading {
   margin: 0;
-  font-size: 32px;
+  font-size: 30px;
   font-weight: 800;
   color: #fbbf24;
 }
 
 .bank-transfer-sub {
-  margin: 4px 0 16px 0;
-  font-size: 15px;
+  margin: 4px 0 14px 0;
+  font-size: 14px;
+  font-weight: 700;
   color: #cbd5e1;
 }
 
 .bank-transfer-intro {
-  margin: 0 0 24px 0;
-  font-size: 15px;
+  margin: 0 0 20px 0;
+  font-size: 14.5px;
   line-height: 1.55;
   color: #e2e8f0;
 }
@@ -385,8 +454,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 13px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .bank-detail-row:last-child {
@@ -420,32 +489,32 @@
 }
 
 .bank-copy-btn {
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
   font-size: 11px;
   font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
 .bank-copy-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .bank-address-box {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-  padding: 32px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  padding: 28px;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 24px;
 }
 
 .bank-box-heading {
-  margin: 0 0 10px 0;
+  margin: 0 0 8px 0;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 1.4px;
@@ -453,11 +522,11 @@
 }
 
 .bank-box-heading--blue {
-  color: #60a5fa;
+  color: #fbbf24;
 }
 
 .bank-box-heading--coral {
-  color: #fb7185;
+  color: #fde68a;
 }
 
 .bank-box-text {
@@ -472,6 +541,9 @@
   color: #ffffff;
 }
 
+/* ============================================================================
+ * 4. RESPONSIVE BREAKPOINTS
+ * ============================================================================ */
 @media (max-width: 960px) {
   .ways-to-give-grid {
     grid-template-columns: 1fr;
@@ -486,11 +558,11 @@
 
 @media (max-width: 600px) {
   .donate-hero-title {
-    font-size: 34px;
+    font-size: 32px;
   }
 
-  .donate-hero-banner {
-    padding: 40px 20px;
+  .donate-hero-inner {
+    padding: 32px 0;
   }
 
   .bank-detail-row {

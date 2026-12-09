@@ -1,6 +1,25 @@
+/**
+ * ============================================================================
+ * @file src/screens/Donate/DonateScreen.jsx
+ * @description Public "Give to CBC" donation screen for Christ Bible College,
+ *              harmonized with the Courses, Student Life, and Contact Us UI:
+ *              - Full-bleed dark-navy hero banner with gold bottom rule and
+ *                bilingual English & Telugu kicker
+ *              - 3-column "Ways to Give" card grid (Online Payments, UPI QR
+ *                Transfer, International) with royal-blue top borders
+ *              - Deep-navy "Bank Transfer (India Only)" card with one-click
+ *                copy buttons and Demand Draft / Bank Address box
+ *
+ * Architectural Standards:
+ *  - Strictly zero inline CSS (no `style` attributes anywhere in JSX).
+ *  - Strictly zero inline JSX arrow handlers (`data-copy-key` and
+ *    `data-copy-value` attributes are read by `handleCopyClick`).
+ * ============================================================================
+ */
+
 import React, { useState } from 'react';
 import './DonateScreen.css';
-import { heroBannerImage, ProfStefenSureshPhonepeQr } from '../../assets/images';
+import { ProfStefenSureshPhonepeQr } from '../../assets/images';
 
 const DONATION_CONFIG = {
   razorpayUrl: 'https://razorpay.com/',
@@ -26,41 +45,56 @@ const DONATION_CONFIG = {
 export default function DonateScreen() {
   const [copiedField, setCopiedField] = useState('');
 
-  const handleCopy = (label, value) => {
+  /** Copies the target field value stored in `data-copy-value` to clipboard. */
+  const handleCopyClick = (event) => {
+    const key = event.currentTarget.getAttribute('data-copy-key') || '';
+    const value = event.currentTarget.getAttribute('data-copy-value') || '';
     if (!value) return;
+
     navigator.clipboard?.writeText(value);
-    setCopiedField(label);
+    setCopiedField(key);
     setTimeout(() => setCopiedField(''), 2200);
   };
 
   return (
     <div className="donate-screen-wrapper">
-      {/* Section 1: Hero Banner */}
+      {/* ====================================================================
+          1. Full-Bleed Hero Banner (Aligned with Courses, Student Life & Contact)
+          ==================================================================== */}
       <section
         className="donate-hero-banner"
-        style={{
-          '--donate-hero-bg': `url(${heroBannerImage})`,
-        }}
-        aria-label="Give to Christ Bible College"
+        aria-labelledby="cbc-donate-hero-heading"
       >
-        <div className="donate-hero-content">
-          <h1 className="donate-hero-title">
-            Give to <span className="donate-hero-highlight">CBC</span>
-          </h1>
-          <p className="donate-hero-subtitle">
-            Partner in Theological Education &amp; Kingdom Impact
-          </p>
-          <p className="donate-hero-description">
-            Your generosity enables Christ Bible College (CBC), Bangalore to equip leaders, strengthen the
-            Church, and support free Bible training across communities. Every contribution—big
-            or small—helps shape lives for God&apos;s mission.
-          </p>
+        <div className="donate-hero-overlay" aria-hidden="true" />
+        <div className="donate-hero-inner">
+          <div className="donate-hero-content">
+            <span className="donate-hero-eyebrow">
+              PARTNER IN MISSION • విరాళాలు &amp; సహకారం
+            </span>
+            <h1 id="cbc-donate-hero-heading" className="donate-hero-title">
+              Give to <span className="donate-hero-highlight">CBC</span>
+            </h1>
+            <p className="donate-hero-subtitle">
+              Partner in Theological Education &amp; Kingdom Impact
+            </p>
+            <p className="donate-hero-description">
+              Your generosity enables Christ Bible College (CBC), Bangalore to
+              equip leaders, strengthen the Church, and support free Bible
+              training across communities. Every contribution—big or
+              small—helps shape lives for God&apos;s mission.
+            </p>
+          </div>
         </div>
       </section>
 
-      {/* Section 2: Ways to Give */}
+      {/* ====================================================================
+          2. Ways to Give (3-Column Card Grid)
+          ==================================================================== */}
       <section className="ways-to-give-section" aria-label="Ways to Give">
         <div className="ways-to-give-header">
+          <span className="ways-to-give-kicker">
+            SUPPORT MINISTRY • సహాయ మార్గాలు
+          </span>
           <h2>Ways to Give</h2>
           <span className="ways-to-give-underline" aria-hidden="true" />
         </div>
@@ -73,7 +107,8 @@ export default function DonateScreen() {
               <h3 className="give-method-title">Online Payments</h3>
               <span className="give-method-tag">RECOMMENDED &amp; SECURE</span>
               <p className="give-method-desc">
-                Fast and convenient via net banking, debit/credit cards, and payment gateways.
+                Fast and convenient via net banking, debit/credit cards, and
+                payment gateways.
               </p>
             </div>
 
@@ -104,7 +139,9 @@ export default function DonateScreen() {
             <div className="give-method-top">
               <span className="give-step-number">02</span>
               <h3 className="give-method-title">UPI Transfer</h3>
-              <span className="give-method-tag">PHONEPE / QUICK INDIA PAYMENTS</span>
+              <span className="give-method-tag">
+                PHONEPE / QUICK INDIA PAYMENTS
+              </span>
             </div>
 
             <div className="give-upi-qr-box">
@@ -123,13 +160,38 @@ export default function DonateScreen() {
                   />
                 </a>
               ) : (
-                <div className="give-upi-qr-placeholder" aria-label="UPI QR Code">
-                  <svg viewBox="0 0 120 120" width="128" height="128" fill="#0f172a">
-                    <rect x="10" y="10" width="32" height="32" fill="none" stroke="#0f172a" strokeWidth="6" />
+                <div
+                  className="give-upi-qr-placeholder"
+                  aria-label="UPI QR Code"
+                >
+                  <svg
+                    viewBox="0 0 120 120"
+                    className="give-upi-qr-svg"
+                    aria-hidden="true"
+                  >
+                    <rect
+                      x="10"
+                      y="10"
+                      width="32"
+                      height="32"
+                      className="give-qr-outline"
+                    />
                     <rect x="18" y="18" width="16" height="16" />
-                    <rect x="78" y="10" width="32" height="32" fill="none" stroke="#0f172a" strokeWidth="6" />
+                    <rect
+                      x="78"
+                      y="10"
+                      width="32"
+                      height="32"
+                      className="give-qr-outline"
+                    />
                     <rect x="86" y="18" width="16" height="16" />
-                    <rect x="10" y="78" width="32" height="32" fill="none" stroke="#0f172a" strokeWidth="6" />
+                    <rect
+                      x="10"
+                      y="78"
+                      width="32"
+                      height="32"
+                      className="give-qr-outline"
+                    />
                     <rect x="18" y="86" width="16" height="16" />
                   </svg>
                 </div>
@@ -153,11 +215,15 @@ export default function DonateScreen() {
             <div className="give-upi-id-box">
               <span className="give-upi-label">UPI ID</span>
               <div className="give-upi-id-row">
-                <strong className="give-upi-value">{DONATION_CONFIG.upiId}</strong>
+                <strong className="give-upi-value">
+                  {DONATION_CONFIG.upiId}
+                </strong>
                 <button
                   type="button"
+                  data-copy-key="upi"
+                  data-copy-value={DONATION_CONFIG.upiId}
                   className="give-copy-chip"
-                  onClick={() => handleCopy('upi', DONATION_CONFIG.upiId)}
+                  onClick={handleCopyClick}
                   title="Copy UPI ID"
                 >
                   {copiedField === 'upi' ? 'Copied!' : 'Copy'}
@@ -173,8 +239,8 @@ export default function DonateScreen() {
               <h3 className="give-method-title">International</h3>
               <span className="give-method-tag">OUTSIDE INDIA</span>
               <p className="give-method-desc">
-                For donations from outside India, our finance and administrative team will guide
-                you through the transfer process.
+                For donations from outside India, our finance and administrative
+                team will guide you through the transfer process.
               </p>
             </div>
 
@@ -190,19 +256,27 @@ export default function DonateScreen() {
         </div>
       </section>
 
-      {/* Section 3: Bank Transfer (India Only) */}
+      {/* ====================================================================
+          3. Bank Transfer (India Only)
+          ==================================================================== */}
       <section className="bank-transfer-card" aria-label="Bank Transfer Details">
         <div className="bank-transfer-left">
+          <span className="bank-transfer-kicker">
+            DIRECT BANK DEPOSIT • బ్యాంక్ వివరాలు
+          </span>
           <h2 className="bank-transfer-heading">Bank Transfer</h2>
           <p className="bank-transfer-sub">(India Only)</p>
           <p className="bank-transfer-intro">
-            For direct transfers from Indian bank accounts, please use the following details:
+            For direct transfers from Indian bank accounts, please use the
+            following details:
           </p>
 
           <div className="bank-details-table">
             <div className="bank-detail-row">
               <span className="bank-detail-label">ACCOUNT NAME</span>
-              <span className="bank-detail-val">{DONATION_CONFIG.bankDetails.accountName}</span>
+              <span className="bank-detail-val">
+                {DONATION_CONFIG.bankDetails.accountName}
+              </span>
             </div>
 
             <div className="bank-detail-row">
@@ -213,10 +287,10 @@ export default function DonateScreen() {
                 </span>
                 <button
                   type="button"
+                  data-copy-key="account"
+                  data-copy-value={DONATION_CONFIG.bankDetails.accountNumber}
                   className="bank-copy-btn"
-                  onClick={() =>
-                    handleCopy('account', DONATION_CONFIG.bankDetails.accountNumber)
-                  }
+                  onClick={handleCopyClick}
                 >
                   {copiedField === 'account' ? 'Copied' : 'Copy'}
                 </button>
@@ -231,8 +305,10 @@ export default function DonateScreen() {
                 </span>
                 <button
                   type="button"
+                  data-copy-key="ifsc"
+                  data-copy-value={DONATION_CONFIG.bankDetails.ifscCode}
                   className="bank-copy-btn"
-                  onClick={() => handleCopy('ifsc', DONATION_CONFIG.bankDetails.ifscCode)}
+                  onClick={handleCopyClick}
                 >
                   {copiedField === 'ifsc' ? 'Copied' : 'Copy'}
                 </button>
@@ -251,7 +327,9 @@ export default function DonateScreen() {
         <div className="bank-transfer-right">
           <div className="bank-address-box">
             <div className="bank-box-section">
-              <h3 className="bank-box-heading bank-box-heading--blue">BANK ADDRESS</h3>
+              <h3 className="bank-box-heading bank-box-heading--blue">
+                BANK ADDRESS
+              </h3>
               {DONATION_CONFIG.bankDetails.bankAddressLines.map((line) => (
                 <p key={line} className="bank-box-text">
                   {line}
@@ -260,7 +338,9 @@ export default function DonateScreen() {
             </div>
 
             <div className="bank-box-section">
-              <h3 className="bank-box-heading bank-box-heading--coral">DEMAND DRAFT</h3>
+              <h3 className="bank-box-heading bank-box-heading--coral">
+                DEMAND DRAFT
+              </h3>
               <p className="bank-box-text">Please make DD in favour of:</p>
               <p className="bank-box-text bank-box-text--bold">
                 {DONATION_CONFIG.bankDetails.ddFavourOf}
