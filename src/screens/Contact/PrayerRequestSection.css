@@ -1,10 +1,12 @@
 /* ============================================================================
  * @file PrayerRequestSection.css
- * @description Matches the exact container width (1240px), border radius,
- *              top accent border, and shadow of ContactScreen.css.
- *              Zero inline CSS.
+ * @description Styles for the Prayer Request submission card, privacy toggle,
+ *              3-column form grid, status alerts, and responsive breakpoints.
+ *              Matches ContactScreen.css container width (1240px / 92%) and
+ *              card framing. Zero inline CSS.
  * ============================================================================ */
 
+/* Outer section wrapper aligned with ContactScreen container */
 .prayer-request-section {
   max-width: 1240px;
   width: 92%;
@@ -12,6 +14,7 @@
   box-sizing: border-box;
 }
 
+/* Main white card with top sky-blue accent border */
 .prayer-request-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -21,6 +24,7 @@
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
 }
 
+/* Header bar containing title block and privacy toggle */
 .prayer-top-banner {
   display: flex;
   flex-wrap: wrap;
@@ -60,6 +64,7 @@
   line-height: 1.55;
 }
 
+/* Privacy toggle pill */
 .prayer-checkbox-label {
   display: inline-flex;
   align-items: center;
@@ -82,6 +87,7 @@
   cursor: pointer;
 }
 
+/* Feedback alerts */
 .prayer-feedback {
   padding: 12px 16px;
   border-radius: 8px;
@@ -102,6 +108,7 @@
   color: #991b1b;
 }
 
+/* Form layout and fields */
 .prayer-request-form {
   display: flex;
   flex-direction: column;
@@ -161,6 +168,7 @@
   box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.12);
 }
 
+/* Submit action row */
 .prayer-submit-row {
   display: flex;
   justify-content: flex-start;
@@ -188,12 +196,14 @@
   cursor: not-allowed;
 }
 
+/* Tablet breakpoint */
 @media (max-width: 900px) {
   .prayer-form-grid {
     grid-template-columns: 1fr;
   }
 }
 
+/* Mobile breakpoint */
 @media (max-width: 640px) {
   .prayer-request-section {
     width: 94%;
