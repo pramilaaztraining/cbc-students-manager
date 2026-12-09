@@ -6,7 +6,7 @@
  *              - Tuition Fee (Monthly): Rs. 500/mo x 24 months = Rs. 12,000
  *              - Graduation, Certificate & Marks Memo Fee: Rs. 5,000
  *              - Total Course Fee (D.Th, B.Th, M.Min / M.Div, M.Th): Rs. 18,000 (Rs. 4,500/sem)
- *              - BTC & C.Th: Free (Rs. 0)
+ *              - BTC: Free (Rs. 0)
  */
 
 const { pool } = require('./db');
@@ -19,20 +19,17 @@ const UNIFORM_GRAD_CERT_MEMO_FEE = 5000;
 const UNIFORM_TOTAL_COURSE_FEE =
   APPLICATION_ADMISSION_FEE + MONTHLY_TUITION_FEE * COURSE_MONTHS + UNIFORM_GRAD_CERT_MEMO_FEE;
 
-const GRADUATION_CERT_MEMO_FEE = {
-  BTC: 0,
-  'C.Th': 0,
+const GRADUATION_CERT_MEMO_FEE = {  
+  'BTC': 0,
   'D.Th': UNIFORM_GRAD_CERT_MEMO_FEE,
   'B.Th': UNIFORM_GRAD_CERT_MEMO_FEE,
-  'M.Min / M.Div': UNIFORM_GRAD_CERT_MEMO_FEE,
-  'M.Div': UNIFORM_GRAD_CERT_MEMO_FEE,
+  'M.Min / M.Div': UNIFORM_GRAD_CERT_MEMO_FEE,  
   'M.Min': UNIFORM_GRAD_CERT_MEMO_FEE,
   'M.Th': UNIFORM_GRAD_CERT_MEMO_FEE,
 };
 
-const DEFAULT_4_SEM_FEES = {
-  BTC: { totalCourseFee: 0, installmentsPerSem: 1 },
-  'C.Th': { totalCourseFee: 0, installmentsPerSem: 1 },
+const DEFAULT_4_SEM_FEES = {  
+  'BTC': { totalCourseFee: 0, installmentsPerSem: 1 },
   'D.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
   'B.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
   'M.Min / M.Div': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
@@ -46,7 +43,7 @@ function getCourseFeePreset(course) {
   if (DEFAULT_4_SEM_FEES[raw]) return DEFAULT_4_SEM_FEES[raw];
 
   const compact = raw.toUpperCase().replace(/\s+/g, '');
-  if (compact === 'BTC' || compact === 'C.TH') {
+  if (compact === 'BTC' ) {
     return { totalCourseFee: 0, installmentsPerSem: 1 };
   }
   return { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 };

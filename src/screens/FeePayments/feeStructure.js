@@ -6,7 +6,7 @@
  *   1. Application & Admission fee: Rs. 1,000/-
  *   2. Tuition fee (Monthly): Rs. 500/- (20 months = Rs. 10,000/-)
  *   3. Graduation fee, Certificate fee & Marks Memo etc.:
- *      - C.Th & D.Th: Rs. 5,000/-  (Total: Rs. 16,000/- | Rs. 4,000/sem)
+ *      - D.Th: Rs. 5,000/-  (Total: Rs. 16,000/- | Rs. 4,000/sem)
  *      - B.Th:        Rs. 8,000/-  (Total: Rs. 19,000/- | Rs. 4,750/sem)
  *      - M.Div/M.Min: Rs. 10,000/- (Total: Rs. 21,000/- | Rs. 5,250/sem)
  *      - M.Th:        Rs. 12,000/- (Total: Rs. 23,000/- | Rs. 5,750/sem)
@@ -56,7 +56,6 @@ export const GRADUATION_FEE_MTH = 12000;
 // ----------------------------------------------------------------------------
 export const COURSES = [
   'BTC',
-  'C.Th',
   'D.Th',
   'B.Th',
   'M.Div / M.Min',
@@ -67,7 +66,7 @@ export const COURSE_LIST = COURSES;
 export const ALL_COURSES = COURSES;
 
 export const FEE_APPLICABLE_COURSES = [
-  'C.Th',
+  'BTC',
   'D.Th',
   'B.Th',
   'M.Div / M.Min',
@@ -101,7 +100,7 @@ export const PAYMENT_MODES = [
 ];
 
 export const GRADUATION_FEES_BY_COURSE = [
-  { key: 'cth_dth', coursesLabel: 'C.Th & D.Th', amount: 5000 },
+  { key: 'dth', coursesLabel: 'D.Th', amount: 5000 },
   { key: 'bth', coursesLabel: 'B.Th', amount: 8000 },
   { key: 'mdiv', coursesLabel: 'M.Div / M.Min', amount: 10000 },
   { key: 'mth', coursesLabel: 'M.Th', amount: 12000 },
@@ -117,16 +116,6 @@ export const COURSE_FEE_RULES = {
     graduationFee: 0,
     totalCourseFee: 0,
     perSemesterFee: 0,
-  },
-  'C.Th': {
-    isFree: false,
-    applicationFee: 1000,
-    monthlyTuitionFee: 500,
-    monthsCount: 20,
-    totalTuitionFee: 10000,
-    graduationFee: 5000,
-    totalCourseFee: 16000,
-    perSemesterFee: 4000,
   },
   'D.Th': {
     isFree: false,
