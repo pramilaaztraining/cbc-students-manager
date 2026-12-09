@@ -1,3 +1,18 @@
+/* ============================================================================
+ * @file src/screens/Batches/BatchesScreen.css
+ * @description External stylesheet for Christ Bible College "Batch-Wise
+ *              Pictures" screen, harmonized with CoursesScreen,
+ *              StudentLifeScreen, ContactScreen, and DonateScreen:
+ *              - Full-bleed dark-navy hero banner on the All Folders view
+ *              - Dedicated Batch Pictures viewer layout when a batch folder is
+ *                opened, keeping the sticky navigation bar (`← All Folders`,
+ *                batch title, batch dropdown switcher, and picture count pill),
+ *                slide stage, and footer controls framed cleanly in the viewport
+ *              - Royal-blue (#1e3a8a) top card borders and matching 1350px / 92%
+ *                container alignment
+ *              Zero inline CSS.
+ * ============================================================================ */
+
 .protected-media-zone,
 .protected-media-zone *,
 .batch-folder-card,
@@ -10,22 +25,123 @@
   -webkit-touch-callout: none;
 }
 
+.batches-screen-root {
+  width: 100%;
+  min-height: 100vh;
+  background-color: #f8fafc;
+}
+
+/* ============================================================================
+ * 1. HERO BANNER (Aligned with Courses, Student Life, Contact & Donate)
+ * ============================================================================ */
+.batches-hero-banner {
+  position: relative;
+  width: 100%;
+  min-height: 310px;
+  display: flex;
+  align-items: center;
+  background:
+    radial-gradient(circle at 75% 35%, rgba(30, 58, 138, 0.45) 0%, transparent 55%),
+    linear-gradient(115deg, #0b132b 0%, #172554 52%, #1e3a8a 100%);
+  border-bottom: 3px solid #f59e0b;
+  overflow: hidden;
+}
+
+.batches-hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(9, 14, 32, 0.92) 0%,
+    rgba(15, 23, 42, 0.78) 55%,
+    rgba(15, 23, 42, 0.45) 100%
+  );
+  z-index: 1;
+  pointer-events: none;
+}
+
+.batches-hero-inner {
+  position: relative;
+  z-index: 2;
+  max-width: 1350px;
+  width: 92%;
+  margin: 0 auto;
+  padding: 44px 0;
+}
+
+.batches-hero-content {
+  max-width: 680px;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.batches-hero-eyebrow {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: #fbbf24;
+}
+
+.batches-hero-title {
+  margin: 0;
+  font-size: clamp(30px, 4vw, 40px);
+  font-weight: 800;
+  line-height: 1.18;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+.batches-hero-tagline {
+  margin: 0;
+  font-size: 17px;
+  font-style: italic;
+  font-family: Georgia, serif;
+  color: #e2e8f0;
+  line-height: 1.5;
+}
+
+.batches-hero-subtitle {
+  margin: 4px 0 0 0;
+  font-size: 15px;
+  line-height: 1.68;
+  color: #cbd5e1;
+}
+
+/* ============================================================================
+ * 2. MAIN CONTAINER & CARDS
+ * ============================================================================ */
 .batches-page-wrapper {
   max-width: 1350px;
   width: 92%;
-  margin: 40px auto;
+  margin: 36px auto 56px;
   display: flex;
   flex-direction: column;
   gap: 28px;
+}
+
+/* Tighter top margin when viewing a specific batch folder so the viewer card
+   sits cleanly at the top of the page like a dedicated presentation screen */
+.batches-page-wrapper.is-viewing-batch {
+  margin-top: 24px;
 }
 
 .batches-intro-card,
 .batch-detail-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
+  border-top: 4px solid #1e3a8a;
   border-radius: 14px;
   padding: 32px;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.batch-detail-card {
+  padding: 24px 28px 28px;
+  scroll-margin-top: 90px;
 }
 
 .batches-intro-top {
@@ -47,7 +163,7 @@
 }
 
 .batches-intro-title {
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 800;
   color: #0f172a;
   margin: 0 0 8px 0;
@@ -90,7 +206,9 @@
   box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.15);
 }
 
-/* Batch Folder Cards */
+/* ============================================================================
+ * 3. BATCH FOLDER CARDS GRID
+ * ============================================================================ */
 .batch-folders-grid {
   margin-top: 26px;
   display: grid;
@@ -175,16 +293,22 @@
   color: #64748b;
 }
 
-/* Pictures View Header */
+/* ============================================================================
+ * 4. STICKY PICTURES VIEW HEADER & PPT SLIDE DECK
+ * ============================================================================ */
 .batch-detail-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #ffffff;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 22px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid #f1f5f9;
+  margin-bottom: 18px;
+  padding: 6px 0 14px;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .batch-detail-title-group {
@@ -203,11 +327,13 @@
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .batch-back-btn:hover {
-  background: #e2e8f0;
+  background: #eff6ff;
+  border-color: #1e3a8a;
+  color: #1e3a8a;
 }
 
 .batch-detail-actions {
@@ -225,8 +351,9 @@
 }
 
 .batch-photo-pill {
-  background: #f1f5f9;
-  color: #334155;
+  background: #eff6ff;
+  color: #1e3a8a;
+  border: 1px solid #bfdbfe;
   font-size: 12px;
   font-weight: 700;
   padding: 6px 12px;
@@ -239,7 +366,6 @@
   margin: 0;
 }
 
-/* PPT Slide Deck */
 .ppt-deck-container {
   display: flex;
   flex-direction: column;
@@ -266,13 +392,32 @@
   z-index: 3;
 }
 
+.ppt-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .ppt-batch-badge {
-  background: #881337;
+  background: #1e3a8a;
+  border: 1px solid #3b82f6;
   color: #ffffff;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.6px;
   text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.ppt-protected-pill {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
   padding: 4px 10px;
   border-radius: 999px;
 }
@@ -287,7 +432,7 @@
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: 600px;
+  max-height: 540px;
   background: #020617;
   overflow: hidden;
 }
@@ -414,12 +559,12 @@
 }
 
 .ppt-btn-primary {
-  background: #881337;
-  border-color: #9f1239;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+  border-color: #1e40af;
 }
 
 .ppt-btn-primary:hover {
-  background: #9f1239;
+  filter: brightness(1.06);
 }
 
 .ppt-privacy-shield {
@@ -469,8 +614,8 @@
 }
 
 .ppt-sorter-thumb.active {
-  border-color: #881337;
-  box-shadow: 0 0 0 2px rgba(136, 19, 55, 0.25);
+  border-color: #1e3a8a;
+  box-shadow: 0 0 0 2px rgba(30, 58, 138, 0.28);
 }
 
 .ppt-sorter-img {
@@ -499,6 +644,9 @@
   border-radius: 4px;
 }
 
+/* ============================================================================
+ * 5. RESPONSIVE BREAKPOINTS
+ * ============================================================================ */
 @media (max-width: 768px) {
   .batches-intro-card,
   .batch-detail-card {
