@@ -1,3 +1,12 @@
+/**
+ * ============================================================================
+ * @file EnableExamsControl.css
+ * @description Styles for EnableExamsControl (Examiner BTC Batch & Course
+ *              Schedule Controller) with accessible focus-visible rings and
+ *              zero inline CSS.
+ * ============================================================================
+ */
+
 .examiner-schedule-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -61,6 +70,13 @@
   font-size: 13px;
   font-weight: 700;
   color: #0f172a;
+  cursor: pointer;
+}
+
+.examiner-filter-group select:focus-visible {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
 .exam-alert-banner {
@@ -118,6 +134,7 @@
 .exam-course-banner {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding-bottom: 12px;
   margin-bottom: 14px;
@@ -210,6 +227,7 @@
 .exam-row-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -239,6 +257,11 @@
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.exam-toggle-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 
 .exam-toggle-btn.enable {

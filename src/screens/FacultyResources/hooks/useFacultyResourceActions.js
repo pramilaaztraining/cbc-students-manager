@@ -1,11 +1,18 @@
 /**
  * ============================================================================
- * useFacultyResourceActions — Custom Hook for API Uploads, Caching & Sharing
+ * @file useFacultyResourceActions.js
+ * @description Custom React hook managing Faculty Resources API operations:
+ *              - Fetching persisted faculty documents and student rosters
+ *              - Direct card click / drag-and-drop uploads (`uploadFileForRow`)
+ *              - Full form uploads (`uploadFormDocument`)
+ *              - On-demand binary `Blob` fetching & labeling for WhatsApp / Web
+ *                Share (using `apiFetchBlob` without background downloading)
+ *              - Batch SMTP email delivery to enrolled students
  * ============================================================================
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { apiFetch, parseJsonSafely } from '../../../utils/api';
+import { apiFetch, apiFetchBlob, parseJsonSafely } from '../../../utils/api';
 import {
   MAX_FILE_SIZE_MB,
   MAX_FILE_SIZE_BYTES,
@@ -17,6 +24,39 @@ import {
   buildTitleAndDescriptionFilename,
   createLabeledImageFile,
 } from '../utils/resourceShareUtils';
+
+/**
+ * Normalizes responses from `authorizedApiFetch` / `apiFetch`, which may return:
+ *   1. `null` / `undefined` (e.g., unauthenticated or expired session),
+ *   2. A standard Fetch `Response` object (`typeof res.ok === 'boolean'`), or
+ *   3. An already-parsed JSON object (e.g., `{ document: {...} }` or `{ error: '...' }`).
+ */
+async function resolveApiResponse(res, fallbackError = 'Request failed.') {
+  if (!res) {
+    return { ok: false, data: null, error: fallbackError };
+  }
+
+  if (typeof res.ok === 'boolean') {
+    const data = await parseJsonSafely(res);
+    if (!res.ok) {
+      return {
+        ok: false,
+        data,
+        error: data?.error || data?.message || fallbackError,
+      };
+    }
+    return { ok: true, data, error: '' };
+  }
+
+  if (typeof res === 'object') {
+    if (res.error) {
+      return { ok: false, data: res, error: String(res.error) };
+    }
+    return { ok: true, data: res, error: '' };
+  }
+
+  return { ok: false, data: null, error: fallbackError };
+}
 
 export function useFacultyResourceActions({
   isFacultyAllowed,
@@ -57,7 +97,6 @@ export function useFacultyResourceActions({
 
   const shareFileCacheRef = useRef(new Map());
 
-  // Auto-dismiss success banners after 5 seconds
   useEffect(() => {
     if (!statusBanner.text || statusBanner.type !== 'success') return undefined;
     const timer = setTimeout(() => {
@@ -90,6 +129,10 @@ export function useFacultyResourceActions({
     return new File([blob], titledFilename, { type: mimeType });
   }, []);
 
+  /**
+   * Downloads and caches only the specific documents requested for sharing
+   * using binary `apiFetchBlob` when the user clicks WhatsApp / Web Share.
+   */
   const prefetchDocumentFiles = useCallback(
     async (docsList) => {
       const uncachedDocs = docsList.filter((d) => !shareFileCacheRef.current.has(d.id));
@@ -100,14 +143,13 @@ export function useFacultyResourceActions({
         await Promise.all(
           uncachedDocs.map(async (doc) => {
             try {
-              const res = await fetchWithAuth(`/api/faculty-documents/${doc.id}/download`);
-              if (res.ok) {
-                const blob = await res.blob();
-                const readyFile = await prepareShareReadyFile(doc, blob);
-                shareFileCacheRef.current.set(doc.id, readyFile);
-              }
+              const { blob } = await apiFetchBlob(
+                `/api/faculty-documents/${doc.id}/download`
+              );
+              const readyFile = await prepareShareReadyFile(doc, blob);
+              shareFileCacheRef.current.set(doc.id, readyFile);
             } catch {
-              // Ignore individual prefetch failures
+              // Ignore individual fetch failures
             }
           })
         );
@@ -115,25 +157,31 @@ export function useFacultyResourceActions({
         setPreparingFiles(false);
       }
     },
-    [fetchWithAuth, prepareShareReadyFile]
+    [prepareShareReadyFile]
   );
 
   const loadDocuments = useCallback(async () => {
     setLoadingDocs(true);
     try {
       const res = await fetchWithAuth('/api/faculty-documents');
-      if (res.ok) {
-        const data = await parseJsonSafely(res);
-        const list = Array.isArray(data?.documents) ? data.documents : [];
+      const { ok, data } = await resolveApiResponse(
+        res,
+        'Failed to load faculty documents.'
+      );
+      if (ok) {
+        const list = Array.isArray(data?.documents)
+          ? data.documents
+          : Array.isArray(data)
+            ? data
+            : [];
         setDocuments(list);
-        prefetchDocumentFiles(list);
       }
     } catch (err) {
       console.error('Failed to load faculty documents:', err);
     } finally {
       setLoadingDocs(false);
     }
-  }, [fetchWithAuth, prefetchDocumentFiles]);
+  }, [fetchWithAuth]);
 
   useEffect(() => {
     if (!isFacultyAllowed) return;
@@ -141,15 +189,14 @@ export function useFacultyResourceActions({
 
     fetchWithAuth('/api/students')
       .then(async (res) => {
-        if (res.ok) {
-          const data = await parseJsonSafely(res);
-          if (Array.isArray(data)) setStudents(data);
+        const { ok, data } = await resolveApiResponse(res);
+        if (ok && Array.isArray(data)) {
+          setStudents(data);
         }
       })
       .catch(() => {});
   }, [isFacultyAllowed, loadDocuments, fetchWithAuth]);
 
-  // Direct card click / drag-and-drop upload
   const uploadFileForRow = useCallback(
     async (file, rowKey, targetMeta, onSuccessExpand, inputEl = null) => {
       if (!file) return;
@@ -196,29 +243,36 @@ export function useFacultyResourceActions({
           method: 'POST',
           body: formData,
         });
-        const data = await parseJsonSafely(res);
+        const { ok, data, error } = await resolveApiResponse(
+          res,
+          'Failed to upload document.'
+        );
 
-        if (!res.ok) {
+        if (!ok) {
           setStatusBanner({
             type: 'error',
-            text: data?.error || 'Failed to upload document.',
+            text: error,
           });
           return;
         }
 
-        if (data?.document?.id) {
-          const readyFile = await prepareShareReadyFile(data.document, file);
-          shareFileCacheRef.current.set(data.document.id, readyFile);
+        const savedDoc = data?.document || (data?.id ? data : null);
+
+        if (savedDoc?.id) {
+          const readyFile = await prepareShareReadyFile(savedDoc, file);
+          shareFileCacheRef.current.set(savedDoc.id, readyFile);
         }
 
+        const displayTitle = savedDoc?.title || autoTitle;
         setStatusBanner({
           type: 'success',
-          text: `Uploaded "${data.document.title}" under ${
+          text: `Uploaded "${displayTitle}" under ${
             isCourseSub
               ? `${effectiveCourse} • ${effectiveSubject}`
               : targetMeta.targetMiscCat
           }.`,
         });
+
         if (typeof onSuccessExpand === 'function') {
           onSuccessExpand(rowKey);
         }
@@ -236,7 +290,6 @@ export function useFacultyResourceActions({
     [fetchWithAuth, loadDocuments, prepareShareReadyFile]
   );
 
-  // Main upload form submission
   const uploadFormDocument = useCallback(
     async ({ formData, file, locationLabel, onReset }) => {
       setUploading(true);
@@ -247,24 +300,30 @@ export function useFacultyResourceActions({
           method: 'POST',
           body: formData,
         });
-        const data = await parseJsonSafely(res);
+        const { ok, data, error } = await resolveApiResponse(
+          res,
+          'Failed to upload document.'
+        );
 
-        if (!res.ok) {
+        if (!ok) {
           setStatusBanner({
             type: 'error',
-            text: data?.error || 'Failed to upload document.',
+            text: error,
           });
           return;
         }
 
-        if (data?.document?.id) {
-          const readyFile = await prepareShareReadyFile(data.document, file);
-          shareFileCacheRef.current.set(data.document.id, readyFile);
+        const savedDoc = data?.document || (data?.id ? data : null);
+
+        if (savedDoc?.id && file) {
+          const readyFile = await prepareShareReadyFile(savedDoc, file);
+          shareFileCacheRef.current.set(savedDoc.id, readyFile);
         }
 
+        const displayTitle = savedDoc?.title || file?.name || 'Document';
         setStatusBanner({
           type: 'success',
-          text: `Uploaded "${data.document.title}" under ${locationLabel}.`,
+          text: `Uploaded "${displayTitle}" under ${locationLabel}.`,
         });
         if (typeof onReset === 'function') onReset();
         await loadDocuments();
@@ -280,7 +339,6 @@ export function useFacultyResourceActions({
     [fetchWithAuth, loadDocuments, prepareShareReadyFile]
   );
 
-  // Batch SMTP email delivery
   const handleSendBatchSmtpEmail = useCallback(
     async (docsToEmail, batchKey = 'BULK', attachFileToEmail = true) => {
       if (!docsToEmail || docsToEmail.length === 0) return;
@@ -303,12 +361,15 @@ export function useFacultyResourceActions({
               attachFile: attachFileToEmail,
             }),
           });
-          const data = await parseJsonSafely(res);
-          if (res.ok) {
+          const { ok, data, error } = await resolveApiResponse(
+            res,
+            'Failed to send files via email.'
+          );
+          if (ok) {
             successDocs += 1;
             totalRecipients += Number(data?.sentCount) || 0;
-          } else if (data?.error) {
-            lastError = data.error;
+          } else if (error) {
+            lastError = error;
           }
         }
 
@@ -336,7 +397,6 @@ export function useFacultyResourceActions({
     [fetchWithAuth, loadDocuments]
   );
 
-  // Native Web Share / WhatsApp file distribution
   const handleShareSelectedToWhatsApp = useCallback(
     (docsToShare) => {
       if (!docsToShare || docsToShare.length === 0) return;

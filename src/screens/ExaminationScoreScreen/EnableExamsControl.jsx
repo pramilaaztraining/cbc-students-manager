@@ -1,7 +1,14 @@
 /**
+ * ============================================================================
  * @file EnableExamsControl.jsx
- * @description Examiner schedule controller. Target Batch selector and batch tags
- * are displayed ONLY when BTC is selected (non-BTC courses do not use batches).
+ * @description Examiner schedule controller.
+ *              - Expands combined curriculum tracks (`dth_bth`, `mdiv_mth`)
+ *                into individual selectable course options (`D.Th`, `B.Th`,
+ *                `M.Min / M.Div`, `M.Th`).
+ *              - Displays the Target Batch selector and batch tags ONLY when
+ *                BTC is selected (non-BTC courses do not use batches).
+ *              - Enforces the 7:00 AM – 10:00 PM IST exam activation window.
+ * ============================================================================
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
@@ -21,9 +28,80 @@ const DEFAULT_COURSES = [
 
 const isRedundantSemesterLabel = (semesterLabel, sectionLabel) => {
   if (!semesterLabel || !sectionLabel) return false;
-  const normSem = semesterLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
-  const normSec = sectionLabel.toLowerCase().replace(/[•—–-]/g, ' ').replace(/\s+/g, ' ').trim();
+  const normSem = semesterLabel
+    .toLowerCase()
+    .replace(/[•—–-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const normSec = sectionLabel
+    .toLowerCase()
+    .replace(/[•—–-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   return normSem === normSec || normSec.includes(normSem);
+};
+
+/**
+ * Expands combined curriculum tracks (`dth_bth`, `mdiv_mth`) into individual
+ * course dropdown options (`D.Th`, `B.Th`, `M.Min / M.Div`, `M.Th`).
+ *
+ * @param {Array<Object>} courses - Raw curriculum courses
+ * @returns {Array<Object>} Expanded course options
+ */
+const expandIndividualCourseOptions = (courses = []) => {
+  const list = Array.isArray(courses) && courses.length > 0 ? courses : DEFAULT_COURSES;
+  const options = [];
+
+  list.forEach((c) => {
+    const trackKey = String(c.track_key || c.course_name || '').toLowerCase();
+    const upperName = String(c.course_name || '').toUpperCase();
+
+    if (trackKey === 'dth_bth' || upperName.includes('D.TH & B.TH')) {
+      options.push(
+        {
+          optionKey: 'dth_bth::D.Th',
+          trackKey,
+          label: 'D.Th',
+          subtitle: '2-Year Diploma in Theology • Year 1 & Year 2 (Sem 1 & 2)',
+        },
+        {
+          optionKey: 'dth_bth::B.Th',
+          trackKey,
+          label: 'B.Th',
+          subtitle: '2-Year Bachelor of Theology • Year 1 & Year 2 (Sem 1 & 2)',
+        }
+      );
+    } else if (
+      trackKey === 'mdiv_mth' ||
+      upperName.includes('M.DIV & M.TH') ||
+      upperName.includes('M.MIN & M.TH')
+    ) {
+      options.push(
+        {
+          optionKey: 'mdiv_mth::M.Min / M.Div',
+          trackKey,
+          label: 'M.Min / M.Div',
+          subtitle: 'Master of Ministry / Master of Divinity • Year 1 & Year 2',
+        },
+        {
+          optionKey: 'mdiv_mth::M.Th',
+          trackKey,
+          label: 'M.Th',
+          subtitle: 'Master of Theology • Year 1 & Year 2',
+        }
+      );
+    } else {
+      const label = c.course_name || String(c.track_key || '').toUpperCase();
+      options.push({
+        optionKey: `${trackKey}::${label}`,
+        trackKey,
+        label,
+        subtitle: c.subtitle || '',
+      });
+    }
+  });
+
+  return options;
 };
 
 export default function EnableExamsControl({
@@ -35,12 +113,25 @@ export default function EnableExamsControl({
   onToggleExam,
   todayDate = getTodayDateString(),
 }) {
-  const [selectedCourse, setSelectedCourse] = useState('ALL');
+  const [selectedCourseOptionKey, setSelectedCourseOptionKey] = useState('ALL');
   const [selectedSemester, setSelectedSemester] = useState('ALL');
   const [scheduleAlert, setScheduleAlert] = useState('');
   const [now, setNow] = useState(() => new Date());
 
-  const showBatchControls = isBtcCourse(selectedCourse);
+  const courseOptions = useMemo(
+    () => expandIndividualCourseOptions(courses),
+    [courses]
+  );
+
+  const selectedCourseObj = useMemo(() => {
+    if (selectedCourseOptionKey === 'ALL') return null;
+    return courseOptions.find((c) => c.optionKey === selectedCourseOptionKey) || null;
+  }, [courseOptions, selectedCourseOptionKey]);
+
+  const showBatchControls = Boolean(
+    selectedCourseObj &&
+      (isBtcCourse(selectedCourseObj.trackKey) || isBtcCourse(selectedCourseObj.label))
+  );
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
@@ -63,29 +154,21 @@ export default function EnableExamsControl({
     [todayDate, now]
   );
 
-  const courseOptions = useMemo(() => {
-    const list = Array.isArray(courses) && courses.length > 0 ? courses : DEFAULT_COURSES;
-    return list.map((c) => ({
-      trackKey: String(c.track_key || c.course_name || '').toLowerCase(),
-      label: c.course_name || String(c.track_key || '').toUpperCase(),
-      subtitle: c.subtitle || '',
-    }));
-  }, [courses]);
-
   const availableSemesters = useMemo(() => {
     const semSet = new Set();
     examsList.forEach((item) => {
+      if (selectedCourseObj) {
+        const itemTrack = String(item.track_key || 'btc').toLowerCase();
+        if (itemTrack !== selectedCourseObj.trackKey) return;
+      }
       const sem = item.semester || item.semester_label;
       if (sem) semSet.add(sem);
     });
     return Array.from(semSet);
-  }, [examsList]);
+  }, [examsList, selectedCourseObj]);
 
   const groupedCourses = useMemo(() => {
-    const coursesToRender =
-      selectedCourse === 'ALL'
-        ? courseOptions
-        : courseOptions.filter((c) => c.trackKey === selectedCourse);
+    const coursesToRender = selectedCourseObj ? [selectedCourseObj] : courseOptions;
 
     return coursesToRender
       .map((course) => {
@@ -133,7 +216,7 @@ export default function EnableExamsControl({
         };
       })
       .filter((cg) => cg.sections.length > 0);
-  }, [courseOptions, selectedCourse, selectedSemester, examsList]);
+  }, [courseOptions, selectedCourseObj, selectedSemester, examsList]);
 
   const handleToggleClick = (exam, courseLabel) => {
     const nextEnabled = !exam.isEnabled;
@@ -171,19 +254,20 @@ export default function EnableExamsControl({
           <label className="examiner-filter-group">
             <span>Course:</span>
             <select
-              value={selectedCourse}
+              value={selectedCourseOptionKey}
               onChange={(e) => {
-                const nextCourse = e.target.value;
-                setSelectedCourse(nextCourse);
+                const nextKey = e.target.value;
+                setSelectedCourseOptionKey(nextKey);
                 setSelectedSemester('ALL');
-                if (!isBtcCourse(nextCourse)) {
+                const matched = courseOptions.find((c) => c.optionKey === nextKey);
+                if (!matched || (!isBtcCourse(matched.trackKey) && !isBtcCourse(matched.label))) {
                   onBatchChange?.('ALL');
                 }
               }}
             >
               <option value="ALL">ALL COURSES</option>
               {courseOptions.map((c) => (
-                <option key={c.trackKey} value={c.trackKey}>
+                <option key={c.optionKey} value={c.optionKey}>
                   {c.label}
                 </option>
               ))}
@@ -241,7 +325,7 @@ export default function EnableExamsControl({
       ) : (
         <div className="course-groups-stack">
           {groupedCourses.map((courseGroup) => (
-            <div key={courseGroup.trackKey} className="exam-course-block">
+            <div key={courseGroup.optionKey} className="exam-course-block">
               <div className="exam-course-banner">
                 <span className="course-pill">{courseGroup.label}</span>
                 {courseGroup.subtitle && (
@@ -286,8 +370,9 @@ export default function EnableExamsControl({
 
                           <div className="exam-row-actions">
                             <span
-                              className={`exam-status-chip ${windowStatus.isOpen ? 'enabled' : 'disabled'
-                                }`}
+                              className={`exam-status-chip ${
+                                windowStatus.isOpen ? 'enabled' : 'disabled'
+                              }`}
                             >
                               {windowStatus.badgeText}
                             </span>
@@ -296,8 +381,13 @@ export default function EnableExamsControl({
                               type="button"
                               disabled={isEnableBlocked}
                               aria-disabled={isEnableBlocked}
-                              className={`exam-toggle-btn ${exam.isEnabled ? 'disable' : isEnableBlocked ? 'disabled' : 'enable'
-                                }`}
+                              className={`exam-toggle-btn ${
+                                exam.isEnabled
+                                  ? 'disable'
+                                  : isEnableBlocked
+                                    ? 'disabled'
+                                    : 'enable'
+                              }`}
                               onClick={() =>
                                 handleToggleClick(exam, courseGroup.label)
                               }

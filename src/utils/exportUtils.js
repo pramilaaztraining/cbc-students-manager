@@ -3,9 +3,13 @@
  * @file src/utils/exportUtils.js
  * @description PDF and Excel/CSV export helpers with a centered diagonal
  *              "CHRIST BIBLE COLLEGE (CBC)" watermark on printed PDFs,
- *              UTF-8 BOM encoding for Excel exports, and zero inline CSS.
+ *              UTF-8 BOM encoding for Excel exports, Roll Number identity,
+ *              BTC-only batch display, and zero inline CSS.
  * ============================================================================
  */
+
+import { isBtcCourse, getDisplayBatch } from './courseBatchUtils';
+import { getStudentRollNumber } from './studentIdentityUtils';
 
 const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
 
@@ -135,14 +139,14 @@ export const exportToPDF = (sortedRows) => {
             text-align: left;
             border: 1px solid #334155;
           }
-          .col-id {
-            width: 40px;
+          .col-roll {
+            width: 115px;
           }
           .col-title {
             width: 55px;
           }
           .col-course {
-            width: 70px;
+            width: 75px;
           }
           .col-batch {
             width: 80px;
@@ -195,31 +199,35 @@ export const exportToPDF = (sortedRows) => {
         <table>
           <thead>
             <tr>
-              <th class="col-id">ID</th>
+              <th class="col-roll">Roll No</th>
               <th class="col-title">Title</th>
               <th>First Name</th>
               <th>Last Name</th>
               <th>District</th>
               <th class="col-course">Course</th>
-              <th class="col-batch">Batch</th>
+              <th class="col-batch">Batch (BTC)</th>
             </tr>
           </thead>
           <tbody>
             ${sortedRows
-      .map(
-        (row) => `
+              .map((row) => {
+                const rollNo = getStudentRollNumber(row, '—');
+                const batchDisplay = isBtcCourse(row.course)
+                  ? getDisplayBatch(row.course, row.batch, '—')
+                  : '—';
+                return `
               <tr>
-                <td>#${escapeHtml(row.id)}</td>
-                <td>${escapeHtml(row.title_prefix)}</td>
+                <td><b>${escapeHtml(rollNo)}</b></td>
+                <td>${escapeHtml(row.title_prefix || '—')}</td>
                 <td><b>${escapeHtml(row.first_name)}</b></td>
                 <td>${escapeHtml(row.last_name || 'N/A')}</td>
-                <td>${escapeHtml(row.district)}</td>
-                <td>${escapeHtml(row.course)}</td>
-                <td>${escapeHtml(row.batch)}</td>
+                <td>${escapeHtml(row.district || '—')}</td>
+                <td>${escapeHtml(row.course || '—')}</td>
+                <td>${escapeHtml(batchDisplay)}</td>
               </tr>
-            `
-      )
-      .join('')}
+            `;
+              })
+              .join('')}
           </tbody>
         </table>
 
@@ -241,18 +249,31 @@ export const exportToPDF = (sortedRows) => {
 };
 
 export const exportToExcel = (sortedRows) => {
-  const headers = ['ID', 'Title', 'First Name', 'Last Name', 'District', 'Course', 'Batch'];
+  const headers = [
+    'Roll No',
+    'Title',
+    'First Name',
+    'Last Name',
+    'District',
+    'Course',
+    'Batch (BTC)',
+  ];
   const csvRows = [headers.join(',')];
 
   sortedRows.forEach((row) => {
+    const rollNo = getStudentRollNumber(row, '');
+    const batchDisplay = isBtcCourse(row.course)
+      ? getDisplayBatch(row.course, row.batch, '')
+      : '';
+
     const values = [
-      row.id,
+      `"${String(rollNo).replace(/"/g, '""')}"`,
       `"${String(row.title_prefix || '').replace(/"/g, '""')}"`,
       `"${String(row.first_name || '').replace(/"/g, '""')}"`,
       `"${String(row.last_name || '').replace(/"/g, '""')}"`,
       `"${String(row.district || '').replace(/"/g, '""')}"`,
       `"${String(row.course || '').replace(/"/g, '""')}"`,
-      `"${String(row.batch || '').replace(/"/g, '""')}"`,
+      `"${String(batchDisplay).replace(/"/g, '""')}"`,
     ];
     csvRows.push(values.join(','));
   });

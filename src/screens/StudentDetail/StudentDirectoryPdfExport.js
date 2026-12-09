@@ -2,13 +2,13 @@
  * ============================================================================
  * @file src/screens/StudentDetail/StudentDirectoryPdfExport.js
  * @description Printable PDF export helpers for the Student Management directory
- *              (filtered student list -> Student_Directory_<BATCH>_<COURSE>
+ *              (filtered student list -> Student_Directory_[<BATCH>_]<COURSE>
  *              [_<STATUS>]_<DATE>) and individual student admission profiles
- *              (Student_Profile_<ROLL_NO>_<FULL_NAME>_<DATE>). Includes
- *              "Student Registration Profile" heading, formatted roll numbers
- *              (BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> for
- *              other courses), Generated date & time, diagonal
- *              "CHRIST BIBLE COLLEGE (CBC)" watermark, and zero inline CSS.
+ *              (Student_Profile_<ROLL_NO>_<FULL_NAME>_<DATE>). Uses external
+ *              stylesheet `/StudentDirectoryPrint.css` with zero inline CSS,
+ *              formatted roll numbers (BTC_<BATCH>_<SEQ> for BTC;
+ *              CBC_<COURSE>_<YEAR>_<SEQ> for other courses), Generated date &
+ *              time, and diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark.
  * ============================================================================
  */
 
@@ -23,6 +23,7 @@ import {
 // Watermark label applied across printed landscape directory and portrait profile pages
 const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
 
+// Human-readable labels for active directory status filters
 const STATUS_FILTER_LABELS = {
   ALL: 'All Statuses',
   ADMITTED: 'Admitted',
@@ -32,31 +33,21 @@ const STATUS_FILTER_LABELS = {
   REJECTED: 'Rejected',
 };
 
-// Shared diagonal watermark CSS rendered across every printed page
-const CBC_WATERMARK_CSS = `
-  .cbc-watermark {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%) rotate(-35deg);
-    font-size: 40px;
-    font-weight: 800;
-    letter-spacing: 3px;
-    color: rgba(30, 58, 138, 0.11);
-    white-space: nowrap;
-    pointer-events: none;
-    user-select: none;
-    z-index: 9999;
-    text-transform: uppercase;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-  .cbc-watermark--landscape {
-    font-size: 46px;
-  }
-`;
+/**
+ * Resolves the absolute URL to the external print stylesheet in `public/`.
+ */
+const getPrintStylesheetUrl = () => {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : '';
+  return `${origin}/StudentDirectoryPrint.css`;
+};
 
-// Escape dynamic student and filter strings before injecting into print HTML
+/**
+ * Escapes dynamic student and filter strings before injecting into print HTML
+ * to prevent malformed markup or XSS in print windows.
+ */
 const escapeHtml = (value) => {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -66,7 +57,10 @@ const escapeHtml = (value) => {
     .replace(/'/g, '&#39;');
 };
 
-// Strip filesystem-unsafe characters so exported PDF titles work cleanly across OSes
+/**
+ * Strips filesystem-unsafe characters so exported PDF titles work cleanly
+ * across Windows, macOS, and Linux browsers.
+ */
 const sanitizeFileSegment = (value) => {
   return String(value ?? '')
     .trim()
@@ -76,7 +70,9 @@ const sanitizeFileSegment = (value) => {
     .replace(/^-|-$/g, '');
 };
 
-// Format current local date as YYYY-MM-DD for report filenames
+/**
+ * Formats the current local date as YYYY-MM-DD for report filenames.
+ */
 const getTodayDateSegment = () => {
   const now = new Date();
   const yyyy = now.getFullYear();
@@ -85,18 +81,26 @@ const getTodayDateSegment = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-// Format readable Generated date and time string (e.g., "6 Dec 2026, 6:02 pm")
+/**
+ * Formats a readable Generated date and time string (e.g., "9 Dec 2026, 1:50 pm").
+ */
 const getFormattedGeneratedTimestamp = () =>
   new Date().toLocaleString('en-IN', {
     dateStyle: 'medium',
     timeStyle: 'short',
   });
 
-// Resolve formatted roll number (BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> otherwise)
+/**
+ * Resolves a formatted roll number:
+ * - BTC_<BATCH>_<SEQ> for BTC students
+ * - CBC_<COURSE>_<YEAR>_<SEQ> for non-BTC courses
+ */
 const resolveDisplayRollNo = (student = {}) =>
   formatStudentRollNo(student, { useYearForNonBtc: true }) || '—';
 
-// Format course display (with batch only for BTC)
+/**
+ * Formats the course label, appending the batch only for BTC students.
+ */
 const formatCourseLabel = (student = {}) => {
   const course = student.course || '—';
   if (isBtcCourse(student.course) && student.batch) {
@@ -105,21 +109,28 @@ const formatCourseLabel = (student = {}) => {
   return course;
 };
 
-// Build a descriptive filename reflecting active batch, course, and status filters
+/**
+ * Builds a descriptive filename reflecting active batch, course, and status filters.
+ * Omits the batch segment when a non-BTC course (D.Th, B.Th, M.Min / M.Div, M.Th)
+ * is selected since batches only apply to BTC.
+ */
 const buildDirectoryPdfFilename = ({
   batchFilter = 'ALL',
   courseFilter = 'ALL',
   statusFilter = 'ALL',
 }) => {
-  const batchPart =
-    isBtcCourse(courseFilter) && batchFilter && batchFilter !== 'ALL'
-      ? sanitizeFileSegment(batchFilter)
-      : 'All-Batches';
+  const courseSelected = courseFilter && courseFilter !== 'ALL';
+  const batchPart = !courseSelected
+    ? 'All-Batches'
+    : isBtcCourse(courseFilter)
+      ? batchFilter && batchFilter !== 'ALL'
+        ? sanitizeFileSegment(batchFilter)
+        : 'All-Batches'
+      : null;
 
-  const coursePart =
-    courseFilter && courseFilter !== 'ALL'
-      ? sanitizeFileSegment(courseFilter)
-      : 'All-Courses';
+  const coursePart = courseSelected
+    ? sanitizeFileSegment(courseFilter)
+    : 'All-Courses';
 
   const statusPart =
     statusFilter && statusFilter !== 'ALL'
@@ -127,11 +138,15 @@ const buildDirectoryPdfFilename = ({
       : '';
 
   const datePart = getTodayDateSegment();
+  const segments = ['Student_Directory', batchPart, coursePart].filter(Boolean);
 
-  return `Student_Directory_${batchPart}_${coursePart}${statusPart}_${datePart}`;
+  return `${segments.join('_')}${statusPart}_${datePart}`;
 };
 
-// Render HTML into a print window and trigger browser PDF/print dialog reliably
+/**
+ * Renders HTML into a dedicated print window and triggers the browser's
+ * native Save-as-PDF / Print dialog after the external stylesheet loads.
+ */
 const openPdfPrintWindow = (htmlContent, documentTitle) => {
   const printWindow = window.open('', '_blank', 'width=1100,height=800');
   if (!printWindow) {
@@ -148,7 +163,7 @@ const openPdfPrintWindow = (htmlContent, documentTitle) => {
       printWindow.focus();
       printWindow.print();
     } catch {
-      // Ignore errors if the print window was closed early
+      // Ignore errors if the print window was closed early by the user
     }
   };
 
@@ -157,7 +172,7 @@ const openPdfPrintWindow = (htmlContent, documentTitle) => {
   printWindow.document.close();
   printWindow.document.title = documentTitle;
   printWindow.onload = triggerPrint;
-  setTimeout(triggerPrint, 450);
+  setTimeout(triggerPrint, 550);
 };
 
 /**
@@ -175,6 +190,7 @@ export function downloadStudentDirectoryPdf({
     courseFilter = 'ALL',
     statusFilter = 'ALL',
   } = filters;
+
   const pdfFilename = buildDirectoryPdfFilename({
     batchFilter,
     courseFilter,
@@ -182,7 +198,9 @@ export function downloadStudentDirectoryPdf({
   });
 
   const generatedOn = getFormattedGeneratedTimestamp();
+  const stylesheetHref = getPrintStylesheetUrl();
 
+  // Summarize active filters for the PDF sub-header
   const activeFilters = [
     isBtcCourse(courseFilter)
       ? batchFilter !== 'ALL'
@@ -202,33 +220,34 @@ export function downloadStudentDirectoryPdf({
     rows.length === 0
       ? `<tr><td colspan="${isAdmin ? 10 : 9}" class="empty">No student records match the current filters.</td></tr>`
       : rows
-        .map((row, idx) => {
-          const rollNo = resolveDisplayRollNo(row);
-          const fullName = formatStudentFullName(row);
-          const location = [row.district, row.city, row.state]
-            .filter(Boolean)
-            .join(', ');
-          const admissionStatus = row.is_batch_admitted
-            ? isBtcCourse(row.course) && row.batch
-              ? `Admitted (${row.batch})`
-              : 'Admitted'
-            : 'Pending Admission';
-          const decision = resolveEffectiveOfficeDecision(row);
+          .map((row, idx) => {
+            const rollNo = resolveDisplayRollNo(row);
+            const fullName = formatStudentFullName(row);
+            const location = [row.district, row.city, row.state]
+              .filter(Boolean)
+              .join(', ');
+            const admissionStatus = row.is_batch_admitted
+              ? isBtcCourse(row.course) && row.batch
+                ? `Admitted (${row.batch})`
+                : 'Admitted'
+              : 'Pending Admission';
+            const decision = resolveEffectiveOfficeDecision(row);
 
-          return `
+            return `
               <tr>
                 <td>${idx + 1}</td>
                 <td><strong>${escapeHtml(rollNo)}</strong></td>
                 <td>
                   <strong>${escapeHtml(fullName || '—')}</strong>
-                  ${row.gender || row.age
-              ? `<div class="sub">${escapeHtml(
-                [row.gender, row.age ? `${row.age} yrs` : '']
-                  .filter(Boolean)
-                  .join(' • ')
-              )}</div>`
-              : ''
-            }
+                  ${
+                    row.gender || row.age
+                      ? `<div class="sub">${escapeHtml(
+                          [row.gender, row.age ? `${row.age} yrs` : '']
+                            .filter(Boolean)
+                            .join(' • ')
+                        )}</div>`
+                      : ''
+                  }
                 </td>
                 <td>${escapeHtml(row.phone || '—')}</td>
                 <td>${escapeHtml(row.email || '—')}</td>
@@ -238,20 +257,21 @@ export function downloadStudentDirectoryPdf({
                     ${escapeHtml(admissionStatus)}
                   </span>
                 </td>
-                ${isAdmin
-              ? `<td>
+                ${
+                  isAdmin
+                    ? `<td>
                         <span class="badge badge-${decision.toLowerCase()}">
                           ${escapeHtml(decision)}
                         </span>
                       </td>`
-              : ''
-            }
+                    : ''
+                }
                 <td>${escapeHtml(location || '—')}</td>
                 <td>${escapeHtml(row.country || 'India')}</td>
               </tr>
             `;
-        })
-        .join('');
+          })
+          .join('');
 
   const html = `
     <!DOCTYPE html>
@@ -259,104 +279,9 @@ export function downloadStudentDirectoryPdf({
       <head>
         <meta charset="utf-8" />
         <title>${escapeHtml(pdfFilename)}</title>
-        <style>
-          @page {
-            size: A4 landscape;
-            margin: 0;
-          }
-          body {
-            font-family: 'Segoe UI', Arial, sans-serif;
-            color: #0f172a;
-            margin: 0;
-            padding: 12mm;
-            box-sizing: border-box;
-            font-size: 11px;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-          }
-          ${CBC_WATERMARK_CSS}
-          .header {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-end;
-            border-bottom: 2px solid #1e3a8a;
-            padding-bottom: 8px;
-            margin-bottom: 12px;
-          }
-          .header h1 {
-            margin: 0;
-            font-size: 18px;
-            color: #1e3a8a;
-          }
-          .header p {
-            margin: 3px 0 0;
-            font-size: 11px;
-            color: #475569;
-          }
-          .meta {
-            text-align: right;
-            font-size: 10.5px;
-            color: #475569;
-          }
-          table {
-            width: 100%;
-            border-collapse: collapse;
-          }
-          th {
-            background: #1e3a8a;
-            color: #ffffff;
-            font-weight: 700;
-            text-align: left;
-            padding: 7px 6px;
-            font-size: 10.5px;
-            border: 1px solid #1e3a8a;
-          }
-          td {
-            padding: 6px;
-            border: 1px solid #cbd5e1;
-            vertical-align: top;
-            word-break: break-word;
-          }
-          tr:nth-child(even) td {
-            background: rgba(248, 250, 252, 0.85);
-          }
-          .sub {
-            font-size: 9.5px;
-            color: #64748b;
-            margin-top: 2px;
-          }
-          .badge {
-            display: inline-block;
-            padding: 2px 7px;
-            border-radius: 999px;
-            font-size: 9.5px;
-            font-weight: 700;
-            white-space: nowrap;
-          }
-          .badge-green, .badge-approved {
-            background: #dcfce7;
-            color: #166534;
-          }
-          .badge-gray {
-            background: #f1f5f9;
-            color: #475569;
-          }
-          .badge-pending {
-            background: #fef9c3;
-            color: #854d0e;
-          }
-          .badge-rejected {
-            background: #fee2e2;
-            color: #991b1b;
-          }
-          .empty {
-            text-align: center;
-            padding: 18px;
-            color: #64748b;
-          }
-        </style>
+        <link rel="stylesheet" href="${escapeHtml(stylesheetHref)}" />
       </head>
-      <body>
+      <body class="cbc-print-directory">
         <div class="cbc-watermark cbc-watermark--landscape" aria-hidden="true">${WATERMARK_LABEL}</div>
         <div class="header">
           <div>
@@ -411,6 +336,7 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
   const singlePdfFilename = `Student_Profile_${safeRollNo}_${safeName}_${datePart}`;
   const generatedOn = getFormattedGeneratedTimestamp();
   const rowIsBtc = isBtcCourse(row.course);
+  const stylesheetHref = getPrintStylesheetUrl();
 
   const photoUrl = resolveMediaUrl(row.photo_url);
   const effectiveDecision = resolveEffectiveOfficeDecision(row);
@@ -429,8 +355,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
   }
   const qualificationRows = Array.isArray(parsedQualifications)
     ? parsedQualifications.filter(
-      (q) => q && (q.degree || q.institution || q.year)
-    )
+        (q) => q && (q.degree || q.institution || q.year)
+      )
     : [];
 
   const qualificationTableHtml =
@@ -447,8 +373,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
           </thead>
           <tbody>
             ${qualificationRows
-        .map(
-          (q, i) => `
+              .map(
+                (q, i) => `
               <tr>
                 <td>${i + 1}</td>
                 <td>${escapeHtml(q.degree || '—')}</td>
@@ -456,8 +382,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
                 <td>${escapeHtml(q.year || '—')}</td>
               </tr>
             `
-        )
-        .join('')}
+              )
+              .join('')}
           </tbody>
         </table>
       `
@@ -469,125 +395,20 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
       <head>
         <meta charset="utf-8" />
         <title>${escapeHtml(singlePdfFilename)}</title>
-        <style>
-          /* Zero @page margin disables browser default print header (title/URL) & footer */
-          @page {
-            size: A4 portrait;
-            margin: 0;
-          }
-          body {
-            font-family: 'Segoe UI', Arial, sans-serif;
-            color: #0f172a;
-            font-size: 12px;
-            margin: 0;
-            padding: 14mm;
-            box-sizing: border-box;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-          }
-          ${CBC_WATERMARK_CSS}
-          .top {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            border-bottom: 2px solid #1e3a8a;
-            padding-bottom: 10px;
-            margin-bottom: 14px;
-          }
-          .top h1 {
-            margin: 0 0 5px;
-            font-size: 19px;
-            color: #1e3a8a;
-          }
-          .top-meta {
-            font-size: 13px;
-            color: #0f172a;
-          }
-          .generated-meta {
-            margin-top: 4px;
-            font-size: 11px;
-            color: #475569;
-          }
-          .photo {
-            width: 74px;
-            height: 74px;
-            border-radius: 8px;
-            object-fit: cover;
-            border: 1px solid #94a3b8;
-          }
-          h2 {
-            font-size: 13px;
-            text-transform: uppercase;
-            background: #eff6ff;
-            color: #1e3a8a;
-            padding: 6px 10px;
-            margin: 14px 0 8px;
-            border-left: 4px solid #1e3a8a;
-          }
-          table {
-            width: 100%;
-            border-collapse: collapse;
-          }
-          th {
-            background: #f1f5f9;
-            text-align: left;
-            padding: 6px 8px;
-            border: 1px solid #cbd5e1;
-            font-size: 11px;
-          }
-          td {
-            padding: 6px 8px;
-            border: 1px solid #cbd5e1;
-            width: 25%;
-          }
-          .qual-table .col-sno {
-            width: 10%;
-          }
-          .qual-table .col-degree {
-            width: 35%;
-          }
-          .qual-table .col-inst {
-            width: 40%;
-          }
-          .qual-table .col-year {
-            width: 15%;
-          }
-          .qual-table td {
-            width: auto;
-          }
-          td.lbl {
-            font-weight: 700;
-            background: rgba(248, 250, 252, 0.85);
-            color: #334155;
-          }
-          .note-line {
-            margin: 6px 0 0;
-            font-size: 11.5px;
-          }
-          .office-box {
-            border: 2px solid #0f172a;
-            margin-top: 16px;
-            padding: 8px;
-          }
-          .office-box h2 {
-            background: #0f172a;
-            color: #ffffff;
-            border-left: none;
-            margin-top: 0;
-          }
-        </style>
+        <link rel="stylesheet" href="${escapeHtml(stylesheetHref)}" />
       </head>
-      <body>
+      <body class="cbc-print-profile">
         <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
         <div class="top">
           <div>
             <h1>Student Registration Profile</h1>
             <div class="top-meta">
               <strong>Roll No:</strong> ${escapeHtml(rollNo)} &nbsp;|&nbsp;
-              <strong>Course:</strong> ${escapeHtml(row.course || '—')}${rowIsBtc
-      ? ` &nbsp;|&nbsp; <strong>Batch:</strong> ${escapeHtml(row.batch || '—')}`
-      : ''
-    }
+              <strong>Course:</strong> ${escapeHtml(row.course || '—')}${
+                rowIsBtc
+                  ? ` &nbsp;|&nbsp; <strong>Batch:</strong> ${escapeHtml(row.batch || '—')}`
+                  : ''
+              }
             </div>
             <div class="generated-meta">
               <strong>Generated On:</strong> ${escapeHtml(generatedOn)}
@@ -675,11 +496,12 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
         <h2>Educational Qualification &amp; College Reference</h2>
         ${qualificationTableHtml}
         <p class="note-line"><strong>How did you know about Christ Bible College?:</strong> ${escapeHtml(
-      row.how_did_you_know_cbc || '—'
-    )}</p>
+          row.how_did_you_know_cbc || '—'
+        )}</p>
 
-        ${isAdmin
-      ? `
+        ${
+          isAdmin
+            ? `
           <div class="office-box">
             <h2>FOR OFFICE USE ONLY</h2>
             <table>
@@ -708,8 +530,8 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             </table>
           </div>
         `
-      : ''
-    }
+            : ''
+        }
       </body>
     </html>
   `;

@@ -3,9 +3,10 @@
  * @file backend/db.js
  * @description PostgreSQL connection pool with fast connection/query timeouts,
  * upload directory resolution, idempotent schema creation (including `roles`
- * with `can_browse_all`, `app_users`, `user_profiles`, `students` with
- * educational qualifications & referral source columns, and normalized curriculum
- * tables), and safe non-blocking initialization.
+ * with `can_browse_all`, `app_users`, `user_profiles`, `admission_statuses`,
+ * `students` with educational qualifications & referral source columns,
+ * `student_status_history`, and normalized curriculum tables), and safe
+ * non-blocking initialization.
  * ============================================================================
  */
 
@@ -42,16 +43,16 @@ const isProductionDb = Boolean(
 
 const poolConfig = process.env.DATABASE_URL
   ? {
-      connectionString: process.env.DATABASE_URL,
-      ssl: isProductionDb ? { rejectUnauthorized: false } : false,
-    }
+    connectionString: process.env.DATABASE_URL,
+    ssl: isProductionDb ? { rejectUnauthorized: false } : false,
+  }
   : {
-      host: process.env.PGHOST || 'localhost',
-      port: Number(process.env.PGPORT || 5432),
-      user: process.env.PGUSER || 'postgres',
-      password: process.env.PGPASSWORD || 'postgres',
-      database: process.env.PGDATABASE || 'cbc_db',
-    };
+    host: process.env.PGHOST || 'localhost',
+    port: Number(process.env.PGPORT || 5432),
+    user: process.env.PGUSER || 'postgres',
+    password: process.env.PGPASSWORD || 'postgres',
+    database: process.env.PGDATABASE || 'cbc_db',
+  };
 
 const pool = new Pool({
   ...poolConfig,
@@ -67,10 +68,11 @@ pool.on('error', (err) => {
 
 /**
  * Initializes all required tables (`roles`, `app_users`, `user_profiles`,
- * `students`, `student_devotions`, `student_stays`, `examination_scores`,
+ * `admission_statuses`, `students`, `student_status_history`,
+ * `student_devotions`, `student_stays`, `examination_scores`,
  * `announcements`, fee tables, and normalized curriculum tables), seeds
- * default roles with browse permissions and curriculum mappings, and applies
- * column migrations idempotently.
+ * default roles, admission lifecycle statuses, and curriculum mappings,
+ * and applies column migrations idempotently.
  *
  * @returns {Promise<void>}
  */
@@ -143,6 +145,53 @@ const initDatabase = async () => {
     );
   `);
 
+  // 1B. Admission lifecycle statuses lookup table
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.admission_statuses (
+      id SERIAL PRIMARY KEY,
+      code VARCHAR(40) UNIQUE NOT NULL,
+      label_en VARCHAR(100) NOT NULL,
+      label_te VARCHAR(120) NOT NULL,
+      description TEXT DEFAULT '',
+      badge_variant VARCHAR(30) NOT NULL DEFAULT 'neutral',
+      step_order INT NOT NULL DEFAULT 1,
+      can_access_portal BOOLEAN NOT NULL DEFAULT TRUE,
+      can_take_exam BOOLEAN NOT NULL DEFAULT FALSE,
+      is_read_only BOOLEAN NOT NULL DEFAULT FALSE,
+      is_terminal BOOLEAN NOT NULL DEFAULT FALSE,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await pool.query(`
+    INSERT INTO public.admission_statuses (
+      code, label_en, label_te, description, badge_variant,
+      step_order, can_access_portal, can_take_exam, is_read_only, is_terminal
+    )
+    VALUES
+      ('DRAFT', 'Saved Draft', 'డ్రాఫ్ట్', 'Application saved partially by applicant', 'neutral', 1, TRUE, FALSE, FALSE, FALSE),
+      ('PENDING_ADMISSION', 'Pending Admission', 'అడ్మిషన్ పెండింగ్', 'Submitted and awaiting admin document verification', 'warning', 2, TRUE, FALSE, FALSE, FALSE),
+      ('DOCS_REQUIRED', 'Corrections Needed', 'సవరణ అవసరం', 'Admin requested re-upload or correction of documents', 'danger', 3, TRUE, FALSE, FALSE, FALSE),
+      ('ADMITTED_FEE_PENDING', 'Admitted (Fee Pending)', 'ఫీజు పెండింగ్', 'Approved for paid course; awaiting 1st fee installment or waiver', 'info', 4, TRUE, FALSE, FALSE, FALSE),
+      ('ACTIVE_ENROLLED', 'Active / Enrolled', 'చురుకైన విద్యార్థి', 'Roll number active; attending classes, devotions, and evaluations', 'primary', 5, TRUE, FALSE, FALSE, FALSE),
+      ('EXAM_ELIGIBLE', 'Exam Eligible', 'పరీక్షకు అర్హులు', 'Attendance, notes, and fee dues cleared for semester exams', 'success', 6, TRUE, TRUE, FALSE, FALSE),
+      ('EXAM_COMPLETED', 'Exams Completed', 'పరీక్షలు పూర్తయ్యాయి', 'Semester exams submitted and scores locked', 'info', 7, TRUE, FALSE, FALSE, FALSE),
+      ('GRADUATION_CLEARED', 'Ready for Graduation', 'పట్టాకు సిద్ధం', 'All semesters passed and cleared for convocation', 'purple', 8, TRUE, FALSE, FALSE, FALSE),
+      ('PASSED_OUT', 'Passed Out / Alumni', 'ఉత్తీర్ణులయ్యారు', 'Graduated from college; portal switched to read-only alumni mode', 'teal', 9, TRUE, FALSE, TRUE, TRUE),
+      ('ON_HOLD', 'On Hold / Discontinued', 'నిలిపివేయబడింది', 'Enrollment paused or discontinued by administration', 'muted', 10, FALSE, FALSE, TRUE, TRUE)
+    ON CONFLICT (code) DO UPDATE SET
+      label_en = EXCLUDED.label_en,
+      label_te = EXCLUDED.label_te,
+      description = EXCLUDED.description,
+      badge_variant = EXCLUDED.badge_variant,
+      step_order = EXCLUDED.step_order,
+      can_access_portal = EXCLUDED.can_access_portal,
+      can_take_exam = EXCLUDED.can_take_exam,
+      is_read_only = EXCLUDED.is_read_only,
+      is_terminal = EXCLUDED.is_terminal;
+  `);
+
   // 2. Core student profiles table (roll_no scoped uniquely per batch via composite index below)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS students (
@@ -184,6 +233,8 @@ const initDatabase = async () => {
       office_decision VARCHAR(30) DEFAULT 'Pending',
       office_decision_date DATE,
       office_remarks TEXT,
+      admission_status_id INTEGER REFERENCES public.admission_statuses(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+      status_remarks TEXT DEFAULT '',
       interest JSONB DEFAULT '[]'::jsonb,
       evaluations JSONB DEFAULT '[]'::jsonb,
       photo_url TEXT,
@@ -191,6 +242,7 @@ const initDatabase = async () => {
       education_doc_url TEXT,
       is_batch_admitted BOOLEAN DEFAULT FALSE,
       admitted_at TIMESTAMP,
+      graduated_at TIMESTAMP,
       created_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
@@ -221,7 +273,7 @@ const initDatabase = async () => {
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS qualifications JSONB DEFAULT '[]'::jsonb;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS how_did_you_know_cbc VARCHAR(255);`);
 
-  // Admin-only "FOR OFFICE USE ONLY" columns
+  // Admin-only "FOR OFFICE USE ONLY" & lifecycle status columns
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_application_received VARCHAR(150);`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_application_fee_received VARCHAR(150);`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_photograph_received VARCHAR(150);`);
@@ -229,6 +281,12 @@ const initDatabase = async () => {
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_decision VARCHAR(30) DEFAULT 'Pending';`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_decision_date DATE;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_remarks TEXT;`);
+  await pool.query(`
+    ALTER TABLE students
+    ADD COLUMN IF NOT EXISTS admission_status_id INTEGER
+      REFERENCES public.admission_statuses(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+  `);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS status_remarks TEXT DEFAULT '';`);
 
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS interest JSONB DEFAULT '[]'::jsonb;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS evaluations JSONB DEFAULT '[]'::jsonb;`);
@@ -237,9 +295,42 @@ const initDatabase = async () => {
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS education_doc_url TEXT;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS is_batch_admitted BOOLEAN DEFAULT FALSE;`);
   await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS admitted_at TIMESTAMP;`);
+  await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS graduated_at TIMESTAMP;`);
   await pool.query(`
     ALTER TABLE students
     ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL;
+  `);
+
+  // Backfill `admission_status_id` on any student rows where it is currently NULL
+  await pool.query(`
+    UPDATE students s
+    SET admission_status_id = st.id
+    FROM public.admission_statuses st
+    WHERE s.admission_status_id IS NULL
+      AND st.code = CASE
+        WHEN COALESCE(s.is_batch_admitted, FALSE) = TRUE THEN 'ACTIVE_ENROLLED'
+        WHEN LOWER(COALESCE(s.office_decision, '')) = 'rejected' THEN 'ON_HOLD'
+        WHEN LOWER(COALESCE(s.office_decision, '')) = 'approved' THEN 'ACTIVE_ENROLLED'
+        ELSE 'PENDING_ADMISSION'
+      END;
+  `);
+
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS idx_students_admission_status_id
+    ON public.students(admission_status_id);
+  `);
+
+  // Audit history table for student admission status transitions
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.student_status_history (
+      id SERIAL PRIMARY KEY,
+      student_id INT NOT NULL REFERENCES public.students(id) ON DELETE CASCADE,
+      from_status_id INT REFERENCES public.admission_statuses(id),
+      to_status_id INT NOT NULL REFERENCES public.admission_statuses(id),
+      changed_by VARCHAR(160) DEFAULT 'System',
+      remarks TEXT DEFAULT '',
+      changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
 
   // Enforce per-batch roll_no uniqueness safely without blocking startup on duplicate legacy rows

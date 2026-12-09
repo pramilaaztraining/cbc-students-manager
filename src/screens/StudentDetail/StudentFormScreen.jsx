@@ -2,13 +2,15 @@
  * ============================================================================
  * @file StudentFormScreen.jsx
  * @description Unified single-block Student Registration & Profile screen
- *              combining the status/welcome banner, section-tabbed form, and
+ *              combining the status/welcome banner, section-tabbed form,
+ *              normalized `admission_statuses` lifecycle controls, and
  *              the role-scoped Student Profile table inside one clean card.
  * ============================================================================
  */
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { State } from 'country-state-city';
+import { API_BASE_URL } from '../../utils/api';
 import FilterableSelect from './FilterableSelect';
 import StudentDirectoryTable from './StudentDirectoryTable';
 import StudentEducationSection, {
@@ -30,6 +32,7 @@ import {
   PENDING_BATCH_VALUE,
   PENDING_BATCH_LABEL,
   COUNTRY_SELECT_OPTIONS,
+  DEFAULT_ADMISSION_STATUSES,
   isBtcCourse,
   isBatchBlocked,
   isPendingBatchAssignment,
@@ -37,6 +40,7 @@ import {
   calculateAgeFromDob,
   resolveMediaUrl,
   getSpouseFieldLabels,
+  resolveAdmissionStatusMeta,
   resolveEffectiveOfficeDecision,
   formatStudentRollNo,
   EMPTY_RESET_STATE,
@@ -99,6 +103,32 @@ export default function StudentFormScreen({
   const isSelfApplicantRole = isGuestUser || userRole === 'student';
   const isExistingRecord = Boolean(isEditing && formData.id);
 
+  const [admissionStatuses, setAdmissionStatuses] = useState(DEFAULT_ADMISSION_STATUSES);
+
+  // Fetch canonical `public.admission_statuses` catalog from backend
+  useEffect(() => {
+    let isMounted = true;
+    const base = (API_BASE_URL || '').replace(/\/+$/, '');
+    fetch(`${base}/api/admission-statuses`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && Array.isArray(data) && data.length > 0) {
+          setAdmissionStatuses(data);
+        }
+      })
+      .catch(() => {
+        // Retain DEFAULT_ADMISSION_STATUSES fallback on network hiccup
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const currentStatusMeta = useMemo(
+    () => resolveAdmissionStatusMeta(formData, admissionStatuses),
+    [formData, admissionStatuses]
+  );
+
   // Batch dropdown is disabled ONLY for Guest login; enabled for Student (Pending/Approved), Faculty & Admin
   const isBatchLockedForGuest = isGuestUser;
   const showBatchField = isBtcCourse(formData.course);
@@ -144,8 +174,14 @@ export default function StudentFormScreen({
         is_batch_admitted: formData.is_batch_admitted,
         batch: formData.batch,
         office_decision: formData.office_decision,
+        admission_status_code: currentStatusMeta?.code,
       }),
-    [formData.is_batch_admitted, formData.batch, formData.office_decision]
+    [
+      formData.is_batch_admitted,
+      formData.batch,
+      formData.office_decision,
+      currentStatusMeta,
+    ]
   );
 
   const showExtendedCourseFields = isExtendedCourse(formData.course);
@@ -306,6 +342,7 @@ export default function StudentFormScreen({
       is_batch_admitted: formData.is_batch_admitted,
       batch: formData.batch,
       office_decision: formData.office_decision,
+      admission_status_code: currentStatusMeta?.code,
     });
     if (resolved === 'Approved' && formData.office_decision !== 'Approved') {
       setFormData((prev) => ({
@@ -318,6 +355,7 @@ export default function StudentFormScreen({
     formData.is_batch_admitted,
     formData.batch,
     formData.office_decision,
+    currentStatusMeta,
     setFormData,
   ]);
 
@@ -441,9 +479,56 @@ export default function StudentFormScreen({
 
   const handleOfficeDecisionChange = (decisionValue) => {
     const todayStr = getTodayIsoDate();
+    const targetCode =
+      decisionValue === 'Approved'
+        ? isExtendedCourse(formData.course)
+          ? 'ADMITTED_FEE_PENDING'
+          : 'ACTIVE_ENROLLED'
+        : decisionValue === 'Rejected'
+          ? 'ON_HOLD'
+          : 'PENDING_ADMISSION';
+    const matchedStatus = admissionStatuses.find((s) => s.code === targetCode);
+
     setFormData((prev) => ({
       ...prev,
       office_decision: decisionValue,
+      office_decision_date: prev.office_decision_date || todayStr,
+      admission_status_id: matchedStatus ? matchedStatus.id : prev.admission_status_id,
+      admission_status_code: matchedStatus ? matchedStatus.code : prev.admission_status_code,
+      admission_status_en: matchedStatus ? matchedStatus.label_en : prev.admission_status_en,
+      admission_status_te: matchedStatus ? matchedStatus.label_te : prev.admission_status_te,
+    }));
+  };
+
+  const handleAdmissionStatusSelectChange = (e) => {
+    const selectedId = Number(e.target.value);
+    const matchedStatus = admissionStatuses.find((s) => Number(s.id) === selectedId);
+    if (!matchedStatus) return;
+
+    const todayStr = getTodayIsoDate();
+    const admittedCodes = new Set([
+      'ADMITTED_FEE_PENDING',
+      'ACTIVE_ENROLLED',
+      'EXAM_ELIGIBLE',
+      'EXAM_COMPLETED',
+      'GRADUATION_CLEARED',
+      'PASSED_OUT',
+    ]);
+    const nextDecision = admittedCodes.has(matchedStatus.code)
+      ? 'Approved'
+      : matchedStatus.code === 'ON_HOLD'
+        ? 'Rejected'
+        : 'Pending';
+
+    setFormData((prev) => ({
+      ...prev,
+      admission_status_id: matchedStatus.id,
+      admission_status_code: matchedStatus.code,
+      admission_status_en: matchedStatus.label_en,
+      admission_status_te: matchedStatus.label_te,
+      can_take_exam: Boolean(matchedStatus.can_take_exam),
+      is_read_only: Boolean(matchedStatus.is_read_only),
+      office_decision: nextDecision,
       office_decision_date: prev.office_decision_date || todayStr,
     }));
   };
@@ -719,6 +804,10 @@ export default function StudentFormScreen({
                   : '',
               country: 'India',
               phone_country_code: '+91',
+              admission_status_id: 2,
+              admission_status_code: 'PENDING_ADMISSION',
+              admission_status_en: 'Pending Admission',
+              admission_status_te: 'అడ్మిషన్ పెండింగ్',
               office_application_received: todayIso,
               office_decision_date: todayIso,
               office_photograph_received: '',
@@ -969,6 +1058,11 @@ export default function StudentFormScreen({
               </h2>
               {isEditing && canSubmitEdit && (
                 <span className="sfs-editing-pill">Editing Existing Record</span>
+              )}
+              {isExistingRecord && currentStatusMeta && (
+                <span className="sfs-editing-pill">
+                  Status: {currentStatusMeta.label_en} • {currentStatusMeta.label_te}
+                </span>
               )}
             </div>
             <span className="sfs-mandatory-note">
@@ -1811,16 +1905,38 @@ export default function StudentFormScreen({
                     </div>
                   </div>
 
-                  <div className="sfs-field">
-                    <label className="sfs-label">6. Remarks</label>
-                    <textarea
-                      name="office_remarks"
-                      rows={2}
-                      value={formData.office_remarks || ''}
-                      onChange={onFieldChange}
-                      placeholder="Enter official remarks..."
-                      className="sfs-input sfs-textarea"
-                    />
+                  <div className="sfs-grid-2">
+                    <div className="sfs-field">
+                      <label className="sfs-label">
+                        6. Student Lifecycle Status (Admission → Exam → Graduation)
+                      </label>
+                      <select
+                        name="admission_status_id"
+                        value={Number(currentStatusMeta?.id || 2)}
+                        onChange={handleAdmissionStatusSelectChange}
+                        className="sfs-input"
+                      >
+                        {admissionStatuses.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.step_order}. {st.label_en} • {st.label_te}
+                            {st.can_take_exam ? ' (Exam Unlocked)' : ''}
+                            {st.is_read_only ? ' (Read-Only)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sfs-field">
+                      <label className="sfs-label">7. Remarks</label>
+                      <textarea
+                        name="office_remarks"
+                        rows={2}
+                        value={formData.office_remarks || ''}
+                        onChange={onFieldChange}
+                        placeholder="Enter official remarks..."
+                        className="sfs-input sfs-textarea"
+                      />
+                    </div>
                   </div>
                 </div>
               )}

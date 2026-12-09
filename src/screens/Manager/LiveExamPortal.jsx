@@ -1,3 +1,12 @@
+/**
+ * ============================================================================
+ * @file src/components/LiveExamPortal.jsx
+ * @description Online Examination Portal allowing students to select an exam
+ *              subject, answer shuffled MCQs fetched from PostgreSQL, and
+ *              submit their exam to record and display their final score.
+ * ============================================================================
+ */
+
 import React, { useState, useEffect, useCallback } from 'react';
 import './LiveExamPortal.css';
 import { apiFetch } from '../utils/api';
@@ -28,7 +37,7 @@ function getLocalTodayISO() {
 // Client-side Fisher-Yates shuffle so questions randomize on every load/refresh
 function shuffleArray(list) {
   const arr = [...list];
-  for (let i = arr.length - 1; i > 0; i--) {
+  for (let i = arr.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
@@ -36,6 +45,9 @@ function shuffleArray(list) {
 }
 
 async function parseResponseSafely(res) {
+  if (!res || typeof res.headers?.get !== 'function') {
+    return res || {};
+  }
   const contentType = res.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     return res.json();
@@ -44,9 +56,27 @@ async function parseResponseSafely(res) {
   return { error: text || `Request failed with status ${res.status}` };
 }
 
-export default function LiveExamPortal({ currentUser, onScoreSaved }) {
-  const [studentName, setStudentName] = useState(currentUser?.name || '');
-  const [studentId, setStudentId] = useState(currentUser?.studentId || '');
+export default function LiveExamPortal({
+  currentUser,
+  onScoreSaved,
+  authorizedApiFetch = null,
+}) {
+  const runApiFetch = useCallback(
+    (url, options = {}) => {
+      if (typeof authorizedApiFetch === 'function') {
+        return authorizedApiFetch(url, options);
+      }
+      return apiFetch(url, options);
+    },
+    [authorizedApiFetch]
+  );
+
+  const [studentName, setStudentName] = useState(
+    currentUser?.full_name || currentUser?.name || ''
+  );
+  const [studentId, setStudentId] = useState(
+    currentUser?.roll_number || currentUser?.studentId || ''
+  );
   const [subject, setSubject] = useState(EXAM_SUBJECTS[0]);
   const [examDate, setExamDate] = useState(getLocalTodayISO);
 
@@ -58,39 +88,54 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
   const [resultSummary, setResultSummary] = useState(null);
 
   useEffect(() => {
-    if (currentUser?.name) {
-      setStudentName((prev) => prev || currentUser.name);
+    const resolvedName = currentUser?.full_name || currentUser?.name || '';
+    const resolvedId =
+      currentUser?.roll_number ||
+      (currentUser?.studentId ? String(currentUser.studentId) : '');
+
+    if (resolvedName) {
+      setStudentName(resolvedName);
     }
-    if (currentUser?.studentId) {
-      setStudentId((prev) => prev || String(currentUser.studentId));
+    if (resolvedId) {
+      setStudentId(resolvedId);
     }
-  }, [currentUser?.name, currentUser?.studentId]);
+  }, [
+    currentUser?.full_name,
+    currentUser?.name,
+    currentUser?.roll_number,
+    currentUser?.studentId,
+  ]);
 
-  const loadQuestionsForSubject = useCallback(async (selectedSubject) => {
-    setLoadingQuestions(true);
-    setErrorMsg('');
-    setAnswers({});
-    setResultSummary(null);
+  const loadQuestionsForSubject = useCallback(
+    async (selectedSubject) => {
+      setLoadingQuestions(true);
+      setErrorMsg('');
+      setAnswers({});
+      setResultSummary(null);
 
-    try {
-      const res = await apiFetch(
-        `/api/exams/questions?subject=${encodeURIComponent(selectedSubject)}`
-      );
-      const data = await parseResponseSafely(res);
+      try {
+        const res = await runApiFetch(
+          `/api/exams/questions?subject=${encodeURIComponent(selectedSubject)}`
+        );
+        const data = await parseResponseSafely(res);
 
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to load questions from database.');
+        if (res && typeof res.ok === 'boolean' && !res.ok) {
+          throw new Error(
+            data.error || 'Failed to load questions from database.'
+          );
+        }
+
+        const fetched = Array.isArray(data) ? data : data.questions || [];
+        setQuestions(shuffleArray(fetched));
+      } catch (err) {
+        setErrorMsg(err.message || 'Unable to connect to the exam server.');
+        setQuestions([]);
+      } finally {
+        setLoadingQuestions(false);
       }
-
-      const fetched = Array.isArray(data) ? data : data.questions || [];
-      setQuestions(shuffleArray(fetched));
-    } catch (err) {
-      setErrorMsg(err.message || 'Unable to connect to the exam server.');
-      setQuestions([]);
-    } finally {
-      setLoadingQuestions(false);
-    }
-  }, []);
+    },
+    [runApiFetch]
+  );
 
   // Re-fetch & shuffle automatically every time page loads or subject changes
   useEffect(() => {
@@ -112,7 +157,9 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
     const trimmedId = String(studentId || '').trim();
 
     if (!trimmedName || !trimmedId || !subject || !examDate) {
-      setErrorMsg('Please fill in Student Name, Student ID, Subject, and Exam Date.');
+      setErrorMsg(
+        'Please fill in Student Name, Student ID, Subject, and Exam Date.'
+      );
       return;
     }
 
@@ -131,7 +178,7 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
 
     setSubmitting(true);
     try {
-      const res = await apiFetch('/api/exams/submit', {
+      const res = await runApiFetch('/api/exams/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -144,7 +191,7 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
       });
 
       const response = await parseResponseSafely(res);
-      if (!res.ok) {
+      if (res && typeof res.ok === 'boolean' && !res.ok) {
         throw new Error(response.error || 'Failed to submit exam.');
       }
 
@@ -197,7 +244,7 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
           </div>
 
           <div className="exam-field">
-            <label htmlFor="exam-student-id">Student ID *</label>
+            <label htmlFor="exam-student-id">Student ID / Roll No *</label>
             <input
               id="exam-student-id"
               type="text"
@@ -235,22 +282,29 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
           </div>
         </div>
 
-        {errorMsg && <div className="exam-alert exam-alert--error">{errorMsg}</div>}
+        {errorMsg && (
+          <div className="exam-alert exam-alert--error" role="alert">
+            {errorMsg}
+          </div>
+        )}
 
         {/* Result Card After Submission */}
         {resultSummary ? (
           <div className="exam-result-card">
-            <span className="exam-result-badge">✅ EXAM SUBMITTED &amp; SAVED</span>
+            <span className="exam-result-badge">
+              ✅ EXAM SUBMITTED &amp; SAVED
+            </span>
             <h4>Examination Score Summary</h4>
             <div className="exam-result-score">
               {resultSummary.score} <span>/ {resultSummary.totalMarks}</span>
             </div>
             <p>
-              <strong>Student:</strong> {resultSummary.studentName} ({resultSummary.studentId})
+              <strong>Student:</strong> {resultSummary.studentName} (
+              {resultSummary.studentId})
             </p>
             <p>
-              <strong>Subject:</strong> {resultSummary.subject} · <strong>Date:</strong>{' '}
-              {resultSummary.examDate}
+              <strong>Subject:</strong> {resultSummary.subject} ·{' '}
+              <strong>Date:</strong> {resultSummary.examDate}
             </p>
             <button
               type="button"
@@ -261,10 +315,13 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
             </button>
           </div>
         ) : loadingQuestions ? (
-          <div className="exam-loading-box">Loading shuffled questions from database...</div>
+          <div className="exam-loading-box">
+            Loading shuffled questions from database...
+          </div>
         ) : questions.length === 0 ? (
           <div className="exam-empty-box">
-            No questions found in the database for <strong>{subject}</strong> yet.
+            No questions found in the database for <strong>{subject}</strong>{' '}
+            yet.
           </div>
         ) : (
           <>
@@ -289,7 +346,8 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
                       <span className="exam-q-number">Q{idx + 1}.</span>
                       <p className="exam-q-text">{q.question_text}</p>
                       <span className="exam-q-marks">
-                        {q.marks || 1} {Number(q.marks) === 1 ? 'Mark' : 'Marks'}
+                        {q.marks || 1}{' '}
+                        {Number(q.marks) === 1 ? 'Mark' : 'Marks'}
                       </span>
                     </div>
 
@@ -299,8 +357,9 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
                         return (
                           <label
                             key={opt.key}
-                            className={`exam-option-item ${isSelected ? 'exam-option-item--selected' : ''
-                              }`}
+                            className={`exam-option-item ${
+                              isSelected ? 'exam-option-item--selected' : ''
+                            }`}
                           >
                             <input
                               type="radio"
@@ -326,7 +385,9 @@ export default function LiveExamPortal({ currentUser, onScoreSaved }) {
                 className="exam-btn exam-btn--primary"
                 disabled={submitting}
               >
-                {submitting ? 'Submitting Exam...' : 'Submit Exam & Save Score'}
+                {submitting
+                  ? 'Submitting Exam...'
+                  : 'Submit Exam & Save Score'}
               </button>
             </div>
           </>

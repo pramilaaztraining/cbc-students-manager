@@ -1,13 +1,15 @@
 /**
  * ============================================================================
  * @file CourseAssignmentsPanel.jsx
- * @description Renders semester assignments and assessments per course. Batch
- *              filter dropdown, kicker label, cohort pill, and card footer
- *              batch tags are displayed only when the selected course is BTC.
+ * @description Renders semester assignments and assessments per course using
+ *              shared course helpers from `StudentFormConstants`. Batch filter
+ *              dropdown, kicker label, cohort pill, and card footer batch tags
+ *              are displayed exclusively when the selected course is BTC.
  * ============================================================================
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { isBtcCourse } from '../StudentDetail/StudentFormConstants';
 import './CourseAssignmentsPanel.css';
 
 const DEFAULT_COURSES = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
@@ -18,14 +20,12 @@ const normalizeCourseKey = (val) => {
     .trim()
     .toUpperCase()
     .replace(/\s+/g, '');
+  if (!compact) return '';
   if (compact === 'M.MIN' || compact === 'M.DIV' || compact === 'M.MIN/M.DIV') {
     return 'M.MIN/M.DIV';
   }
   return compact;
 };
-
-// Returns true only when the course is BTC (batches apply exclusively to BTC)
-const isBtcCourse = (courseVal) => normalizeCourseKey(courseVal) === 'BTC';
 
 export default function CourseAssignmentsPanel({
   students = [],
@@ -41,6 +41,7 @@ export default function CourseAssignmentsPanel({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  // Batches apply exclusively to BTC
   const showBatchControls = isBtcCourse(selectedCourse);
 
   // Sync if parent screen changes course or batch
@@ -143,7 +144,9 @@ export default function CourseAssignmentsPanel({
   }, [selectedCourse, authorizedApiFetch]);
 
   const semesterSubjects = useMemo(() => {
-    return subjects.filter((s) => Number(s.semester_number) === Number(activeSemester));
+    return subjects.filter(
+      (s) => Number(s.semester_number) === Number(activeSemester)
+    );
   }, [subjects, activeSemester]);
 
   const batchLabel = selectedBatch === 'ALL' ? 'All Batches' : selectedBatch;
@@ -206,7 +209,11 @@ export default function CourseAssignmentsPanel({
       </div>
 
       {/* Semester Tabs */}
-      <div className="ae-assign-sem-tabs" role="tablist" aria-label="Assignment Semester">
+      <div
+        className="ae-assign-sem-tabs"
+        role="tablist"
+        aria-label="Assignment Semester"
+      >
         {SEMESTERS.map((sem) => (
           <button
             key={sem}
@@ -222,11 +229,13 @@ export default function CourseAssignmentsPanel({
       {errorMsg && <div className="ae-assign-error">{errorMsg}</div>}
 
       {loading ? (
-        <div className="ae-assign-empty">Loading assignments for {selectedCourse}...</div>
+        <div className="ae-assign-empty">
+          Loading assignments for {selectedCourse}...
+        </div>
       ) : semesterSubjects.length === 0 ? (
         <div className="ae-assign-empty">
-          No subjects or assignments configured for <strong>{selectedCourse}</strong> — Semester{' '}
-          {activeSemester}.
+          No subjects or assignments configured for <strong>{selectedCourse}</strong> —
+          Semester {activeSemester}.
         </div>
       ) : (
         <div className="ae-assign-body">

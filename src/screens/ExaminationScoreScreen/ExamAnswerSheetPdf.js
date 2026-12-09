@@ -1,12 +1,12 @@
 /**
+ * ============================================================================
  * @file src/screens/ExaminationScoreScreen/ExamAnswerSheetPdf.js
- * @description Generates clean A4 Portrait Academic Score Reports using the
- * unified first-design layout (`Student Name | [BTC Batch or Course] | Email / ID | Grand Total`
- * metadata table + Year & Semester `# | Subject | Credits | Marks | % | Status` tables)
- * for both individual students and the full Master Score Sheet roster, with a
- * centered diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark on every page and
- * zero inline CSS attributes.
- * Batch details are displayed ONLY when the course is BTC.
+ * @description Generates clean A4 Portrait Academic Score Reports and
+ *              Evaluated Answer Sheets using the external public stylesheet
+ *              `/ExamReportPrint.css` (zero inline CSS) with a centered
+ *              diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark on every page.
+ *              Batch details are displayed ONLY when the course is BTC.
+ * ============================================================================
  */
 
 import { formatCourseWithOptionalBatch, isBtcCourse } from './ExaminationHelpers';
@@ -18,116 +18,48 @@ const escapeHtml = (val) =>
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
-const openPrintWindow = (htmlContent) => {
+const getExamPrintStylesheetUrl = () => {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : '';
+  return `${origin}/ExamReportPrint.css`;
+};
+
+const openPrintWindow = (htmlContent, documentTitle) => {
   const printWindow = window.open('', '_blank', 'width=980,height=840');
   if (!printWindow) {
     alert('Please allow pop-ups in your browser to download/print the PDF.');
     return;
   }
+
+  let triggered = false;
+  const triggerPrint = () => {
+    if (triggered) return;
+    triggered = true;
+    try {
+      if (documentTitle) {
+        printWindow.document.title = documentTitle;
+      }
+      printWindow.focus();
+      printWindow.print();
+    } catch {
+      // Ignore errors if the user closes the print window early
+    }
+  };
+
   printWindow.document.open();
   printWindow.document.write(htmlContent);
   printWindow.document.close();
+  if (documentTitle) {
+    printWindow.document.title = documentTitle;
+  }
+  printWindow.onload = triggerPrint;
+  setTimeout(triggerPrint, 500);
 };
-
-const CBC_WATERMARK_CSS = `
-  .cbc-watermark {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%) rotate(-35deg);
-    font-size: 38px;
-    font-weight: 800;
-    letter-spacing: 3px;
-    color: rgba(30, 58, 138, 0.11);
-    white-space: nowrap;
-    pointer-events: none;
-    user-select: none;
-    z-index: 9999;
-    text-transform: uppercase;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-`;
-
-const SHARED_REPORT_STYLES = `
-  @page { size: A4 portrait; margin: 13mm 12mm; }
-  * { box-sizing: border-box; }
-  body {
-    font-family: 'Segoe UI', 'Nirmala UI', Arial, sans-serif;
-    color: #0f172a;
-    margin: 0;
-    font-size: 9.8pt;
-    line-height: 1.4;
-    background: #ffffff;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-  ${CBC_WATERMARK_CSS}
-  .student-report-page {
-    page-break-after: always;
-  }
-  .student-report-page:last-child {
-    page-break-after: auto;
-  }
-  .header-banner {
-    background: #1e3a8a;
-    color: #ffffff;
-    padding: 16px 20px;
-    border-radius: 8px;
-    margin-bottom: 12px;
-  }
-  .header-banner h1 { margin: 0 0 3px 0; font-size: 15pt; }
-  .header-banner p { margin: 0; font-size: 9.5pt; color: #dbeafe; }
-  .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
-  .meta-table td { padding: 7px 10px; border: 1px solid #cbd5e1; }
-  .meta-label { font-weight: 700; background: #f1f5f9; color: #475569; width: 18%; }
-  .sem-section { margin-bottom: 14px; page-break-inside: avoid; }
-  .sem-section-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    background: #eff6ff;
-    border: 1px solid #bfdbfe;
-    border-bottom: none;
-    padding: 7px 10px;
-    border-radius: 6px 6px 0 0;
-  }
-  .sem-badge {
-    background: #1d4ed8;
-    color: #ffffff;
-    font-size: 8pt;
-    font-weight: 800;
-    padding: 2px 7px;
-    border-radius: 4px;
-  }
-  .sem-title { font-weight: 800; color: #0f172a; font-size: 10pt; }
-  .sem-subtotal { margin-left: auto; font-size: 8.8pt; font-weight: 700; color: #1e40af; }
-  .report-table { width: 100%; border-collapse: collapse; }
-  .report-table th {
-    background: #1e293b;
-    color: #ffffff;
-    padding: 6px 9px;
-    border: 1px solid #1e293b;
-    font-size: 8.6pt;
-    text-align: left;
-  }
-  .report-table td { padding: 6px 9px; border: 1px solid #cbd5e1; }
-  .report-table tbody tr:nth-child(even) { background: rgba(248, 250, 252, 0.85); }
-  .col-idx { width: 38px; text-align: center; }
-  .col-credits { width: 68px; text-align: center; }
-  .col-marks { width: 92px; text-align: center; }
-  .col-pct { width: 72px; text-align: center; }
-  .col-status-cell { width: 115px; text-align: center; }
-  .cell-center { text-align: center; }
-  .cell-marks { text-align: center; font-weight: 700; }
-  .status-pending { color: #64748b; }
-  .status-pass { color: #166534; font-weight: 700; }
-  .status-review { color: #b45309; font-weight: 700; }
-  .footer-note { margin-top: 14px; font-size: 8.5pt; color: #64748b; text-align: right; }
-  @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
-`;
 
 const renderSingleStudentReportBody = ({
   studentName = 'Student',
@@ -164,17 +96,19 @@ const renderSingleStudentReportBody = ({
                 : 'status-review';
 
           return `
-          <tr>
-            <td class="cell-center">${idx + 1}</td>
-            <td><strong>${escapeHtml(item.subjectName)}</strong></td>
-            <td class="cell-center">${escapeHtml(item.credits || '—')}</td>
-            <td class="cell-marks">${item.score !== null ? `${item.score} / ${item.totalMarks}` : '—'
-            }</td>
-            <td class="cell-center">${item.percentage !== null ? `${item.percentage}%` : '—'
-            }</td>
-            <td class="cell-center ${statusClass}">${escapeHtml(item.status)}</td>
-          </tr>
-        `;
+            <tr>
+              <td class="cell-center">${idx + 1}</td>
+              <td><strong>${escapeHtml(item.subjectName)}</strong></td>
+              <td class="cell-center">${escapeHtml(item.credits || '—')}</td>
+              <td class="cell-marks">${
+                item.score !== null ? `${item.score} / ${item.totalMarks}` : '—'
+              }</td>
+              <td class="cell-center">${
+                item.percentage !== null ? `${item.percentage}%` : '—'
+              }</td>
+              <td class="cell-center ${statusClass}">${escapeHtml(item.status)}</td>
+            </tr>
+          `;
         })
         .join('');
 
@@ -186,10 +120,11 @@ const renderSingleStudentReportBody = ({
             <span class="sem-badge">${escapeHtml(grp.semCode)}</span>
             <span class="sem-title">${escapeHtml(grp.semLabel)}</span>
             <span class="sem-subtotal">
-              ${semMax > 0
-          ? `Semester Total: ${semEarned} / ${semMax} (${semPct}%)`
-          : 'Semester Status: Pending'
-        }
+              ${
+                semMax > 0
+                  ? `Semester Total: ${semEarned} / ${semMax} (${semPct}%)`
+                  : 'Semester Status: Pending'
+              }
             </span>
           </div>
           <table class="report-table">
@@ -214,8 +149,9 @@ const renderSingleStudentReportBody = ({
     <div class="student-report-page">
       <div class="header-banner">
         <h1>Christ Bible College — Student Academic Score Report</h1>
-        <p>${escapeHtml(courseName)} • ${escapeHtml(semesterFilterLabel)}${rosterIndexLabel ? ` • ${escapeHtml(rosterIndexLabel)}` : ''
-    }</p>
+        <p>${escapeHtml(courseName)} • ${escapeHtml(semesterFilterLabel)}${
+          rosterIndexLabel ? ` • ${escapeHtml(rosterIndexLabel)}` : ''
+        }</p>
       </div>
       <table class="meta-table">
         <tr>
@@ -228,12 +164,15 @@ const renderSingleStudentReportBody = ({
           <td class="meta-label">Email / ID</td>
           <td>${escapeHtml(email || '—')}</td>
           <td class="meta-label">Grand Total</td>
-          <td><strong>${maxTotal > 0 ? `${earnedTotal} / ${maxTotal} (${overallPct}%)` : 'Pending'
-    }</strong></td>
+          <td><strong>${
+            maxTotal > 0 ? `${earnedTotal} / ${maxTotal} (${overallPct}%)` : 'Pending'
+          }</strong></td>
         </tr>
       </table>
       ${sectionsHtml}
-      <div class="footer-note">Generated on ${new Date().toLocaleString()} • Christ Bible College Examination System</div>
+      <div class="footer-note">Generated on ${escapeHtml(
+        new Date().toLocaleString()
+      )} • Christ Bible College Examination System</div>
     </div>
   `;
 };
@@ -258,30 +197,32 @@ export const exportStudentAnswerSheetPdf = ({
   const pct = numTotal > 0 ? Math.round((numScore / numTotal) * 100) : 0;
   const passed = pct >= 40;
   const showBatch = isBtcCourse(course);
+  const stylesheetHref = getExamPrintStylesheetUrl();
+  const documentTitle = `${studentName} - ${subject} Answer Sheet`;
 
   const correctCount = safeBreakdown.filter((b) => b.isCorrect).length;
   const incorrectCount = safeBreakdown.length - correctCount;
 
   const rowsHtml = safeBreakdown.length
     ? safeBreakdown
-      .map((item, idx) => {
-        const qNum = item.questionNumber || idx + 1;
-        const qLines = String(item.questionText || '').split('\n');
-        const formattedQuestion = qLines.map((line) => escapeHtml(line)).join('<br/>');
+        .map((item, idx) => {
+          const qNum = item.questionNumber || idx + 1;
+          const qLines = String(item.questionText || '').split('\n');
+          const formattedQuestion = qLines.map((line) => escapeHtml(line)).join('<br/>');
 
-        const studentAns = item.selectedOption
-          ? `${escapeHtml(item.selectedOption)}. ${escapeHtml(item.selectedText || '')}`
-          : '<em>Not Answered</em>';
+          const studentAns = item.selectedOption
+            ? `${escapeHtml(item.selectedOption)}. ${escapeHtml(item.selectedText || '')}`
+            : '<em>Not Answered</em>';
 
-        const dbCorrectAns = item.correctOption
-          ? `${escapeHtml(item.correctOption)}. ${escapeHtml(item.correctText || '')}`
-          : '—';
+          const dbCorrectAns = item.correctOption
+            ? `${escapeHtml(item.correctOption)}. ${escapeHtml(item.correctText || '')}`
+            : '—';
 
-        const badgeClass = item.isCorrect ? 'badge-pass' : 'badge-fail';
-        const badgeText = item.isCorrect ? '✓ Correct' : '✕ Incorrect';
-        const rowClass = item.isCorrect ? 'row-pass' : 'row-fail';
+          const badgeClass = item.isCorrect ? 'badge-pass' : 'badge-fail';
+          const badgeText = item.isCorrect ? '✓ Correct' : '✕ Incorrect';
+          const rowClass = item.isCorrect ? 'row-pass' : 'row-fail';
 
-        return `
+          return `
             <tr class="${rowClass}">
               <td class="col-num">Q${qNum}</td>
               <td class="col-q">${formattedQuestion}</td>
@@ -290,8 +231,8 @@ export const exportStudentAnswerSheetPdf = ({
               <td class="col-status"><span class="badge ${badgeClass}">${badgeText}</span></td>
             </tr>
           `;
-      })
-      .join('')
+        })
+        .join('')
     : `
       <tr>
         <td colspan="5" class="empty-answers">
@@ -308,71 +249,10 @@ export const exportStudentAnswerSheetPdf = ({
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>${escapeHtml(studentName)} - ${escapeHtml(subject)} Answer Sheet</title>
-  <style>
-    @page { size: A4 portrait; margin: 14mm 12mm; }
-    * { box-sizing: border-box; }
-    body {
-      font-family: 'Segoe UI', 'Nirmala UI', 'Gautami', Arial, sans-serif;
-      color: #0f172a;
-      margin: 0;
-      padding: 0;
-      font-size: 10.5pt;
-      line-height: 1.45;
-      background: #ffffff;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    ${CBC_WATERMARK_CSS}
-    .header-banner {
-      background: #1e3a8a;
-      color: #ffffff;
-      padding: 16px 20px;
-      border-radius: 8px;
-      margin-bottom: 14px;
-    }
-    .header-banner h1 { margin: 0 0 4px 0; font-size: 16pt; }
-    .header-banner p { margin: 0; font-size: 9.5pt; color: #dbeafe; }
-    .meta-table, .score-summary, .answers-table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-bottom: 14px;
-    }
-    .meta-table td, .score-summary td, .answers-table td {
-      padding: 8px 10px;
-      border: 1px solid #cbd5e1;
-    }
-    .meta-label { font-weight: 700; color: #475569; width: 16%; background: #f1f5f9; }
-    .meta-value { width: 34%; }
-    .score-summary td { text-align: center; }
-    .stat-title { font-size: 8.5pt; text-transform: uppercase; color: #64748b; font-weight: 700; display: block; }
-    .stat-num { font-size: 14pt; font-weight: 800; color: #1e3a8a; display: block; margin-top: 2px; }
-    .stat-num--pass { color: #166534; }
-    .stat-num--fail { color: #991b1b; }
-    .answers-table th {
-      background: #1e293b;
-      color: #ffffff;
-      text-align: left;
-      padding: 8px 10px;
-      border: 1px solid #1e293b;
-      font-size: 9pt;
-    }
-    .row-pass { background: rgba(240, 253, 244, 0.88); }
-    .row-fail { background: rgba(254, 242, 242, 0.88); }
-    .col-num { width: 44px; font-weight: 700; color: #1e3a8a; text-align: center; }
-    .col-q { width: 40%; }
-    .col-ans { width: 22%; }
-    .col-key { width: 22%; font-weight: 600; color: #166534; }
-    .col-status { width: 95px; text-align: center; }
-    .empty-answers { text-align: center; padding: 20px; color: #64748b; }
-    .badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 8.5pt; font-weight: 700; }
-    .badge-pass { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
-    .badge-fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
-    .footer-note { margin-top: 16px; font-size: 8.5pt; color: #64748b; text-align: right; }
-    @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
-  </style>
+  <title>${escapeHtml(documentTitle)}</title>
+  <link rel="stylesheet" href="${escapeHtml(stylesheetHref)}" />
 </head>
-<body>
+<body class="cbc-print-exam">
   <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
   <div class="header-banner">
     <h1>CBC Student Examination — Evaluated Answer Sheet</h1>
@@ -393,7 +273,9 @@ export const exportStudentAnswerSheetPdf = ({
     </tr>
     <tr>
       <td class="meta-label">Exam Date</td>
-      <td class="meta-value">${escapeHtml(examDate || new Date().toISOString().slice(0, 10))}</td>
+      <td class="meta-value">${escapeHtml(
+        examDate || new Date().toISOString().slice(0, 10)
+      )}</td>
       <td class="meta-label">Result Status</td>
       <td class="meta-value"><strong>${passed ? 'PASS' : 'NEEDS REVIEW'} (${pct}%)</strong></td>
     </tr>
@@ -418,16 +300,17 @@ export const exportStudentAnswerSheetPdf = ({
     </thead>
     <tbody>${rowsHtml}</tbody>
   </table>
-  <div class="footer-note">Generated on ${new Date().toLocaleString()} • Christ Bible College Examination System</div>
-  <script>window.onload = function () { setTimeout(function () { window.print(); }, 250); };</script>
+  <div class="footer-note">Generated on ${escapeHtml(
+    new Date().toLocaleString()
+  )} • Christ Bible College Examination System</div>
 </body>
 </html>`;
 
-  openPrintWindow(htmlContent);
+  openPrintWindow(htmlContent, documentTitle);
 };
 
 /**
- * 2. Individual Student Complete Score Report PDF (First Design)
+ * 2. Individual Student Complete Score Report PDF
  */
 export const exportStudentScoreReportPdf = ({
   studentName = 'Student',
@@ -439,6 +322,9 @@ export const exportStudentScoreReportPdf = ({
   earnedTotal = 0,
   maxTotal = 0,
 }) => {
+  const stylesheetHref = getExamPrintStylesheetUrl();
+  const documentTitle = `${studentName} - Student Score Report`;
+
   const pageBody = renderSingleStudentReportBody({
     studentName,
     email,
@@ -455,21 +341,20 @@ export const exportStudentScoreReportPdf = ({
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>${escapeHtml(studentName)} - Student Score Report</title>
-  <style>${SHARED_REPORT_STYLES}</style>
+  <title>${escapeHtml(documentTitle)}</title>
+  <link rel="stylesheet" href="${escapeHtml(stylesheetHref)}" />
 </head>
-<body>
+<body class="cbc-print-exam">
   <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
   ${pageBody}
-  <script>window.onload = function () { setTimeout(function () { window.print(); }, 250); };</script>
 </body>
 </html>`;
 
-  openPrintWindow(htmlContent);
+  openPrintWindow(htmlContent, documentTitle);
 };
 
 /**
- * 3. Master Score Sheet Roster PDF (Uses the same clean First Design per student)
+ * 3. Master Score Sheet Roster PDF
  */
 export const exportMasterScoreSheetPdf = ({
   courseName = 'Academic Program',
@@ -478,6 +363,8 @@ export const exportMasterScoreSheetPdf = ({
   records = [],
 }) => {
   const showBatch = isBtcCourse(courseName);
+  const stylesheetHref = getExamPrintStylesheetUrl();
+  const documentTitle = `${courseName} - Master Score Reports`;
 
   const allPagesHtml = records
     .map((rec, rIdx) => {
@@ -545,15 +432,14 @@ export const exportMasterScoreSheetPdf = ({
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>${escapeHtml(courseName)} - Master Score Reports</title>
-  <style>${SHARED_REPORT_STYLES}</style>
+  <title>${escapeHtml(documentTitle)}</title>
+  <link rel="stylesheet" href="${escapeHtml(stylesheetHref)}" />
 </head>
-<body>
+<body class="cbc-print-exam">
   <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
   ${allPagesHtml}
-  <script>window.onload = function () { setTimeout(function () { window.print(); }, 250); };</script>
 </body>
 </html>`;
 
-  openPrintWindow(htmlContent);
+  openPrintWindow(htmlContent, documentTitle);
 };

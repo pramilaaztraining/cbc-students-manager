@@ -7,8 +7,9 @@
  *                between individual courses (`BTC`, `D.Th`, `B.Th`,
  *                `M.Min / M.Div`, `M.Th`).
  *              - Displays live summary metrics (Total Subjects, Completed Exams,
- *                Enabled Today, Active Window) and routes between Live Exam
- *                Portal, My Exam Scores, Exam Schedule, and Question Bank.
+ *                Enabled Today, Active Window) using alias-aware subject
+ *                matching and routes between Live Exam Portal, My Exam Scores,
+ *                Exam Schedule, and Question Bank.
  * ============================================================================
  */
 
@@ -19,11 +20,14 @@ import ExaminerBatchSchedule from './ExaminerBatchSchedule';
 import ExamQuestionManager from './ExamQuestionManager';
 import {
   buildCurriculumIndex,
+  formatCourseWithOptionalBatch,
   formatStudentFullName,
   getTodayDateString,
+  matchesScheduleDate,
+  matchesSubjectRecord,
+  normalizeCourseKey,
   resolveCourseTrackKey,
 } from './ExaminationHelpers';
-import { formatCourseAndBatch } from '../../utils/courseBatchUtils';
 import './ExaminationScoreScreen.css';
 
 /**
@@ -307,12 +311,10 @@ export default function ExaminationScoreScreen({
     if (!expandedCourseOptions.length) return null;
 
     if (!isStaff) {
-      const targetCourse = String(studentProfile?.course || '')
-        .trim()
-        .toLowerCase();
+      const targetCourseKey = normalizeCourseKey(studentProfile?.course);
       return (
         expandedCourseOptions.find(
-          (opt) => opt.course_name.toLowerCase() === targetCourse
+          (opt) => normalizeCourseKey(opt.course_name) === targetCourseKey
         ) ||
         expandedCourseOptions.find(
           (opt) => opt.track_key === studentProfileTrackKey
@@ -389,14 +391,8 @@ export default function ExaminationScoreScreen({
     );
   }, [activeTrackSubjects]);
 
-  // Count completed exams for the current student (or across students for staff)
+  // Count completed exams using alias-aware `matchesSubjectRecord`
   const completedCount = useMemo(() => {
-    const subjectSet = new Set(
-      activeTrackSubjects.map((s) =>
-        String(s.subject_name || '').trim().toLowerCase()
-      )
-    );
-
     const matchingSubs = isStaff
       ? submissions
       : submissions.filter((sub) => {
@@ -418,36 +414,23 @@ export default function ExaminationScoreScreen({
           return matchesId || matchesEmail;
         });
 
-    const uniqueCompleted = new Set(
-      matchingSubs
-        .map((sub) => String(sub.subject || '').trim().toLowerCase())
-        .filter((subj) => subjectSet.has(subj))
-    );
-
-    return uniqueCompleted.size;
+    return activeTrackSubjects.filter((subjRecord) =>
+      matchingSubs.some((sub) => matchesSubjectRecord(sub.subject, subjRecord))
+    ).length;
   }, [activeTrackSubjects, submissions, isStaff, studentProfile, currentUser]);
 
-  // Count subjects enabled for today's IST exam date
+  // Count subjects enabled for today's IST exam date using alias-aware matching
   const enabledTodayCount = useMemo(() => {
     const todayDate = getTodayDateString();
-    const subjectSet = new Set(
-      activeTrackSubjects.map((s) =>
-        String(s.subject_name || '').trim().toLowerCase()
-      )
+    const todayEnabledRows = (schedules || []).filter(
+      (sc) =>
+        Boolean(sc.is_enabled) &&
+        (!sc.exam_date || matchesScheduleDate(sc.exam_date, todayDate))
     );
 
-    const enabledSet = new Set(
-      (schedules || [])
-        .filter(
-          (sc) =>
-            Boolean(sc.is_enabled) &&
-            (!sc.exam_date || String(sc.exam_date).slice(0, 10) === todayDate) &&
-            subjectSet.has(String(sc.subject || '').trim().toLowerCase())
-        )
-        .map((sc) => String(sc.subject || '').trim().toLowerCase())
-    );
-
-    return enabledSet.size;
+    return activeTrackSubjects.filter((subjRecord) =>
+      todayEnabledRows.some((sc) => matchesSubjectRecord(sc.subject, subjRecord))
+    ).length;
   }, [activeTrackSubjects, schedules]);
 
   // Flat list of all subject names across tracks for Question Bank management
@@ -509,7 +492,7 @@ export default function ExaminationScoreScreen({
     currentUser?.email ||
     'CBC College';
 
-  const userCourseBatchLabel = formatCourseAndBatch(
+  const userCourseBatchLabel = formatCourseWithOptionalBatch(
     studentProfile?.course ||
       (isStaff ? (userRole || 'Staff').toUpperCase() : 'Student'),
     studentProfile?.batch

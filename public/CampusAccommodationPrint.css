@@ -1,0 +1,199 @@
+/**
+ * ============================================================================
+ * @file public/CampusAccommodationPrint.css
+ * @description External public print stylesheet for
+ *              CampusAccomodationCalendarScreen (Landscape A4 Accommodation &
+ *              Guest Roster PDF) with zero inline CSS and diagonal CBC
+ *              watermark.
+ * ============================================================================
+ */
+
+@page {
+  size: A4 landscape;
+  margin: 0;
+}
+
+body.cbc-print-stay {
+  font-family: 'Segoe UI', Arial, sans-serif;
+  color: #0f172a;
+  margin: 0;
+  padding: 11mm;
+  box-sizing: border-box;
+  font-size: 9.5px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Centered Diagonal Watermark */
+.cbc-watermark {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-35deg);
+  font-size: 46px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  color: rgba(30, 58, 138, 0.11);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  z-index: 9999;
+  text-transform: uppercase;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Top Header + KPI Strip */
+.stay-print-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  border-bottom: 2px solid #1e3a8a;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.stay-print-kicker {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #2563eb;
+  text-transform: uppercase;
+}
+
+.stay-print-header h1 {
+  margin: 2px 0 3px;
+  font-size: 16px;
+  color: #0f172a;
+}
+
+.stay-print-sub {
+  margin: 0;
+  font-size: 9.5px;
+  color: #475569;
+}
+
+.stay-print-kpis {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.stay-print-kpi {
+  border: 1px solid #cbd5e1;
+  border-top: 2.5px solid #64748b;
+  border-radius: 5px;
+  background: #f8fafc;
+  padding: 4px 9px;
+  min-width: 78px;
+}
+
+.stay-print-kpi.is-blue {
+  border-top-color: #2563eb;
+}
+
+.stay-print-kpi.is-amber {
+  border-top-color: #d97706;
+}
+
+.stay-print-kpi.is-emerald {
+  border-top-color: #059669;
+}
+
+.stay-print-kpi span {
+  display: block;
+  font-size: 7.5px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+.stay-print-kpi strong {
+  display: block;
+  font-size: 13px;
+  color: #0f172a;
+  margin-top: 1px;
+}
+
+/* Roster Table */
+.cbc-print-stay table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.cbc-print-stay th {
+  background: #1e3a8a;
+  color: #ffffff;
+  font-weight: 700;
+  text-align: left;
+  padding: 5px 5px;
+  font-size: 8.5px;
+  border: 1px solid #1e3a8a;
+}
+
+.cbc-print-stay td {
+  padding: 5px;
+  border: 1px solid #cbd5e1;
+  vertical-align: middle;
+  word-break: break-word;
+  font-size: 8.8px;
+}
+
+.cbc-print-stay tbody tr:nth-child(even) td {
+  background: rgba(248, 250, 252, 0.85);
+}
+
+.cbc-print-stay tfoot td {
+  background: #059669;
+  color: #ffffff;
+  font-weight: 700;
+  padding: 6px 8px;
+  border: 1px solid #047857;
+  font-size: 9.5px;
+}
+
+.text-center {
+  text-align: center;
+}
+
+.text-right {
+  text-align: right;
+}
+
+.col-roll {
+  width: 10%;
+}
+
+.col-name {
+  width: 12%;
+}
+
+.col-district {
+  width: 8%;
+}
+
+.col-time {
+  width: 10%;
+}
+
+.col-parents {
+  width: 10%;
+}
+
+.col-count {
+  width: 4.5%;
+}
+
+.col-total {
+  width: 5%;
+}
+
+.col-duration {
+  width: 6%;
+}
+
+.col-notes {
+  width: 11%;
+}

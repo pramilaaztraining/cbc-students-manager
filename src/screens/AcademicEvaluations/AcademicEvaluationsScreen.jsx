@@ -1,24 +1,47 @@
 /**
  * ============================================================================
  * @file AcademicEvaluationsScreen.jsx
- * @description Academic Evaluations management screen matching the centered
- *              card & gradient header design of Screen 1. Displays PostgreSQL
- *              curriculum subjects by Year/Semester, Morning Devotion scoring,
- *              and a searchable summary table & watermarked PDF export with
- *              formatted Roll Numbers (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>).
+ * @description Academic Evaluations & Morning Devotions screen aligned with
+ *              Screen 1's student flow, centered card layout, and public print
+ *              stylesheet (`/AcademicEvaluationsPrint.css`):
+ *              - Staff (Admin/Faculty): selects any student via
+ *                AdminStudentFilterBar (Course, BTC-only Batch, Roll No / Name)
+ *                and records Exam, Notes, Classes, Permissions, Media, and
+ *                Morning Devotion scores.
+ *              - Students: automatically loads their own student profile in
+ *                read-only mode (with "Find My Existing Record" fallback) and
+ *                can view Year/Semester progress or download their PDF report.
+ *              - Zero inline CSS; PDF export uses `/AcademicEvaluationsPrint.css`
+ *                with diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark.
  * ============================================================================
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import StudentSearchSelect from '../../components/common/StudentSearchSelect';
+import AdminStudentFilterBar from '../../components/common/AdminStudentFilterBar';
 import MorningDevotionSection from './MorningDevotionSection';
 import CategorySubjectCard from './CategorySubjectCard';
 import './AcademicEvaluationsScreen.css';
 
 import { apiFetch, parseJsonSafely } from '../../utils/api';
-import { applyJsPdfWatermark } from '../../utils/pdfWatermark';
+import {
+  isBtcCourse,
+  formatStudentRollNo,
+  formatStudentFullName,
+} from '../StudentDetail/StudentFormConstants';
+
+const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
+
+const normalizeCourseKey = (val) => {
+  const compact = String(val || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+  if (!compact) return '';
+  if (compact === 'M.MIN' || compact === 'M.DIV' || compact === 'M.MIN/M.DIV') {
+    return 'M.MIN/M.DIV';
+  }
+  return compact;
+};
 
 const DEFAULT_DEVOTION_STATE = {
   preaching: false,
@@ -33,54 +56,9 @@ const normalizeToken = (val) =>
     .toLowerCase()
     .replace(/\s+/g, ' ');
 
-const normalizeCourseKey = (val) => {
-  const compact = String(val || '')
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, '');
-  if (compact === 'M.MIN' || compact === 'M.DIV' || compact === 'M.MIN/M.DIV') {
-    return 'M.MIN/M.DIV';
-  }
-  return compact;
-};
-
-// Returns true only when the course is BTC (batches apply exclusively to BTC)
-const isBtcCourse = (courseVal) => normalizeCourseKey(courseVal) === 'BTC';
-
-// Formats Roll Number: BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> otherwise
-const formatStudentRollNo = (student = {}) => {
-  if (student.roll_no && String(student.roll_no).trim()) {
-    return String(student.roll_no).trim();
-  }
-  const course = String(student.course || '').trim().toUpperCase().replace(/\s+/g, '');
-  const seq = String(student.id ?? '').padStart(2, '0');
-  if (!seq) return '—';
-
-  if (course === 'BTC') {
-    const batchNum = String(student.batch || '').replace(/\D+/g, '').padStart(2, '0');
-    return batchNum ? `BTC_${batchNum}_${seq}` : `BTC_${seq}`;
-  }
-
-  const courseCode =
-    course === 'D.TH' || course === 'DTH'
-      ? 'DTH'
-      : course === 'B.TH' || course === 'BTH'
-        ? 'BTH'
-        : course.includes('M.MIN') || course.includes('M.DIV')
-          ? 'MMIN'
-          : course === 'M.TH' || course === 'MTH'
-            ? 'MTH'
-            : course.replace(/[^A-Z0-9]/g, '') || 'GEN';
-
-  const year = student.created_at
-    ? new Date(student.created_at).getFullYear()
-    : new Date().getFullYear();
-
-  return `CBC_${courseCode}_${year}_${seq}`;
-};
-
-// Resolves a student record's formatted Roll Number
-const resolveDisplayRollNo = (student = {}) => formatStudentRollNo(student) || '—';
+// Resolves a student's formatted Roll Number (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>)
+const resolveDisplayRollNo = (student = {}) =>
+  formatStudentRollNo(student, { useYearForNonBtc: true }) || '—';
 
 const clampScore = (val) => {
   const n = Number(val);
@@ -88,10 +66,43 @@ const clampScore = (val) => {
   return Math.min(20, Math.max(0, Math.round(n)));
 };
 
+// Escapes HTML entities before injecting dynamic values into the print popup
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+// Resolves the public print stylesheet URL in `public/`
+const getAcademicsPrintStylesheetUrl = () => {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : '';
+  return `${origin}/AcademicEvaluationsPrint.css`;
+};
+
+const getTodayDateSegment = () => {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const getFormattedGeneratedTimestamp = () =>
+  new Date().toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
 export default function AcademicEvaluationsScreen({
   formData,
   rows = [],
   handleEdit,
+  lookupOwnProfile,
   currentUser,
   authorizedApiFetch,
 }) {
@@ -99,15 +110,16 @@ export default function AcademicEvaluationsScreen({
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
   ).toLowerCase();
 
+  // Only Admin and Faculty can edit evaluations; Students view their own record read-only
   const isStaff = ['admin', 'faculty'].includes(userRole);
-  const canEditEvaluations = ['admin', 'faculty', 'student'].includes(userRole);
+  const canEditEvaluations = isStaff;
 
   const roleBadgeLabel =
     userRole === 'admin'
       ? 'ACCESS: ADMIN'
       : userRole === 'faculty'
         ? 'ACCESS: FACULTY'
-        : 'ACCESS: STUDENT';
+        : 'ACCESS: STUDENT (VIEW ONLY)';
 
   const formCardRef = useRef(null);
   const loadedSummaryIdsRef = useRef(new Set());
@@ -122,28 +134,32 @@ export default function AcademicEvaluationsScreen({
     [authorizedApiFetch]
   );
 
-  // Database Curriculum state (`courses`, `course_sections`, `course_subjects`)
+  // PostgreSQL Curriculum state (`courses`, `course_sections`, `course_subjects`)
   const [coursesList, setCoursesList] = useState([]);
   const [sectionsList, setSectionsList] = useState([]);
   const [subjectsList, setSubjectsList] = useState([]);
   const [loadingCurriculum, setLoadingCurriculum] = useState(true);
   const [curriculumError, setCurriculumError] = useState('');
 
+  // Student directory state
   const [staffStudentsList, setStaffStudentsList] = useState([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
 
+  // Staff picker filters (Course + BTC-only Batch)
   const [pickerCourseFilter, setPickerCourseFilter] = useState('ALL');
   const [pickerBatchFilter, setPickerBatchFilter] = useState('ALL');
 
+  // Active student evaluation & morning devotion state
   const [selectedStudentId, setSelectedStudentId] = useState(null);
   const [studentEvaluations, setStudentEvaluations] = useState({});
   const [morningDevotion, setMorningDevotion] = useState(DEFAULT_DEVOTION_STATE);
 
-  // Active Year/Semester section key
+  // Active Year/Semester section tab & subject filter toolbar
   const [activeSectionKey, setActiveSectionKey] = useState('');
   const [subjectStatusFilter, setSubjectStatusFilter] = useState('ALL');
   const [subjectKeywordFilter, setSubjectKeywordFilter] = useState('');
 
+  // Summary grid cache & filters
   const [allStudentsEvalsMap, setAllStudentsEvalsMap] = useState({});
   const [allStudentsDevotionsMap, setAllStudentsDevotionsMap] = useState({});
   const [gridSearchTerm, setGridSearchTerm] = useState('');
@@ -155,8 +171,7 @@ export default function AcademicEvaluationsScreen({
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState({ type: '', text: '' });
 
-  // Batch filters are visible only when BTC is explicitly selected
-  const showPickerBatchFilter = isBtcCourse(pickerCourseFilter);
+  // Batch filters apply exclusively to BTC
   const showGridBatchFilter = isBtcCourse(gridCourseFilter);
 
   const indexEvaluationsByIdAndKey = useCallback((items) => {
@@ -226,7 +241,7 @@ export default function AcademicEvaluationsScreen({
     };
   }, [fetchWithAuth]);
 
-  // 2. Fetch Students list for Staff
+  // 2. Fetch full Students list for Staff (Students rely on their own `rows` record)
   useEffect(() => {
     let active = true;
     if (!isStaff) {
@@ -257,6 +272,7 @@ export default function AcademicEvaluationsScreen({
     };
   }, [isStaff, fetchWithAuth]);
 
+  // Enrich student records with formatted Roll Numbers (`BTC_<BATCH>_<SEQ>` or `CBC_<COURSE>_<YEAR>_<SEQ>`)
   const effectiveStudents = useMemo(() => {
     const base =
       isStaff && staffStudentsList.length > 0
@@ -273,11 +289,12 @@ export default function AcademicEvaluationsScreen({
   const activeStudent = useMemo(() => {
     if (!selectedStudentId) return null;
     return (
-      effectiveStudents.find((r) => Number(r.id) === Number(selectedStudentId)) || null
+      effectiveStudents.find((r) => Number(r.id) === Number(selectedStudentId)) ||
+      null
     );
   }, [effectiveStudents, selectedStudentId]);
 
-  // Individual course options (BTC, D.Th, B.Th, M.Min / M.Div, M.Th) plus any extra DB courses
+  // Course filter options for the summary grid
   const filterCourseOptions = useMemo(() => {
     const standard = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
     const map = new Map();
@@ -308,6 +325,7 @@ export default function AcademicEvaluationsScreen({
     return Array.from(map.values());
   }, [coursesList, effectiveStudents]);
 
+  // Maps any course name (`BTC`, `D.Th`, `B.Th`, `M.Min / M.Div`, `M.Th`) to its DB curriculum track
   const resolveCourse = useCallback(
     (courseName) => {
       const key = normalizeCourseKey(courseName);
@@ -377,51 +395,12 @@ export default function AcademicEvaluationsScreen({
     return normalizeCourseKey(studentCourse) === normalizeCourseKey(filterVal);
   }, []);
 
-  // Reset batch filters whenever course filter is not BTC
-  useEffect(() => {
-    if (!showPickerBatchFilter && pickerBatchFilter !== 'ALL') {
-      setPickerBatchFilter('ALL');
-    }
-  }, [showPickerBatchFilter, pickerBatchFilter]);
-
+  // Reset summary grid batch filter whenever course filter is not BTC
   useEffect(() => {
     if (!showGridBatchFilter && gridBatchFilter !== 'ALL') {
       setGridBatchFilter('ALL');
     }
   }, [showGridBatchFilter, gridBatchFilter]);
-
-  const pickerAvailableBatches = useMemo(() => {
-    if (!showPickerBatchFilter) return [];
-    const set = new Set();
-    effectiveStudents.forEach((s) => {
-      if (isBtcCourse(s.course) && s.batch && String(s.batch).trim()) {
-        set.add(String(s.batch).trim());
-      }
-    });
-    return Array.from(set).sort();
-  }, [effectiveStudents, showPickerBatchFilter]);
-
-  const pickerFilteredStudents = useMemo(() => {
-    return effectiveStudents.filter((s) => {
-      if (!matchesCourseFilter(s.course, pickerCourseFilter)) {
-        return false;
-      }
-      if (
-        showPickerBatchFilter &&
-        pickerBatchFilter !== 'ALL' &&
-        String(s.batch || '').trim() !== pickerBatchFilter
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [
-    effectiveStudents,
-    pickerCourseFilter,
-    showPickerBatchFilter,
-    pickerBatchFilter,
-    matchesCourseFilter,
-  ]);
 
   const activeCourseName = activeStudent?.course || formData?.course || 'BTC';
   const resolvedCourse = useMemo(
@@ -488,7 +467,8 @@ export default function AcademicEvaluationsScreen({
       subjectsList.forEach((sub) => {
         const subId = Number(sub.id);
         const keyNorm = normalizeToken(sub.subject_key);
-        const matched = mapById[subId] || (keyNorm ? mapByKey[keyNorm] : null) || {};
+        const matched =
+          mapById[subId] || (keyNorm ? mapByKey[keyNorm] : null) || {};
         const examLocked = Boolean(matched.exam_locked);
 
         hydrated[subId] = {
@@ -512,6 +492,7 @@ export default function AcademicEvaluationsScreen({
     [subjectsList]
   );
 
+  // Loads evaluations and morning devotion scores for the selected student
   const handleStudentSelect = useCallback(
     async (studentId) => {
       setStatusMessage({ type: '', text: '' });
@@ -554,26 +535,15 @@ export default function AcademicEvaluationsScreen({
         console.error('Error loading student evaluation details:', err);
       }
     },
-    [buildEvaluationsMap, fetchWithAuth, indexEvaluationsByIdAndKey, normalizeDevotionPayload]
+    [
+      buildEvaluationsMap,
+      fetchWithAuth,
+      indexEvaluationsByIdAndKey,
+      normalizeDevotionPayload,
+    ]
   );
 
-  useEffect(() => {
-    if (!pickerBatchFilter || pickerBatchFilter === 'ALL') return;
-    if (!pickerAvailableBatches.includes(pickerBatchFilter)) {
-      setPickerBatchFilter('ALL');
-    }
-  }, [pickerAvailableBatches, pickerBatchFilter]);
-
-  useEffect(() => {
-    if (!selectedStudentId) return;
-    const stillInFilteredList = pickerFilteredStudents.some(
-      (s) => Number(s.id) === Number(selectedStudentId)
-    );
-    if (!stillInFilteredList) {
-      handleStudentSelect(null);
-    }
-  }, [pickerFilteredStudents, selectedStudentId, handleStudentSelect]);
-
+  // Auto-select active student from formData or self-profile for Students
   useEffect(() => {
     if (formData?.id && Number(formData.id) !== Number(selectedStudentId)) {
       handleStudentSelect(formData.id);
@@ -582,7 +552,13 @@ export default function AcademicEvaluationsScreen({
     if (!isStaff && effectiveStudents.length > 0 && !selectedStudentId) {
       handleStudentSelect(effectiveStudents[0].id);
     }
-  }, [formData?.id, isStaff, effectiveStudents, selectedStudentId, handleStudentSelect]);
+  }, [
+    formData?.id,
+    isStaff,
+    effectiveStudents,
+    selectedStudentId,
+    handleStudentSelect,
+  ]);
 
   useEffect(() => {
     if (selectedStudentId && subjectsList.length > 0) {
@@ -590,6 +566,7 @@ export default function AcademicEvaluationsScreen({
     }
   }, [selectedStudentId, subjectsList, buildEvaluationsMap]);
 
+  // Preload evaluations and devotion scores for summary table rows
   useEffect(() => {
     if (!effectiveStudents.length) return;
     const pending = effectiveStudents.filter(
@@ -625,7 +602,12 @@ export default function AcademicEvaluationsScreen({
         console.error(`Error fetching summary for student ${row.id}:`, err);
       }
     });
-  }, [effectiveStudents, fetchWithAuth, indexEvaluationsByIdAndKey, normalizeDevotionPayload]);
+  }, [
+    effectiveStudents,
+    fetchWithAuth,
+    indexEvaluationsByIdAndKey,
+    normalizeDevotionPayload,
+  ]);
 
   const handleFieldChange = (subjectId, fieldName, value) => {
     if (!canEditEvaluations) return;
@@ -705,10 +687,10 @@ export default function AcademicEvaluationsScreen({
           ...prev,
           [selectedStudentId]: devotionToSave,
         }));
-        const savedRollNo = activeStudent?.roll_no || `#${selectedStudentId}`;
+        const savedRollNo = activeStudent?.roll_no || 'Student';
         setStatusMessage({
           type: 'success',
-          text: `Saved evaluations and morning devotion for Student ${savedRollNo}.`,
+          text: `Saved evaluations and morning devotion for ${savedRollNo}.`,
         });
       } else {
         setStatusMessage({
@@ -795,15 +777,12 @@ export default function AcademicEvaluationsScreen({
     const q = gridSearchTerm.trim().toLowerCase();
     return effectiveStudents.filter((row) => {
       if (q) {
-        const name = `${row.title_prefix || ''} ${row.first_name || ''} ${
-          row.last_name || ''
-        }`.toLowerCase();
+        const name = formatStudentFullName(row).toLowerCase();
         const match =
           name.includes(q) ||
           (row.roll_no || '').toLowerCase().includes(q) ||
           (row.district || '').toLowerCase().includes(q) ||
-          (row.phone || '').toLowerCase().includes(q) ||
-          String(row.id).includes(q);
+          (row.phone || '').toLowerCase().includes(q);
         if (!match) return false;
       }
       if (
@@ -819,15 +798,29 @@ export default function AcademicEvaluationsScreen({
       if (gridEvalStatusFilter !== 'ALL') {
         const evalList = Object.values(allStudentsEvalsMap[row.id] || {});
         const dev = allStudentsDevotionsMap[row.id] || {};
-        if (gridEvalStatusFilter === 'EXAM_COMPLETED' && !evalList.some((e) => e.exam))
+        if (
+          gridEvalStatusFilter === 'EXAM_COMPLETED' &&
+          !evalList.some((e) => e.exam)
+        )
           return false;
-        if (gridEvalStatusFilter === 'EXAM_PENDING' && evalList.some((e) => e.exam))
+        if (
+          gridEvalStatusFilter === 'EXAM_PENDING' &&
+          evalList.some((e) => e.exam)
+        )
           return false;
-        if (gridEvalStatusFilter === 'NOTES_COMPLETED' && !evalList.some((e) => e.notes))
+        if (
+          gridEvalStatusFilter === 'NOTES_COMPLETED' &&
+          !evalList.some((e) => e.notes)
+        )
           return false;
         if (
           gridEvalStatusFilter === 'DEVOTION_RECORDED' &&
-          !(dev.preaching || dev.hosting || dev.singing || Number(dev.attendance_score) > 0)
+          !(
+            dev.preaching ||
+            dev.hosting ||
+            dev.singing ||
+            Number(dev.attendance_score) > 0
+          )
         ) {
           return false;
         }
@@ -846,14 +839,14 @@ export default function AcademicEvaluationsScreen({
     allStudentsDevotionsMap,
   ]);
 
-  const renderYearSummaryJSX = (row, yearIndex) => {
-    const evals = allStudentsEvalsMap[row.id] || {};
-    const course = resolveCourse(row.course);
-    const allSubs = getSubjectsForTrack(course.track_key);
+  // Groups Year 1 or Year 2 subjects into Semester 1 & Semester 2 cards
+  const getYearSemesterGroups = useCallback(
+    (row, yearIndex) => {
+      const course = resolveCourse(row.course);
+      const allSubs = getSubjectsForTrack(course.track_key);
 
-    const semesterGroups =
-      course.track_key === 'btc'
-        ? yearIndex === 1
+      if (course.track_key === 'btc') {
+        return yearIndex === 1
           ? [
               {
                 title: 'First Year — First Semester',
@@ -873,30 +866,40 @@ export default function AcademicEvaluationsScreen({
                 title: 'Second Year — Second Semester',
                 items: allSubs.filter((s) => s.assignedSemester === 'Semester 4'),
               },
-            ]
-        : yearIndex === 1
-          ? [
-              {
-                title: 'First Year — First Semester',
-                items: allSubs.filter((s) => s.sectionKey === 'y1_s1'),
-              },
-              {
-                title: 'First Year — Second Semester',
-                items: allSubs.filter((s) => s.sectionKey === 'y1_s2'),
-              },
-            ]
-          : [
-              {
-                title: 'Second Year — First Semester',
-                items: allSubs.filter((s) => s.sectionKey === 'y2_s1'),
-              },
-              {
-                title: 'Second Year — Second Semester',
-                items: allSubs.filter((s) => s.sectionKey === 'y2_s2'),
-              },
             ];
+      }
 
-    const nonEmptyGroups = semesterGroups.filter((g) => g.items.length > 0);
+      return yearIndex === 1
+        ? [
+            {
+              title: 'First Year — First Semester',
+              items: allSubs.filter((s) => s.sectionKey === 'y1_s1'),
+            },
+            {
+              title: 'First Year — Second Semester',
+              items: allSubs.filter((s) => s.sectionKey === 'y1_s2'),
+            },
+          ]
+        : [
+            {
+              title: 'Second Year — First Semester',
+              items: allSubs.filter((s) => s.sectionKey === 'y2_s1'),
+            },
+            {
+              title: 'Second Year — Second Semester',
+              items: allSubs.filter((s) => s.sectionKey === 'y2_s2'),
+            },
+          ];
+    },
+    [resolveCourse, getSubjectsForTrack]
+  );
+
+  const renderYearSummaryJSX = (row, yearIndex) => {
+    const evals = allStudentsEvalsMap[row.id] || {};
+    const nonEmptyGroups = getYearSemesterGroups(row, yearIndex).filter(
+      (g) => g.items.length > 0
+    );
+
     if (!nonEmptyGroups.length) return <span className="no-data">No subjects</span>;
 
     return (
@@ -910,7 +913,9 @@ export default function AcademicEvaluationsScreen({
 
             {group.items.map((sub, idx) => {
               const ev =
-                evals[sub.subject_id] || evals[normalizeToken(sub.subject_key)] || {};
+                evals[sub.subject_id] ||
+                evals[normalizeToken(sub.subject_key)] ||
+                {};
               const isLast = idx === group.items.length - 1;
               return (
                 <div
@@ -931,10 +936,14 @@ export default function AcademicEvaluationsScreen({
                     <span className={`status-pill ${ev.classes ? 'yes' : 'no'}`}>
                       Classes: {ev.classes ? 'Yes' : 'No'}
                     </span>
-                    <span className="status-pill neutral">Perm: {ev.permissions || '0'}</span>
+                    <span className="status-pill neutral">
+                      Perm: {ev.permissions || '0'}
+                    </span>
                   </div>
                   <div
-                    className={`sub-summary-video ${ev.video_file_name ? 'has-video' : ''}`}
+                    className={`sub-summary-video ${
+                      ev.video_file_name ? 'has-video' : ''
+                    }`}
                     title={ev.video_file_name || 'None'}
                   >
                     File: {ev.video_file_name || 'None'}
@@ -948,124 +957,168 @@ export default function AcademicEvaluationsScreen({
     );
   };
 
+  /**
+   * Opens a dedicated landscape A4 print window backed by the external public
+   * stylesheet `/AcademicEvaluationsPrint.css` (zero inline CSS) with the
+   * diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark.
+   */
   const exportSectionToPDF = () => {
-    const doc = new jsPDF('landscape');
-    doc.setFontSize(14);
-    doc.text('CBC Management - Year & Semester Academic Summary', 14, 12);
+    const documentTitle = `Academic_Records_Summary_${getTodayDateSegment()}`;
+    const generatedOn = getFormattedGeneratedTimestamp();
+    const stylesheetHref = getAcademicsPrintStylesheetUrl();
 
-    const rowsPdf = searchedGridRows.map((row) => {
-      const dev = allStudentsDevotionsMap[row.id] || {};
+    const activeFilters = [
+      gridCourseFilter !== 'ALL' ? `Course: ${gridCourseFilter}` : 'Course: All Courses',
+      isBtcCourse(gridCourseFilter)
+        ? gridBatchFilter !== 'ALL'
+          ? `Batch: ${gridBatchFilter}`
+          : 'Batch: All Batches'
+        : null,
+      gridEvalStatusFilter !== 'ALL'
+        ? `Progress: ${gridEvalStatusFilter}`
+        : 'Progress: All Statuses',
+      gridSearchTerm.trim() ? `Search: "${gridSearchTerm.trim()}"` : null,
+    ]
+      .filter(Boolean)
+      .join('  |  ');
+
+    const renderPrintYearHtml = (row, yearIndex) => {
       const evals = allStudentsEvalsMap[row.id] || {};
-      const course = resolveCourse(row.course);
-      const subs = getSubjectsForTrack(course.track_key);
-      const rowIsBtc = isBtcCourse(row.course);
+      const groups = getYearSemesterGroups(row, yearIndex).filter(
+        (g) => g.items.length > 0
+      );
+      if (!groups.length) return 'No subjects';
 
-      const fmtSemesterBlock = (title, items) => {
-        if (!items.length) return '';
-        const lines = items.map((sub, i) => {
-          const ev =
-            evals[sub.subject_id] || evals[normalizeToken(sub.subject_key)] || {};
-          return `  ${i + 1}. ${sub.subject_label}: Exam:[${ev.exam ? 'Yes' : 'No'}] Notes:[${
-            ev.notes ? 'Yes' : 'No'
-          }] Classes:[${ev.classes ? 'Yes' : 'No'}] Perm:${ev.permissions || '0'} File:${
-            ev.video_file_name || 'None'
-          }`;
-        });
-        return `${title}\n${lines.join('\n')}`;
-      };
+      return groups
+        .map((group) => {
+          const lines = group.items
+            .map((sub, i) => {
+              const ev =
+                evals[sub.subject_id] ||
+                evals[normalizeToken(sub.subject_key)] ||
+                {};
+              return `<div class="sem-sub-line">
+                ${i + 1}. <strong>${escapeHtml(sub.subject_label)}</strong> —
+                Exam: ${ev.exam ? 'Yes' : 'No'} |
+                Notes: ${ev.notes ? 'Yes' : 'No'} |
+                Classes: ${ev.classes ? 'Yes' : 'No'} |
+                Perm: ${escapeHtml(ev.permissions || '0')} |
+                File: ${escapeHtml(ev.video_file_name || 'None')}
+              </div>`;
+            })
+            .join('');
 
-      const fmtYear = (yrIdx) => {
-        if (course.track_key === 'btc') {
-          return yrIdx === 1
-            ? [
-                fmtSemesterBlock(
-                  'FIRST YEAR — FIRST SEMESTER',
-                  subs.filter((s) => s.assignedSemester === 'Semester 1')
-                ),
-                fmtSemesterBlock(
-                  'FIRST YEAR — SECOND SEMESTER',
-                  subs.filter((s) => s.assignedSemester === 'Semester 2')
-                ),
-              ]
-                .filter(Boolean)
-                .join('\n\n')
-            : [
-                fmtSemesterBlock(
-                  'SECOND YEAR — FIRST SEMESTER',
-                  subs.filter((s) => s.assignedSemester === 'Semester 3')
-                ),
-                fmtSemesterBlock(
-                  'SECOND YEAR — SECOND SEMESTER',
-                  subs.filter((s) => s.assignedSemester === 'Semester 4')
-                ),
-              ]
-                .filter(Boolean)
-                .join('\n\n');
-        }
+          return `<div class="sem-block">
+            <div class="sem-block-title">${escapeHtml(group.title)} (${group.items.length})</div>
+            ${lines}
+          </div>`;
+        })
+        .join('');
+    };
 
-        return yrIdx === 1
-          ? [
-              fmtSemesterBlock(
-                'FIRST YEAR — FIRST SEMESTER',
-                subs.filter((s) => s.sectionKey === 'y1_s1')
-              ),
-              fmtSemesterBlock(
-                'FIRST YEAR — SECOND SEMESTER',
-                subs.filter((s) => s.sectionKey === 'y1_s2')
-              ),
-            ]
-              .filter(Boolean)
-              .join('\n\n')
-          : [
-              fmtSemesterBlock(
-                'SECOND YEAR — FIRST SEMESTER',
-                subs.filter((s) => s.sectionKey === 'y2_s1')
-              ),
-              fmtSemesterBlock(
-                'SECOND YEAR — SECOND SEMESTER',
-                subs.filter((s) => s.sectionKey === 'y2_s2')
-              ),
-            ]
-              .filter(Boolean)
-              .join('\n\n');
-      };
+    const tableRowsHtml =
+      searchedGridRows.length === 0
+        ? `<tr><td colspan="6" class="empty-cell">No matching student records.</td></tr>`
+        : searchedGridRows
+            .map((row, idx) => {
+              const dev = allStudentsDevotionsMap[row.id] || {};
+              const rowIsBtc = isBtcCourse(row.course);
+              const fullName = formatStudentFullName(row);
+              const courseLabel =
+                row.course || resolveCourse(row.course).course_name;
 
-      const courseColumnText = rowIsBtc
-        ? `${row.course || course.course_name}${row.batch ? `\n${row.batch}` : ''}`
-        : row.course || course.course_name;
+              return `
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td><strong>${escapeHtml(row.roll_no)}</strong></td>
+                  <td>
+                    <strong>${escapeHtml(fullName || '—')}</strong>
+                    <div class="sub-meta">${escapeHtml(
+                      rowIsBtc && row.batch
+                        ? `${row.batch} • ${courseLabel}`
+                        : courseLabel
+                    )}</div>
+                  </td>
+                  <td>
+                    <div>Preach: <strong>${dev.preaching ? 'Yes' : 'No'}</strong></div>
+                    <div>Host: <strong>${dev.hosting ? 'Yes' : 'No'}</strong></div>
+                    <div>Sing: <strong>${dev.singing ? 'Yes' : 'No'}</strong></div>
+                    <span class="score-tag">Score: ${escapeHtml(
+                      dev.attendance_score ?? 0
+                    )}/20</span>
+                  </td>
+                  <td>${renderPrintYearHtml(row, 1)}</td>
+                  <td>${renderPrintYearHtml(row, 2)}</td>
+                </tr>
+              `;
+            })
+            .join('');
 
-      return [
-        row.roll_no,
-        `${row.first_name || ''} ${row.last_name || ''}`.trim(),
-        courseColumnText,
-        `Preach: ${dev.preaching ? 'Yes' : 'No'}\nHost: ${dev.hosting ? 'Yes' : 'No'}\nSing: ${
-          dev.singing ? 'Yes' : 'No'
-        }\nAttend: ${dev.attendance_score ?? 0}/20`,
-        fmtYear(1) || 'No subjects',
-        fmtYear(2) || 'No subjects',
-      ];
-    });
+    const html = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>${escapeHtml(documentTitle)}</title>
+          <link rel="stylesheet" href="${escapeHtml(stylesheetHref)}" />
+        </head>
+        <body class="cbc-print-academics">
+          <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
+          <div class="ae-print-header">
+            <div>
+              <h1>Year, Semester &amp; Morning Devotion Summary (${searchedGridRows.length})</h1>
+              <p>${escapeHtml(activeFilters)}</p>
+            </div>
+            <div class="ae-print-meta">
+              <div><strong>Generated:</strong> ${escapeHtml(generatedOn)}</div>
+              <div><strong>Total Records:</strong> ${searchedGridRows.length}</div>
+            </div>
+          </div>
 
-    autoTable(doc, {
-      head: [
-        [
-          'Roll No',
-          'Student Name',
-          'Course / Batch',
-          'Morning Devotion',
-          'First Year (Sem 1 & 2)',
-          'Second Year (Sem 1 & 2)',
-        ],
-      ],
-      body: rowsPdf,
-      startY: 18,
-      theme: 'grid',
-      styles: { fontSize: 7, cellPadding: 4 },
-      headStyles: { fillColor: [37, 99, 235] },
-    });
+          <table>
+            <thead>
+              <tr>
+                <th class="col-sno">#</th>
+                <th class="col-roll">Roll No</th>
+                <th class="col-student">Student Details</th>
+                <th class="col-devotion">Morning Devotion</th>
+                <th class="col-year">First Year (Sem 1 &amp; 2)</th>
+                <th class="col-year">Second Year (Sem 1 &amp; 2)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${tableRowsHtml}
+            </tbody>
+          </table>
+        </body>
+      </html>
+    `;
 
-    applyJsPdfWatermark(doc);
-    doc.save('Academic_Records_Summary.pdf');
+    const printWindow = window.open('', '_blank', 'width=1100,height=800');
+    if (!printWindow) {
+      alert('Please allow pop-ups in your browser to download the PDF.');
+      return;
+    }
+
+    let triggered = false;
+    const triggerPrint = () => {
+      if (triggered) return;
+      triggered = true;
+      try {
+        printWindow.document.title = documentTitle;
+        printWindow.focus();
+        printWindow.print();
+      } catch {
+        // Ignore errors if the user closes the print window early
+      }
+    };
+
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.document.title = documentTitle;
+    printWindow.onload = triggerPrint;
+    setTimeout(triggerPrint, 550);
   };
 
   const activeStudentIsBtc = isBtcCourse(
@@ -1075,92 +1128,88 @@ export default function AcademicEvaluationsScreen({
   return (
     <div className="ae-centered-page">
       <div className="ae-main-shell-card">
-        {/* Top Blue Accent Bar + Gradient Header matching Screen 1 */}
+        {/* Top Blue Accent Bar + Soft Gradient Header matching Screen 1 */}
         <div className="ae-hero-header">
           <div>
             <h2 className="ae-hero-title">Academic Evaluations &amp; Devotions</h2>
             <p className="ae-hero-subtitle">
-              Subjects fetched directly from PostgreSQL organized by Year and Semester for{' '}
-              {activeStudent?.course || resolvedCourse.course_name}.
+              {isStaff
+                ? `Subjects fetched directly from PostgreSQL organized by Year and Semester for ${
+                    activeStudent?.course || resolvedCourse.course_name
+                  }.`
+                : 'Review your Year & Semester subject milestones and Morning Devotion record.'}
             </p>
           </div>
-          <span className="ae-access-badge">{roleBadgeLabel}</span>
+          <span
+            className={`ae-access-badge ${!canEditEvaluations ? 'is-readonly' : ''}`}
+          >
+            {roleBadgeLabel}
+          </span>
         </div>
 
-        <form ref={formCardRef} onSubmit={handleSubmit} className="form-card ae-inner-form">
+        <form ref={formCardRef} onSubmit={handleSubmit} className="ae-inner-form">
+          {/* Staff Student Selector Bar (Course + BTC-only Batch + Roll No / Name) */}
           {isStaff && (
-            <div className="input-group student-select-group">
-              <div className="student-picker-card">
-                <div className="student-picker-single-row">
-                  <div className="student-picker-col student-picker-col--course">
-                    <label htmlFor="picker-course-filter" className="student-select-label">
-                      Course
-                    </label>
-                    <select
-                      id="picker-course-filter"
-                      value={pickerCourseFilter}
-                      onChange={(e) => setPickerCourseFilter(e.target.value)}
-                      className="student-picker-select"
-                    >
-                      <option value="ALL">All Courses</option>
-                      {filterCourseOptions.map((opt) => (
-                        <option key={opt.key} value={opt.label}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Show Batch filter only when BTC is selected */}
-                  {showPickerBatchFilter && (
-                    <div className="student-picker-col student-picker-col--batch">
-                      <label htmlFor="picker-batch-filter" className="student-select-label">
-                        Batch
-                      </label>
-                      <select
-                        id="picker-batch-filter"
-                        value={pickerBatchFilter}
-                        onChange={(e) => setPickerBatchFilter(e.target.value)}
-                        className="student-picker-select"
-                      >
-                        <option value="ALL">All Batches</option>
-                        {pickerAvailableBatches.map((b) => (
-                          <option key={b} value={b}>
-                            {b}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  <div className="student-picker-col student-picker-col--student">
-                    <StudentSearchSelect
-                      inputId="academic-student-select"
-                      label={
-                        <span className="student-select-label">
-                          Select Student{' '}
-                          <span className="telugu-label">
-                            జాబితా నుండి విద్యార్థిని ఎంచుకోండి
-                          </span>
-                        </span>
-                      }
-                      placeholder="-- Choose student or search Roll No / name --"
-                      searchPlaceholder="Search Roll No, student name, or district..."
-                      students={pickerFilteredStudents}
-                      selectedStudentId={selectedStudentId || ''}
-                      onSelectStudent={(id) => handleStudentSelect(id)}
-                    />
-                  </div>
-                </div>
-              </div>
+            <div className="student-picker-card">
+              <AdminStudentFilterBar
+                inputId="academic-student-select"
+                students={effectiveStudents}
+                selectedCourse={pickerCourseFilter}
+                onCourseChange={(nextCourse) => {
+                  setPickerCourseFilter(nextCourse || 'ALL');
+                  setPickerBatchFilter('ALL');
+                  handleStudentSelect(null);
+                }}
+                selectedBatch={pickerBatchFilter}
+                onBatchChange={(nextBatch) => {
+                  setPickerBatchFilter(nextBatch || 'ALL');
+                  handleStudentSelect(null);
+                }}
+                selectedStudentId={selectedStudentId || ''}
+                onStudentChange={(id) => handleStudentSelect(id || null)}
+                includeAllCourses={true}
+                includeAllBatches={true}
+                allowAllStudents={false}
+              />
             </div>
           )}
 
           {!selectedStudentId ? (
             <div className="locked-card">
               <h4>
-                {loadingStudents ? 'Loading Student Directory...' : 'Select a Student'}
+                {loadingStudents
+                  ? 'Loading Student Directory...'
+                  : isStaff
+                    ? 'Select a Student'
+                    : 'No Student Profile Loaded'}
               </h4>
+              {!isStaff && (
+                <>
+                  <p>
+                    Click below to load your registered student profile and view
+                    your academic evaluation records.
+                  </p>
+                  {typeof lookupOwnProfile === 'function' && (
+                    <button
+                      type="button"
+                      className="ae-lookup-btn"
+                      onClick={async () => {
+                        const found = await lookupOwnProfile({
+                          phone: formData?.phone || '',
+                          first_name: formData?.first_name || '',
+                        });
+                        if (!found) {
+                          alert(
+                            'No existing student profile found yet. Complete your registration on Screen 1 first.'
+                          );
+                        }
+                      }}
+                    >
+                      Find My Existing Record
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           ) : (
             <div className="eval-form-content">
@@ -1170,20 +1219,18 @@ export default function AcademicEvaluationsScreen({
                     <h3 className="ae-record-heading">
                       Academic Record (Roll No: {activeStudent.roll_no})
                     </h3>
-                    <span className="ae-record-status-pill">Active Student Record</span>
+                    <span
+                      className={`ae-record-status-pill ${!isStaff ? 'is-self' : ''}`}
+                    >
+                      {isStaff ? 'Active Student Record' : 'My Student Profile'}
+                    </span>
                   </div>
 
                   <div className="active-student-banner">
                     <div className="banner-item">
                       <span className="banner-label">Student</span>
                       <span className="banner-value">
-                        {[
-                          activeStudent.title_prefix,
-                          activeStudent.first_name,
-                          activeStudent.last_name,
-                        ]
-                          .filter(Boolean)
-                          .join(' ')}{' '}
+                        {formatStudentFullName(activeStudent)}{' '}
                         <span className="banner-id">({activeStudent.roll_no})</span>
                       </span>
                     </div>
@@ -1200,11 +1247,15 @@ export default function AcademicEvaluationsScreen({
                     </div>
                     <div className="banner-item">
                       <span className="banner-label">District</span>
-                      <span className="banner-value">{activeStudent.district || '—'}</span>
+                      <span className="banner-value">
+                        {activeStudent.district || '—'}
+                      </span>
                     </div>
                     <div className="banner-item">
                       <span className="banner-label">Phone</span>
-                      <span className="banner-value">{activeStudent.phone || '—'}</span>
+                      <span className="banner-value">
+                        {activeStudent.phone || '—'}
+                      </span>
                     </div>
                   </div>
                 </>
@@ -1228,7 +1279,7 @@ export default function AcademicEvaluationsScreen({
                       type="button"
                       role="tab"
                       aria-selected={activeSectionKey === sec.section_key}
-                      className={`topic-group-tab tab-ot single-line-tab-btn ${
+                      className={`topic-group-tab tab-ot ${
                         activeSectionKey === sec.section_key ? 'active' : ''
                       }`}
                       onClick={() => setActiveSectionKey(sec.section_key)}
@@ -1318,7 +1369,7 @@ export default function AcademicEvaluationsScreen({
                       {saving
                         ? 'Saving Evaluations...'
                         : `Save Academic Evaluations & Devotions (${
-                            activeStudent?.roll_no || `#${selectedStudentId}`
+                            activeStudent?.roll_no || 'Student'
                           })`}
                     </span>
                   </button>
@@ -1332,7 +1383,9 @@ export default function AcademicEvaluationsScreen({
           <div className="summary-header-wrapper">
             <div>
               <h3 className="summary-section-title">
-                Year, Semester &amp; Devotion Summary
+                {isStaff
+                  ? 'Year, Semester & Devotion Summary'
+                  : 'My Year, Semester & Devotion Summary'}
               </h3>
               <p className="summary-section-sub">
                 Pulled from PostgreSQL `courses`, `course_sections`, and `course_subjects`.
@@ -1453,13 +1506,14 @@ export default function AcademicEvaluationsScreen({
                         row.course || resolveCourse(row.course).course_name;
 
                       return (
-                        <tr key={row.id} className={isCurrent ? 'active-summary-row' : ''}>
+                        <tr
+                          key={row.id}
+                          className={isCurrent ? 'active-summary-row' : ''}
+                        >
                           <td className="id-cell">{row.roll_no}</td>
                           <td>
                             <div className="student-name-primary">
-                              {[row.title_prefix, row.first_name, row.last_name]
-                                .filter(Boolean)
-                                .join(' ')}
+                              {formatStudentFullName(row)}
                             </div>
                             <div className="student-meta-secondary">
                               {rowIsBtc && row.batch

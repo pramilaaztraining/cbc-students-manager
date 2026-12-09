@@ -4,25 +4,33 @@
  * @description Manages student campus stay windows, accompanying family
  *              headcount, and the Campus Accommodation & Guest Roster.
  *              - Auto-populates and locks Course and Student Name as read-only
- *                for logged-in students while keeping full filters for
- *                staff/admin users.
- *              - Locks the roster to the student's enrolled course and removes
+ *                for logged-in students (with "Find My Existing Record"
+ *                fallback) while keeping full filters for staff/admin users.
+ *              - Locks the roster to the student's own record and removes
  *                roster scrollbars when logged in as a student.
- *              - Displays only the student's name in the locked student field
- *                without ID prefixes.
  *              - Shows Batch filters ONLY when BTC is selected.
- *              - Displays formatted Roll Numbers (BTC_<BATCH>_<SEQ> or
- *                CBC_<COURSE>_<YEAR>_<SEQ>) and exports watermarked PDFs.
+ *              - Uses shared Roll Number (`BTC_<BATCH>_<SEQ>` or
+ *                `CBC_<COURSE>_<YEAR>_<SEQ>`) and name formatters from
+ *                `StudentFormConstants.js`.
+ *              - Safely guards `authorizedApiFetch` responses against `null`
+ *                (e.g., expired or unauthenticated sessions).
+ *              - Exports landscape A4 PDFs via the external public stylesheet
+ *                `/CampusAccommodationPrint.css` (zero inline CSS) with the
+ *                diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark.
  * ============================================================================
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import StudentSearchSelect from '../../components/common/StudentSearchSelect';
-import { apiFetch } from '../../utils/api';
-import { applyJsPdfWatermark } from '../../utils/pdfWatermark';
+import { apiFetch, parseJsonSafely } from '../../utils/api';
+import {
+  isBtcCourse,
+  formatStudentRollNo,
+  formatStudentFullName,
+} from '../StudentDetail/StudentFormConstants';
 import './CampusAccomodationCalendarScreen.css';
+
+const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
 
 const PARENT_OPTIONS = [
   { value: 'Mother / తల్లి', label: 'Mother', telugu: 'తల్లి' },
@@ -65,57 +73,15 @@ const normalizeCourseKey = (val) => {
   return compact;
 };
 
-const isBtcCourse = (val) => normalizeCourseKey(val) === 'BTC';
-
-// Formats Roll Number: BTC_<BATCH>_<SEQ> for BTC; CBC_<COURSE>_<YEAR>_<SEQ> otherwise
-const formatStudentRollNo = (student = {}) => {
-  if (student.roll_no && String(student.roll_no).trim()) {
-    return String(student.roll_no).trim();
-  }
-  const course = String(student.course || '').trim().toUpperCase().replace(/\s+/g, '');
-  const seq = String(student.id ?? '').padStart(2, '0');
-  if (!seq || (!student.id && /^0+$/.test(seq))) return '—';
-
-  if (course === 'BTC') {
-    const batchNum = String(student.batch || '').replace(/\D+/g, '').padStart(2, '0');
-    return batchNum ? `BTC_${batchNum}_${seq}` : `BTC_${seq}`;
-  }
-
-  const courseCode =
-    course === 'D.TH' || course === 'DTH'
-      ? 'DTH'
-      : course === 'B.TH' || course === 'BTH'
-        ? 'BTH'
-        : course.includes('M.MIN') || course.includes('M.DIV')
-          ? 'MMIN'
-          : course === 'M.TH' || course === 'MTH'
-            ? 'MTH'
-            : course.replace(/[^A-Z0-9]/g, '') || 'GEN';
-
-  const year = student.created_at
-    ? new Date(student.created_at).getFullYear()
-    : new Date().getFullYear();
-
-  return `CBC_${courseCode}_${year}_${seq}`;
-};
-
-const resolveDisplayRollNo = (student = {}) => formatStudentRollNo(student) || '—';
+const resolveDisplayRollNo = (student = {}) =>
+  formatStudentRollNo(student, { useYearForNonBtc: true }) || '—';
 
 const formatStudentNameOnly = (student = {}) => {
   if (!student) return '—';
-  if (student.first_name || student.last_name) {
-    const joined = [student.first_name, student.last_name]
-      .map((part) => String(part || '').trim())
-      .filter(Boolean)
-      .join(' ');
-    if (joined) return joined;
-  }
+  const fullName = formatStudentFullName(student);
+  if (fullName) return fullName;
 
-  const fallbackName = [
-    student.student_name,
-    student.full_name,
-    student.name,
-  ]
+  const fallbackName = [student.student_name, student.full_name, student.name]
     .map((part) => String(part || '').trim())
     .find(Boolean);
 
@@ -129,7 +95,7 @@ const toLocalDateTimeInput = (val) => {
     return str.slice(0, 16);
   }
   const parsed = new Date(str);
-  if (isNaN(parsed.getTime())) return str.slice(0, 16);
+  if (Number.isNaN(parsed.getTime())) return str.slice(0, 16);
   const year = parsed.getFullYear();
   const month = String(parsed.getMonth() + 1).padStart(2, '0');
   const day = String(parsed.getDate()).padStart(2, '0');
@@ -138,8 +104,41 @@ const toLocalDateTimeInput = (val) => {
   return `${year}-${month}-${day}T${hours}:${minutes}`;
 };
 
+// Escapes HTML entities before injecting dynamic values into the print popup
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const getStayPrintStylesheetUrl = () => {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : '';
+  return `${origin}/CampusAccommodationPrint.css`;
+};
+
+const getTodayDateSegment = () => {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const getFormattedGeneratedTimestamp = () =>
+  new Date().toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
 export default function StayCalendarScreen({
+  formData,
   rows = [],
+  lookupOwnProfile,
   authorizedApiFetch,
   currentUser,
 }) {
@@ -179,6 +178,7 @@ export default function StayCalendarScreen({
     if (!isStudentLocked || enrichedRows.length === 0) return null;
 
     const possibleIds = [
+      formData?.id,
       currentUser?.student_id,
       currentUser?.studentId,
       currentUser?.id,
@@ -200,7 +200,7 @@ export default function StayCalendarScreen({
     }
 
     return enrichedRows[0];
-  }, [isStudentLocked, enrichedRows, currentUser]);
+  }, [isStudentLocked, enrichedRows, formData?.id, currentUser]);
 
   const [pickerCourseFilter, setPickerCourseFilter] = useState('ALL');
   const [pickerBatchFilter, setPickerBatchFilter] = useState('ALL');
@@ -353,7 +353,7 @@ export default function StayCalendarScreen({
   const getMinDepartureDateTime = (startIso) => {
     if (!startIso) return '';
     const start = new Date(startIso);
-    if (isNaN(start.getTime())) return '';
+    if (Number.isNaN(start.getTime())) return '';
 
     const minEnd = new Date(start.getTime() + MIN_STAY_MS);
     const year = minEnd.getFullYear();
@@ -368,7 +368,7 @@ export default function StayCalendarScreen({
   const formatToDisplay = (isoString) => {
     if (!isoString) return '—';
     const date = new Date(isoString);
-    if (isNaN(date.getTime())) return '—';
+    if (Number.isNaN(date.getTime())) return '—';
 
     const month = MONTHS[date.getMonth()];
     const day = String(date.getDate()).padStart(2, '0');
@@ -403,7 +403,9 @@ export default function StayCalendarScreen({
     if (!startIso || !endIso) return null;
     const start = new Date(startIso);
     const end = new Date(endIso);
-    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end <= start) return null;
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+      return null;
+    }
 
     const totalHours = Math.floor((end - start) / (1000 * 60 * 60));
     const days = Math.floor(totalHours / 24);
@@ -442,14 +444,16 @@ export default function StayCalendarScreen({
           enrichedRows.map(async (row) => {
             try {
               const res = await fetchWithAuth(`/api/student-stays/${row.id}`);
-              if (res.ok) {
-                const data = await res.json();
+              if (!res) return null;
+              if (typeof res.ok === 'boolean') {
+                if (!res.ok) return null;
+                const data = await parseJsonSafely(res);
                 return [row.id, data];
               }
+              return [row.id, res];
             } catch {
               return null;
             }
-            return null;
           })
         );
 
@@ -516,10 +520,17 @@ export default function StayCalendarScreen({
 
       try {
         const res = await fetchWithAuth(`/api/student-stays/${studentId}`);
-        if (res.ok) {
-          const data = await res.json();
-          populateFormFromData(data);
-          setAllStaysMap((prev) => ({ ...prev, [studentId]: data }));
+        if (!res) return;
+
+        if (typeof res.ok === 'boolean') {
+          if (res.ok) {
+            const data = await parseJsonSafely(res);
+            populateFormFromData(data);
+            setAllStaysMap((prev) => ({ ...prev, [studentId]: data }));
+          }
+        } else {
+          populateFormFromData(res);
+          setAllStaysMap((prev) => ({ ...prev, [studentId]: res }));
         }
       } catch (err) {
         console.error('Error fetching student stay details:', err);
@@ -564,7 +575,13 @@ export default function StayCalendarScreen({
     if (!stillInFilteredList) {
       handleStudentSelect('', allStaysMap);
     }
-  }, [isStudentLocked, pickerFilteredStudents, selectedStudentId, allStaysMap, handleStudentSelect]);
+  }, [
+    isStudentLocked,
+    pickerFilteredStudents,
+    selectedStudentId,
+    allStaysMap,
+    handleStudentSelect,
+  ]);
 
   const handleEvaluateClick = (row) => {
     if (isStudentLocked) {
@@ -651,11 +668,12 @@ export default function StayCalendarScreen({
   const displayedStudentCourse =
     selectedStudentObj?.course ||
     activeStudentRecord?.course ||
+    formData?.course ||
     currentUser?.course ||
     '—';
 
   const displayedStudentNameOnly = formatStudentNameOnly(
-    selectedStudentObj || activeStudentRecord || currentUser || {}
+    selectedStudentObj || activeStudentRecord || formData || currentUser || {}
   );
 
   const handleSubmit = async (e) => {
@@ -690,32 +708,52 @@ export default function StayCalendarScreen({
         body: JSON.stringify(payload),
       });
 
-      if (res.ok) {
+      if (!res) {
+        setStatusBanner({
+          type: 'error',
+          text: 'Your session may have expired. Please log in again and retry.',
+        });
+        return;
+      }
+
+      const isSuccess = typeof res.ok === 'boolean' ? res.ok : true;
+
+      if (isSuccess) {
         const refreshedRes = await fetchWithAuth(`/api/student-stays/${targetId}`);
-        if (refreshedRes.ok) {
-          const freshData = await refreshedRes.json();
-          setAllStaysMap((prev) => ({ ...prev, [targetId]: freshData }));
+        if (refreshedRes) {
+          const freshData =
+            typeof refreshedRes.ok === 'boolean'
+              ? refreshedRes.ok
+                ? await parseJsonSafely(refreshedRes)
+                : null
+              : refreshedRes;
+          if (freshData) {
+            setAllStaysMap((prev) => ({ ...prev, [targetId]: freshData }));
+          }
         }
 
-        const savedRollNo = selectedStudentObj?.roll_no || `#${targetId}`;
+        const savedRollNo = selectedStudentObj?.roll_no || 'Student';
         setStatusBanner({
           type: 'success',
-          text: `Saved stay schedule for Student ${savedRollNo}.`,
+          text: `Saved stay schedule for ${savedRollNo}.`,
         });
         if (!isStudentLocked) {
           setSelectedStudentId('');
           setStayData(INITIAL_STAY_STATE);
         }
       } else {
-        const errData = await res.json().catch(() => ({}));
+        const errData = await parseJsonSafely(res).catch(() => ({}));
         setStatusBanner({
           type: 'error',
-          text: errData.error || 'Failed to save stay details. Please try again.',
+          text: errData?.error || 'Failed to save stay details. Please try again.',
         });
       }
     } catch (err) {
       console.error('Error saving student stays:', err);
-      setStatusBanner({ type: 'error', text: 'Network error while saving stay details.' });
+      setStatusBanner({
+        type: 'error',
+        text: err?.message || 'Network error while saving stay details.',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -733,28 +771,6 @@ export default function StayCalendarScreen({
     Number(stayData.brothers_count || 0) +
     Number(stayData.sisters_count || 0);
 
-  const stats = useMemo(() => {
-    let scheduledCount = 0;
-    let totalFamily = 0;
-
-    enrichedRows.forEach((row) => {
-      const stay = allStaysMap[row.id];
-      if (stay && (stay.stay_start_date_time || stay.stay_end_date_time)) {
-        scheduledCount += 1;
-      }
-      if (stay) {
-        totalFamily += calculateRowTotal(stay);
-      }
-    });
-
-    return {
-      totalStudents: enrichedRows.length,
-      scheduledCount,
-      totalFamily,
-      grandHeadcount: scheduledCount + totalFamily,
-    };
-  }, [enrichedRows, allStaysMap]);
-
   const searchedGridRows = useMemo(() => {
     return enrichedRows
       .filter((row) => {
@@ -763,7 +779,9 @@ export default function StayCalendarScreen({
         }
 
         const stay = allStaysMap[row.id] || {};
-        const isScheduled = Boolean(stay.stay_start_date_time || stay.stay_end_date_time);
+        const isScheduled = Boolean(
+          stay.stay_start_date_time || stay.stay_end_date_time
+        );
 
         if (statusFilter === 'scheduled' && !isScheduled) return false;
         if (statusFilter === 'pending' && isScheduled) return false;
@@ -790,14 +808,19 @@ export default function StayCalendarScreen({
       })
       .sort((a, b) => {
         if (sortBy === 'name') {
-          const nameA = `${a.first_name || ''} ${a.last_name || ''}`.trim();
-          const nameB = `${b.first_name || ''} ${b.last_name || ''}`.trim();
-          return nameA.localeCompare(nameB, undefined, { sensitivity: 'base', numeric: true });
+          const nameA = formatStudentFullName(a);
+          const nameB = formatStudentFullName(b);
+          return nameA.localeCompare(nameB, undefined, {
+            sensitivity: 'base',
+            numeric: true,
+          });
         }
         if (sortBy === 'district') {
-          return formatDistrict(a.district).localeCompare(formatDistrict(b.district), undefined, {
-            sensitivity: 'base',
-          });
+          return formatDistrict(a.district).localeCompare(
+            formatDistrict(b.district),
+            undefined,
+            { sensitivity: 'base' }
+          );
         }
         return String(a.roll_no || '').localeCompare(String(b.roll_no || ''), undefined, {
           numeric: true,
@@ -818,13 +841,39 @@ export default function StayCalendarScreen({
     matchesCourseFilter,
   ]);
 
+  // Scope KPI strip to the student's own record when logged in as a student
+  const stats = useMemo(() => {
+    const scopeRows = isStudentLocked ? searchedGridRows : enrichedRows;
+    let scheduledCount = 0;
+    let totalFamily = 0;
+
+    scopeRows.forEach((row) => {
+      const stay = allStaysMap[row.id];
+      if (stay && (stay.stay_start_date_time || stay.stay_end_date_time)) {
+        scheduledCount += 1;
+      }
+      if (stay) {
+        totalFamily += calculateRowTotal(stay);
+      }
+    });
+
+    return {
+      totalStudents: scopeRows.length,
+      scheduledCount,
+      totalFamily,
+      grandHeadcount: scheduledCount + totalFamily,
+    };
+  }, [isStudentLocked, searchedGridRows, enrichedRows, allStaysMap]);
+
   const filteredTotals = useMemo(() => {
     let campusStudents = 0;
     let familyMembers = 0;
 
     searchedGridRows.forEach((row) => {
       const stay = allStaysMap[row.id] || {};
-      const isStayingOnCampus = Boolean(stay.stay_start_date_time || stay.stay_end_date_time);
+      const isStayingOnCampus = Boolean(
+        stay.stay_start_date_time || stay.stay_end_date_time
+      );
       if (isStayingOnCampus) {
         campusStudents += 1;
       }
@@ -838,135 +887,169 @@ export default function StayCalendarScreen({
     };
   }, [searchedGridRows, allStaysMap]);
 
+  /**
+   * Opens a dedicated landscape A4 print window backed by the external public
+   * stylesheet `/CampusAccommodationPrint.css` (zero inline CSS) with the
+   * diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark.
+   */
   const exportSectionToPDF = () => {
-    const doc = new jsPDF('landscape');
-    const pageWidth = doc.internal.pageSize.getWidth();
+    const documentTitle = `CBC_Campus_Accommodation_Summary_${getTodayDateSegment()}`;
+    const generatedOn = getFormattedGeneratedTimestamp();
+    const stylesheetHref = getStayPrintStylesheetUrl();
 
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(37, 99, 235);
-    doc.text('CAMPUS ACCOMMODATION', 14, 12);
+    const activeFilters = [
+      !isStudentLocked
+        ? rosterCourseFilter !== 'ALL'
+          ? `Course: ${rosterCourseFilter}`
+          : 'Course: All Courses'
+        : `Course: ${displayedStudentCourse}`,
+      !isStudentLocked && isBtcCourse(rosterCourseFilter)
+        ? rosterBatchFilter !== 'ALL'
+          ? `Batch: ${rosterBatchFilter}`
+          : 'Batch: All Batches'
+        : null,
+      `Filter: ${statusFilter.toUpperCase()} (${searchedGridRows.length} Records)`,
+    ]
+      .filter(Boolean)
+      .join('  •  ');
 
-    doc.setFontSize(15);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 23, 42);
-    doc.text('CBC: Campus - Family Accommodation Summary', 14, 19);
+    const tableRowsHtml =
+      searchedGridRows.length === 0
+        ? `<tr><td colspan="13" class="text-center">No student records match the current filter.</td></tr>`
+        : searchedGridRows
+            .map((row) => {
+              const stay = allStaysMap[row.id] || {};
+              const duration =
+                calculateDuration(stay.stay_start_date_time, stay.stay_end_date_time) ||
+                '—';
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(row.roll_no)}</strong></td>
+                  <td><strong>${escapeHtml(formatStudentFullName(row) || '—')}</strong></td>
+                  <td>${escapeHtml(formatDistrict(row.district))}</td>
+                  <td>${escapeHtml(formatToDisplay(stay.stay_start_date_time))}</td>
+                  <td>${escapeHtml(formatToDisplay(stay.stay_end_date_time))}</td>
+                  <td>${escapeHtml(cleanTeluguText(stay.family_parents))}</td>
+                  <td class="text-center">${escapeHtml(
+                    stay.sons_count ?? stay.children_count ?? 0
+                  )}</td>
+                  <td class="text-center">${escapeHtml(stay.daughters_count ?? 0)}</td>
+                  <td class="text-center">${escapeHtml(stay.brothers_count ?? 0)}</td>
+                  <td class="text-center">${escapeHtml(stay.sisters_count ?? 0)}</td>
+                  <td class="text-center"><strong>${calculateRowTotal(stay)}</strong></td>
+                  <td class="text-center">${escapeHtml(duration)}</td>
+                  <td>${escapeHtml(stay.stay_notes || '—')}</td>
+                </tr>
+              `;
+            })
+            .join('');
 
-    doc.setFontSize(8.5);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(71, 85, 105);
-    doc.text(
-      `Generated on ${new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: '2-digit',
-        year: 'numeric',
-      })} • Filter: ${statusFilter.toUpperCase()} (${searchedGridRows.length} Records)`,
-      14,
-      24.5
-    );
+    const footerHtml =
+      searchedGridRows.length > 0
+        ? `
+          <tfoot>
+            <tr>
+              <td colspan="10" class="text-right">
+                Grand Total Campus Headcount (${filteredTotals.campusStudents} Students + ${filteredTotals.familyMembers} Family):
+              </td>
+              <td colspan="3" class="text-center">
+                ${filteredTotals.totalHeadcount} Members
+              </td>
+            </tr>
+          </tfoot>
+        `
+        : '';
 
-    const kpiCards = [
-      { label: 'TOTAL STUDENTS', value: String(stats.totalStudents), accent: [100, 116, 139] },
-      { label: 'SCHEDULED STAYS', value: String(stats.scheduledCount), accent: [37, 99, 235] },
-      { label: 'FAMILY MEMBERS', value: String(stats.totalFamily), accent: [217, 119, 6] },
-      { label: 'TOTAL HEADCOUNT', value: String(stats.grandHeadcount), accent: [5, 150, 105] },
-    ];
+    const html = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>${escapeHtml(documentTitle)}</title>
+          <link rel="stylesheet" href="${escapeHtml(stylesheetHref)}" />
+        </head>
+        <body class="cbc-print-stay">
+          <div class="cbc-watermark" aria-hidden="true">${WATERMARK_LABEL}</div>
+          <div class="stay-print-header">
+            <div>
+              <div class="stay-print-kicker">CAMPUS ACCOMMODATION</div>
+              <h1>CBC: Campus - Family Accommodation Summary</h1>
+              <p class="stay-print-sub">Generated on ${escapeHtml(generatedOn)} &bull; ${escapeHtml(
+                activeFilters
+              )}</p>
+            </div>
+            <div class="stay-print-kpis">
+              <div class="stay-print-kpi">
+                <span>Total Students</span>
+                <strong>${stats.totalStudents}</strong>
+              </div>
+              <div class="stay-print-kpi is-blue">
+                <span>Scheduled Stays</span>
+                <strong>${stats.scheduledCount}</strong>
+              </div>
+              <div class="stay-print-kpi is-amber">
+                <span>Family Members</span>
+                <strong>${stats.totalFamily}</strong>
+              </div>
+              <div class="stay-print-kpi is-emerald">
+                <span>Total Headcount</span>
+                <strong>${stats.grandHeadcount}</strong>
+              </div>
+            </div>
+          </div>
 
-    const cardWidth = 31;
-    const cardHeight = 16;
-    const cardGap = 3;
-    const totalCardsWidth = kpiCards.length * cardWidth + (kpiCards.length - 1) * cardGap;
-    let startX = pageWidth - 14 - totalCardsWidth;
-    const startY = 9.5;
+          <table>
+            <thead>
+              <tr>
+                <th class="col-roll">Roll No</th>
+                <th class="col-name">Student Name</th>
+                <th class="col-district">District</th>
+                <th class="col-time">Arrival</th>
+                <th class="col-time">Departure</th>
+                <th class="col-parents">Parents / Guard. / Spouse</th>
+                <th class="col-count text-center">Sons</th>
+                <th class="col-count text-center">Daughters</th>
+                <th class="col-count text-center">Brothers</th>
+                <th class="col-count text-center">Sisters</th>
+                <th class="col-total text-center">Total</th>
+                <th class="col-duration text-center">Duration</th>
+                <th class="col-notes">Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${tableRowsHtml}
+            </tbody>
+            ${footerHtml}
+          </table>
+        </body>
+      </html>
+    `;
 
-    kpiCards.forEach((card) => {
-      doc.setFillColor(248, 250, 252);
-      doc.setDrawColor(203, 213, 225);
-      doc.setLineWidth(0.3);
-      doc.roundedRect(startX, startY, cardWidth, cardHeight, 2, 2, 'FD');
+    const printWindow = window.open('', '_blank', 'width=1100,height=800');
+    if (!printWindow) {
+      alert('Please allow pop-ups in your browser to download the PDF.');
+      return;
+    }
 
-      doc.setFillColor(...card.accent);
-      doc.rect(startX, startY, cardWidth, 1.4, 'F');
+    let triggered = false;
+    const triggerPrint = () => {
+      if (triggered) return;
+      triggered = true;
+      try {
+        printWindow.document.title = documentTitle;
+        printWindow.focus();
+        printWindow.print();
+      } catch {
+        // Ignore errors if the user closes the print window early
+      }
+    };
 
-      doc.setFontSize(6.2);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(100, 116, 139);
-      doc.text(card.label, startX + 3, startY + 6.2);
-
-      doc.setFontSize(12);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(15, 23, 42);
-      doc.text(card.value, startX + 3, startY + 13.2);
-
-      startX += cardWidth + cardGap;
-    });
-
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.4);
-    doc.line(14, 28.5, pageWidth - 14, 28.5);
-
-    const tableColumns = [
-      'Roll No',
-      'Student Name',
-      'District',
-      'Arrival',
-      'Departure',
-      'Parents / Guard. / Spouse',
-      'Sons',
-      'Daughters',
-      'Brothers',
-      'Sisters',
-      'Total',
-      'Duration',
-      'Notes',
-    ];
-
-    const tableRows = searchedGridRows.map((row) => {
-      const stay = allStaysMap[row.id] || {};
-      return [
-        row.roll_no,
-        `${row.first_name || ''} ${row.last_name || ''}`.trim(),
-        formatDistrict(row.district),
-        formatToDisplay(stay.stay_start_date_time),
-        formatToDisplay(stay.stay_end_date_time),
-        cleanTeluguText(stay.family_parents),
-        stay.sons_count ?? stay.children_count ?? 0,
-        stay.daughters_count ?? 0,
-        stay.brothers_count ?? 0,
-        stay.sisters_count ?? 0,
-        calculateRowTotal(stay),
-        calculateDuration(stay.stay_start_date_time, stay.stay_end_date_time) || '—',
-        stay.stay_notes || '—',
-      ];
-    });
-
-    autoTable(doc, {
-      head: [tableColumns],
-      body: tableRows,
-      startY: 31.5,
-      theme: 'grid',
-      styles: { fontSize: 7, cellPadding: 3 },
-      headStyles: { fillColor: [30, 58, 138] },
-      showFoot: 'lastPage',
-      footStyles: { fillColor: [16, 185, 129], textColor: [255, 255, 255], fontStyle: 'bold' },
-      foot: [
-        [
-          {
-            content: `Grand Total Campus Headcount (${filteredTotals.campusStudents} Students + ${filteredTotals.familyMembers} Family):`,
-            colSpan: 10,
-            styles: { halign: 'right' },
-          },
-          {
-            content: `${filteredTotals.totalHeadcount} Members`,
-            colSpan: 3,
-            styles: { halign: 'center' },
-          },
-        ],
-      ],
-    });
-
-    applyJsPdfWatermark(doc);
-    doc.save('CBC_Campus_Accommodation_Summary.pdf');
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.document.title = documentTitle;
+    printWindow.onload = triggerPrint;
+    setTimeout(triggerPrint, 550);
   };
 
   const hasSelectedStudentForForm = Boolean(selectedStudentId || activeStudentRecord?.id);
@@ -986,7 +1069,9 @@ export default function StayCalendarScreen({
 
         <div className="stay-kpi-strip">
           <div className="stay-kpi-card">
-            <span className="stay-kpi-label">Total Students</span>
+            <span className="stay-kpi-label">
+              {isStudentLocked ? 'My Record' : 'Total Students'}
+            </span>
             <strong className="stay-kpi-value">{stats.totalStudents}</strong>
           </div>
           <div className="stay-kpi-card stay-kpi-card--blue">
@@ -1004,7 +1089,7 @@ export default function StayCalendarScreen({
         </div>
 
         {statusBanner && (
-          <div className={`stay-toast stay-toast--${statusBanner.type}`}>
+          <div className={`stay-toast stay-toast--${statusBanner.type}`} role="status">
             <span>
               {statusBanner.type === 'success' ? '✅' : '⚠️'} {statusBanner.text}
             </span>
@@ -1122,7 +1207,8 @@ export default function StayCalendarScreen({
                     <span>
                       Editing:{' '}
                       <strong>
-                        {selectedStudentObj.roll_no} • {formatStudentNameOnly(selectedStudentObj)}
+                        {selectedStudentObj.roll_no} •{' '}
+                        {formatStudentNameOnly(selectedStudentObj)}
                       </strong>
                       {selectedStudentObj.district
                         ? ` (${formatDistrict(selectedStudentObj.district)})`
@@ -1150,10 +1236,33 @@ export default function StayCalendarScreen({
           {!hasSelectedStudentForForm ? (
             <div className="stay-empty-editor">
               <div className="stay-empty-icon">🗓️</div>
-              <h4>No Student Selected</h4>
+              <h4>
+                {isStudentLocked ? 'No Student Profile Loaded' : 'No Student Selected'}
+              </h4>
               <p>
-                Choose a student above to set arrival/departure times and accompanying family counts.
+                {isStudentLocked
+                  ? 'Click below to load your registered student profile and manage your campus stay.'
+                  : 'Choose a student above to set arrival/departure times and accompanying family counts.'}
               </p>
+              {isStudentLocked && typeof lookupOwnProfile === 'function' && (
+                <button
+                  type="button"
+                  className="stay-lookup-btn"
+                  onClick={async () => {
+                    const found = await lookupOwnProfile({
+                      phone: formData?.phone || '',
+                      first_name: formData?.first_name || '',
+                    });
+                    if (!found) {
+                      alert(
+                        'No existing student profile found yet. Complete your registration on Screen 1 first.'
+                      );
+                    }
+                  }}
+                >
+                  Find My Existing Record
+                </button>
+              )}
             </div>
           ) : (
             <div className="stay-editor-body">
@@ -1166,19 +1275,25 @@ export default function StayCalendarScreen({
                     </h3>
                   </div>
                   {formDurationPreview && (
-                    <span className="stay-live-badge">⏱ Duration: {formDurationPreview}</span>
+                    <span className="stay-live-badge">
+                      ⏱ Duration: {formDurationPreview}
+                    </span>
                   )}
                 </div>
 
                 <div className="stay-grid-2">
                   <div className="stay-field">
-                    <label className="stay-label">
-                      Arrival Date &amp; Time (Mmm/DD/YYYY) <span className="stay-req">*</span>
+                    <label htmlFor="stay-start-input" className="stay-label">
+                      Arrival Date &amp; Time (Mmm/DD/YYYY){' '}
+                      <span className="stay-req">*</span>
                     </label>
                     <input
+                      id="stay-start-input"
                       type="datetime-local"
                       value={stayData.stay_start_date_time}
-                      onChange={(e) => handleInputChange('stay_start_date_time', e.target.value)}
+                      onChange={(e) =>
+                        handleInputChange('stay_start_date_time', e.target.value)
+                      }
                       className="stay-input"
                       required
                     />
@@ -1190,16 +1305,19 @@ export default function StayCalendarScreen({
                   </div>
 
                   <div className="stay-field">
-                    <label className="stay-label">
+                    <label htmlFor="stay-end-input" className="stay-label">
                       Departure Date &amp; Time (Min {MIN_STAY_HOURS}h after Arrival){' '}
                       <span className="stay-req">*</span>
                     </label>
                     <input
+                      id="stay-end-input"
                       type="datetime-local"
                       min={minDepartureDateTime || undefined}
                       disabled={!stayData.stay_start_date_time}
                       value={stayData.stay_end_date_time}
-                      onChange={(e) => handleInputChange('stay_end_date_time', e.target.value)}
+                      onChange={(e) =>
+                        handleInputChange('stay_end_date_time', e.target.value)
+                      }
                       onWheel={handleDepartureWheel}
                       className="stay-input"
                       required
@@ -1228,10 +1346,16 @@ export default function StayCalendarScreen({
                   <div>
                     <div className="stay-label-row">
                       <label className="stay-label">Parents / Guardian / Spouse</label>
-                      <span className="stay-label-hint">Tick all members accompanying the student</span>
+                      <span className="stay-label-hint">
+                        Tick all members accompanying the student
+                      </span>
                     </div>
 
-                    <div className="stay-chip-grid" role="group" aria-label="Parents, Guardian, or Spouse">
+                    <div
+                      className="stay-chip-grid"
+                      role="group"
+                      aria-label="Parents, Guardian, or Spouse"
+                    >
                       {PARENT_OPTIONS.map((opt) => {
                         const active = stayData.family_parents.includes(opt.value);
                         return (
@@ -1285,28 +1409,40 @@ export default function StayCalendarScreen({
                         { key: 'daughters_count', label: 'Daughters' },
                         { key: 'brothers_count', label: 'Brothers' },
                         { key: 'sisters_count', label: 'Sisters' },
-                      ].map((item) => (
-                        <div key={item.key} className="stay-count-box">
-                          <span className="stay-count-title">{item.label}</span>
-                          <input
-                            type="number"
-                            min="0"
-                            value={stayData[item.key]}
-                            onChange={(e) =>
-                              handleInputChange(item.key, Math.max(0, Number(e.target.value)))
-                            }
-                            className="stay-count-input"
-                          />
-                        </div>
-                      ))}
+                      ].map((item) => {
+                        const inputId = `stay-${item.key}`;
+                        return (
+                          <div key={item.key} className="stay-count-box">
+                            <label htmlFor={inputId} className="stay-count-title">
+                              {item.label}
+                            </label>
+                            <input
+                              id={inputId}
+                              type="number"
+                              min="0"
+                              value={stayData[item.key]}
+                              onChange={(e) =>
+                                handleInputChange(
+                                  item.key,
+                                  Math.max(0, Number(e.target.value))
+                                )
+                              }
+                              className="stay-count-input"
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
               </div>
 
               <div className="stay-panel">
-                <label className="stay-label">3. Stay Notes &amp; Special Room Requirements</label>
+                <label htmlFor="stay-notes-textarea" className="stay-label">
+                  3. Stay Notes &amp; Special Room Requirements
+                </label>
                 <textarea
+                  id="stay-notes-textarea"
                   rows="2"
                   value={stayData.stay_notes}
                   onChange={(e) => handleInputChange('stay_notes', e.target.value)}
@@ -1328,7 +1464,7 @@ export default function StayCalendarScreen({
                 <button type="submit" className="stay-btn-primary" disabled={isSaving}>
                   {isSaving
                     ? 'Saving...'
-                    : `Save Stay Details (${selectedStudentObj?.roll_no || `#${selectedStudentId || activeStudentRecord?.id}`})`}
+                    : `Save Stay Details (${selectedStudentObj?.roll_no || 'Student'})`}
                 </button>
               </div>
             </div>
@@ -1338,7 +1474,11 @@ export default function StayCalendarScreen({
         <div className="stay-roster-section">
           <div className="stay-table-header-row">
             <div className="stay-table-title-group">
-              <h3 className="stay-table-heading">Campus Accommodation &amp; Guest Roster</h3>
+              <h3 className="stay-table-heading">
+                {isStudentLocked
+                  ? 'My Campus Accommodation & Guest Summary'
+                  : 'Campus Accommodation & Guest Roster'}
+              </h3>
               <span className="stay-count-pill">
                 {isLoadingStays ? 'Loading...' : `${searchedGridRows.length} Records`}
               </span>
@@ -1458,6 +1598,7 @@ export default function StayCalendarScreen({
                   )}
 
                 <select
+                  aria-label="Sort roster records"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
                   className="stay-sort-select"
@@ -1515,7 +1656,7 @@ export default function StayCalendarScreen({
                       <tr key={row.id} className={isEditingThis ? 'is-active-row' : ''}>
                         <td className="stay-id-cell">{row.roll_no}</td>
                         <td className="stay-name-cell">
-                          {row.first_name} {row.last_name}
+                          {formatStudentFullName(row)}
                         </td>
                         <td>{formatDistrict(row.district)}</td>
                         <td className="stay-time-cell">
@@ -1534,7 +1675,9 @@ export default function StayCalendarScreen({
                         <td className="text-center">{stay.brothers_count ?? 0}</td>
                         <td className="text-center">{stay.sisters_count ?? 0}</td>
                         <td className="text-center">
-                          <span className={`stay-total-badge ${rowTotal > 0 ? 'has-members' : ''}`}>
+                          <span
+                            className={`stay-total-badge ${rowTotal > 0 ? 'has-members' : ''}`}
+                          >
                             {rowTotal}
                           </span>
                         </td>

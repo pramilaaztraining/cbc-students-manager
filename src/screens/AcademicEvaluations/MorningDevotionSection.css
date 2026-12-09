@@ -1,4 +1,11 @@
-/* Morning Devotion Section Styles */
+/**
+ * ============================================================================
+ * @file MorningDevotionSection.css
+ * @description Styles for Practical Morning Devotion duty checkboxes and
+ *              bounded (0–20) attendance score input (zero inline CSS).
+ * ============================================================================
+ */
+
 .devotion-card {
   background: #ffffff;
   border: 1px solid #cbd5e1;
@@ -52,6 +59,11 @@
   color: #334155;
 }
 
+.devotion-checkbox-label.is-readonly {
+  cursor: default;
+  opacity: 0.92;
+}
+
 .devotion-score-group {
   display: flex;
   flex-direction: column;
@@ -71,8 +83,16 @@
   border: 1px solid #cbd5e1;
   font-weight: bold;
   outline: none;
+  background: #ffffff;
+  color: #0f172a;
 }
 
 .devotion-score-input:focus {
   border-color: #2563eb;
+}
+
+.devotion-score-input:disabled {
+  background: #f8fafc;
+  color: #475569;
+  cursor: not-allowed;
 }

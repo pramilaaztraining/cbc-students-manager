@@ -23,6 +23,17 @@
   font-weight: 700;
 }
 
+.fp-guest-info-banner {
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background-color: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
 /* Unified Single-Group Container Card */
 .fp-unified-group-card {
   background-color: #ffffff;
@@ -104,7 +115,7 @@
   cursor: pointer;
 }
 
-.fp-simple-select:focus {
+.fp-simple-select:focus-visible {
   outline: none;
   border-color: #2563eb;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
@@ -164,6 +175,11 @@
 
 .fp-sem-tab:hover {
   color: #0f172a;
+}
+
+.fp-sem-tab:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 
 .fp-sem-tab.is-active {

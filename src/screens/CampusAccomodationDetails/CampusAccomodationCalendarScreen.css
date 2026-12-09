@@ -1,39 +1,65 @@
-.stay-page {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 20px;
+/**
+ * ============================================================================
+ * @file CampusAccomodationCalendarScreen.css
+ * @description Styles for CampusAccomodationCalendarScreen matching Screen 1
+ *              and Screen 2's centered shell card, hero header, KPI strip,
+ *              BTC-conditional student picker, accompanying family cards, and
+ *              roster table (zero inline CSS).
+ * ============================================================================
+ */
+
+.stay-centered-page {
+  max-width: 1140px;
+  margin: 0 auto 36px;
+  padding: 0 16px;
   color: #0f172a;
 }
 
-.stay-top-bar {
+.stay-main-shell-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-top: 4px solid #1e40af;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+
+.stay-hero-header {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: flex-start;
   gap: 16px;
+  padding: 22px 28px;
+  background: linear-gradient(90deg, #f8fafc 0%, #fefce8 60%, #f0fdf4 100%);
+  border-bottom: 1px solid #e2e8f0;
   flex-wrap: wrap;
 }
 
-.stay-kicker {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #2563eb;
-  margin-bottom: 4px;
-}
-
-.stay-heading {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
+.stay-hero-title {
+  margin: 0 0 4px;
+  font-size: 1.45rem;
+  font-weight: 800;
   color: #0f172a;
 }
 
-.stay-subheading {
-  margin: 4px 0 0;
-  font-size: 13px;
+.stay-hero-subtitle {
+  margin: 0;
+  font-size: 0.9rem;
   color: #475569;
+}
+
+.stay-access-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .stay-kpi-strip {
@@ -118,6 +144,10 @@
   padding: 0 4px;
 }
 
+.stay-inner-section {
+  padding: 22px 28px;
+}
+
 .stay-selector-header {
   width: 100%;
 }
@@ -185,6 +215,20 @@
   outline: none;
   border-color: #2563eb;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.stay-readonly-field {
+  background-color: #f1f5f9;
+  color: #0f172a;
+  font-weight: 600;
+  cursor: default;
+  border-color: #cbd5e1;
+}
+
+.stay-readonly-field:focus-visible {
+  outline: none;
+  border-color: #cbd5e1;
+  box-shadow: none;
 }
 
 .stay-picker-col--student .sss-wrapper {
@@ -300,6 +344,7 @@
   border: 1px dashed #cbd5e1;
   border-radius: 12px;
   margin-top: 16px;
+  background: #f8fafc;
   color: #475569;
 }
 
@@ -314,8 +359,24 @@
 }
 
 .stay-empty-editor p {
-  margin: 0;
+  margin: 0 0 14px;
   font-size: 13px;
+}
+
+.stay-lookup-btn {
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.stay-lookup-btn:hover {
+  background: #dbeafe;
 }
 
 .stay-editor-body {
@@ -408,6 +469,15 @@
   font-size: 13px;
   color: #0f172a;
   background: #ffffff;
+}
+
+.stay-input:focus-visible,
+.stay-textarea:focus-visible,
+.stay-sort-select:focus-visible,
+.stay-count-input:focus-visible {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
 .stay-input:disabled {
@@ -622,6 +692,22 @@
   cursor: pointer;
 }
 
+.stay-btn-primary:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.stay-btn-primary:focus-visible,
+.stay-btn-secondary:focus-visible,
+.stay-pdf-btn:focus-visible,
+.stay-filter-pill:focus-visible,
+.stay-reset-filters-btn:focus-visible,
+.stay-edit-row-btn:focus-visible,
+.stay-lookup-btn:focus-visible,
+.stay-clear-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 .stay-btn-primary:disabled {
   opacity: 0.65;
   cursor: not-allowed;
@@ -636,6 +722,17 @@
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.stay-btn-secondary:hover {
+  background: #f1f5f9;
+}
+
+/* Roster Section */
+.stay-roster-section {
+  padding: 22px 28px 28px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
 }
 
 .stay-table-header-row {
@@ -969,7 +1066,7 @@
 }
 
 .stay-table thead th.text-center {
-  text-align: center !important;
+  text-align: center;
 }
 
 .stay-table td {
@@ -1002,18 +1099,18 @@
 }
 
 .text-center {
-  text-align: center !important;
+  text-align: center;
 }
 
 .stay-id-cell {
   font-weight: 700;
   color: #334155;
-  white-space: nowrap !important;
+  white-space: nowrap;
   width: 44px;
 }
 
 .stay-table-scroll--no-scroll .stay-id-cell {
-  white-space: normal !important;
+  white-space: normal;
   width: auto;
 }
 
@@ -1038,7 +1135,7 @@
 }
 
 .stay-notes-th {
-  text-align: left !important;
+  text-align: left;
   min-width: 130px;
   width: 18%;
 }
@@ -1131,8 +1228,8 @@
 }
 
 .stay-empty-row {
-  text-align: center !important;
-  padding: 28px 12px !important;
+  text-align: center;
+  padding: 28px 12px;
   color: #64748b;
 }
 
@@ -1146,14 +1243,14 @@
 }
 
 .stay-foot-label {
-  text-align: right !important;
+  text-align: right;
   font-weight: 700;
   color: #0f172a;
 }
 
 .stay-foot-value {
-  text-align: right !important;
-  padding-right: 14px !important;
+  text-align: right;
+  padding-right: 14px;
   white-space: nowrap;
 }
 
@@ -1166,81 +1263,4 @@
   padding: 4px 12px;
   border-radius: 999px;
   white-space: nowrap;
-}
-
-.stay-centered-page {
-  max-width: 1140px;
-  margin: 0 auto 36px;
-  padding: 0 16px;
-}
-
-.stay-main-shell-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-top: 4px solid #1e40af;
-  border-radius: 14px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
-  overflow: hidden;
-}
-
-.stay-hero-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 22px 28px;
-  background: linear-gradient(90deg, #f8fafc 0%, #fefce8 60%, #f0fdf4 100%);
-  border-bottom: 1px solid #e2e8f0;
-  flex-wrap: wrap;
-}
-
-.stay-hero-title {
-  margin: 0 0 4px;
-  font-size: 1.45rem;
-  font-weight: 800;
-  color: #0f172a;
-}
-
-.stay-hero-subtitle {
-  margin: 0;
-  font-size: 0.9rem;
-  color: #475569;
-}
-
-.stay-access-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  color: #047857;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-
-.stay-inner-section {
-  padding: 22px 28px;
-}
-
-.stay-roster-section {
-  padding: 22px 28px 28px;
-  border-top: 1px solid #e2e8f0;
-  background: #f8fafc;
-}
-
-.stay-readonly-field {
-  background-color: #f1f5f9;
-  color: #0f172a;
-  font-weight: 600;
-  cursor: default;
-  border-color: #cbd5e1;
-}
-
-.stay-readonly-field:focus-visible {
-  outline: none;
-  border-color: #cbd5e1;
-  box-shadow: none;
 }

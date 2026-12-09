@@ -1,10 +1,17 @@
 /**
  * ============================================================================
- * ResourceCategoryCard — Clean Single-Row Subject / Category Card with File Drawer
+ * @file ResourceCategoryCard.jsx
+ * @description Single-row subject / miscellaneous category strip card with:
+ *              - Drag-and-drop & click-to-upload file trigger (max 25 MB)
+ *              - Expandable file drawer listing all uploaded documents
+ *              - Authenticated binary `Blob` download via `apiFetchBlob`
+ *                (saves directly in the same tab without corrupting bytes)
+ *              - Document delete action with loading state
  * ============================================================================
  */
 
 import React, { useState } from 'react';
+import { apiFetchBlob } from '../../../utils/api';
 import { MAX_FILE_SIZE_MB, formatBytes } from '../utils/resourceShareUtils';
 
 // Upload cloud icon for the file picker trigger
@@ -42,25 +49,56 @@ export default function ResourceCategoryCard({
   onDeleteDoc,
 }) {
   const [isDragOver, setIsDragOver] = useState(false);
+  const [downloadingDocId, setDownloadingDocId] = useState(null);
 
   const hasFiles = docs.length > 0;
   const isUploadingThisRow = uploadingRowKey === rowKey;
   const inputId = `upfront-row-file-${rowKey}`;
 
-  // Handle file selection via the hidden file input
+  // Handle file selection via the hidden native file input
   const handleFileChange = (e) => {
     const inputEl = e.target;
     const file = inputEl.files?.[0] || null;
     onFileUpload(file, rowKey, targetMeta, inputEl);
   };
 
-  // Handle drag-and-drop onto the card
+  // Handle drag-and-drop onto the subject/category strip
   const handleDrop = (e) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragOver(false);
     const file = e.dataTransfer?.files?.[0] || null;
     onFileUpload(file, rowKey, targetMeta, null);
+  };
+
+  /**
+   * Downloads a document via an authenticated binary `Blob` request and saves it
+   * directly to the user's browser Downloads folder in the same tab.
+   */
+  const handleDownloadDoc = async (doc) => {
+    if (!doc?.id || downloadingDocId === doc.id) return;
+    setDownloadingDocId(doc.id);
+
+    try {
+      const { blob, filename } = await apiFetchBlob(
+        `/api/faculty-documents/${doc.id}/download`
+      );
+
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download =
+        doc.original_filename || filename || `${doc.title || 'document'}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+    } catch (err) {
+      alert(err.message || 'Failed to download document.');
+    } finally {
+      setDownloadingDocId(null);
+    }
   };
 
   return (
@@ -142,7 +180,7 @@ export default function ResourceCategoryCard({
 
       {/* File size or validation warning for this row */}
       {rowWarning && (
-        <div style={{ padding: '0 14px 10px' }}>
+        <div className="fr-strip-warning-wrap">
           <span className="fr-field-warning" role="alert">
             ⚠ {rowWarning}
           </span>
@@ -154,6 +192,7 @@ export default function ResourceCategoryCard({
         <div className="fr-strip-docs-drawer">
           {docs.map((doc) => {
             const isDeletingThis = deletingDocId === doc.id;
+            const isDownloadingThis = downloadingDocId === doc.id;
 
             return (
               <div key={doc.id} className="fr-drawer-doc-row">
@@ -173,14 +212,15 @@ export default function ResourceCategoryCard({
                 </div>
 
                 <div className="fr-drawer-doc-actions">
-                  <a
-                    href={`/api/faculty-documents/${doc.id}/download`}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    type="button"
                     className="fr-btn fr-btn-download fr-btn-xs"
+                    disabled={isDownloadingThis}
+                    onClick={() => handleDownloadDoc(doc)}
+                    title={`Download ${doc.original_filename || doc.title}`}
                   >
-                    Download
-                  </a>
+                    {isDownloadingThis ? 'Downloading...' : 'Download'}
+                  </button>
 
                   {typeof onDeleteDoc === 'function' && (
                     <button

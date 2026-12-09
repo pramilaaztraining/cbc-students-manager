@@ -1,13 +1,13 @@
 /**
  * ============================================================================
- * @file StudentDirectoryTable.jsx
+ * @file src/screens/StudentDetail/StudentDirectoryTable.jsx
  * @description Renders the student directory table (full directory for Admin/
  *              Faculty; self-only profile card for Students/Guests) with
  *              AdminStudentFilterBar (Course, Batch, and Roll No / Student Name
  *              without internal DB IDs), formatted roll numbers
  *              (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>), status
  *              filtering, separate ID Proof & Education Doc popup viewers,
- *              inline batch admission, and PDF export.
+ *              inline batch/course admission, and PDF export.
  * ============================================================================
  */
 
@@ -17,6 +17,7 @@ import {
   ALL_BATCH_ITEMS,
   isBtcCourse,
   isBatchBlocked,
+  isExtendedCourse,
   resolveEffectiveOfficeDecision,
   resolveMediaUrl,
   formatStudentRollNo,
@@ -28,11 +29,17 @@ import {
 } from './StudentDirectoryPdfExport';
 import './StudentDirectoryTable.css';
 
-// Resolves a student record's formatted roll number
+/**
+ * Resolves a student record's formatted roll number:
+ * - BTC_<BATCH>_<SEQ> for BTC students
+ * - CBC_<COURSE>_<YEAR>_<SEQ> for non-BTC courses
+ */
 const resolveDisplayRollNo = (student = {}) =>
   formatStudentRollNo(student, { useYearForNonBtc: true }) || '—';
 
-// Evaluates whether a student record matches the selected Admission or Office Review status
+/**
+ * Evaluates whether a student record matches the selected Admission or Office Review status.
+ */
 const matchesStudentStatus = (row, statusFilter) => {
   if (!statusFilter || statusFilter === 'ALL') return true;
 
@@ -55,7 +62,10 @@ const matchesStudentStatus = (row, statusFilter) => {
   }
 };
 
-// Opens an uploaded document URL inside a centered compact browser popup window
+/**
+ * Opens an uploaded document URL (ID Proof or Education Document) inside a
+ * centered compact browser popup window, falling back to a new tab if blocked.
+ */
 const openDocumentPopup = (docUrl, windowTitle = 'Uploaded Document') => {
   if (!docUrl) return;
 
@@ -129,6 +139,9 @@ export default function StudentDirectoryTable({
     setSelectedStudentId('ALL');
   }, [statusFilter]);
 
+  /**
+   * Updates per-row draft batch or course selection before clicking Admit / Update.
+   */
   const handleAdmissionDraftChange = (row, field, value) => {
     setAdmissionDrafts((prev) => ({
       ...prev,
@@ -141,7 +154,11 @@ export default function StudentDirectoryTable({
     }));
   };
 
-  // Records matching batch, course, and status filters
+  /**
+   * Filters rows by course, BTC-only batch, and admission/office review status.
+   * Ignores batchFilter when a non-BTC course is selected so non-BTC students
+   * are never excluded by a stale batch value.
+   */
   const filteredByFacetRows = useMemo(() => {
     if (!canManageDirectory) {
       return safeRows;
@@ -149,12 +166,14 @@ export default function StudentDirectoryTable({
 
     const normBatch = String(batchFilter || '').trim().toUpperCase();
     const normCourse = String(courseFilter || '').trim().toUpperCase();
+    const applyBatchFilter =
+      normBatch !== 'ALL' && (normCourse === 'ALL' || isBtcCourse(courseFilter));
 
     return safeRows.filter((row) => {
       const rowBatch = String(row.batch || '').trim().toUpperCase();
       const rowCourse = String(row.course || '').trim().toUpperCase();
 
-      if (normBatch !== 'ALL' && rowBatch !== normBatch) return false;
+      if (applyBatchFilter && rowBatch !== normBatch) return false;
       if (normCourse !== 'ALL' && rowCourse !== normCourse) return false;
       if (!matchesStudentStatus(row, statusFilter)) return false;
       return true;
@@ -189,6 +208,30 @@ export default function StudentDirectoryTable({
     );
   }, [canManageDirectory, enrichedFacetRows, selectedStudentId]);
 
+  /**
+   * Validates and submits inline batch/course admission for a student row.
+   * Non-BTC courses clear batch to null since batches apply only to BTC.
+   */
+  const onClickInlineAdmit = (row, rowIsBtc, draftBatch, draftCourse) => {
+    if (!handleAdmitStudentToBatch) return;
+
+    const targetCourse = draftCourse || row.course || '';
+    if (rowIsBtc && !String(draftBatch || '').trim()) {
+      alert('Please select an active Batch (Batch 8–20) before admitting a BTC student.');
+      return;
+    }
+
+    handleAdmitStudentToBatch(row.id, {
+      batch: rowIsBtc ? draftBatch : null,
+      course: targetCourse,
+      is_batch_admitted: true,
+      office_decision: 'Approved',
+      admission_status_code: isExtendedCourse(targetCourse)
+        ? 'ADMITTED_FEE_PENDING'
+        : 'ACTIVE_ENROLLED',
+    });
+  };
+
   return (
     <div className="sfs-directory-card">
       {/* Directory Header & Filter Controls */}
@@ -209,6 +252,7 @@ export default function StudentDirectoryTable({
 
         {canManageDirectory ? (
           <div className="sfs-filter-group">
+            {/* Course, Batch (BTC only), and Roll No / Name Search Filter Bar */}
             <div className="sfs-filter-search">
               <AdminStudentFilterBar
                 inputId="directory-admin-filter"
@@ -237,6 +281,7 @@ export default function StudentDirectoryTable({
               />
             </div>
 
+            {/* Admission & Office Review Status Filter */}
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
@@ -257,6 +302,7 @@ export default function StudentDirectoryTable({
               )}
             </select>
 
+            {/* Landscape Directory PDF Download Button */}
             <button
               type="button"
               className="sfs-btn-download-pdf"
@@ -338,10 +384,14 @@ export default function StudentDirectoryTable({
                 const idProofLink = resolveMediaUrl(row.aadhar_card_url);
                 const educationDocLink = resolveMediaUrl(row.education_doc_url);
 
-                // Avoid pre-selecting closed batches (Batches 1–7) when admitting a student
-                const defaultDraftBatch = isBatchBlocked(row.batch)
-                  ? ''
-                  : row.batch ?? '';
+                // Avoid pre-selecting closed batches (Batches 1–7) or "To Be Assigned"
+                const normalizedRowBatch = String(row.batch || '').trim();
+                const isPlaceholderBatch =
+                  normalizedRowBatch.toLowerCase() === 'to be assigned';
+                const defaultDraftBatch =
+                  isBatchBlocked(normalizedRowBatch) || isPlaceholderBatch
+                    ? ''
+                    : normalizedRowBatch;
                 const draftBatch =
                   admissionDrafts[row.id]?.batch ?? defaultDraftBatch;
                 const draftCourse =
@@ -389,9 +439,9 @@ export default function StudentDirectoryTable({
                         </div>
                       )}
                     </td>
-                    <td>{row.phone || '—'}</td>
+                    <td className="sfs-nowrap">{row.phone || '—'}</td>
                     <td>{row.email || '—'}</td>
-                    <td>{courseDisplay}</td>
+                    <td className="sfs-nowrap">{courseDisplay}</td>
                     <td>
                       {admitted ? (
                         <span className="sfs-editing-pill sfs-nowrap">
@@ -408,7 +458,7 @@ export default function StudentDirectoryTable({
                     {isAdmin && (
                       <td>
                         <span
-                          className={`sfs-office-status-pill status-${decision.toLowerCase()}`}
+                          className={`sfs-office-status-pill sfs-nowrap status-${decision.toLowerCase()}`}
                         >
                           {decision}
                         </span>
@@ -431,7 +481,7 @@ export default function StudentDirectoryTable({
                               `${fullName} - ID Proof`
                             )
                           }
-                          className="sfs-doc-link aadhar"
+                          className="sfs-doc-link aadhar sfs-nowrap"
                           title="Open ID Proof in small window"
                         >
                           View ID Proof
@@ -450,7 +500,7 @@ export default function StudentDirectoryTable({
                               `${fullName} - Education Document`
                             )
                           }
-                          className="sfs-doc-link education"
+                          className="sfs-doc-link education sfs-nowrap"
                           title="Open Education Document in small window"
                         >
                           View Education Doc
@@ -461,7 +511,7 @@ export default function StudentDirectoryTable({
                     </td>
                     <td>
                       <div className="sfs-table-actions">
-                        {/* Admin inline batch assignment / admission update */}
+                        {/* Admin inline batch/course assignment & admission update */}
                         {isAdmin && handleAdmitStudentToBatch && (
                           <div className="sfs-admit-group">
                             {rowIsBtc && (
@@ -494,10 +544,12 @@ export default function StudentDirectoryTable({
                             <button
                               type="button"
                               onClick={() =>
-                                handleAdmitStudentToBatch(row.id, {
-                                  batch: rowIsBtc ? draftBatch : '',
-                                  course: draftCourse,
-                                })
+                                onClickInlineAdmit(
+                                  row,
+                                  rowIsBtc,
+                                  draftBatch,
+                                  draftCourse
+                                )
                               }
                               className={`sfs-btn-admit ${
                                 admitted ? 'is-admitted' : ''

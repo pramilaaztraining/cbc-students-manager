@@ -1,7 +1,11 @@
 /**
+ * ============================================================================
  * @file src/screens/ExaminationScoreScreen/ExamQuestionManager.jsx
- * @description Admin/Faculty Question Bank Manager to add, edit, and verify correct answers
- * in PostgreSQL for each subject.
+ * @description Admin/Faculty Question Bank Manager to add, edit, verify
+ *              correct answers, and remove multiple-choice questions in
+ *              PostgreSQL for each subject (with explicit accessible labels
+ *              and zero inline CSS).
+ * ============================================================================
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -172,8 +176,11 @@ export default function ExamQuestionManager({
 
       <form onSubmit={handleSaveQuestion} className="exam-student-meta-grid">
         <div className="exam-field qb-full-span">
-          <label>Question Text (Telugu &amp; English — press Enter for second line)</label>
+          <label htmlFor="qb-question-text">
+            Question Text (Telugu &amp; English — press Enter for second line)
+          </label>
           <textarea
+            id="qb-question-text"
             className="qb-textarea"
             rows={3}
             required
@@ -184,8 +191,9 @@ export default function ExamQuestionManager({
         </div>
 
         <div className="exam-field">
-          <label>Option A *</label>
+          <label htmlFor="qb-option-a">Option A *</label>
           <input
+            id="qb-option-a"
             type="text"
             required
             value={form.option_a}
@@ -194,8 +202,9 @@ export default function ExamQuestionManager({
         </div>
 
         <div className="exam-field">
-          <label>Option B *</label>
+          <label htmlFor="qb-option-b">Option B *</label>
           <input
+            id="qb-option-b"
             type="text"
             required
             value={form.option_b}
@@ -204,8 +213,9 @@ export default function ExamQuestionManager({
         </div>
 
         <div className="exam-field">
-          <label>Option C</label>
+          <label htmlFor="qb-option-c">Option C</label>
           <input
+            id="qb-option-c"
             type="text"
             value={form.option_c}
             onChange={(e) => setForm({ ...form, option_c: e.target.value })}
@@ -213,8 +223,9 @@ export default function ExamQuestionManager({
         </div>
 
         <div className="exam-field">
-          <label>Option D</label>
+          <label htmlFor="qb-option-d">Option D</label>
           <input
+            id="qb-option-d"
             type="text"
             value={form.option_d}
             onChange={(e) => setForm({ ...form, option_d: e.target.value })}
@@ -222,8 +233,9 @@ export default function ExamQuestionManager({
         </div>
 
         <div className="exam-field">
-          <label>Correct Answer Key *</label>
+          <label htmlFor="qb-correct-option">Correct Answer Key *</label>
           <select
+            id="qb-correct-option"
             value={form.correct_option}
             onChange={(e) => setForm({ ...form, correct_option: e.target.value })}
           >
@@ -235,8 +247,9 @@ export default function ExamQuestionManager({
         </div>
 
         <div className="exam-field">
-          <label>Marks</label>
+          <label htmlFor="qb-marks-input">Marks</label>
           <input
+            id="qb-marks-input"
             type="number"
             min="1"
             value={form.marks}

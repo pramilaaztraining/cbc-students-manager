@@ -77,7 +77,9 @@ export default function FacultyResourcesScreen({
       );
       if (!key || seen.has(key)) return;
       const badge = String(sec.badge_code || '').trim();
-      const label = String(sec.label || sec.title || sec.section_key || '').trim();
+      const label = String(
+        sec.label || sec.title || sec.section_key || ''
+      ).trim();
       seen.set(key, {
         value: key,
         display:
@@ -146,7 +148,8 @@ export default function FacultyResourcesScreen({
             return false;
           }
           if (q) {
-            const rowHay = `${row.subjectName} ${row.semesterShort}`.toLowerCase();
+            const rowHay =
+              `${row.subjectName} ${row.semesterShort}`.toLowerCase();
             const docsHay = row.docs
               .map(
                 (d) =>
@@ -168,8 +171,9 @@ export default function FacultyResourcesScreen({
                 const matchedDocs = courseDocs.filter((doc) => {
                   const info = classifyDocumentScenario(doc);
                   return (
-                    String(info.subjectLabel || '').trim().toUpperCase() ===
-                    rawName.toUpperCase()
+                    String(info.subjectLabel || '')
+                      .trim()
+                      .toUpperCase() === rawName.toUpperCase()
                   );
                 });
 
@@ -222,7 +226,9 @@ export default function FacultyResourcesScreen({
 
   // Build rows for miscellaneous and general administrative categories
   const miscCategoryRows = useMemo(() => {
-    if (filterScenario === 'COURSE_SUBJECT' || filterYearSem !== 'ALL') return [];
+    if (filterScenario === 'COURSE_SUBJECT' || filterYearSem !== 'ALL') {
+      return [];
+    }
 
     const q = searchKeyword.trim().toLowerCase();
     const miscDocs = documents.filter((d) => {
@@ -405,12 +411,12 @@ export default function FacultyResourcesScreen({
                           {sec.uploadedSubjectsCount}/{sec.totalSubjects}{' '}
                           Subjects
                         </span>
-                        <span className="fr-progress-track" aria-hidden="true">
-                          <span
-                            className="fr-progress-fill"
-                            style={{ width: `${progressPct}%` }}
-                          />
-                        </span>
+                        <progress
+                          className="fr-course-progress"
+                          max="100"
+                          value={progressPct}
+                          aria-label={`${sec.course} study material completion ${progressPct}%`}
+                        />
                       </span>
                     </div>
                   </div>
@@ -497,7 +503,10 @@ export default function FacultyResourcesScreen({
                   </div>
                   <div className="fr-cat-course-right">
                     <span className="fr-cat-summary-pill">
-                      {miscCategoryRows.filter((r) => r.docs.length > 0).length}
+                      {
+                        miscCategoryRows.filter((r) => r.docs.length > 0)
+                          .length
+                      }
                       /{miscCategoryRows.length} Categories
                     </span>
                   </div>

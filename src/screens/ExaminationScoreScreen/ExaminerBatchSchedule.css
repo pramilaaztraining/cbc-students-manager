@@ -1,8 +1,12 @@
-/* ==========================================================================
-   ExaminerBatchSchedule.css
-   Styles for Examiner Batch Schedule Control (Course -> Section/Year-Sem -> Subject,
-   BTC OT / LIFE OF CHRIST / NT chips & subsections, IST window alerts & toggles).
-   ========================================================================== */
+/**
+ * ============================================================================
+ * @file ExaminerBatchSchedule.css
+ * @description Styles for ExaminerBatchSchedule (Course -> Section/Year-Sem
+ *              -> Subject, BTC OT / LIFE OF CHRIST / NT chips & subsections,
+ *              IST window alerts & toggles) with accessible focus-visible
+ *              rings and zero inline CSS.
+ * ============================================================================
+ */
 
 .live-exam-portal-card {
   background: #ffffff;
@@ -81,6 +85,13 @@
   cursor: pointer;
 }
 
+.exam-schedule-batch-picker input[type='date']:focus-visible,
+.exam-schedule-batch-picker select:focus-visible {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
 /* BTC Section Quick-Filter Chips (OT / LIFE OF CHRIST / NT) */
 .live-exam-section-overview-strip {
   display: flex;
@@ -109,6 +120,11 @@
 .live-exam-section-chip-btn:hover {
   background: #f1f5f9;
   border-color: #94a3b8;
+}
+
+.live-exam-section-chip-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 
 .live-exam-section-chip-btn.active {
@@ -468,6 +484,11 @@
   font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
+}
+
+.exam-toggle-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 
 .exam-toggle-btn--enable {

@@ -1,7 +1,10 @@
 /**
+ * ============================================================================
  * @file backend/facultyDocuments.js
  * @description Faculty-only document upload, PostgreSQL storage organized by
- * Course & Year/Semester, direct download endpoint, and Nodemailer SMTP batch email.
+ *              Course & Year/Semester, direct binary download endpoint, and
+ *              Nodemailer SMTP batch email distribution.
+ * ============================================================================
  */
 
 const fs = require('fs');
@@ -269,10 +272,17 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
       }
 
       const stat = fs.statSync(diskPath);
+      const safeAsciiName = String(doc.original_filename || 'document').replace(
+        /[^\x20-\x7E"]/g,
+        '_'
+      );
       res.writeHead(200, {
         'Content-Type': doc.mime_type || 'application/octet-stream',
         'Content-Length': stat.size,
-        'Content-Disposition': `attachment; filename="${encodeURIComponent(doc.original_filename)}"`,
+        'Access-Control-Expose-Headers': 'Content-Disposition',
+        'Content-Disposition': `attachment; filename="${safeAsciiName}"; filename*=UTF-8''${encodeURIComponent(
+          doc.original_filename
+        )}`,
       });
       fs.createReadStream(diskPath).pipe(res);
       return true;

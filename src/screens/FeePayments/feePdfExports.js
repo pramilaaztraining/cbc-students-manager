@@ -30,7 +30,8 @@ const escapeHtml = (value) =>
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
 /**
  * Shared CSS for the diagonal "CHRIST BIBLE COLLEGE (CBC)" page watermark.
@@ -61,6 +62,29 @@ const CBC_WATERMARK_CSS = `
     z-index: 1;
   }
 `;
+
+/**
+ * Writes printable HTML to a popup window and reliably triggers print once.
+ */
+const writeAndPrintPopup = (printWin, html) => {
+  let triggered = false;
+  const triggerPrint = () => {
+    if (triggered) return;
+    triggered = true;
+    try {
+      printWin.focus();
+      printWin.print();
+    } catch {
+      // Ignore if window was closed by user
+    }
+  };
+
+  printWin.document.open();
+  printWin.document.write(html);
+  printWin.document.close();
+  printWin.onload = triggerPrint;
+  setTimeout(triggerPrint, 500);
+};
 
 /**
  * Opens a printable payment receipt for a single paid installment.
@@ -126,23 +150,20 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
       ${courseRowHtml}
       <tr><td class="label">Semester</td><td class="val">Semester ${escapeHtml(inst.semester_number)}</td></tr>
       <tr><td class="label">Installment</td><td class="val">Installment #${escapeHtml(inst.installment_no)} (${escapeHtml(inst.fee_category || 'Course Fee')})</td></tr>
-      <tr><td class="label">Payment Date</td><td class="val">${escapeHtml(String(inst.payment_date).slice(0, 10))}</td></tr>
+      <tr><td class="label">Payment Date</td><td class="val">${escapeHtml(String(inst.payment_date || '').slice(0, 10))}</td></tr>
       <tr><td class="label">Payment Mode</td><td class="val">${escapeHtml(inst.payment_mode || '—')}</td></tr>
       <tr><td class="label">Transaction / UTR Ref</td><td class="val">${escapeHtml(inst.transaction_ref || 'N/A')}</td></tr>
       <tr class="amount-row"><td class="label">Amount Paid</td><td class="val">Rs. ${Number(inst.amount || 0).toLocaleString('en-IN')}/-</td></tr>
     </table>
     <div class="footer">
-      <span>Generated on ${new Date().toLocaleDateString('en-IN')}</span>
+      <span>Generated on ${escapeHtml(new Date().toLocaleDateString('en-IN'))}</span>
       <span>Authorized Signatory — CBC Office</span>
     </div>
   </div>
-  <script>window.onload = function() { window.print(); };</script>
 </body>
 </html>`;
 
-  printWin.document.open();
-  printWin.document.write(html);
-  printWin.document.close();
+  writeAndPrintPopup(printWin, html);
   return { ok: true };
 }
 
@@ -264,7 +285,7 @@ export function openFeeOverviewPdf({
       <h1>CHRIST BIBLE COLLEGE (CBC) — STUDENT FEE STATUS REPORT</h1>
       <p>Scope: ${escapeHtml(scopeLabel)} | Course: ${escapeHtml(courseLabel)}${batchMetaPart} | Filter: ${escapeHtml(filterLabel)}</p>
     </div>
-    <p>Printed: ${new Date().toLocaleDateString('en-IN')}</p>
+    <p>Printed: ${escapeHtml(new Date().toLocaleDateString('en-IN'))}</p>
   </div>
   <div class="meta-bar">
     <span>Students Listed: ${rows.length}</span>
@@ -298,12 +319,9 @@ export function openFeeOverviewPdf({
       </tr>
     </tfoot>
   </table>
-  <script>window.onload = function() { window.print(); };</script>
 </body>
 </html>`;
 
-  printWin.document.open();
-  printWin.document.write(html);
-  printWin.document.close();
+  writeAndPrintPopup(printWin, html);
   return { ok: true };
 }

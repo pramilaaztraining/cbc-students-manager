@@ -1,12 +1,15 @@
-/* ==========================================================================
-   LiveExamPortal.css
-   Student Live Examination Portal:
-   - Filter Toolbar Card (Enabled Today Only, Course, Year / Sem)
-   - Course Group Wrapper -> Inner Bilingual Section Card
-   - Inline Expandable Live Question Paper Accordion with 30:00 Countdown
-     Timer, Answered Counter Pill, and 4-Column A/B/C/D Option Grid.
-   (Zero Inline CSS)
-   ========================================================================== */
+/**
+ * ============================================================================
+ * @file LiveExamPortal.css
+ * @description Student Live Examination Portal & Question Bank Manager styles:
+ *              - Filter Toolbar Card (Enabled Today Only, Course, Year / Sem)
+ *              - Course Group Wrapper -> Inner Bilingual Section Card
+ *              - Inline Expandable Live Question Paper Accordion with 30:00
+ *                Countdown Timer, Answered Counter Pill, and 4-Column A/B/C/D
+ *                Option Grid (with accessible focus-visible states & zero
+ *                inline CSS).
+ * ============================================================================
+ */
 
 .live-exam-flat-wrap {
   display: flex;
@@ -104,7 +107,12 @@
   font-weight: 800;
   color: #0f172a;
   cursor: pointer;
-  outline: none;
+}
+
+.live-exam-select-pill select:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* ==========================================================================
@@ -442,6 +450,11 @@
   transition: background-color 0.15s ease;
 }
 
+.live-exam-start-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 .live-exam-start-btn.enabled {
   background: #16a34a;
   color: #ffffff;
@@ -518,7 +531,8 @@
   color: #15803d;
 }
 
-.live-exam-submit-btn {
+.live-exam-submit-btn,
+.exam-submit-btn {
   padding: 8px 18px;
   border-radius: 8px;
   border: none;
@@ -530,11 +544,13 @@
   box-shadow: 0 2px 6px rgba(22, 163, 74, 0.24);
 }
 
-.live-exam-submit-btn:hover:not(:disabled) {
+.live-exam-submit-btn:hover:not(:disabled),
+.exam-submit-btn:hover:not(:disabled) {
   background: #15803d;
 }
 
-.live-exam-submit-btn:disabled {
+.live-exam-submit-btn:disabled,
+.exam-submit-btn:disabled {
   opacity: 0.65;
   cursor: not-allowed;
 }
@@ -613,6 +629,11 @@
 .live-exam-option-label:hover {
   border-color: #2563eb;
   background: #eff6ff;
+}
+
+.live-exam-option-label:focus-within {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 
 .live-exam-option-label.selected {
@@ -731,6 +752,14 @@
   color: #0f172a;
 }
 
+.exam-field input:focus-visible,
+.exam-field select:focus-visible,
+.qb-textarea:focus-visible {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
 .qb-action-bar {
   display: flex;
   justify-content: flex-end;
@@ -789,6 +818,11 @@
   font-size: 0.76rem;
   font-weight: 700;
   cursor: pointer;
+}
+
+.exam-toggle-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 
 .exam-toggle-btn--enable {

@@ -2,9 +2,10 @@
  * ============================================================================
  * @file StudentFormConstants.js
  * @description Shared constants, batch/course helpers, age calculation,
- *              admission decision normalization, dynamic spouse labels, roll
- *              number / ID formatting, and initial/reset state for student
- *              registration and directory management.
+ *              normalized `admission_statuses` lookup metadata, admission
+ *              decision normalization, dynamic spouse labels, roll number / ID
+ *              formatting, and initial/reset state for student registration
+ *              and directory management.
  * ============================================================================
  */
 
@@ -17,6 +18,20 @@ export const COURSE_OPTIONS = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
 export const GENDER_OPTIONS = ['Male', 'Female'];
 export const MARITAL_STATUS_OPTIONS = ['Single', 'Engaged', 'Married', 'Widowed'];
 export const INTEREST_OPTIONS = ['Singing', 'Preaching', 'Testimony Sharing'];
+
+// Fallback list matching `public.admission_statuses` rows (used before API fetch completes)
+export const DEFAULT_ADMISSION_STATUSES = [
+  { id: 1, code: 'DRAFT', label_en: 'Saved Draft', label_te: 'డ్రాఫ్ట్', badge_variant: 'neutral', step_order: 1, can_take_exam: false, is_read_only: false },
+  { id: 2, code: 'PENDING_ADMISSION', label_en: 'Pending Admission', label_te: 'అడ్మిషన్ పెండింగ్', badge_variant: 'warning', step_order: 2, can_take_exam: false, is_read_only: false },
+  { id: 3, code: 'DOCS_REQUIRED', label_en: 'Corrections Needed', label_te: 'సవరణ అవసరం', badge_variant: 'danger', step_order: 3, can_take_exam: false, is_read_only: false },
+  { id: 4, code: 'ADMITTED_FEE_PENDING', label_en: 'Admitted (Fee Pending)', label_te: 'ఫీజు పెండింగ్', badge_variant: 'info', step_order: 4, can_take_exam: false, is_read_only: false },
+  { id: 5, code: 'ACTIVE_ENROLLED', label_en: 'Active / Enrolled', label_te: 'చురుకైన విద్యార్థి', badge_variant: 'primary', step_order: 5, can_take_exam: false, is_read_only: false },
+  { id: 6, code: 'EXAM_ELIGIBLE', label_en: 'Exam Eligible', label_te: 'పరీక్షకు అర్హులు', badge_variant: 'success', step_order: 6, can_take_exam: true, is_read_only: false },
+  { id: 7, code: 'EXAM_COMPLETED', label_en: 'Exams Completed', label_te: 'పరీక్షలు పూర్తయ్యాయి', badge_variant: 'info', step_order: 7, can_take_exam: false, is_read_only: false },
+  { id: 8, code: 'GRADUATION_CLEARED', label_en: 'Ready for Graduation', label_te: 'పట్టాకు సిద్ధం', badge_variant: 'purple', step_order: 8, can_take_exam: false, is_read_only: false },
+  { id: 9, code: 'PASSED_OUT', label_en: 'Passed Out / Alumni', label_te: 'ఉత్తీర్ణులయ్యారు', badge_variant: 'teal', step_order: 9, can_take_exam: false, is_read_only: true },
+  { id: 10, code: 'ON_HOLD', label_en: 'On Hold / Discontinued', label_te: 'నిలిపివేయబడింది', badge_variant: 'muted', step_order: 10, can_take_exam: false, is_read_only: true },
+];
 
 // Default placeholder batch value for Guest / self-registering applicants whose
 // batch will be assigned by Admin after application review & approval
@@ -69,14 +84,52 @@ export const isPendingBatchAssignment = (batchValue) => {
 // Returns true when a student record/state is admitted into an active batch
 export const isStudentAdmitted = (record = {}) => {
   if (!record || typeof record !== 'object') return false;
-  return Boolean(record.is_batch_admitted);
+  if (record.is_batch_admitted) return true;
+  const code = String(record.admission_status_code || '').trim().toUpperCase();
+  return [
+    'ADMITTED_FEE_PENDING',
+    'ACTIVE_ENROLLED',
+    'EXAM_ELIGIBLE',
+    'EXAM_COMPLETED',
+    'GRADUATION_CLEARED',
+    'PASSED_OUT',
+  ].includes(code);
+};
+
+// Resolves normalized admission status metadata for a student record
+export const resolveAdmissionStatusMeta = (
+  record = {},
+  statusCatalog = DEFAULT_ADMISSION_STATUSES
+) => {
+  const catalog =
+    Array.isArray(statusCatalog) && statusCatalog.length > 0
+      ? statusCatalog
+      : DEFAULT_ADMISSION_STATUSES;
+
+  const statusId = Number(record?.admission_status_id);
+  if (Number.isInteger(statusId) && statusId > 0) {
+    const byId = catalog.find((s) => Number(s.id) === statusId);
+    if (byId) return byId;
+  }
+
+  const code = String(record?.admission_status_code || '').trim().toUpperCase();
+  if (code) {
+    const byCode = catalog.find((s) => String(s.code).toUpperCase() === code);
+    if (byCode) return byCode;
+  }
+
+  if (isStudentAdmitted(record)) {
+    return catalog.find((s) => s.code === 'ACTIVE_ENROLLED') || catalog[4];
+  }
+  return catalog.find((s) => s.code === 'PENDING_ADMISSION') || catalog[1];
 };
 
 // Resolves effective office decision ('Approved' | 'Rejected' | 'Pending')
 // so admitted students automatically show as 'Approved' unless explicitly 'Rejected'
 export const resolveEffectiveOfficeDecision = (record = {}) => {
   const raw = String(record?.office_decision || '').trim();
-  if (raw.toLowerCase() === 'rejected') return 'Rejected';
+  const code = String(record?.admission_status_code || '').trim().toUpperCase();
+  if (raw.toLowerCase() === 'rejected' || code === 'ON_HOLD') return 'Rejected';
   if (isStudentAdmitted(record) || raw.toLowerCase() === 'approved') return 'Approved';
   return 'Pending';
 };
@@ -254,6 +307,13 @@ export const EMPTY_RESET_STATE = {
   office_decision: 'Pending',
   office_decision_date: '',
   office_remarks: '',
+  admission_status_id: 2,
+  admission_status_code: 'PENDING_ADMISSION',
+  admission_status_en: 'Pending Admission',
+  admission_status_te: 'అడ్మిషన్ పెండింగ్',
+  status_remarks: '',
+  can_take_exam: false,
+  is_read_only: false,
   interest: [],
   photo: null,
   photoLink: '',
@@ -266,5 +326,6 @@ export const EMPTY_RESET_STATE = {
   education_doc_url: '',
   is_batch_admitted: false,
   admitted_at: null,
+  graduated_at: null,
   evaluations: [],
 };

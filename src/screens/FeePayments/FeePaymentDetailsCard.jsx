@@ -3,7 +3,7 @@
  * @file src/screens/FeePayments/FeePaymentDetailsCard.jsx
  * @description Complete Fee Payment Details component with:
  *              - Color-coded high-attention fee category breakdown strip
- *                (Admission Rs. 1,000 + Tuition Rs. 12,000 [500/mo × 24 mos]
+ *                (Admission Rs. 1,000 + Tuition Rs. 10,000 [500/mo × 20 mos]
  *                + Graduation/Cert = Total Course Fee)
  *              - 3-column executive KPI stat cards (Total Course Fee, Paid
  *                Amount, and Balance Due with prominent Pay button)
@@ -17,6 +17,8 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import {
+  DEFAULT_INSTALLMENTS_PER_SEMESTER,
+  LEGACY_FEE_TOTALS,
   getCourseFeeBreakdown,
   splitTotalAcrossFourSemesters,
 } from './feeStructure';
@@ -39,9 +41,6 @@ const BANK_DETAILS = {
   ],
   ddPayee: 'Christ Bible College (CBC), Bangalore',
 };
-
-// Legacy totals that should auto-upgrade to the updated 24-month CBC fee structure
-const LEGACY_FEE_TOTALS = new Set([4000, 12700, 14500, 15700, 17700, 19700]);
 
 export default function FeePaymentDetailsCard({
   selectedStudent,
@@ -73,7 +72,7 @@ export default function FeePaymentDetailsCard({
   // Resolve the active course from the selected student or top filter bar
   const activeCourse = selectedStudent?.course || selectedCourse || 'B.Th';
 
-  // Compute official CBC fee breakdown (Rs. 1,000 Admission + Rs. 12,000 Tuition + Graduation)
+  // Compute official CBC fee breakdown (Rs. 1,000 Admission + Rs. 10,000 Tuition + Graduation)
   const feeBreakdown = useMemo(
     () => getCourseFeeBreakdown(activeCourse),
     [activeCourse]
@@ -184,7 +183,8 @@ export default function FeePaymentDetailsCard({
   // Installment counter metrics
   const installmentsPerSem = Math.max(
     1,
-    Number(feePlan?.installments_per_semester) || 6
+    Number(feePlan?.installments_per_semester) ||
+      DEFAULT_INSTALLMENTS_PER_SEMESTER
   );
   const expectedInstallments =
     activeSemIndex >= 0 ? installmentsPerSem : installmentsPerSem * 4;

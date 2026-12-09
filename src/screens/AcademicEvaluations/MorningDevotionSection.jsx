@@ -3,7 +3,8 @@
  * @file MorningDevotionSection.jsx
  * @description Renders bilingual English & Telugu checkboxes for Morning
  *              Devotion duties (Preaching, Hosting, Singing) and a bounded
- *              (0–20) attendance score input.
+ *              (0–20) attendance score input, supporting read-only student view
+ *              and zero inline CSS.
  * ============================================================================
  */
 
@@ -34,7 +35,9 @@ export default function MorningDevotionSection({
       <div className="devotion-grid">
         {/* Duties Checkboxes */}
         <div className="devotion-checkboxes-group">
-          <label className="devotion-checkbox-label">
+          <label
+            className={`devotion-checkbox-label ${readOnly ? 'is-readonly' : ''}`}
+          >
             <input
               type="checkbox"
               checked={!!devotion?.preaching}
@@ -44,7 +47,9 @@ export default function MorningDevotionSection({
             <span>Preaching / ప్రసంగం</span>
           </label>
 
-          <label className="devotion-checkbox-label">
+          <label
+            className={`devotion-checkbox-label ${readOnly ? 'is-readonly' : ''}`}
+          >
             <input
               type="checkbox"
               checked={!!devotion?.hosting}
@@ -54,7 +59,9 @@ export default function MorningDevotionSection({
             <span>Hosting / నిర్వహణ</span>
           </label>
 
-          <label className="devotion-checkbox-label">
+          <label
+            className={`devotion-checkbox-label ${readOnly ? 'is-readonly' : ''}`}
+          >
             <input
               type="checkbox"
               checked={!!devotion?.singing}

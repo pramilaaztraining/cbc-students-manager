@@ -11,7 +11,12 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { useCurriculum } from '../../context/CurriculumContext';
+import {
+  useCurriculum,
+  normalizeCourseKey,
+  getCourseCodeFromRecord,
+} from '../../context/CurriculumContext';
+import { isBtcCourse } from '../../utils/courseBatchUtils';
 import './SemesterAssignmentsScreen.css';
 
 const SEMESTER_TABS = [1, 2, 3, 4];
@@ -26,19 +31,6 @@ const DEFAULT_BATCHES = [
   'Batch 14',
   'Batch 15',
 ];
-
-const normalizeCourseKey = (val) => {
-  const compact = String(val || '')
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, '');
-  if (compact === 'M.MIN' || compact === 'M.DIV' || compact === 'M.MIN/M.DIV') {
-    return 'M.MIN/M.DIV';
-  }
-  return compact;
-};
-
-const isBtcCourse = (courseVal) => normalizeCourseKey(courseVal) === 'BTC';
 
 export default function SemesterAssignmentsScreen({
   currentUser,
@@ -56,7 +48,9 @@ export default function SemesterAssignmentsScreen({
   // Available courses from CurriculumContext (with safe fallback)
   const availableCourses = useMemo(() => {
     const dbCourses = Array.isArray(curriculum?.courses)
-      ? curriculum.courses.map((c) => c.course_name || c.code).filter(Boolean)
+      ? curriculum.courses
+          .map((c) => getCourseCodeFromRecord(c))
+          .filter(Boolean)
       : [];
     return dbCourses.length > 0
       ? dbCourses
@@ -114,7 +108,14 @@ export default function SemesterAssignmentsScreen({
       }
       return true;
     }).length;
-  }, [isStaff, rows, ownStudentRecord, selectedCourse, selectedBatch, showBatchControls]);
+  }, [
+    isStaff,
+    rows,
+    ownStudentRecord,
+    selectedCourse,
+    selectedBatch,
+    showBatchControls,
+  ]);
 
   // Fetch semester subjects & assignment metadata from PostgreSQL
   const fetchSemesterAssignments = useCallback(async () => {
@@ -125,22 +126,23 @@ export default function SemesterAssignmentsScreen({
         course: selectedCourse,
         semester: String(activeSemester),
       });
-      const res = await authorizedApiFetch(
+      const result = await authorizedApiFetch(
         `/api/course-curriculum?${params.toString()}`
       );
-      if (res.ok) {
-        const data = await res.json();
-        const list = Array.isArray(data)
-          ? data
-          : Array.isArray(data.subjects)
-            ? data.subjects
-            : [];
-        setSemesterSubjects(list);
-      } else {
-        setSemesterSubjects([]);
-      }
-    } catch (err) {
-      console.error('Error loading semester assignments:', err);
+      const data =
+        result && typeof result.json === 'function'
+          ? result.ok
+            ? await result.json()
+            : []
+          : result;
+
+      const list = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.subjects)
+          ? data.subjects
+          : [];
+      setSemesterSubjects(list);
+    } catch {
       setSemesterSubjects([]);
     } finally {
       setLoading(false);
@@ -185,7 +187,13 @@ export default function SemesterAssignmentsScreen({
         assignments,
       };
     });
-  }, [semesterSubjects, activeSemester, selectedCourse, selectedBatch, showBatchControls]);
+  }, [
+    semesterSubjects,
+    activeSemester,
+    selectedCourse,
+    selectedBatch,
+    showBatchControls,
+  ]);
 
   const totalAssignmentsCount = useMemo(
     () =>
@@ -200,9 +208,13 @@ export default function SemesterAssignmentsScreen({
         <div className="sa-header-bar">
           <div>
             <span className="sa-kicker">
-              {showBatchControls ? 'COURSE & BATCH ASSIGNMENTS' : 'COURSE ASSIGNMENTS'}
+              {showBatchControls
+                ? 'COURSE & BATCH ASSIGNMENTS'
+                : 'COURSE ASSIGNMENTS'}
             </span>
-            <h1 className="sa-title">Semester Assignments &amp; Assessments</h1>
+            <h1 className="sa-title">
+              Semester Assignments &amp; Assessments
+            </h1>
           </div>
 
           <div className="sa-controls">
@@ -250,21 +262,28 @@ export default function SemesterAssignmentsScreen({
               Target Cohort:{' '}
               <strong>
                 {selectedCourse}
-                {showBatchControls ? ` • ${selectedBatch}` : ''} ({cohortStudentCount} Students)
+                {showBatchControls ? ` • ${selectedBatch}` : ''} (
+                {cohortStudentCount} Students)
               </strong>
             </div>
           </div>
         </div>
 
         {/* Semester Tabs */}
-        <div className="sa-semester-tabs" role="tablist" aria-label="Semester Tabs">
+        <div
+          className="sa-semester-tabs"
+          role="tablist"
+          aria-label="Semester Tabs"
+        >
           {SEMESTER_TABS.map((semNum) => (
             <button
               key={semNum}
               type="button"
               role="tab"
               aria-selected={activeSemester === semNum}
-              className={`sa-semester-tab ${activeSemester === semNum ? 'active' : ''}`}
+              className={`sa-semester-tab ${
+                activeSemester === semNum ? 'active' : ''
+              }`}
               onClick={() => setActiveSemester(semNum)}
             >
               Semester {semNum}
@@ -296,7 +315,9 @@ export default function SemesterAssignmentsScreen({
               <section key={group.id} className="sa-subject-block">
                 <div className="sa-subject-header">
                   <h2 className="sa-subject-title">{group.subjectName}</h2>
-                  <span className="sa-semester-badge">{group.semesterLabel}</span>
+                  <span className="sa-semester-badge">
+                    {group.semesterLabel}
+                  </span>
                 </div>
 
                 <div className="sa-assignments-grid">

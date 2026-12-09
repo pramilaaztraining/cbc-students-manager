@@ -2,8 +2,9 @@
  * ============================================================================
  * @file CategorySubjectCard.jsx
  * @description Renders expandable Year/Semester subject cards with Exam, Notes,
- *              Classes milestone checkboxes, 0–20 Permissions scoring, and
- *              size-validated file attachment upload controls.
+ *              and Classes milestone checkboxes, 0–20 Permissions scoring, and
+ *              size-validated media attachment controls (hidden when readOnly).
+ *              Omits internal DB ID chips and uses zero inline CSS.
  * ============================================================================
  */
 
@@ -87,9 +88,12 @@ export default function CategorySubjectCard({
                 sub?.subject_label || sub?.subject_name || 'Subject'
               );
               const subjectKey = String(
-                sub?.subject_key || safeLower(subjectTitle).replace(/[^a-z0-9]+/g, '_')
+                sub?.subject_key ||
+                  safeLower(subjectTitle).replace(/[^a-z0-9]+/g, '_')
               );
-              const semesterLabel = String(sub?.assignedSemester || sub?.semester || '');
+              const semesterLabel = String(
+                sub?.assignedSemester || sub?.semester || ''
+              );
               const teluguSub = String(sub?.teluguName || sub?.telugu_name || '');
 
               const ev = evaluationsMap?.[subjectId] || {};
@@ -128,7 +132,7 @@ export default function CategorySubjectCard({
                   key={subjectId}
                   className={`csc-subject-card csc-status-${statusState}`}
                 >
-                  {/* Zone 1: Subject Title & Status */}
+                  {/* Zone 1: Subject Title & Completion Status */}
                   <div className="csc-card-top">
                     <div className="csc-title-stack">
                       <h5 className="csc-subject-title">{subjectTitle}</h5>
@@ -140,7 +144,6 @@ export default function CategorySubjectCard({
                       <span className={`csc-progress-badge is-${statusState}`}>
                         {statusText}
                       </span>
-                      <span className="csc-id-chip">#{subjectId}</span>
                     </div>
                   </div>
 
@@ -158,7 +161,7 @@ export default function CategorySubjectCard({
                     <div className="csc-checks-grid">
                       <label
                         className={`csc-check-pill ${examChecked ? 'is-checked' : ''} ${
-                          examLocked ? 'is-locked' : ''
+                          examLocked || readOnly ? 'is-locked' : ''
                         }`}
                         title={
                           examLocked
@@ -171,7 +174,7 @@ export default function CategorySubjectCard({
                           checked={examChecked}
                           disabled={readOnly || examLocked}
                           onChange={(e) => {
-                            if (examLocked) return;
+                            if (examLocked || readOnly) return;
                             onChange && onChange(subjectId, 'exam', e.target.checked);
                           }}
                         />
@@ -179,7 +182,9 @@ export default function CategorySubjectCard({
                       </label>
 
                       <label
-                        className={`csc-check-pill ${notesChecked ? 'is-checked' : ''}`}
+                        className={`csc-check-pill ${notesChecked ? 'is-checked' : ''} ${
+                          readOnly ? 'is-locked' : ''
+                        }`}
                       >
                         <input
                           type="checkbox"
@@ -193,7 +198,9 @@ export default function CategorySubjectCard({
                       </label>
 
                       <label
-                        className={`csc-check-pill ${classesChecked ? 'is-checked' : ''}`}
+                        className={`csc-check-pill ${classesChecked ? 'is-checked' : ''} ${
+                          readOnly ? 'is-locked' : ''
+                        }`}
                       >
                         <input
                           type="checkbox"
@@ -228,48 +235,52 @@ export default function CategorySubjectCard({
                     </div>
 
                     <div className="csc-upload-group">
-                      <label
-                        htmlFor={inputId}
-                        className="csc-upload-btn"
-                        title={`Max file size: ${MAX_EVAL_MEDIA_SIZE_MB} MB`}
-                      >
-                        {fileName
-                          ? 'Replace File'
-                          : `Upload (Max ${MAX_EVAL_MEDIA_SIZE_MB}MB)`}
-                      </label>
-                      <input
-                        id={inputId}
-                        type="file"
-                        accept=".pdf,video/*,image/*"
-                        disabled={readOnly}
-                        className="csc-hidden-input"
-                        onChange={(e) => {
-                          const file = e.target.files && e.target.files[0];
-                          if (!file) return;
+                      {!readOnly && (
+                        <>
+                          <label
+                            htmlFor={inputId}
+                            className="csc-upload-btn"
+                            title={`Max file size: ${MAX_EVAL_MEDIA_SIZE_MB} MB`}
+                          >
+                            {fileName
+                              ? 'Replace File'
+                              : `Upload (Max ${MAX_EVAL_MEDIA_SIZE_MB}MB)`}
+                          </label>
+                          <input
+                            id={inputId}
+                            type="file"
+                            accept=".pdf,video/*,image/*"
+                            disabled={readOnly}
+                            className="csc-hidden-input"
+                            onChange={(e) => {
+                              const file = e.target.files && e.target.files[0];
+                              if (!file) return;
 
-                          const { valid, error } = validateSelectedFile(
-                            file,
-                            MAX_EVAL_MEDIA_SIZE_MB
-                          );
-                          if (!valid) {
-                            setUploadErrors((prev) => ({
-                              ...prev,
-                              [subjectId]: error || 'Invalid file.',
-                            }));
-                            e.target.value = '';
-                            return;
-                          }
+                              const { valid, error } = validateSelectedFile(
+                                file,
+                                MAX_EVAL_MEDIA_SIZE_MB
+                              );
+                              if (!valid) {
+                                setUploadErrors((prev) => ({
+                                  ...prev,
+                                  [subjectId]: error || 'Invalid file.',
+                                }));
+                                e.target.value = '';
+                                return;
+                              }
 
-                          setUploadErrors((prev) => ({
-                            ...prev,
-                            [subjectId]: '',
-                          }));
+                              setUploadErrors((prev) => ({
+                                ...prev,
+                                [subjectId]: '',
+                              }));
 
-                          if (typeof onChange === 'function') {
-                            onChange(subjectId, 'video_file_name', file.name);
-                          }
-                        }}
-                      />
+                              if (typeof onChange === 'function') {
+                                onChange(subjectId, 'video_file_name', file.name);
+                              }
+                            }}
+                          />
+                        </>
+                      )}
                       <span
                         className={`csc-file-name ${fileName ? 'has-file' : ''}`}
                         title={fileName || 'No file selected'}

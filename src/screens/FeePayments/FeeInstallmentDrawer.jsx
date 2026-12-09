@@ -13,7 +13,11 @@
 
 import React, { useState, useEffect } from 'react';
 import { ProfStefenSureshPhonepeQr } from '../../assets/images';
-import { SEMESTERS, splitTotalAcrossFourSemesters } from './feeStructure';
+import {
+  DEFAULT_INSTALLMENTS_PER_SEMESTER,
+  SEMESTERS,
+  splitTotalAcrossFourSemesters,
+} from './feeStructure';
 import { apiFetch } from '../../utils/api';
 import './FeeInstallmentDrawer.css';
 
@@ -115,7 +119,9 @@ export default function FeeInstallmentDrawer({
         student_id: studentId,
         academic_year: feePlan?.academic_year || '2026-27',
         total_course_fee: Number(feePlan?.total_fee) || undefined,
-        installments_per_sem: Number(feePlan?.installments_per_semester) || 6,
+        installments_per_sem:
+          Number(feePlan?.installments_per_semester) ||
+          DEFAULT_INSTALLMENTS_PER_SEMESTER,
       }),
     });
 

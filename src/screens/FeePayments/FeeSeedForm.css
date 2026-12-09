@@ -77,6 +77,12 @@
     background: #fffbeb;
 }
 
+.lms-year-picker-trigger:focus-visible {
+    outline: none;
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
 .lms-year-popover {
     position: absolute;
     top: calc(100% + 6px);
@@ -142,6 +148,12 @@
     color: #1d4ed8;
 }
 
+.lms-year-cell:focus-visible,
+.lms-year-nav-btn:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+}
+
 .lms-year-cell.current {
     border-color: #93c5fd;
 }
@@ -167,7 +179,7 @@
     transition: all 0.15s ease;
 }
 
-.lms-seed-row input:focus {
+.lms-seed-row input:focus-visible {
     outline: none;
     border-color: #2563eb;
     box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);

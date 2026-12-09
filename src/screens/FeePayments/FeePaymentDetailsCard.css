@@ -78,18 +78,18 @@
 }
 
 .cbc-cat-pills-row {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: nowrap !important;
-  align-items: center !important;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 5px !important;
+  gap: 5px;
   width: 100%;
 }
 
 .cbc-cat-free-row {
-  display: flex !important;
-  flex-wrap: nowrap !important;
+  display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 10px;
 }
@@ -390,6 +390,19 @@
 .fp-pay-btn:hover {
   transform: translateY(-1px);
   box-shadow: 0 8px 20px -4px rgba(29, 78, 216, 0.6);
+}
+
+.fp-pay-btn:focus-visible,
+.fp-sem-card:focus-visible,
+.cbc-pay-tab-btn:focus-visible,
+.cbc-pay-window-close:focus-visible,
+.cbc-copy-pill-btn:focus-visible,
+.cbc-purple-action-btn:focus-visible,
+.cbc-navy-action-btn:focus-visible,
+.cbc-bank-copy-mini:focus-visible,
+.cbc-email-outline-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 
 /* 4-Semester Split Cards Grid */
@@ -1090,7 +1103,6 @@
 }
 
 @media (max-width: 960px) {
-
   .fp-kpi-overview-row,
   .fp-kpi-cards-grid {
     grid-template-columns: 1fr;
@@ -1102,7 +1114,6 @@
 }
 
 @media (max-width: 720px) {
-
   .fp-semesters-grid,
   .cbc-pay-option-tabs,
   .cbc-win-upi-layout,

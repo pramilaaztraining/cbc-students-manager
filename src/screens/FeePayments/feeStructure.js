@@ -43,6 +43,9 @@ export const SEMESTER_COUNT = 4;
 export const DEFAULT_INSTALLMENTS_PER_SEMESTER = 4;
 export const DEFAULT_TOTAL_FEE = 19000; // Default B.Th total (1,000 + 10,000 + 8,000)
 
+// Legacy totals auto-migrated to the current 20-month CBC fee structure
+export const LEGACY_FEE_TOTALS = new Set([4000, 12700, 14500, 15700, 17700, 19700]);
+
 export const GRADUATION_FEE_CTH_DTH = 5000;
 export const GRADUATION_FEE_BTH = 8000;
 export const GRADUATION_FEE_MDIV = 10000;
@@ -351,10 +354,8 @@ export function normalizeFeePlan(plan, courseName = '') {
   }
 
   const rawTotal = Number(plan?.total_fee);
-  // Migrate legacy default totals to the 20-month CBC fee structure
-  const legacyTotals = new Set([4000, 12700, 14500, 15700, 17700, 19700]);
   const effectiveTotal =
-    Number.isFinite(rawTotal) && rawTotal > 0 && !legacyTotals.has(rawTotal)
+    Number.isFinite(rawTotal) && rawTotal > 0 && !LEGACY_FEE_TOTALS.has(rawTotal)
       ? Math.round(rawTotal)
       : breakdown.totalCourseFee;
 

@@ -1,5 +1,17 @@
+/**
+ * ============================================================================
+ * @file ExaminationScoreScreen.css
+ * @description Unified shell styles for Section 3: Examination Portal & Score
+ *              Management (banner header, 4 summary metric cards, navigation
+ *              pill tabs, error alert banner, and locked student course badge).
+ *              (Zero Inline CSS)
+ * ============================================================================
+ */
+
 .exam-score-container {
-  padding: 6px 0 24px;
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 6px 48px 24px 16px;
 }
 
 .exam-unified-shell {
@@ -14,7 +26,7 @@
   overflow: hidden;
 }
 
-/* Soft Blue Header Banner (Matches Campus Accommodation) */
+/* Soft Blue Header Banner */
 .exam-banner-header {
   margin: 0 -24px;
   padding: 20px 24px 18px;
@@ -88,6 +100,29 @@
   font-weight: 700;
   color: #0f172a;
   cursor: pointer;
+}
+
+.exam-top-course-control select:focus-visible {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.exam-locked-course-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 0.82rem;
+}
+
+.exam-locked-course-label {
+  color: #475569;
+  font-weight: 600;
 }
 
 /* 4 Stat Cards Row */
@@ -178,11 +213,47 @@
   transition: all 0.15s ease;
 }
 
+.exam-pill-tab:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 .exam-pill-tab.active {
   background: #ffffff;
   color: #1d4ed8;
   font-weight: 700;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+/* Error Banner & Retry Action */
+.exam-alert-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.exam-retry-btn {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid #fca5a5;
+  background: #ffffff;
+  color: #b91c1c;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.exam-retry-btn:hover {
+  background: #fee2e2;
 }
 
 /* Clean Single Group Inside Unified Shell */
@@ -207,37 +278,14 @@
   }
 }
 
-@media (max-width: 560px) {
-  .exam-stats-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.exam-score-container {
-  max-width: 1220px;
-  margin: 0 auto;
-  padding: 6px 48px 24px 16px;
-}
-
 @media (max-width: 768px) {
   .exam-score-container {
     padding: 6px 12px 24px;
   }
 }
 
-.exam-locked-course-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1e3a8a;
-  font-size: 0.82rem;
-}
-
-.exam-locked-course-label {
-  color: #475569;
-  font-weight: 600;
+@media (max-width: 560px) {
+  .exam-stats-grid {
+    grid-template-columns: 1fr;
+  }
 }

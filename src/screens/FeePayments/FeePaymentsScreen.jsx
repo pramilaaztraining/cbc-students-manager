@@ -20,6 +20,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   COURSES,
+  DEFAULT_INSTALLMENTS_PER_SEMESTER,
   SEMESTERS,
   normalizeFeePlan,
   normalizeSemesterSplitRecords,
@@ -81,7 +82,7 @@ function getStudentRollNumber(student) {
 }
 
 /**
- * Aggregated `GET /api/fees` semester records into the flat `feePlan` +
+ * Aggregates `GET /api/fees` semester records into the flat `feePlan` +
  * `installments` shape expected by `FeePaymentDetailsCard` and
  * `FeePaymentHistorySection`.
  *
@@ -102,7 +103,7 @@ function buildFeeStateFromSemesterRecords(records, courseName) {
   const semesterFeeMap = {};
   const semAmounts = { 1: 0, 2: 0, 3: 0, 4: 0 };
   let totalFeeSum = 0;
-  let totalInstallmentsPerSem = 6;
+  let totalInstallmentsPerSem = DEFAULT_INSTALLMENTS_PER_SEMESTER;
   let academicYear = '2026-27';
   const mergedInstallments = [];
 

@@ -1,3 +1,7 @@
+/* ==========================================================================
+   LiveExamPortal.css — Online Examination Portal & MCQ Sheet Styles
+   ========================================================================== */
+
 .live-exam-portal-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -76,11 +80,11 @@
   background: #ffffff;
 }
 
-.exam-field input:focus,
-.exam-field select:focus {
+.exam-field input:focus-visible,
+.exam-field select:focus-visible {
   outline: none;
   border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
 .exam-questions-list {
@@ -153,6 +157,11 @@
   background: #eff6ff;
 }
 
+.exam-option-item:focus-within {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 .exam-option-item--selected {
   border-color: #1e3a8a;
   background: #dbeafe;
@@ -179,9 +188,18 @@
   border: none;
 }
 
+.exam-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 .exam-btn--primary {
   background: #2563eb;
   color: #ffffff;
+}
+
+.exam-btn--primary:hover:not(:disabled) {
+  background: #1d4ed8;
 }
 
 .exam-btn--primary:disabled {
@@ -193,6 +211,10 @@
   margin-top: 14px;
   background: #0f172a;
   color: #ffffff;
+}
+
+.exam-btn--secondary:hover {
+  background: #1e293b;
 }
 
 .exam-alert--error {
