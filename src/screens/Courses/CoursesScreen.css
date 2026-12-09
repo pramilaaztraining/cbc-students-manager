@@ -1,66 +1,216 @@
 /* ============================================================================
  * @file src/screens/Courses/CoursesScreen.css
- * @description Styles for Christ Bible College public Courses Offered page,
- *              uniform prospectus document controls, full-width Application Form
- *              CTA buttons, admissions contact cards, and poster lightbox modal
+ * @description Styles for Christ Bible College public Courses Offered page:
+ *              - Full-bleed dark-navy hero banner with gold bottom rule
+ *              - Single unified card section (`courses-unified-card`) with 4px
+ *                royal-blue top accent bar housing header, pills, and all 5
+ *                theology program cards
+ *              - Dark-navy admissions contact grid & poster lightbox modal
  *              (zero inline CSS).
  * ============================================================================ */
 
-.courses-screen-wrapper {
-  max-width: 1180px;
-  width: 94%;
-  margin: 32px auto;
+.courses-root {
   display: flex;
   flex-direction: column;
-  gap: 26px;
+  width: 100%;
 }
 
-.courses-header {
-  text-align: center;
+/* ==========================================================================
+ * 1. Full-Bleed Hero Banner
+ * ========================================================================== */
+.courses-hero-banner {
+  position: relative;
+  width: 100%;
+  min-height: 360px;
+  background:
+    radial-gradient(circle at 75% 35%, rgba(30, 58, 138, 0.45) 0%, transparent 55%),
+    linear-gradient(115deg, #0b132b 0%, #172554 52%, #1e3a8a 100%);
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border-bottom: 3px solid #f59e0b;
 }
 
-.courses-eyebrow {
+.courses-hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(9, 14, 32, 0.9) 0%,
+    rgba(15, 23, 42, 0.72) 55%,
+    rgba(15, 23, 42, 0.35) 100%
+  );
+  pointer-events: none;
+}
+
+.courses-hero-inner {
+  position: relative;
+  z-index: 1;
+  max-width: 1350px;
+  width: 92%;
+  margin: 0 auto;
+  padding: 56px 0;
+}
+
+.courses-hero-content {
+  max-width: 660px;
+}
+
+.courses-hero-kicker {
   display: inline-block;
   font-size: 11px;
   font-weight: 800;
-  letter-spacing: 1.5px;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: #fbbf24;
+  margin-bottom: 12px;
+}
+
+.courses-hero-title {
+  margin: 0 0 12px 0;
+  font-size: 40px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.18;
+}
+
+.courses-hero-tagline {
+  margin: 0 0 16px 0;
+  font-size: 17px;
+  font-style: italic;
+  font-family: Georgia, serif;
+  color: #e2e8f0;
+  line-height: 1.5;
+}
+
+.courses-hero-desc {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+  color: #cbd5e1;
+}
+
+/* ==========================================================================
+ * 2. Main Content Container & Single Unified Courses Section Card
+ * ========================================================================== */
+.courses-screen-wrapper {
+  max-width: 1350px;
+  width: 92%;
+  margin: 40px auto 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.courses-unified-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-top: 4px solid #1e3a8a;
+  border-radius: 14px;
+  padding: 34px 40px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  scroll-margin-top: var(--cbc-sticky-header-offset, 136px);
+  display: flex;
+  flex-direction: column;
+}
+
+.courses-intro-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.courses-eyebrow {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
   color: #1e3a8a;
   text-transform: uppercase;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
-.courses-header h2 {
-  font-size: 30px;
+.courses-intro-title {
+  font-size: 26px;
   font-weight: 800;
   color: #0f172a;
-  margin: 0 0 6px 0;
+  margin: 0;
+  line-height: 1.25;
 }
 
-.courses-subtitle {
-  font-size: 16px;
-  color: #2563eb;
-  font-weight: 700;
-  margin: 0 0 8px 0;
+.courses-meta-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.courses-languages {
-  display: inline-block;
+.courses-meta-badge {
   background: #eff6ff;
   color: #1e3a8a;
   border: 1px solid #bfdbfe;
-  font-size: 13.5px;
-  padding: 5px 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 5px 13px;
   border-radius: 999px;
-  margin: 4px 0 0 0;
+  white-space: nowrap;
 }
 
-/* Courses Grid */
-.courses-grid-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  padding: 28px;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+.courses-meta-badge--highlight {
+  background: #ecfdf5;
+  color: #065f46;
+  border-color: #a7f3d0;
+}
+
+.courses-intro-divider {
+  border: none;
+  border-top: 1px solid #e2e8f0;
+  margin: 20px 0;
+}
+
+.courses-intro-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.courses-intro-summary {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: #475569;
+}
+
+.courses-poster-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.courses-poster-btn:hover {
+  background: #dbeafe;
+  transform: translateY(-1px);
+}
+
+/* ==========================================================================
+ * 3. Courses List Stack & Individual Program Cards
+ * ========================================================================== */
+.courses-list-stack {
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -74,7 +224,7 @@
   background: #f8fafc;
   border: 1px solid #cbd5e1;
   border-radius: 12px;
-  padding: 20px 24px;
+  padding: 22px 26px;
   transition: box-shadow 0.18s ease, border-color 0.18s ease;
 }
 
@@ -286,7 +436,9 @@
   box-shadow: 0 6px 16px rgba(30, 58, 138, 0.3);
 }
 
-/* Contact Footer */
+/* ==========================================================================
+ * 4. Contact & Registration Footer Box
+ * ========================================================================== */
 .courses-contact-box {
   background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
   color: #ffffff;
@@ -432,7 +584,34 @@
   transform: translateY(-1px);
 }
 
-/* Lightbox Modal */
+/* ==========================================================================
+ * 5. Status Notice Banner & Poster Lightbox Modal
+ * ========================================================================== */
+.courses-notice-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  color: #1e3a8a;
+  border-radius: 12px;
+  padding: 12px 18px;
+  margin-bottom: 18px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.courses-notice-dismiss {
+  background: transparent;
+  border: none;
+  color: #1e3a8a;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
 .courses-lightbox-backdrop {
   position: fixed;
   inset: 0;
@@ -477,6 +656,9 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
+/* ==========================================================================
+ * 6. Responsive Breakpoints
+ * ========================================================================== */
 @media (max-width: 1024px) {
   .course-item-box {
     flex-direction: column;
@@ -499,12 +681,20 @@
 }
 
 @media (max-width: 768px) {
-  .courses-header h2 {
-    font-size: 24px;
+  .courses-hero-title {
+    font-size: 30px;
   }
 
-  .courses-grid-card {
-    padding: 18px;
+  .courses-unified-card {
+    padding: 24px 18px;
+  }
+
+  .courses-intro-title {
+    font-size: 22px;
+  }
+
+  .courses-meta-badge {
+    white-space: normal;
   }
 
   .course-item-box {
@@ -523,28 +713,4 @@
   .doc-btn {
     flex: 1;
   }
-}
-
-.courses-notice-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  background: #eff6ff;
-  border: 1px solid #93c5fd;
-  color: #1e3a8a;
-  border-radius: 12px;
-  padding: 12px 18px;
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.courses-notice-dismiss {
-  background: transparent;
-  border: none;
-  color: #1e3a8a;
-  font-size: 15px;
-  font-weight: 800;
-  cursor: pointer;
-  padding: 2px 6px;
 }
