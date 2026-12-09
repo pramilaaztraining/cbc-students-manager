@@ -155,3 +155,53 @@ In a second terminal, start the React development server:
 ```bash
 npm start
 ```[cite: 13]
+
+
+``[cite: 24]
+
+---
+
+## 📄 Managing Course PDFs & Adding Batch Photos
+
+### Course Prospectus & Application PDFs
+* Store PDF files inside `public/documents/` (e.g., `CBC-Prospectus.pdf`, `CBC-Application-Form.pdf`, `Bible Training Course (BTC).pdf`, and course-specific prospectus/application PDFs)[cite: 24].
+* `src/screens/Courses/CoursesScreen.jsx` automatically builds **View** (opens in a new browser tab) and **Download PDF** links for **BTC**, **D.Th**, **B.Th**, **M.Div / M.Min**, and **M.Th**[cite: 24].
+
+### Adding New Batch Pictures (Zero Code Edits)
+The **Batches** page (`src/screens/Batches/BatchesScreen.jsx`) uses Webpack's `require.context()` in `src/assets/images/index.js` to scan `src/assets/images/batches/` automatically:
+1. Create a folder following the `batch-<number>` naming convention (e.g., `src/assets/images/batches/batch-11/`).
+2. Place one or more `.jpg`, `.jpeg`, `.png`, `.webp`, or `.gif` images inside it.
+3. **11th Batch** automatically appears at the top of the dropdown filter and renders its gallery with no `.js`/`.jsx` changes required[cite: 24].
+
+---
+
+## ⚙️ Local Setup & Running the App
+
+### Prerequisites
+* **Node.js** (v18+ recommended) and **npm**
+* **PostgreSQL** database instance (local pgAdmin or cloud PostgreSQL connection string)[cite: 24]
+
+### 1. Install Dependencies
+```bash
+npm install
+```[cite: 24]
+
+### 2. Configure Environment Variables
+Create a `.env` file in the project root (`cbc-students--manager/.env`) with your PostgreSQL and JWT settings[cite: 24]:
+```env
+DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<database>
+JWT_SECRET=your_jwt_secret_key
+PORT=5000
+```[cite: 24]
+
+*(Optional: If using SMTP for email OTP delivery, also include `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS`.)*[cite: 24]
+
+### 3. Start Backend & Frontend Servers
+Run the Node.js API server (automatically initializes PostgreSQL tables and migrations via `backend/db.js`)[cite: 24]:
+```bash
+node server.js
+```[cite: 24]
+
+In a second terminal, start the React development server:
+```bash
+npm start
