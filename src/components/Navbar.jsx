@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * @file src/components/Navbar.jsx
- * @description Top Floating Navigation Bar
+ * @description Top Floating Navigation Bar for Christ Bible College (CBC).
  *
  * Menu Order:
  *   HOME | ABOUT ▾ | COURSES | BATCHES | STUDENT LIFE | CONTACT | DONATE | [ADMISSIONS OPEN] | CBC MANAGER
@@ -11,15 +11,53 @@
  *    Navbar pill next to DONATE (`onMinimizeAdmissions`).
  *  - Hovering over ABOUT ▾ opens the submenu and keeps it open while the
  *    cursor is over ABOUT ▾ or the submenu panel.
- *  - Clicking any submenu item navigates to that screen and immediately closes
- *    the submenu.
- *  - Moving the mouse completely away from ABOUT ▾ and the submenu closes it.
+ *  - Clicking any submenu item navigates to that screen/section and immediately
+ *    closes the submenu.
+ *  - Zero inline CSS and zero inline JSX arrow handlers.
  * ============================================================================
  */
 
 import React, { useState } from 'react';
 import './Navbar.css';
 import { cbcLogo } from '../assets/images';
+import { scrollToSectionWithRetry } from './Footer';
+
+/** Screens considered part of the ABOUT dropdown section. */
+const ABOUT_SCREENS = ['leadership', 'cbc-digital-library'];
+
+/** Screens considered part of the authenticated CBC Manager portal. */
+const MANAGER_SCREENS = [
+  'creation',
+  'academics',
+  'semesterAssignments',
+  'examinationScore',
+  'stayCalendar',
+  'fees',
+  'facultyResources',
+  'login',
+];
+
+/** Submenu entries under ABOUT ▾ (without "What We Believe"). */
+const ABOUT_MENU_ITEMS = [
+  {
+    label: 'About Our Church',
+    screen: 'leadership',
+    subPage: 'church',
+    hash: 'about-church',
+  },
+  {
+    label: 'Our Leadership',
+    screen: 'leadership',
+    subPage: 'leadership',
+    hash: 'our-leadership',
+  },
+  {
+    label: 'CBC Digital Library • ఉచిత పుస్తకాలు',
+    screen: 'cbc-digital-library',
+    subPage: '',
+    hash: '',
+  },
+];
 
 export default function Navbar({
   activeScreen,
@@ -31,35 +69,43 @@ export default function Navbar({
 }) {
   const [isAboutMenuOpen, setIsAboutMenuOpen] = useState(false);
 
-  const isAboutActive = ['leadership', 'cbc-digital-library'].includes(
-    activeScreen
-  );
+  const isAboutActive = ABOUT_SCREENS.includes(activeScreen);
+  const isManagerActive = MANAGER_SCREENS.includes(activeScreen);
 
-  const isManagerActive = [
-    'creation',
-    'academics',
-    'semesterAssignments',
-    'examinationScore',
-    'stayCalendar',
-    'fees',
-    'facultyResources',
-    'login',
-  ].includes(activeScreen);
-
-  const navigateTo = (screen) => {
+  /** Closes dropdowns, minimizes the admissions modal, and switches screens. */
+  const navigateTo = (screen, subPage = '', hash = '') => {
     setIsAboutMenuOpen(false);
     if (typeof onMinimizeAdmissions === 'function') {
       onMinimizeAdmissions();
     }
-    if (typeof setCurrentScreen === 'function') {
+
+    if (subPage) {
+      window.__cbcPendingAboutSubPage = subPage;
+    }
+
+    if (typeof setCurrentScreen === 'function' && screen) {
       setCurrentScreen(screen);
+    }
+
+    if (subPage) {
+      window.dispatchEvent(
+        new CustomEvent('cbc-about-subpage', { detail: subPage })
+      );
+    }
+
+    if (hash) {
+      scrollToSectionWithRetry(hash);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
+  /** Navigates to Home when the brand logo/title is clicked. */
   const handleBrandClick = () => {
     navigateTo('home');
   };
 
+  /** Supports Enter/Space keyboard activation on the brand logo block. */
   const handleBrandKeyDown = (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -67,6 +113,7 @@ export default function Navbar({
     }
   };
 
+  /** Navigates to the screen specified by `data-screen` on the clicked button. */
   const handleScreenButtonClick = (e) => {
     const target = e.currentTarget.dataset.screen;
     e.currentTarget.blur();
@@ -75,14 +122,26 @@ export default function Navbar({
     }
   };
 
+  /** Handles clicks on items inside the ABOUT dropdown menu. */
+  const handleAboutMenuItemClick = (e) => {
+    const idx = Number(e.currentTarget.dataset.index);
+    const item = ABOUT_MENU_ITEMS[idx];
+    e.currentTarget.blur();
+    if (!item) return;
+    navigateTo(item.screen, item.subPage, item.hash);
+  };
+
+  /** Routes authenticated users to CBC Manager and guests to Login. */
   const handleManagerClick = () => {
     navigateTo(currentUser ? 'creation' : 'login');
   };
 
+  /** Opens the ABOUT dropdown submenu on mouse hover. */
   const handleAboutMouseEnter = () => {
     setIsAboutMenuOpen(true);
   };
 
+  /** Closes the ABOUT dropdown submenu when mouse leaves trigger and panel. */
   const handleAboutMouseLeave = () => {
     setIsAboutMenuOpen(false);
   };
@@ -105,13 +164,13 @@ export default function Navbar({
           />
           <div className="nav-brand-titles">
             <span className="nav-brand-main">
-              CHRIST BIBLE COLLEGE(CBC), Bangalore
+              CHRIST BIBLE COLLEGE (CBC), Bangalore
             </span>
             <span className="nav-brand-sub">Love. Serve. Share.</span>
           </div>
         </div>
 
-        {/* Navigation Menu Links (CBC MANAGER placed at the end) */}
+        {/* Primary Navigation Links */}
         <nav className="nav-links-section" aria-label="Primary Navigation">
           <button
             type="button"
@@ -124,6 +183,7 @@ export default function Navbar({
             HOME
           </button>
 
+          {/* ABOUT Dropdown */}
           <div
             className={`nav-dropdown-wrapper ${
               isAboutMenuOpen ? 'is-open' : ''
@@ -143,30 +203,20 @@ export default function Navbar({
               ABOUT <span>▾</span>
             </button>
             <div className="nav-dropdown-menu" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                data-screen="leadership"
-                onClick={handleScreenButtonClick}
-                className={`dropdown-link nav-btn-reset ${
-                  activeScreen === 'leadership' ? 'active-dropdown-link' : ''
-                }`}
-              >
-                Our Leadership
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                data-screen="cbc-digital-library"
-                onClick={handleScreenButtonClick}
-                className={`dropdown-link nav-btn-reset ${
-                  activeScreen === 'cbc-digital-library'
-                    ? 'active-dropdown-link'
-                    : ''
-                }`}
-              >
-                CBC Digital Library • ఉచిత పుస్తకాలు
-              </button>
+              {ABOUT_MENU_ITEMS.map((item, idx) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  role="menuitem"
+                  data-index={idx}
+                  onClick={handleAboutMenuItemClick}
+                  className={`dropdown-link nav-btn-reset ${
+                    activeScreen === item.screen ? 'active-dropdown-link' : ''
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
           </div>
 

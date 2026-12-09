@@ -3,7 +3,7 @@
  * @file src/screens/Leadership/LeadershipScreen.jsx
  * @description About Christ Bible College (CBC) & Leadership / Faculty Directory.
  *              Strictly uses external CSS classes (no inline styles) and
- *              data-driven leader cards.
+ *              data-driven leader cards with zero inline JSX arrow handlers.
  * ============================================================================
  */
 
@@ -12,6 +12,7 @@ import './LeadershipScreen.css';
 import { leaderImages } from '../../../assets/images';
 import { scrollToSectionWithRetry } from '../../../components/Footer';
 
+/** Normalizes string or bundler module image imports into a URL string. */
 const resolveLeaderPhoto = (photo) => {
   if (!photo) return '';
   if (typeof photo === 'string') return photo;
@@ -21,6 +22,7 @@ const resolveLeaderPhoto = (photo) => {
   return '';
 };
 
+/** Directory of CBC founders, directors, and faculty members. */
 const LEADERS_DIRECTORY = [
   {
     id: 'ruben-ravi-kumar',
@@ -280,6 +282,7 @@ const LEADERS_DIRECTORY = [
 export default function LeadershipScreen() {
   const [highlightedSection, setHighlightedSection] = useState(null);
 
+  /** Scrolls to and temporarily highlights the requested sub-section. */
   const focusSection = useCallback((target) => {
     if (target !== 'leadership' && target !== 'church') return;
     setHighlightedSection(target);
@@ -289,6 +292,7 @@ export default function LeadershipScreen() {
     setTimeout(() => setHighlightedSection(null), 1800);
   }, []);
 
+  // Consume pending sub-page navigation and listen for subsequent events
   useEffect(() => {
     if (window.__cbcPendingAboutSubPage) {
       const pending = window.__cbcPendingAboutSubPage;
@@ -305,6 +309,7 @@ export default function LeadershipScreen() {
     return () => window.removeEventListener('cbc-about-subpage', handleSubPage);
   }, [focusSection]);
 
+  /** Prevents context-menu and drag actions on protected portrait media. */
   const blockMediaAction = (e) => {
     e.preventDefault();
     return false;
@@ -415,7 +420,7 @@ export default function LeadershipScreen() {
               {leader.quoteParagraphs.length > 0 && (
                 <div className="leader-quote-box">
                   {leader.quoteParagraphs.map((paragraph, index) => (
-                    <p key={index} className="leader-quote-paragraph">
+                    <p key={paragraph} className="leader-quote-paragraph">
                       <em>
                         {index === 0 ? `"${paragraph}` : paragraph}
                         {index === leader.quoteParagraphs.length - 1
@@ -429,8 +434,8 @@ export default function LeadershipScreen() {
 
               {leader.bioParagraphs.length > 0 && (
                 <div className="leader-bio-content">
-                  {leader.bioParagraphs.map((bio, index) => (
-                    <p key={index}>{bio}</p>
+                  {leader.bioParagraphs.map((bio) => (
+                    <p key={bio}>{bio}</p>
                   ))}
                 </div>
               )}

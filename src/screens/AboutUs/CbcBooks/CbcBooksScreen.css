@@ -1,8 +1,11 @@
 /* ============================================================================
  * @file src/screens/AboutUs/CbcBooks/CbcBooksScreen.css
  * @description External stylesheet for CBC Digital Library (zero inline styles).
+ *              Defines layout, search/filter controls, status banners, responsive
+ *              book cards, and mobile/tablet breakpoints.
  * ============================================================================ */
 
+/* Main page container */
 .cbc-books-page-wrapper {
   max-width: 1350px;
   width: 92%;
@@ -12,6 +15,7 @@
   gap: 26px;
 }
 
+/* Hero header card with top navy accent */
 .cbc-books-hero-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -57,6 +61,7 @@
   max-width: 780px;
 }
 
+/* Total book count badge */
 .cbc-books-count-badge {
   background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
   color: #ffffff;
@@ -84,6 +89,7 @@
   margin-top: 4px;
 }
 
+/* Search & language filter toolbar */
 .cbc-books-toolbar {
   display: flex;
   gap: 14px;
@@ -120,6 +126,7 @@
   cursor: pointer;
 }
 
+/* Category filter pills */
 .cbc-books-category-pills {
   display: flex;
   flex-wrap: wrap;
@@ -150,6 +157,7 @@
   color: #ffffff;
 }
 
+/* Watermark status notification banner */
 .cbc-books-notice-banner {
   background: #eff6ff;
   border: 1px solid #93c5fd;
@@ -174,6 +182,7 @@
   padding: 4px 8px;
 }
 
+/* Book cards grid */
 .cbc-books-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
@@ -325,6 +334,7 @@
   background: #0f172a;
 }
 
+/* Empty filter result card */
 .cbc-books-empty-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -350,6 +360,7 @@
   cursor: pointer;
 }
 
+/* Responsive adjustments */
 @media (max-width: 768px) {
   .cbc-books-hero-card {
     padding: 24px 20px;

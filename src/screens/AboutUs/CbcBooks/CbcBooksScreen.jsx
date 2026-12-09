@@ -16,6 +16,7 @@ import {
   openPdfWithWatermark,
 } from '../../../utils/pdfWatermark';
 
+/** Catalog of free study handbooks and theological PDFs available in the library. */
 const CBC_DIGITAL_BOOKS = [
   {
     id: 'btc-handbook-en',
@@ -91,6 +92,7 @@ const CBC_DIGITAL_BOOKS = [
   },
 ];
 
+/** Category filter pill options. */
 const CATEGORIES = [
   'All',
   'BTC Core Curriculum',
@@ -99,15 +101,20 @@ const CATEGORIES = [
   'Pastoral Leadership',
 ];
 
+/** Language filter dropdown options. */
 const LANGUAGES = ['All', 'English', 'Telugu', 'English & Telugu'];
 
 export default function CbcBooksScreen() {
+  // Search and filter states
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedLanguage, setSelectedLanguage] = useState('All');
+
+  // Watermarked PDF action status states
   const [noticeMessage, setNoticeMessage] = useState('');
   const [busyBookKey, setBusyBookKey] = useState('');
 
+  // Memoized book list matching active search text, category, and language
   const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return CBC_DIGITAL_BOOKS.filter((book) => {
@@ -125,25 +132,35 @@ export default function CbcBooksScreen() {
     });
   }, [searchQuery, selectedCategory, selectedLanguage]);
 
+  /** Updates the search query string as the user types. */
   const handleSearchChange = (e) => {
     setSearchQuery(e.target.value);
   };
 
+  /** Selects a category pill from `data-category`. */
   const handleCategoryClick = (e) => {
     const category = e.currentTarget.getAttribute('data-category');
-    if (category) setSelectedCategory(category);
+    if (category) {
+      setSelectedCategory(category);
+    }
   };
 
+  /** Updates the selected language filter. */
   const handleLanguageChange = (e) => {
     setSelectedLanguage(e.target.value);
   };
 
+  /** Resets search input, category pill, and language filter back to defaults. */
   const handleResetFilters = () => {
     setSearchQuery('');
     setSelectedCategory('All');
     setSelectedLanguage('All');
   };
 
+  /**
+   * Opens or downloads a watermarked copy of the selected PDF book while
+   * preventing duplicate clicks while a PDF operation is in progress.
+   */
   const handleBookActionClick = async (e) => {
     const url = e.currentTarget.getAttribute('href');
     const title = e.currentTarget.getAttribute('data-book-title') || '';
@@ -177,13 +194,14 @@ export default function CbcBooksScreen() {
     }
   };
 
+  /** Dismisses the status notification banner. */
   const handleCloseNotice = () => {
     setNoticeMessage('');
   };
 
   return (
     <div className="cbc-books-page-wrapper">
-      {/* Hero Header Card */}
+      {/* Hero Header Card & Filter Controls */}
       <section className="cbc-books-hero-card">
         <div className="cbc-books-hero-top">
           <div>
@@ -207,7 +225,7 @@ export default function CbcBooksScreen() {
           </div>
         </div>
 
-        {/* Search & Filter Toolbar */}
+        {/* Search & Language Filter Toolbar */}
         <div className="cbc-books-toolbar">
           <input
             type="text"
@@ -265,7 +283,7 @@ export default function CbcBooksScreen() {
         </div>
       )}
 
-      {/* Books Grid */}
+      {/* Filtered Books Grid or Empty State */}
       {filteredBooks.length === 0 ? (
         <div className="cbc-books-empty-card">
           <h3>No matching books found</h3>

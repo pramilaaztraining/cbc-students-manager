@@ -4,6 +4,7 @@
  *              Leadership / Faculty Directory (zero inline styles).
  * ============================================================================ */
 
+/* Page container */
 .leadership-page-wrapper {
   max-width: 1350px;
   width: 92%;
@@ -13,6 +14,7 @@
   gap: 30px;
 }
 
+/* Anchor wrappers for section jump links */
 .leadership-section-anchor {
   display: flex;
   flex-direction: column;
@@ -45,6 +47,7 @@
   color: #0f172a;
 }
 
+/* Temporary focus ring when jumping via footer/navbar */
 .section-highlight {
   box-shadow:
     0 0 0 3px rgba(30, 58, 138, 0.25),
@@ -82,6 +85,7 @@
   margin: 26px 0;
 }
 
+/* About CBC overview section */
 .cbc-about-header {
   display: flex;
   justify-content: space-between;
@@ -150,6 +154,7 @@
   margin: 0;
 }
 
+/* Leader profile cards */
 .leader-profile-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -305,6 +310,7 @@
   line-height: 1.7;
 }
 
+/* Responsive adjustments */
 @media (max-width: 900px) {
   .leader-card-split {
     flex-direction: column;
