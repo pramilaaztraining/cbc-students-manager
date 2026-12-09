@@ -1,18 +1,23 @@
 /**
  * ============================================================================
  * @file src/screens/StudentLife/StudentLifeScreen.jsx
- * @description Public "Student Life @ CBC" screen featuring an alternating
- *              light/navy section rhythm, showcasing CBC campus & online
- *              fellowship, spiritual formation pillars, Christ-centred
- *              community values, life beyond the classroom (with a dedicated
- *              Field Ministry outreach photo), and a closing enrollment CTA.
+ * @description Public "Student Life @ CBC" screen for Christ Bible College:
+ *  - Band 1: Full-bleed dark-navy left-aligned editorial hero banner with gold
+ *    bottom rule (matching the CoursesScreen hero architecture).
+ *  - Band 2 (Light): "A Community That Feels Like Family" split layout with
+ *    framed dynamic batch group photography and vision narrative.
+ *  - Band 3 (Navy): "Formed Through Shared Life" 3-card spiritual formation
+ *    pillar grid linking directly to Leadership, Courses, and Batches.
+ *  - Band 4 (Light): "A Christ-Centred, Welcoming Community" bilingual
+ *    inclusion checklist, The CBC Commons dining callout, and batch photo.
+ *  - Band 5 (Navy): "Fellowship, Outreach & Recreation" 4-card grid (including
+ *    field-ministry-outreach.jpg) and closing enrollment CTA banner.
  *
  * Architectural Standards:
- * - Strictly uses external CSS classes in StudentLifeScreen.css (no inline CSS).
- * - Uses data-attribute event handlers (no inline JSX arrow functions).
- * - Dynamically resolves batch group photos from `src/assets/images` and
- *   listens for live HMR batch updates via `cbc-batches-updated`.
- * - Includes bilingual English & Telugu headings and labels.
+ *  - Strictly uses external CSS classes in StudentLifeScreen.css (zero inline CSS).
+ *  - Uses data-attribute event handlers (zero inline JSX arrow functions).
+ *  - Dynamically resolves batch group photos from `src/assets/images` and
+ *    subscribes to live HMR updates via `cbc-batches-updated`.
  * ============================================================================
  */
 
@@ -25,7 +30,7 @@ import {
 import fieldMinistryPhoto from '../../assets/images/field-ministry-outreach.jpg';
 
 /**
- * Three core spiritual formation pillars displayed in the first navy band.
+ * Three core spiritual formation pillars displayed in Band 3 (Navy).
  * Each card links directly to a relevant public screen via `targetView`.
  */
 const FORMATION_PILLARS = [
@@ -62,7 +67,7 @@ const FORMATION_PILLARS = [
 ];
 
 /**
- * Bilingual inclusion highlights rendered as a checkmark list in Band 4.
+ * Bilingual inclusion highlights rendered as a checkmark list in Band 4 (Light).
  */
 const INCLUSION_POINTS = [
   {
@@ -83,7 +88,7 @@ const INCLUSION_POINTS = [
 ];
 
 /**
- * Four fellowship, outreach, and recreation cards rendered in Band 5.
+ * Four fellowship, outreach, and recreation cards rendered in Band 5 (Navy).
  * Cards with an explicit `image` property override the dynamic batch photo fallback.
  */
 const FELLOWSHIP_HIGHLIGHTS = [
@@ -126,10 +131,10 @@ const FELLOWSHIP_HIGHLIGHTS = [
  * @returns {JSX.Element}
  */
 export default function StudentLifeScreen({ onNavigate }) {
-  // Store dynamic batch folders loaded from src/assets/images/batches
+  /** Dynamic batch folders loaded from `src/assets/images/batches`. */
   const [batches, setBatches] = useState(() => initialBatches || []);
 
-  // Subscribe to webpack hot-module updates when new batch photos are added
+  /** Subscribe to Webpack HMR updates when batch photos change on disk. */
   useEffect(() => {
     const handleBatchesUpdated = (event) => {
       if (Array.isArray(event.detail)) {
@@ -143,7 +148,7 @@ export default function StudentLifeScreen({ onNavigate }) {
     };
   }, []);
 
-  // Flatten all batch group photos (excluding promotional posters/flyers)
+  /** Flatten all batch group photos (excluding promotional flyers/posters). */
   const allBatchPhotos = batches.flatMap((batch) => {
     const photoList =
       batch.groupImages && batch.groupImages.length > 0
@@ -156,7 +161,7 @@ export default function StudentLifeScreen({ onNavigate }) {
     }));
   });
 
-  // Select distinct photos and captions for hero and split sections with graceful fallbacks
+  /** Resolve distinct hero and split-section photos with graceful fallbacks. */
   const heroSrc = heroBannerImage || allBatchPhotos[0]?.src || '';
   const familyPhotoItem = allBatchPhotos[1] || {
     src: heroSrc,
@@ -168,23 +173,27 @@ export default function StudentLifeScreen({ onNavigate }) {
   };
 
   /**
-   * Handles navigation when a user clicks a CTA button on any pillar or action card.
-   * Reads the target screen key from `data-view` to avoid inline arrow functions.
+   * Routes CTA button clicks to the screen specified in `data-view` and
+   * snaps the viewport instantaneously to the top of the target screen.
    */
   const handleNavigateView = (event) => {
     const targetView = event.currentTarget.getAttribute('data-view');
+    event.currentTarget.blur();
     if (targetView && typeof onNavigate === 'function') {
       onNavigate(targetView);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
   };
 
   return (
     <div className="cbc-student-life-page">
       {/* ====================================================================
-          BAND 1: Full-Bleed Dark Overlay Hero Banner
+          BAND 1: Full-Bleed Dark Overlay Hero Banner (Courses-Aligned Layout)
           ==================================================================== */}
-      <section className="csl-hero">
+      <section
+        className="csl-hero"
+        aria-labelledby="cbc-student-life-hero-heading"
+      >
         {heroSrc && (
           <img
             src={heroSrc}
@@ -196,16 +205,22 @@ export default function StudentLifeScreen({ onNavigate }) {
         )}
         <div className="csl-hero-overlay" aria-hidden="true" />
         <div className="csl-hero-inner">
-          <span className="csl-hero-eyebrow">
-            CAMPUS &amp; ONLINE FELLOWSHIP • విద్యార్థి జీవితం
-          </span>
-          <h1 className="csl-hero-title">Student Life @ CBC</h1>
-          <p className="csl-hero-subtitle">
-            A community that learns, serves, and grows—together. At Christ
-            Bible College (CBC), student life is more than academics; it is
-            about belonging, spiritual formation, and shared journeys in
-            Christ.
-          </p>
+          <div className="csl-hero-content">
+            <span className="csl-hero-eyebrow">
+              CAMPUS &amp; ONLINE FELLOWSHIP • విద్యార్థి జీవితం
+            </span>
+            <h1 id="cbc-student-life-hero-heading" className="csl-hero-title">
+              Student Life @ CBC
+            </h1>
+            <p className="csl-hero-tagline">
+              A community that learns, serves, and grows—together in Christ
+            </p>
+            <p className="csl-hero-subtitle">
+              At Christ Bible College (CBC), student life is more than
+              academics; it is about belonging, spiritual formation, and shared
+              journeys in Christ.
+            </p>
+          </div>
         </div>
       </section>
 
@@ -307,7 +322,7 @@ export default function StudentLifeScreen({ onNavigate }) {
           ==================================================================== */}
       <section className="csl-band csl-band--light">
         <div className="csl-container csl-split-grid">
-          {/* Left Column: Checklist & Dark Commons Callout Card */}
+          {/* Left Column: Bilingual Checklist & Navy Commons Callout Card */}
           <div className="csl-split-copy">
             <span className="csl-section-tag csl-section-tag--gold">
               OPEN TO ALL BELIEVERS • అందరికీ ఆహ్వానం
@@ -398,7 +413,7 @@ export default function StudentLifeScreen({ onNavigate }) {
 
           <div className="csl-cards-grid">
             {FELLOWSHIP_HIGHLIGHTS.map((card, index) => {
-              // Use explicit card photo when provided, otherwise cycle across batch group photos
+              /** Use explicit card photo when provided, otherwise cycle batch photos. */
               const cardPhoto =
                 card.image ||
                 allBatchPhotos[index % Math.max(allBatchPhotos.length, 1)]
