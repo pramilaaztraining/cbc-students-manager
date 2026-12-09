@@ -1,10 +1,12 @@
 /**
  * ============================================================================
  * @file ContactScreen.jsx
- * @description Enhanced Contact page for Christ Bible College (CBC) featuring
- *              actionable contact links (mailto/tel), an embedded campus map,
- *              a message inquiry form with functional editor toolbar helpers,
- *              and the Prayer Request section below.
+ * @description Enhanced Contact page for Christ Bible College (CBC) aligned
+ *              with the Courses & Student Life visual system:
+ *              - Full-bleed dark-navy hero banner with gold bottom rule
+ *              - Symmetrical two-column card grid (Get In Touch + Campus Map
+ *                on the left; Send a Message form on the right)
+ *              - Prayer Request section and deep-navy Key Contacts directory
  *              Zero inline CSS and zero inline JSX arrow functions.
  * ============================================================================
  */
@@ -116,7 +118,7 @@ export default function ContactScreen({ onSubmitPrayerRequest }) {
 
   return (
     <div className="contact-page-wrapper">
-      {/* Hero Banner */}
+      {/* 1. Full-Bleed Dark-Navy Hero Banner (matching Courses & Student Life) */}
       <header className="contact-hero-banner">
         <div className="contact-hero-overlay">
           <div className="contact-hero-inner">
@@ -124,6 +126,9 @@ export default function ContactScreen({ onSubmitPrayerRequest }) {
               CHRIST BIBLE COLLEGE • సంప్రదించండి
             </span>
             <h1 className="contact-hero-title">Contact Us</h1>
+            <p className="contact-hero-tagline">
+              Connect with our faculty, admissions team, and prayer fellowship
+            </p>
             <p className="contact-hero-subtitle">
               Connect with our faculty and admissions team, visit our campus, or
               share a prayer request with our fellowship.
@@ -132,7 +137,7 @@ export default function ContactScreen({ onSubmitPrayerRequest }) {
         </div>
       </header>
 
-      {/* Main Two-Column Section */}
+      {/* 2. Main Two-Column Section */}
       <section
         className="contact-main-container"
         aria-label="Contact details, campus map, and inquiry form"
@@ -371,10 +376,10 @@ export default function ContactScreen({ onSubmitPrayerRequest }) {
         </div>
       </section>
 
-      {/* Prayer Request Section */}
+      {/* 3. Prayer Request Section */}
       <PrayerRequestSection onSubmitRequest={onSubmitPrayerRequest} />
 
-      {/* Key Contacts Section */}
+      {/* 4. Key Contacts Directory Section */}
       <KeyContactsSection />
     </div>
   );

@@ -1,77 +1,104 @@
 /* ============================================================================
  * @file ContactScreen.css
- * @description Symmetrical, flush-aligned grid layout for the CBC Contact page.
- *              Ensures all cards share consistent framing and both columns align
- *              at top and bottom edges. Zero inline CSS.
+ * @description Symmetrical, flush-aligned grid layout for the CBC Contact page,
+ *              harmonized with the Courses & Student Life visual system:
+ *              - Full-bleed dark-navy hero banner with gold bottom accent rule
+ *              - Royal-blue (#1e3a8a) top card borders and matching 1350px / 92%
+ *                container alignment
+ *              - Equal-height two-column split for contact details + campus map
+ *                and the inquiry form card
+ *              Zero inline CSS.
  * ============================================================================ */
 
 .contact-page-wrapper {
   width: 100%;
   min-height: 100vh;
-  background-color: #f4f6f9;
+  background-color: #f8fafc;
   color: #0f172a;
 }
 
-/* Hero Banner */
+/* ============================================================================
+ * 1. HERO BANNER (Aligned with Courses & Student Life)
+ * ============================================================================ */
 .contact-hero-banner {
-  background: url('https://images.unsplash.com/photo-1511632765486-a01980e01a18?q=80&w=1600&auto=format&fit=crop')
-    no-repeat center center/cover;
-  width: 100%;
-  min-height: 220px;
   position: relative;
+  width: 100%;
+  min-height: 310px;
+  background:
+    radial-gradient(circle at 75% 35%, rgba(30, 58, 138, 0.45) 0%, transparent 55%),
+    linear-gradient(115deg, #0b132b 0%, #172554 52%, #1e3a8a 100%);
+  border-bottom: 3px solid #f59e0b;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
 }
 
 .contact-hero-overlay {
+  position: relative;
+  z-index: 1;
   background: linear-gradient(
     90deg,
-    rgba(15, 23, 42, 0.85) 0%,
-    rgba(15, 23, 42, 0.62) 100%
+    rgba(9, 14, 32, 0.92) 0%,
+    rgba(15, 23, 42, 0.78) 55%,
+    rgba(15, 23, 42, 0.45) 100%
   );
   width: 100%;
-  min-height: 220px;
+  min-height: 310px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 32px 24px;
+  padding: 44px 0;
   box-sizing: border-box;
 }
 
 .contact-hero-inner {
-  max-width: 1240px;
-  width: 100%;
+  max-width: 1350px;
+  width: 92%;
+  margin: 0 auto;
 }
 
 .contact-hero-eyebrow {
   display: inline-block;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
   text-transform: uppercase;
-  color: #7dd3fc;
-  margin-bottom: 6px;
+  color: #fbbf24;
+  margin-bottom: 10px;
 }
 
 .contact-hero-title {
-  margin: 0 0 6px;
-  font-size: 2.05rem;
-  font-weight: 700;
+  margin: 0 0 10px;
+  font-size: clamp(30px, 4vw, 40px);
+  font-weight: 800;
+  line-height: 1.18;
   color: #ffffff;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
+}
+
+.contact-hero-tagline {
+  margin: 0 0 12px;
+  font-size: 17px;
+  font-style: italic;
+  font-family: Georgia, serif;
+  color: #e2e8f0;
+  line-height: 1.5;
 }
 
 .contact-hero-subtitle {
   margin: 0;
-  max-width: 580px;
-  font-size: 0.95rem;
-  line-height: 1.55;
-  color: #e2e8f0;
+  max-width: 660px;
+  font-size: 15px;
+  line-height: 1.68;
+  color: #cbd5e1;
 }
 
-/* Main Two-Column Section — Stretch both columns to equal height */
+/* ============================================================================
+ * 2. MAIN TWO-COLUMN SECTION — Stretch both columns to equal height
+ * ============================================================================ */
 .contact-main-container {
-  max-width: 1240px;
+  max-width: 1350px;
   width: 92%;
-  margin: 32px auto 24px;
+  margin: 36px auto 28px;
   display: grid;
   grid-template-columns: minmax(340px, 0.92fr) minmax(380px, 1.08fr);
   gap: 24px;
@@ -86,25 +113,26 @@
   height: 100%;
 }
 
-/* Left Top Card: Matching White Surface & Top Border */
+/* Left Top Card: Matching White Surface & Royal-Blue Top Border */
 .contact-info-block {
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-top: 3px solid #0284c7;
-  border-radius: 12px;
+  border-top: 4px solid #1e3a8a;
+  border-radius: 14px;
   padding: 24px 26px;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
 }
 
 .section-pill {
   display: inline-block;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
   text-transform: uppercase;
-  color: #0369a1;
-  background: #e0f2fe;
-  padding: 4px 10px;
+  color: #1e3a8a;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 4px 12px;
   border-radius: 999px;
   margin-bottom: 10px;
 }
@@ -112,22 +140,22 @@
 .contact-heading {
   margin: 0 0 8px;
   font-size: 1.38rem;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.25;
   color: #0f172a;
 }
 
 .contact-copy {
   margin: 0 0 14px;
-  font-size: 0.91rem;
-  line-height: 1.55;
+  font-size: 0.92rem;
+  line-height: 1.6;
   color: #475569;
 }
 
 .contact-details-list {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid #e2e8f0;
 }
 
 .contact-detail-row {
@@ -135,7 +163,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 9px 0;
+  padding: 10px 0;
   border-bottom: 1px solid #f1f5f9;
 }
 
@@ -145,26 +173,26 @@
 }
 
 .detail-label {
-  font-size: 0.84rem;
-  font-weight: 600;
+  font-size: 0.85rem;
+  font-weight: 700;
   color: #64748b;
 }
 
 .detail-value {
   font-size: 0.9rem;
-  font-weight: 600;
+  font-weight: 700;
   color: #0f172a;
   text-align: right;
   text-decoration: none;
 }
 
 .detail-link {
-  color: #0369a1;
+  color: #1e3a8a;
   transition: color 0.15s ease;
 }
 
 .detail-link:hover {
-  color: #0284c7;
+  color: #2563eb;
   text-decoration: underline;
 }
 
@@ -175,9 +203,9 @@
   flex-direction: column;
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 18px 20px;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
 }
 
 .map-header-bar {
@@ -186,18 +214,18 @@
 
 .map-kicker {
   display: block;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.3px;
   text-transform: uppercase;
-  color: #0369a1;
-  margin-bottom: 2px;
+  color: #1e3a8a;
+  margin-bottom: 3px;
 }
 
 .map-title {
   margin: 0;
-  font-size: 0.98rem;
-  font-weight: 700;
+  font-size: 1rem;
+  font-weight: 800;
   color: #0f172a;
 }
 
@@ -205,9 +233,9 @@
   flex: 1;
   width: 100%;
   min-height: 220px;
-  border-radius: 8px;
+  border-radius: 10px;
   overflow: hidden;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #cbd5e1;
 }
 
 .contact-map-iframe {
@@ -217,7 +245,9 @@
   display: block;
 }
 
-/* Right Column: Contact Form Card stretched to match Left Column height */
+/* ============================================================================
+ * 3. RIGHT COLUMN: Contact Form Card stretched to match Left Column height
+ * ============================================================================ */
 .contact-form-column {
   display: flex;
   flex-direction: column;
@@ -230,29 +260,29 @@
   flex-direction: column;
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-top: 3px solid #0284c7;
-  border-radius: 12px;
+  border-top: 4px solid #1e3a8a;
+  border-radius: 14px;
   padding: 24px 28px;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
 }
 
 .form-card-header {
   margin-bottom: 18px;
   padding-bottom: 14px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .form-card-title {
   margin: 0 0 4px;
   font-size: 1.38rem;
-  font-weight: 700;
+  font-weight: 800;
   color: #0f172a;
 }
 
 .form-card-subtitle {
   margin: 0;
   font-size: 0.9rem;
-  color: #64748b;
+  color: #475569;
 }
 
 .contact-form {
@@ -276,7 +306,7 @@
 
 .input-group label {
   font-size: 0.84rem;
-  font-weight: 600;
+  font-weight: 700;
   color: #1e293b;
 }
 
@@ -295,8 +325,8 @@
 }
 
 .input-group input:focus {
-  border-color: #0284c7;
-  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.12);
+  border-color: #1e3a8a;
+  box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.14);
 }
 
 /* Editor Box */
@@ -319,7 +349,7 @@
 
 .toolbar-dropdown {
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   color: #334155;
   padding: 3px 8px;
   background: #ffffff;
@@ -364,21 +394,24 @@
 
 /* Primary Button */
 .submit-btn {
-  background-color: #0284c7;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
   color: #ffffff;
-  border: none;
+  border: 1px solid #1e40af;
   padding: 11px 24px;
   font-size: 0.92rem;
-  font-weight: 600;
+  font-weight: 700;
   border-radius: 8px;
   cursor: pointer;
   align-self: flex-start;
   margin-top: auto;
-  transition: background-color 0.2s ease;
+  box-shadow: 0 4px 12px rgba(30, 58, 138, 0.2);
+  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
 }
 
 .submit-btn:hover {
-  background-color: #0369a1;
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(30, 58, 138, 0.28);
 }
 
 /* Confirmation Card */
@@ -405,6 +438,9 @@
   align-self: center;
 }
 
+/* ============================================================================
+ * 4. RESPONSIVE BREAKPOINTS
+ * ============================================================================ */
 @media (max-width: 960px) {
   .contact-main-container {
     grid-template-columns: 1fr;
@@ -417,11 +453,11 @@
 
 @media (max-width: 640px) {
   .contact-hero-title {
-    font-size: 1.8rem;
+    font-size: 1.85rem;
   }
 
   .contact-main-container {
-    width: 94%;
+    width: 92%;
     margin-top: 24px;
   }
 
