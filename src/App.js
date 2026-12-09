@@ -1,7 +1,17 @@
 /**
  * ============================================================================
  * @file src/App.js
- * @description CBC Student Manager & Exam Portal — Main Application Router & RBAC Guard
+ * @description CBC Student Manager & Exam Portal — Main Application Router,
+ *              Centralized Section Jump Coordinator & RBAC Guard.
+ *
+ * Key Responsibilities:
+ *  - Manages in-memory authentication & role-based access control (Admin,
+ *    Faculty, Student, Anonymous Guest).
+ *  - Coordinates instant screen and anchor-section navigation (`onNavigate`)
+ *    from Navbar, Footer, and in-page CTAs without slow scroll animations.
+ *  - Synchronizes URL hashes via `window.history.replaceState` for bookmarkable
+ *    section jumps (e.g., `#about-church`, `#our-leadership`).
+ *  - Enforces strict self-only student profile isolation on the frontend.
  * ============================================================================
  */
 
@@ -51,7 +61,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { CurriculumProvider } from './context/CurriculumContext';
 import { apiFetch } from './utils/api';
 
-// Screens accessible without signing into a CBC Manager session
+/** Screens accessible without signing into a CBC Manager session. */
 const PUBLIC_SCREENS = [
   'home',
   'courses',
@@ -74,6 +84,14 @@ function sanitizeStudentEmail(rawEmail) {
   return val;
 }
 
+/**
+ * Jumps instantaneously to the top of the viewport (never smooth-scrolling
+ * across full page height when switching screens from the footer).
+ */
+function jumpToPageTop() {
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+}
+
 function AppContent() {
   const authContext = useAuth();
 
@@ -87,6 +105,7 @@ function AppContent() {
   const [formData, setFormData] = useState(EMPTY_RESET_STATE);
   const [isEditing, setIsEditing] = useState(false);
   const [activeScreen, setActiveScreen] = useState('home');
+  const [pendingSectionNav, setPendingSectionNav] = useState(null);
   const [pendingApplicationCourse, setPendingApplicationCourse] = useState('');
   const [guestCourseWelcome, setGuestCourseWelcome] = useState(null);
   const [saveSuccessNotice, setSaveSuccessNotice] = useState(null);
@@ -113,6 +132,39 @@ function AppContent() {
     }
   }, [isManagerScreen, activeScreen]);
 
+  // Execute post-render section jumps once the target screen has mounted in the DOM
+  useEffect(() => {
+    if (!pendingSectionNav) return;
+
+    const { screen, subPage, hash } = pendingSectionNav;
+    if (screen && screen !== activeScreen) return;
+
+    if (subPage) {
+      window.__cbcPendingAboutSubPage = subPage;
+      window.dispatchEvent(
+        new CustomEvent('cbc-about-subpage', { detail: subPage })
+      );
+    }
+
+    if (hash) {
+      scrollToSectionWithRetry(hash);
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(null, '', `#${hash}`);
+      }
+    } else {
+      jumpToPageTop();
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname + window.location.search
+        );
+      }
+    }
+
+    setPendingSectionNav(null);
+  }, [activeScreen, pendingSectionNav]);
+
   // Normalize current user role ('admin', 'faculty', 'student', 'anonymous', or '')
   const userRole = (
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
@@ -132,7 +184,8 @@ function AppContent() {
   // A student unlocks all student screens (except Faculty Resources) once office_decision is 'Approved' (or admitted)
   const isStudentApproved = Boolean(
     ownStudentRecord &&
-      (resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' || isBatchAdmitted)
+      (resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' ||
+        isBatchAdmitted)
   );
 
   // Determine whether the current user can open a given screen
@@ -209,7 +262,10 @@ function AppContent() {
     let parsedInterest = [];
     if (Array.isArray(existingStudent.interest)) {
       parsedInterest = existingStudent.interest;
-    } else if (typeof existingStudent.interest === 'string' && existingStudent.interest.trim()) {
+    } else if (
+      typeof existingStudent.interest === 'string' &&
+      existingStudent.interest.trim()
+    ) {
       try {
         parsedInterest = JSON.parse(existingStudent.interest);
       } catch {
@@ -277,15 +333,19 @@ function AppContent() {
       spouse_name: existingStudent.spouse_name || '',
       spouse_occupation: existingStudent.spouse_occupation || '',
       children_count:
-        existingStudent.children_count !== null && existingStudent.children_count !== undefined
+        existingStudent.children_count !== null &&
+        existingStudent.children_count !== undefined
           ? String(existingStudent.children_count)
           : '0',
       occupation: existingStudent.occupation || '',
       qualifications: normalizeQualifications(rawQualifications),
       how_did_you_know_cbc: existingStudent.how_did_you_know_cbc || '',
-      office_application_received: existingStudent.office_application_received || '',
-      office_application_fee_received: existingStudent.office_application_fee_received || '',
-      office_photograph_received: existingStudent.office_photograph_received || '',
+      office_application_received:
+        existingStudent.office_application_received || '',
+      office_application_fee_received:
+        existingStudent.office_application_fee_received || '',
+      office_photograph_received:
+        existingStudent.office_photograph_received || '',
       office_reviewed_by: existingStudent.office_reviewed_by || '',
       office_decision: existingStudent.office_decision || 'Pending',
       office_decision_date: formattedOfficeDecisionDate,
@@ -327,7 +387,9 @@ function AppContent() {
       const data = await authorizedApiFetch('/api/students/me');
       const ownRecord =
         data?.student ||
-        (Array.isArray(data?.students) && data.students.length > 0 ? data.students[0] : null);
+        (Array.isArray(data?.students) && data.students.length > 0
+          ? data.students[0]
+          : null);
 
       if (ownRecord) {
         setOwnStudentRecord(ownRecord);
@@ -359,7 +421,9 @@ function AppContent() {
       const data = await authorizedApiFetch('/api/students/me');
       const ownRecord =
         data?.student ||
-        (Array.isArray(data?.students) && data.students.length > 0 ? data.students[0] : null);
+        (Array.isArray(data?.students) && data.students.length > 0
+          ? data.students[0]
+          : null);
 
       if (ownRecord) {
         setOwnStudentRecord(ownRecord);
@@ -385,7 +449,9 @@ function AppContent() {
       !String(batch).trim() ||
       String(batch).trim().toLowerCase() === PENDING_BATCH_VALUE.toLowerCase()
     ) {
-      alert('Please select an active Batch (Batch 8 – Batch 20) before admitting the student.');
+      alert(
+        'Please select an active Batch (Batch 8 – Batch 20) before admitting the student.'
+      );
       return;
     }
 
@@ -424,7 +490,7 @@ function AppContent() {
           String(studentId),
         isGuest: false,
       });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      jumpToPageTop();
     } catch (err) {
       console.error('Error admitting student to batch:', err);
       alert(err.message || 'Failed to admit student to batch.');
@@ -484,12 +550,9 @@ function AppContent() {
   /**
    * Handles clicking any course's Application Form CTA on `CoursesScreen`:
    *  - Minimizes AdmissionsPopup into the top Navbar pill.
-   *  - If unauthenticated, immediately creates an anonymous Guest session via
-   *    `POST /api/auth/anonymous`, displays a Guest Registration Welcome Banner
-   *    inside `StudentFormScreen`, pre-selects `selectedCourse`, and sets batch
-   *    to `To Be Assigned`.
-   *  - If already signed in, opens `creation` directly with `selectedCourse`
-   *    pre-filled (unless already editing an existing student record).
+   *  - If unauthenticated, starts an anonymous Guest session via `POST /api/auth/anonymous`
+   *    and opens `StudentFormScreen` with `selectedCourse` pre-selected.
+   *  - If already signed in, jumps straight to `creation` with `selectedCourse`.
    */
   const handleOpenCourseApplicationForm = async (selectedCourse) => {
     const normalizedCourse = selectedCourse || '';
@@ -508,7 +571,7 @@ function AppContent() {
       }
       setPendingApplicationCourse('');
       setActiveScreen('creation');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      jumpToPageTop();
       return;
     }
 
@@ -519,7 +582,9 @@ function AppContent() {
       });
 
       if (!data?.user) {
-        throw new Error(data?.error || 'Unable to start guest registration session.');
+        throw new Error(
+          data?.error || 'Unable to start guest registration session.'
+        );
       }
 
       const activeToken = data.token || '';
@@ -543,45 +608,71 @@ function AppContent() {
         course: normalizedCourse || 'Selected Program',
       });
       setActiveScreen('creation');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      jumpToPageTop();
     } catch (err) {
       console.error('Error starting guest registration from Courses:', err);
       setPendingApplicationCourse(normalizedCourse);
       setActiveScreen('login');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      jumpToPageTop();
     }
   };
 
-  // Navigate between screens, immediately minimizing AdmissionsPopup into the top Navbar
-  // and redirecting unauthenticated users to login for protected routes
-  const handleScreenChange = (screenName) => {
-    setIsAdmissionsMinimized(true);
+  /**
+   * Unified screen and section jump coordinator used by Navbar, Footer, and
+   * in-page CTAs. Always jumps instantaneously (no slow scroll animation) and
+   * honors RBAC guards before setting the target screen and optional section hash.
+   */
+  const handleUnifiedNavigate = useCallback(
+    (target) => {
+      const config =
+        typeof target === 'string'
+          ? { screen: target, subPage: '', hash: '' }
+          : target || {};
 
-    if (!PUBLIC_SCREENS.includes(screenName) && !currentUser) {
-      setActiveScreen('login');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    if (currentUser && !canAccessScreen(screenName)) {
-      setActiveScreen('creation');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    setActiveScreen(screenName);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+      const requestedScreen = config.screen || 'home';
+      const subPage = config.subPage || '';
+      const hash = config.hash || '';
 
-  // Handle footer navigation including smooth scrolling to page section hashes
-  const handleFooterNavigate = (item) => {
-    if (!item || !item.screen) return;
-    handleScreenChange(item.screen);
+      setIsAdmissionsMinimized(true);
 
-    if (item.hash) {
-      scrollToSectionWithRetry(item.hash);
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
+      let resolvedScreen = requestedScreen;
+      if (!PUBLIC_SCREENS.includes(requestedScreen) && !currentUser) {
+        resolvedScreen = 'login';
+      } else if (currentUser && !canAccessScreen(requestedScreen)) {
+        resolvedScreen = 'creation';
+      }
+
+      const allowSectionJump = resolvedScreen === requestedScreen;
+      setPendingSectionNav({
+        screen: resolvedScreen,
+        subPage: allowSectionJump ? subPage : '',
+        hash: allowSectionJump ? hash : '',
+      });
+      setActiveScreen(resolvedScreen);
+    },
+    [currentUser, canAccessScreen]
+  );
+
+  // Backward-compatible string-only screen switcher for child components
+  const handleScreenChange = useCallback(
+    (screenName) => {
+      handleUnifiedNavigate({ screen: screenName });
+    },
+    [handleUnifiedNavigate]
+  );
+
+  // Footer link navigation handler supporting direct section hashes (e.g., `#about-church`)
+  const handleFooterNavigate = useCallback(
+    (item) => {
+      if (!item || !item.screen) return;
+      handleUnifiedNavigate({
+        screen: item.screen,
+        subPage: item.subPage || '',
+        hash: item.hash || '',
+      });
+    },
+    [handleUnifiedNavigate]
+  );
 
   // Clear session state and return to the home screen
   const handleLogout = () => {
@@ -600,6 +691,7 @@ function AppContent() {
     setSaveSuccessNotice(null);
     setFormData(EMPTY_RESET_STATE);
     setActiveScreen('home');
+    jumpToPageTop();
   };
 
   // Generic input/select change handler for student form fields
@@ -613,7 +705,11 @@ function AppContent() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (docType === 'document' || docType === 'aadhar' || docType === 'education') {
+    if (
+      docType === 'document' ||
+      docType === 'aadhar' ||
+      docType === 'education'
+    ) {
       setFormData((prev) => ({
         ...prev,
         supporting_doc_type: 'document',
@@ -694,7 +790,8 @@ function AppContent() {
       spouse_name: hasSpouse ? targetData.spouse_name || '' : '',
       spouse_occupation: hasSpouse ? targetData.spouse_occupation || '' : '',
       children_count:
-        targetData.children_count !== undefined && targetData.children_count !== null
+        targetData.children_count !== undefined &&
+        targetData.children_count !== null
           ? String(targetData.children_count)
           : '0',
       occupation: targetData.occupation || '',
@@ -710,7 +807,8 @@ function AppContent() {
     }
     return {
       office_application_received: targetData.office_application_received || '',
-      office_application_fee_received: targetData.office_application_fee_received || '',
+      office_application_fee_received:
+        targetData.office_application_fee_received || '',
       office_photograph_received: targetData.office_photograph_received || '',
       office_reviewed_by: targetData.office_reviewed_by || '',
       office_decision: targetData.office_decision || 'Pending',
@@ -821,7 +919,9 @@ function AppContent() {
         targetData.aadhar_card instanceof File ||
         targetData.education_document instanceof File;
 
-      const endpoint = isUpdate ? `/api/students/${targetData.id}` : '/api/students';
+      const endpoint = isUpdate
+        ? `/api/students/${targetData.id}`
+        : '/api/students';
       const method = isUpdate ? 'PUT' : 'POST';
 
       let savedRecord;
@@ -884,7 +984,9 @@ function AppContent() {
           ...extendedFields,
           ...officeUseFields,
           interest: targetData.interest || [],
-          evaluations: Array.isArray(targetData.evaluations) ? targetData.evaluations : undefined,
+          evaluations: Array.isArray(targetData.evaluations)
+            ? targetData.evaluations
+            : undefined,
           photo_url: targetData.photo_url || targetData.photoUrl || null,
           aadhar_card_url: targetData.aadhar_card_url || null,
           education_doc_url: targetData.education_doc_url || null,
@@ -923,10 +1025,12 @@ function AppContent() {
         batch: savedRecord.batch || resolvedBatch,
         rollNo:
           formatStudentRollNo(savedRecord, { useYearForNonBtc: true }) ||
-          (savedRecord.id ? `APP-${String(savedRecord.id).padStart(4, '0')}` : ''),
+          (savedRecord.id
+            ? `APP-${String(savedRecord.id).padStart(4, '0')}`
+            : ''),
         isGuest: Boolean(currentUser?.is_anonymous),
       });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      jumpToPageTop();
       return true;
     } catch (err) {
       if (err?.status === 409 && err?.data?.existingStudent && !isStaffRole) {
@@ -963,7 +1067,7 @@ function AppContent() {
 
     loadExistingProfileForEdit(row);
     setActiveScreen(targetScreen);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    jumpToPageTop();
   };
 
   // Admin action: delete a student record by ID
@@ -1006,7 +1110,10 @@ function AppContent() {
 
     const filtered = rows.filter((student) => {
       if (!student) return false;
-      if (ownStudentRecord && Number(student.id) === Number(ownStudentRecord.id)) {
+      if (
+        ownStudentRecord &&
+        Number(student.id) === Number(ownStudentRecord.id)
+      ) {
         return true;
       }
       if (authUserId > 0 && Number(student.created_by_user_id) === authUserId) {
@@ -1050,7 +1157,7 @@ function AppContent() {
         <button
           type="button"
           className="cbc-access-denied-btn"
-          onClick={() => setActiveScreen('creation')}
+          onClick={() => handleScreenChange('creation')}
         >
           Go to Student Details Creation
         </button>
@@ -1059,7 +1166,7 @@ function AppContent() {
         <button
           type="button"
           className="cbc-access-denied-btn is-guest"
-          onClick={() => setActiveScreen('login')}
+          onClick={() => handleScreenChange('login')}
         >
           Upgrade Guest Account to Registered User
         </button>
@@ -1077,6 +1184,7 @@ function AppContent() {
           <Navbar
             activeScreen={activeScreen}
             setCurrentScreen={handleScreenChange}
+            onNavigate={handleUnifiedNavigate}
             currentUser={currentUser}
             isAdmissionsMinimized={isAdmissionsMinimized}
             onMinimizeAdmissions={() => setIsAdmissionsMinimized(true)}
@@ -1201,7 +1309,9 @@ function AppContent() {
                     onNavigateToLogin={() => handleScreenChange('login')}
                   />
                 ) : (
-                  renderAccessDenied('Admin, Faculty, Registered Students, or Guests')
+                  renderAccessDenied(
+                    'Admin, Faculty, Registered Students, or Guests'
+                  )
                 ))}
 
               {/* Section 2: Academic Evaluations & Devotions (Unlocked once office_decision is Approved) */}
@@ -1273,7 +1383,9 @@ function AppContent() {
                     authorizedApiFetch={authorizedApiFetch}
                   />
                 ) : (
-                  renderAccessDenied('Admin, Faculty, Registered Students, or Guests')
+                  renderAccessDenied(
+                    'Admin, Faculty, Registered Students, or Guests'
+                  )
                 ))}
 
               {/* Section 7: Faculty Resources & Student Distribution (DB-driven Courses & Subjects) */}

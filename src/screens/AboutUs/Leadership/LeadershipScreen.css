@@ -1,34 +1,119 @@
 /* ============================================================================
- * @file src/screens/Leadership/LeadershipScreen.css
- * @description External stylesheet for About Christ Bible College (CBC) &
- *              Leadership / Faculty Directory (zero inline styles).
+ * @file src/screens/AboutUs/Leadership/LeadershipScreen.css
+ * @description External stylesheet for CBC Faculty, Leadership & Community
+ *              screen (zero inline styles). Includes `scroll-margin-top: 136px`
+ *              so sticky navbar + announcement ticker never clip section headers.
  * ============================================================================ */
 
-/* Page container */
+.leadership-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+/* ==========================================================================
+ * 1. Full-Bleed Hero Banner ("Faculty & Staff @ CBC")
+ * ========================================================================== */
+.leadership-hero-banner {
+  position: relative;
+  width: 100%;
+  min-height: 400px;
+  background:
+    radial-gradient(circle at 75% 35%, rgba(30, 58, 138, 0.45) 0%, transparent 55%),
+    linear-gradient(115deg, #0b132b 0%, #172554 52%, #1e3a8a 100%);
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border-bottom: 3px solid #f59e0b;
+}
+
+.leadership-hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(9, 14, 32, 0.9) 0%,
+    rgba(15, 23, 42, 0.72) 55%,
+    rgba(15, 23, 42, 0.35) 100%
+  );
+  pointer-events: none;
+}
+
+.leadership-hero-inner {
+  position: relative;
+  z-index: 1;
+  max-width: 1350px;
+  width: 92%;
+  margin: 0 auto;
+  padding: 64px 0;
+}
+
+.leadership-hero-content {
+  max-width: 640px;
+}
+
+.leadership-hero-kicker {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: #fbbf24;
+  margin-bottom: 12px;
+}
+
+.leadership-hero-title {
+  margin: 0 0 12px 0;
+  font-size: 40px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.18;
+}
+
+.leadership-hero-tagline {
+  margin: 0 0 18px 0;
+  font-size: 17px;
+  font-style: italic;
+  font-family: Georgia, serif;
+  color: #e2e8f0;
+  line-height: 1.5;
+}
+
+.leadership-hero-desc {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+  color: #cbd5e1;
+}
+
+/* ==========================================================================
+ * 2. Main Content Container: About CBC & Faculty Directory
+ * ========================================================================== */
 .leadership-page-wrapper {
   max-width: 1350px;
   width: 92%;
-  margin: 40px auto;
+  margin: 44px auto;
   display: flex;
   flex-direction: column;
-  gap: 30px;
+  gap: 32px;
 }
 
-/* Anchor wrappers for section jump links */
+/* Anchor wrappers offset by 136px to clear sticky navbar + ticker bar */
 .leadership-section-anchor {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  scroll-margin-top: 24px;
+  scroll-margin-top: 136px;
 }
 
 .leadership-intro-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
+  border-top: 4px solid #1e3a8a;
   border-radius: 14px;
-  padding: 42px 46px;
+  padding: 40px 46px;
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
-  scroll-margin-top: 24px;
+  scroll-margin-top: 136px;
 }
 
 .leadership-roster-banner {
@@ -36,15 +121,22 @@
   border: 1px solid #e2e8f0;
   border-left: 4px solid #1e3a8a;
   border-radius: 12px;
-  padding: 20px 28px;
+  padding: 24px 30px;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
 }
 
 .roster-banner-title {
-  margin: 0;
-  font-size: 24px;
+  margin: 0 0 6px 0;
+  font-size: 26px;
   font-weight: 800;
   color: #0f172a;
+}
+
+.roster-banner-subtitle {
+  margin: 0;
+  font-size: 15px;
+  color: #475569;
+  line-height: 1.55;
 }
 
 /* Temporary focus ring when jumping via footer/navbar */
@@ -65,38 +157,23 @@
   margin-bottom: 8px;
 }
 
-.intro-title {
-  font-size: 32px;
-  font-weight: 800;
-  color: #0f172a;
-  margin: 0 0 10px 0;
-}
-
-.intro-desc {
-  font-size: 16px;
-  color: #475569;
-  margin: 0;
-  line-height: 1.6;
-}
-
 .leadership-divider {
   border: none;
   border-top: 1px solid #e2e8f0;
-  margin: 26px 0;
+  margin: 22px 0;
 }
 
 /* About CBC overview section */
 .cbc-about-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-end;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 18px;
+  gap: 14px;
 }
 
 .cbc-about-title {
-  font-size: 20px;
+  font-size: 26px;
   font-weight: 800;
   color: #0f172a;
   margin: 0;
@@ -159,7 +236,7 @@
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 14px;
-  padding: 45px;
+  padding: 40px 44px;
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
 }
 
@@ -177,7 +254,7 @@
 
 .leader-photo-panel {
   position: relative;
-  flex: 0 0 260px;
+  flex: 0 0 250px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
@@ -197,7 +274,7 @@
 
 .leader-portrait-img {
   width: 100%;
-  height: 310px;
+  height: 300px;
   object-fit: cover;
   object-position: top center;
   border-radius: 8px;
@@ -214,21 +291,21 @@
 .leader-card-header {
   display: flex;
   align-items: flex-start;
-  gap: 25px;
-  margin-bottom: 25px;
+  gap: 22px;
+  margin-bottom: 22px;
   flex-wrap: wrap;
 }
 
 .leader-avatar {
-  width: 80px;
-  height: 80px;
+  width: 72px;
+  height: 72px;
   background-color: #0f172a;
   color: #ffffff;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   flex-shrink: 0;
 }
@@ -261,7 +338,7 @@
 }
 
 .leader-name {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 800;
   color: #0f172a;
   margin: 0 0 8px 0;
@@ -277,9 +354,9 @@
 
 .leader-quote-box {
   border-left: 3px solid #cbd5e1;
-  padding: 12px 20px;
+  padding: 14px 20px;
   background: #f8fafc;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
   border-radius: 0 6px 6px 0;
   display: flex;
   flex-direction: column;
@@ -292,7 +369,7 @@
 
 .leader-quote-paragraph {
   margin: 0;
-  font-size: 14px;
+  font-size: 14.5px;
   color: #475569;
   line-height: 1.65;
 }
@@ -300,7 +377,7 @@
 .leader-bio-content {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .leader-bio-content p {
@@ -310,8 +387,237 @@
   line-height: 1.7;
 }
 
-/* Responsive adjustments */
-@media (max-width: 900px) {
+/* ==========================================================================
+ * 3. Dark Navy Administrative & Support Ethos Band (Head, Heart, Hands)
+ * ========================================================================== */
+.admin-ethos-band {
+  width: 100%;
+  background: linear-gradient(180deg, #0f1c4d 0%, #132158 100%);
+  color: #ffffff;
+  padding: 64px 24px;
+  box-sizing: border-box;
+  margin-top: 12px;
+}
+
+.admin-ethos-inner {
+  max-width: 960px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.admin-ethos-title {
+  margin: 0 0 14px 0;
+  font-size: 32px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.admin-ethos-divider {
+  width: 64px;
+  height: 2px;
+  background: #fbbf24;
+  margin: 0 auto 26px auto;
+}
+
+.admin-ethos-lead {
+  max-width: 720px;
+  margin: 0 auto 16px auto;
+  font-size: 15px;
+  line-height: 1.7;
+  color: #dbeafe;
+}
+
+.admin-ethos-sublead {
+  margin: 24px auto 34px auto;
+  font-size: 14.5px;
+  color: #cbd5e1;
+}
+
+.admin-pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 32px;
+  margin-bottom: 36px;
+}
+
+.admin-pillar-item {
+  padding: 12px 16px;
+}
+
+.admin-pillar-heading {
+  margin: 0 0 10px 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  color: #fbbf24;
+  text-transform: uppercase;
+}
+
+.admin-pillar-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #e2e8f0;
+}
+
+.admin-ethos-footer-note {
+  margin: 0;
+  font-size: 14px;
+  font-style: italic;
+  font-family: Georgia, serif;
+  color: #cbd5e1;
+}
+
+/* ==========================================================================
+ * 4. Departmental Team Cards Grid
+ * ========================================================================== */
+.admin-departments-section {
+  max-width: 1120px;
+  width: 92%;
+  margin: 48px auto 16px auto;
+}
+
+.admin-departments-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  align-items: stretch;
+}
+
+.admin-dept-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 26px 24px 30px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-dept-top-rule {
+  width: 100%;
+  height: 2px;
+  background: #1e3a8a;
+  margin-bottom: 18px;
+}
+
+.admin-dept-title {
+  margin: 0 0 20px 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: #1e3a8a;
+}
+
+.admin-member-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.admin-member-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.admin-member-avatar-img {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+  border: 1.5px solid #cbd5e1;
+  flex-shrink: 0;
+}
+
+.admin-member-initials {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #0f1c4d;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-member-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.admin-member-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.admin-member-role {
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+/* ==========================================================================
+ * 5. Closing "A Community That Forms Together" Section
+ * ========================================================================== */
+.community-closing-section {
+  max-width: 960px;
+  width: 92%;
+  margin: 36px auto 56px auto;
+  text-align: center;
+}
+
+.community-closing-inner {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 40px 32px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.community-closing-title {
+  margin: 0 0 12px 0;
+  font-size: 28px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.community-closing-rule {
+  width: 56px;
+  height: 3px;
+  background: #f59e0b;
+  margin: 0 auto 20px auto;
+  border-radius: 2px;
+}
+
+.community-closing-desc {
+  max-width: 680px;
+  margin: 0 auto;
+  font-size: 15px;
+  line-height: 1.75;
+  color: #475569;
+}
+
+/* ==========================================================================
+ * Responsive Breakpoints
+ * ========================================================================== */
+@media (max-width: 960px) {
+  .admin-pillars-grid,
+  .admin-departments-grid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
   .leader-card-split {
     flex-direction: column;
     gap: 24px;
@@ -325,16 +631,20 @@
 }
 
 @media (max-width: 768px) {
+  .leadership-hero-title {
+    font-size: 30px;
+  }
+
   .leadership-intro-card,
   .leader-profile-card {
     padding: 26px 20px;
   }
 
-  .intro-title {
-    font-size: 26px;
-  }
-
   .leader-name {
     font-size: 22px;
+  }
+
+  .admin-ethos-title {
+    font-size: 26px;
   }
 }

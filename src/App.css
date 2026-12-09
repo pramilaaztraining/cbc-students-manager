@@ -1,7 +1,8 @@
 /* ============================================================================
  * @file src/App.css
  * @description Global application stylesheet defining CSS design tokens, root
- *              viewport overflow safeguards, sticky top chrome, full-bleed
+ *              viewport overflow safeguards, instant section jump behavior,
+ *              responsive sticky header scroll-margin offsets, full-bleed
  *              session status bar (with left/right edge alignment), Guest
  *              Application Welcome Banner, Submission/Update Confirmation
  *              Banner, access-denied card, keyboard focus-visible rings,
@@ -29,12 +30,15 @@
   /* Shared content width aligned with the 1220px registration form shell */
   --cbc-content-max: 1172px;
 
+  /* Sticky navbar + announcement ticker vertical clearance for anchor jumps */
+  --cbc-sticky-header-offset: 136px;
+
   /* Keyboard focus ring accent */
   --cbc-focus-ring: #2563eb;
 }
 
 /* ============================================================================
- * 2. Root Document, Viewport Overflow Protection & Main App Flex Shell
+ * 2. Root Document, Instant Anchor Jumps & Viewport Overflow Protection
  * ============================================================================ */
 html,
 body,
@@ -43,6 +47,8 @@ body,
   padding: 0;
   min-height: 100%;
   max-width: 100%;
+  /* Snap instantaneously to section anchors when navigating from Navbar/Footer */
+  scroll-behavior: auto;
   /* Use `clip` instead of `hidden` so `position: sticky` headers remain intact */
   overflow-x: clip;
   background-color: var(--cbc-surface-bg);
@@ -51,6 +57,11 @@ body,
     Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Ensure all named anchor sections clear the sticky top header & ticker bar */
+[id] {
+  scroll-margin-top: var(--cbc-sticky-header-offset);
 }
 
 /* Full-height column flex wrapper so footer stays anchored at the bottom */
@@ -566,8 +577,19 @@ a:focus-visible,
   }
 }
 
+/* Medium Viewports (<= 1120px): increase sticky offset when navbar wraps onto two rows */
+@media (max-width: 1120px) {
+  :root {
+    --cbc-sticky-header-offset: 176px;
+  }
+}
+
 /* Tablet & Small Laptop Viewports (<= 820px): stack banner CTA rows cleanly */
 @media (max-width: 820px) {
+  :root {
+    --cbc-sticky-header-offset: 196px;
+  }
+
   .cbc-session-bar {
     padding: 8px 14px;
   }

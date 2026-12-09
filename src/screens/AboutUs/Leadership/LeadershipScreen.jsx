@@ -1,9 +1,16 @@
 /**
  * ============================================================================
- * @file src/screens/Leadership/LeadershipScreen.jsx
- * @description About Christ Bible College (CBC) & Leadership / Faculty Directory.
- *              Strictly uses external CSS classes (no inline styles) and
- *              data-driven leader cards with zero inline JSX arrow handlers.
+ * @file src/screens/AboutUs/Leadership/LeadershipScreen.jsx
+ * @description Faculty, Leadership & Community page for Christ Bible College
+ *              (CBC), Bangalore. Features:
+ *              - Full-bleed "Faculty & Staff @ CBC" hero banner
+ *              - "About Christ Bible College (CBC)" overview & motto card
+ *              - "Our Faculty & Leadership" directory with protected portraits
+ *              - Dark-navy "Our Administrative & Ministry Support" section
+ *                (Head, Heart, Hands pillars + departmental team cards)
+ *              - "A Community That Forms Together" closing showcase
+ *              Strictly uses external CSS (LeadershipScreen.css) with zero
+ *              inline CSS and zero inline JSX arrow handlers.
  * ============================================================================
  */
 
@@ -279,6 +286,86 @@ const LEADERS_DIRECTORY = [
   },
 ];
 
+/** Three core service pillars inside the Administrative & Support section. */
+const ETHOS_PILLARS = [
+  {
+    title: 'HEAD',
+    description:
+      'Sound biblical scholarship, structured curriculum planning, and faithful stewardship of academic standards.',
+  },
+  {
+    title: 'HEART',
+    description:
+      'A genuine pastoral passion to pray for, mentor, and serve students across rural villages and cities.',
+  },
+  {
+    title: 'HANDS',
+    description:
+      'Faithful day-to-day coordination, hospitality, and evangelistic outreach that sustain the life of CBC.',
+  },
+];
+
+/** Departmental support cards rendered below the dark-navy Administrative banner. */
+const ADMIN_DEPARTMENTS = [
+  {
+    title: 'Administration & Registrar',
+    members: [
+      {
+        initials: 'GRR',
+        name: 'Rev. G. Ruben Ravi Kumar',
+        role: 'Founder & President · YKPM Trust',
+        photoKey: 'rubenPhoto',
+      },
+      {
+        initials: 'SSB',
+        name: 'Prof. Stephen Suresh Babu',
+        role: 'Director & Registrar',
+        photoKey: 'stephenPhoto',
+      },
+    ],
+  },
+  {
+    title: 'Academic & Curriculum Office',
+    members: [
+      {
+        initials: 'RR',
+        name: 'Prof. Ratna Raju',
+        role: 'Academic Dean',
+        photoKey: null,
+      },
+      {
+        initials: 'B',
+        name: 'Prof. Barnabas',
+        role: 'Academic Advisor',
+        photoKey: null,
+      },
+      {
+        initials: 'RS',
+        name: 'Prof. Raja Sekhar',
+        role: 'Faculty & Admissions Coordinator',
+        photoKey: 'rajaShekarPhoto',
+      },
+    ],
+  },
+  {
+    title: 'Online BTC & Student Support',
+    members: [
+      {
+        initials: 'IR',
+        name: 'Prof. Immanuel Raju',
+        role: 'Technical Advisor – Online Courses',
+        photoKey: 'rajuPhoto',
+      },
+      {
+        initials: 'RJ',
+        name: 'Prof. Rahul John',
+        role: 'Bangalore Regional Coordinator',
+        photoKey: null,
+      },
+    ],
+  },
+];
+
 export default function LeadershipScreen() {
   const [highlightedSection, setHighlightedSection] = useState(null);
 
@@ -316,28 +403,55 @@ export default function LeadershipScreen() {
   };
 
   return (
-    <div className="leadership-page-wrapper">
-      {/* Introduction / About CBC Card */}
-      <div
-        id="about-church"
-        className={`leadership-intro-card ${
-          highlightedSection === 'church' ? 'section-highlight' : ''
-        }`}
+    <div className="leadership-root">
+      {/* 1. Full-Bleed Hero Banner ("Faculty & Staff @ CBC") */}
+      <section
+        className="leadership-hero-banner"
+        aria-labelledby="cbc-faculty-hero-heading"
       >
-        <span className="intro-tag">SHEPHERDING &amp; CARE</span>
-        <h1 className="intro-title">Our Leadership</h1>
-        <p className="intro-desc">
-          Serving the church through faithful teaching, shepherding, prayer, and
-          pastoral care.
-        </p>
+        <div className="leadership-hero-overlay" />
+        <div className="leadership-hero-inner">
+          <div className="leadership-hero-content">
+            <span className="leadership-hero-kicker">
+              ABOUT CBC • అధ్యాపకులు &amp; నాయకత్వం
+            </span>
+            <h1
+              id="cbc-faculty-hero-heading"
+              className="leadership-hero-title"
+            >
+              Faculty &amp; Staff @ CBC
+            </h1>
+            <p className="leadership-hero-tagline">
+              Shaping lives through biblical scholarship, service, and shared
+              community
+            </p>
+            <p className="leadership-hero-desc">
+              At Christ Bible College (CBC), our faculty and ministry team form
+              the heart of our community. Together, they bring sound biblical
+              teaching, pastoral experience, and a shared commitment to forming
+              servants who will serve Christ and His Church with wisdom and
+              faithfulness.
+            </p>
+          </div>
+        </div>
+      </section>
 
-        <hr className="leadership-divider" />
-
-        <div className="cbc-about-section">
+      {/* 2. Main Content Container: About CBC & Our Faculty */}
+      <div className="leadership-page-wrapper">
+        {/* About Christ Bible College (CBC) Card */}
+        <section
+          id="about-church"
+          className={`leadership-intro-card ${
+            highlightedSection === 'church' ? 'section-highlight' : ''
+          }`}
+        >
           <div className="cbc-about-header">
-            <h2 className="cbc-about-title">
-              About Christ Bible College (CBC)
-            </h2>
+            <div>
+              <span className="intro-tag">ABOUT OUR COLLEGE &amp; MINISTRY</span>
+              <h2 className="cbc-about-title">
+                About Christ Bible College (CBC)
+              </h2>
+            </div>
             <div className="cbc-meta-badges">
               <span className="cbc-meta-badge">
                 📍 Gauribidanur, Bangalore, Karnataka, India
@@ -347,6 +461,8 @@ export default function LeadershipScreen() {
               </span>
             </div>
           </div>
+
+          <hr className="leadership-divider" />
 
           <p className="cbc-about-text">
             Christ Bible College (CBC) was founded with a God-given vision to
@@ -374,100 +490,203 @@ export default function LeadershipScreen() {
               “Each One Reach One – Each One Teach One.”
             </p>
           </div>
-        </div>
+        </section>
+
+        {/* Our Faculty & Leadership Directory */}
+        <section
+          id="our-leadership"
+          className={`leadership-section-anchor ${
+            highlightedSection === 'leadership' ? 'section-highlight' : ''
+          }`}
+        >
+          <div className="leadership-roster-banner">
+            <span className="intro-tag">SHEPHERDING &amp; INSTRUCTION</span>
+            <h2 className="roster-banner-title">Our Faculty &amp; Leadership</h2>
+            <p className="roster-banner-subtitle">
+              Dedicated pastors, educators, and missionaries equipping believers
+              with sound doctrine and practical ministry training.
+            </p>
+          </div>
+
+          {LEADERS_DIRECTORY.map((leader) => {
+            const photoSrc = leader.photoKey
+              ? resolveLeaderPhoto(leaderImages?.[leader.photoKey])
+              : '';
+
+            const cardInner = (
+              <>
+                <div className="leader-card-header">
+                  <div className="leader-avatar">{leader.initials}</div>
+                  <div className="leader-title-area">
+                    <span
+                      className={`leader-badge ${
+                        leader.featured ? 'leader-badge--featured' : ''
+                      }`}
+                    >
+                      {leader.badge}
+                    </span>
+                    <h3 className="leader-name">{leader.name}</h3>
+                    {leader.credentials.map((line) => (
+                      <p key={line} className="leader-short-bio">
+                        {line}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+
+                {leader.quoteParagraphs.length > 0 && (
+                  <div className="leader-quote-box">
+                    {leader.quoteParagraphs.map((paragraph, index) => (
+                      <p key={paragraph} className="leader-quote-paragraph">
+                        <em>
+                          {index === 0 ? `"${paragraph}` : paragraph}
+                          {index === leader.quoteParagraphs.length - 1
+                            ? '"'
+                            : ''}
+                        </em>
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {leader.bioParagraphs.length > 0 && (
+                  <div className="leader-bio-content">
+                    {leader.bioParagraphs.map((bio) => (
+                      <p key={bio}>{bio}</p>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+
+            return (
+              <article key={leader.id} className="leader-profile-card">
+                {photoSrc ? (
+                  <div className="leader-card-split">
+                    <div className="leader-card-main">{cardInner}</div>
+                    <aside
+                      className="leader-photo-panel protected-leader-media"
+                      onContextMenu={blockMediaAction}
+                      onDragStart={blockMediaAction}
+                    >
+                      <img
+                        src={photoSrc}
+                        alt={leader.photoAlt || leader.name}
+                        className="leader-portrait-img"
+                        decoding="async"
+                      />
+                      <div className="leader-photo-shield" aria-hidden="true" />
+                    </aside>
+                  </div>
+                ) : (
+                  cardInner
+                )}
+              </article>
+            );
+          })}
+        </section>
       </div>
 
-      {/* Leadership & Faculty Directory */}
-      <div
-        id="our-leadership"
-        className={`leadership-section-anchor ${
-          highlightedSection === 'leadership' ? 'section-highlight' : ''
-        }`}
-      >
-        <div className="leadership-roster-banner">
-          <span className="intro-tag">FACULTY &amp; MINISTRY LEADERS</span>
-          <h2 className="roster-banner-title">
-            Leadership &amp; Faculty Directory
+      {/* 3. Dark Navy Administrative & Support Section (Head, Heart, Hands) */}
+      <section className="admin-ethos-band" aria-labelledby="cbc-admin-heading">
+        <div className="admin-ethos-inner">
+          <h2 id="cbc-admin-heading" className="admin-ethos-title">
+            Our Administrative &amp; Ministry Support
           </h2>
-        </div>
+          <div className="admin-ethos-divider" />
 
-        {LEADERS_DIRECTORY.map((leader) => {
-          const photoSrc = leader.photoKey
-            ? resolveLeaderPhoto(leaderImages?.[leader.photoKey])
-            : '';
+          <p className="admin-ethos-lead">
+            Behind the life and work of Christ Bible College (CBC) is a
+            dedicated team of administrative and ministry coordinators who
+            enable the institution to function with excellence and care.
+          </p>
+          <p className="admin-ethos-lead">
+            Our team brings together organizational stewardship, ministry
+            experience, and a deep commitment to serving students across India—
+            investing in the spiritual formation of future Christian leaders.
+          </p>
+          <p className="admin-ethos-sublead">
+            Like our faculty, they reflect the ethos of head, heart, and hands:
+          </p>
 
-          const cardInner = (
-            <>
-              <div className="leader-card-header">
-                <div className="leader-avatar">{leader.initials}</div>
-                <div className="leader-title-area">
-                  <span
-                    className={`leader-badge ${
-                      leader.featured ? 'leader-badge--featured' : ''
-                    }`}
-                  >
-                    {leader.badge}
-                  </span>
-                  <h3 className="leader-name">{leader.name}</h3>
-                  {leader.credentials.map((line) => (
-                    <p key={line} className="leader-short-bio">
-                      {line}
-                    </p>
-                  ))}
-                </div>
+          <div className="admin-pillars-grid">
+            {ETHOS_PILLARS.map((pillar) => (
+              <div key={pillar.title} className="admin-pillar-item">
+                <h3 className="admin-pillar-heading">{pillar.title}</h3>
+                <p className="admin-pillar-text">{pillar.description}</p>
               </div>
+            ))}
+          </div>
 
-              {leader.quoteParagraphs.length > 0 && (
-                <div className="leader-quote-box">
-                  {leader.quoteParagraphs.map((paragraph, index) => (
-                    <p key={paragraph} className="leader-quote-paragraph">
-                      <em>
-                        {index === 0 ? `"${paragraph}` : paragraph}
-                        {index === leader.quoteParagraphs.length - 1
-                          ? '"'
-                          : ''}
-                      </em>
-                    </p>
-                  ))}
-                </div>
-              )}
+          <p className="admin-ethos-footer-note">
+            Get to know the leaders who faithfully support and sustain the CBC
+            mission.
+          </p>
+        </div>
+      </section>
 
-              {leader.bioParagraphs.length > 0 && (
-                <div className="leader-bio-content">
-                  {leader.bioParagraphs.map((bio) => (
-                    <p key={bio}>{bio}</p>
-                  ))}
-                </div>
-              )}
-            </>
-          );
+      {/* 4. Departmental Team Cards Grid */}
+      <section className="admin-departments-section">
+        <div className="admin-departments-grid">
+          {ADMIN_DEPARTMENTS.map((dept) => (
+            <div key={dept.title} className="admin-dept-card">
+              <div className="admin-dept-top-rule" />
+              <h3 className="admin-dept-title">{dept.title}</h3>
+              <ul className="admin-member-list">
+                {dept.members.map((member) => {
+                  const memberPhoto = member.photoKey
+                    ? resolveLeaderPhoto(leaderImages?.[member.photoKey])
+                    : '';
 
-          return (
-            <div key={leader.id} className="leader-profile-card">
-              {photoSrc ? (
-                <div className="leader-card-split">
-                  <div className="leader-card-main">{cardInner}</div>
-                  <aside
-                    className="leader-photo-panel protected-leader-media"
-                    onContextMenu={blockMediaAction}
-                    onDragStart={blockMediaAction}
-                  >
-                    <img
-                      src={photoSrc}
-                      alt={leader.photoAlt || leader.name}
-                      className="leader-portrait-img"
-                      decoding="async"
-                    />
-                    <div className="leader-photo-shield" aria-hidden="true" />
-                  </aside>
-                </div>
-              ) : (
-                cardInner
-              )}
+                  return (
+                    <li key={member.name} className="admin-member-row">
+                      {memberPhoto ? (
+                        <img
+                          src={memberPhoto}
+                          alt={member.name}
+                          className="admin-member-avatar-img"
+                          decoding="async"
+                        />
+                      ) : (
+                        <span
+                          className="admin-member-initials"
+                          aria-hidden="true"
+                        >
+                          {member.initials}
+                        </span>
+                      )}
+                      <div className="admin-member-info">
+                        <span className="admin-member-name">{member.name}</span>
+                        <span className="admin-member-role">{member.role}</span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 5. Closing "A Community That Forms Together" Section */}
+      <section
+        className="community-closing-section"
+        aria-labelledby="cbc-community-heading"
+      >
+        <div className="community-closing-inner">
+          <h2 id="cbc-community-heading" className="community-closing-title">
+            A Community That Forms Together
+          </h2>
+          <div className="community-closing-rule" />
+          <p className="community-closing-desc">
+            At CBC, spiritual formation happens through people. Faculty,
+            pastors, and ministry coordinators together create a Christ-centered
+            environment where students are known, mentored, and equipped for
+            lives of faithful service—living out “Each One Reach One – Each One
+            Teach One.”
+          </p>
+        </div>
+      </section>
     </div>
   );
 }

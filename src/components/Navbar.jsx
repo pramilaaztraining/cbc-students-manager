@@ -6,26 +6,25 @@
  * Menu Order:
  *   HOME | ABOUT ▾ | COURSES | BATCHES | STUDENT LIFE | CONTACT | DONATE | [ADMISSIONS OPEN] | CBC MANAGER
  *
- * Behavior:
- *  - Clicking any menu item immediately docks AdmissionsPopup into the top
- *    Navbar pill next to DONATE (`onMinimizeAdmissions`).
- *  - Hovering over ABOUT ▾ opens the submenu and keeps it open while the
- *    cursor is over ABOUT ▾ or the submenu panel.
- *  - Clicking any submenu item navigates to that screen/section and immediately
- *    closes the submenu.
- *  - Zero inline CSS and zero inline JSX arrow handlers.
+ * Key Behaviors:
+ *  - Delegates all screen and section-anchor transitions to `onNavigate` from
+ *    `App.js` so every click snaps instantaneously (`behavior: 'instant'`) to
+ *    the target heading with sticky-header clearance.
+ *  - Immediately docks `AdmissionsPopup` into the top Navbar pill next to
+ *    DONATE (`onMinimizeAdmissions`) whenever any menu item is clicked.
+ *  - Strictly uses external CSS (`Navbar.css`) with zero inline styles and
+ *    zero inline JSX arrow handlers.
  * ============================================================================
  */
 
 import React, { useState } from 'react';
 import './Navbar.css';
 import { cbcLogo } from '../assets/images';
-import { scrollToSectionWithRetry } from './Footer';
 
-/** Screens considered part of the ABOUT dropdown section. */
+/** Screens highlighted under the ABOUT navigation item. */
 const ABOUT_SCREENS = ['leadership', 'cbc-digital-library'];
 
-/** Screens considered part of the authenticated CBC Manager portal. */
+/** Screens highlighted under the CBC MANAGER navigation item. */
 const MANAGER_SCREENS = [
   'creation',
   'academics',
@@ -37,7 +36,7 @@ const MANAGER_SCREENS = [
   'login',
 ];
 
-/** Submenu entries under ABOUT ▾ (without "What We Believe"). */
+/** Submenu entries rendered inside the ABOUT ▾ dropdown. */
 const ABOUT_MENU_ITEMS = [
   {
     label: 'About Our Church',
@@ -62,6 +61,7 @@ const ABOUT_MENU_ITEMS = [
 export default function Navbar({
   activeScreen,
   setCurrentScreen,
+  onNavigate,
   currentUser,
   isAdmissionsMinimized = false,
   onMinimizeAdmissions,
@@ -72,35 +72,28 @@ export default function Navbar({
   const isAboutActive = ABOUT_SCREENS.includes(activeScreen);
   const isManagerActive = MANAGER_SCREENS.includes(activeScreen);
 
-  /** Closes dropdowns, minimizes the admissions modal, and switches screens. */
+  /**
+   * Closes the ABOUT submenu, docks the Admissions notice pill, and routes
+   * through the centralized `onNavigate` coordinator in `App.js`.
+   */
   const navigateTo = (screen, subPage = '', hash = '') => {
     setIsAboutMenuOpen(false);
+
     if (typeof onMinimizeAdmissions === 'function') {
       onMinimizeAdmissions();
     }
 
-    if (subPage) {
-      window.__cbcPendingAboutSubPage = subPage;
+    if (typeof onNavigate === 'function') {
+      onNavigate({ screen, subPage, hash });
+      return;
     }
 
     if (typeof setCurrentScreen === 'function' && screen) {
       setCurrentScreen(screen);
     }
-
-    if (subPage) {
-      window.dispatchEvent(
-        new CustomEvent('cbc-about-subpage', { detail: subPage })
-      );
-    }
-
-    if (hash) {
-      scrollToSectionWithRetry(hash);
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
   };
 
-  /** Navigates to Home when the brand logo/title is clicked. */
+  /** Navigates to Home when the brand logo/title block is clicked. */
   const handleBrandClick = () => {
     navigateTo('home');
   };
@@ -113,16 +106,18 @@ export default function Navbar({
     }
   };
 
-  /** Navigates to the screen specified by `data-screen` on the clicked button. */
+  /** Navigates to the screen (and optional section hash) stored in dataset attributes. */
   const handleScreenButtonClick = (e) => {
     const target = e.currentTarget.dataset.screen;
+    const subPage = e.currentTarget.dataset.subpage || '';
+    const hash = e.currentTarget.dataset.hash || '';
     e.currentTarget.blur();
     if (target) {
-      navigateTo(target);
+      navigateTo(target, subPage, hash);
     }
   };
 
-  /** Handles clicks on items inside the ABOUT dropdown menu. */
+  /** Handles selection of an entry inside the ABOUT ▾ dropdown menu. */
   const handleAboutMenuItemClick = (e) => {
     const idx = Number(e.currentTarget.dataset.index);
     const item = ABOUT_MENU_ITEMS[idx];
@@ -132,16 +127,17 @@ export default function Navbar({
   };
 
   /** Routes authenticated users to CBC Manager and guests to Login. */
-  const handleManagerClick = () => {
+  const handleManagerClick = (e) => {
+    e.currentTarget.blur();
     navigateTo(currentUser ? 'creation' : 'login');
   };
 
-  /** Opens the ABOUT dropdown submenu on mouse hover. */
+  /** Opens the ABOUT dropdown submenu on pointer hover. */
   const handleAboutMouseEnter = () => {
     setIsAboutMenuOpen(true);
   };
 
-  /** Closes the ABOUT dropdown submenu when mouse leaves trigger and panel. */
+  /** Closes the ABOUT dropdown submenu when pointer leaves the wrapper. */
   const handleAboutMouseLeave = () => {
     setIsAboutMenuOpen(false);
   };
@@ -183,7 +179,7 @@ export default function Navbar({
             HOME
           </button>
 
-          {/* ABOUT Dropdown */}
+          {/* ABOUT ▾ Dropdown */}
           <div
             className={`nav-dropdown-wrapper ${
               isAboutMenuOpen ? 'is-open' : ''
@@ -194,6 +190,8 @@ export default function Navbar({
             <button
               type="button"
               data-screen="leadership"
+              data-subpage="church"
+              data-hash="about-church"
               onClick={handleScreenButtonClick}
               aria-expanded={isAboutMenuOpen}
               className={`nav-item nav-btn-reset ${
@@ -202,6 +200,7 @@ export default function Navbar({
             >
               ABOUT <span>▾</span>
             </button>
+
             <div className="nav-dropdown-menu" role="menu">
               {ABOUT_MENU_ITEMS.map((item, idx) => (
                 <button

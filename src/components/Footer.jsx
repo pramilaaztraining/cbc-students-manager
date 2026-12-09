@@ -1,12 +1,9 @@
 /**
  * ============================================================================
  * @file src/components/Footer.jsx
- * @description Site-wide footer and Quick Links navigation for Christ Bible
- *              College (CBC), Bangalore.
- *              - Mirrors the main Navbar navigation flow with "What We Believe"
- *                removed and "Our Leadership" kept separate.
- *              - Uses external CSS (Footer.css) with zero inline CSS and zero
- *                inline JSX arrow handlers.
+ * @description Global Institutional Footer for Christ Bible College (CBC).
+ *              Uses restored dark-navy styling (`Footer.css`) and instant
+ *              section anchor jumps (`behavior: 'instant'`).
  * ============================================================================
  */
 
@@ -14,18 +11,34 @@ import React from 'react';
 import './Footer.css';
 import { cbcLogo } from '../assets/images';
 
-/** External Google Form URL for free Bible Training Course registration. */
-const REGISTRATION_FORM_URL =
-  process.env.REACT_APP_REGISTRATION_FORM_URL ||
-  'https://docs.google.com/forms/d/e/1FAIpQLSfvmAM9HIiiEySdGDL2gsASVTzzuC5-j5hqidx-BxnSQUA3Uw/viewform?usp=header';
-
 /**
- * Footer Quick Links ordered to mirror the main Navbar navigation flow
- * without "What We Believe" and with "Our Leadership" kept separate.
+ * Instantly jumps the viewport to `elementId` once mounted in the DOM,
+ * relying on CSS `scroll-margin-top` for sticky-header clearance.
  */
+export const scrollToSectionWithRetry = (
+  elementId,
+  attemptsLeft = 12,
+  delayMs = 40
+) => {
+  if (!elementId) return;
+
+  const tryJump = (remaining) => {
+    const targetEl = document.getElementById(elementId);
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: 'instant', block: 'start' });
+      return;
+    }
+    if (remaining > 0) {
+      setTimeout(() => tryJump(remaining - 1), delayMs);
+    }
+  };
+
+  requestAnimationFrame(() => tryJump(attemptsLeft));
+};
+
+/** Institutional Quick Links matching Navbar routes and section anchors. */
 const QUICK_LINKS = [
-  { label: 'Home', screen: 'home', hash: '' },
-  { label: 'Sunday Service', screen: 'home', hash: 'gathering-times' },
+  { label: 'Home', screen: 'home', subPage: '', hash: '' },
   {
     label: 'About Our Church',
     screen: 'leadership',
@@ -41,165 +54,103 @@ const QUICK_LINKS = [
   {
     label: 'CBC Digital Library • ఉచిత పుస్తకాలు',
     screen: 'cbc-digital-library',
+    subPage: '',
     hash: '',
   },
-  { label: 'Courses', screen: 'courses', hash: '' },
-  { label: 'Batches', screen: 'batches', hash: '' },
-  { label: 'Student Life', screen: 'student-life', hash: '' },
-  { label: 'Contact Us', screen: 'contact', hash: '' },
-  { label: 'Give / Donate to CBC', screen: 'donate', hash: '' },
-  {
-    label: 'Free Registration For Bible Training Course',
-    externalUrl: REGISTRATION_FORM_URL,
-  },
-  {
-    label: 'CBC Manager Portal',
-    screen: 'creation',
-    hash: '',
-    isManagerLink: true,
-  },
+  { label: 'Courses & Syllabus', screen: 'courses', subPage: '', hash: '' },
+  { label: 'Academic Batches', screen: 'batches', subPage: '', hash: '' },
+  { label: 'Student Life', screen: 'student-life', subPage: '', hash: '' },
+  { label: 'Contact & Admissions', screen: 'contact', subPage: '', hash: '' },
+  { label: 'Support & Donate', screen: 'donate', subPage: '', hash: '' },
 ];
 
-/**
- * Smoothly scrolls to a target element ID, retrying briefly if the target
- * screen is still mounting.
- *
- * @param {string} sectionId
- * @param {number} maxAttempts
- * @param {number} delayMs
- */
-export function scrollToSectionWithRetry(
-  sectionId,
-  maxAttempts = 20,
-  delayMs = 50
-) {
-  if (!sectionId) return;
-  let attempts = 0;
-
-  const tryScroll = () => {
-    const el = document.getElementById(sectionId);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
-    }
-    attempts += 1;
-    if (attempts < maxAttempts) {
-      setTimeout(tryScroll, delayMs);
-    }
-  };
-
-  requestAnimationFrame(tryScroll);
-}
-
 export default function Footer({ setActiveScreen, onNavigate }) {
-  /**
-   * Handles internal Quick Link clicks using `data-index` to avoid inline
-   * JSX arrow functions.
-   */
-  const handleQuickLinkClick = (e) => {
-    const idx = Number(e.currentTarget.dataset.index);
-    const item = QUICK_LINKS[idx];
-    if (!item || item.externalUrl) return;
-
+  /** Routes Quick Link clicks through `onNavigate` for an instant section jump. */
+  const handleFooterNavClick = (e) => {
     e.preventDefault();
-
-    if (item.subPage) {
-      window.__cbcPendingAboutSubPage = item.subPage;
-    }
+    const index = Number(e.currentTarget.dataset.index);
+    const link = QUICK_LINKS[index];
+    e.currentTarget.blur();
+    if (!link) return;
 
     if (typeof onNavigate === 'function') {
-      onNavigate(item);
-    } else if (typeof setActiveScreen === 'function' && item.screen) {
-      setActiveScreen(item.screen);
+      onNavigate(link);
+      return;
     }
 
-    if (item.subPage) {
-      window.dispatchEvent(
-        new CustomEvent('cbc-about-subpage', { detail: item.subPage })
-      );
+    if (typeof setActiveScreen === 'function' && link.screen) {
+      setActiveScreen(link.screen);
     }
 
-    if (item.hash) {
-      scrollToSectionWithRetry(item.hash);
+    if (link.hash) {
+      scrollToSectionWithRetry(link.hash);
     } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
   };
 
   return (
-    <footer className="church-footer">
+    <footer className="cbc-global-footer">
       <div className="footer-container">
-        {/* Left Column: Logo & Description */}
-        <div className="footer-col footer-brand-col">
-          <div className="footer-logo-row">
+        {/* Column 1: Institutional Identity */}
+        <div className="footer-col">
+          <div className="footer-brand-row">
             <img
               src={cbcLogo}
               alt="Christ Bible College Logo"
               className="footer-logo-img"
             />
-            <div className="footer-brand-title">
-              <span className="brand-main">
-                CHRIST BIBLE COLLEGE (CBC), Bangalore
-              </span>
-              <span className="brand-sub">Love. Serve. Share.</span>
+            <div>
+              <h3 className="footer-brand-title">
+                CHRIST BIBLE COLLEGE (CBC)
+              </h3>
+              <p className="footer-brand-tagline">Love. Serve. Share.</p>
             </div>
           </div>
           <p className="footer-desc">
-            We are a Bible-believing, Christ-exalting, local church congregation
-            situated in Gauribidanur, Karnataka. Seeking to make disciples of
-            Jesus Christ who glorify God.
-          </p>
-          <p className="footer-copy">
-            © 2026 CHRIST BIBLE COLLEGE (CBC), BANGALORE.
+            Equipping pastors, evangelists, missionaries, and Christian leaders
+            across India with sound biblical doctrine and free theological
+            education.
           </p>
         </div>
 
-        {/* Middle Column: Quick Links (Synchronized with Navbar Order) */}
+        {/* Column 2: Quick Links */}
         <div className="footer-col">
-          <h4 className="footer-heading">QUICK LINKS</h4>
-          <ul className="footer-links">
-            {QUICK_LINKS.map((item, idx) =>
-              item.externalUrl ? (
-                <li key={item.label}>
-                  <a
-                    href={item.externalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="footer-link-item"
-                  >
-                    {item.label}
-                  </a>
-                </li>
-              ) : (
-                <li key={item.label}>
-                  <a
-                    href={`#${item.hash || item.subPage || item.screen}`}
-                    data-index={idx}
-                    onClick={handleQuickLinkClick}
-                    className={`footer-link-item ${
-                      item.isManagerLink ? 'footer-manager-link' : ''
-                    }`}
-                  >
-                    {item.label}
-                  </a>
-                </li>
-              )
-            )}
+          <h4 className="footer-col-heading">Quick Links</h4>
+          <ul className="footer-links-list">
+            {QUICK_LINKS.map((item, idx) => (
+              <li key={item.label}>
+                <a
+                  href={item.hash ? `#${item.hash}` : `#${item.screen}`}
+                  data-index={idx}
+                  onClick={handleFooterNavClick}
+                  className="footer-link-item"
+                >
+                  {item.label}
+                </a>
+              </li>
+            ))}
           </ul>
         </div>
 
-        {/* Right Column: Gathering Times & Chapel Location */}
-        <div id="gathering-times" className="footer-col">
-          <h4 className="footer-heading">GATHERING TIMES</h4>
-          <div className="footer-gathering-info">
-            <p className="gathering-title">Sunday Worship Gathering:</p>
-            <p className="gathering-time">9:00 AM</p>
-            <p className="gathering-title mt-15">Service Location Chapel:</p>
-            <p className="gathering-address">
-              #521, Alkapura Gate, Gauribidanur, Karnataka, India
-            </p>
-          </div>
+        {/* Column 3: Campus & Contact */}
+        <div className="footer-col">
+          <h4 className="footer-col-heading">Campus &amp; Contact</h4>
+          <p className="footer-contact-line">
+            📍 Gauribidanur, Bangalore, Karnataka, India
+          </p>
+          <p className="footer-contact-line">
+            📞 +91 8074852725 | +91 8885831588
+          </p>
+          <p className="footer-contact-line">✉️ cbc4abc@gmail.com</p>
         </div>
+      </div>
+
+      <div className="footer-bottom-bar">
+        <p className="footer-copyright">
+          © {new Date().getFullYear()} Christ Bible College (CBC), Bangalore ·
+          YKPM Trust. All Rights Reserved.
+        </p>
       </div>
     </footer>
   );
