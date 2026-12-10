@@ -4,14 +4,16 @@
  * @description Public "Batch-Wise Pictures" gallery screen for Christ Bible
  *              College (CBC), harmonized with Courses, Student Life,
  *              Contact Us, and Donate:
- *              - Full-bleed dark-navy hero banner with gold bottom rule
- *              - Dedicated Batch Pictures view when a folder card or dropdown
- *                item is selected, framing the sticky navigation bar
- *                (`← All Folders`, batch title, batch switcher dropdown, and
- *                picture count pill), protected slide stage, and footer
- *                controls cleanly in the viewport
- *              - Protected presentation slide deck with watermarks and instant
- *                image preloading
+ *              - Full-bleed dark-navy hero banner + "Select a Batch Folder"
+ *                thumbnail grid when browsing All Folders
+ *              - Single dedicated "Batch Pictures" card when a folder is
+ *                opened, featuring a sticky header bar (`← All Folders`,
+ *                active batch title, folder dropdown switcher, and picture
+ *                count pill) pinned cleanly below the site's sticky navbar so
+ *                you can always return to All Folders or switch batches
+ *              - Viewport-fitted presentation slide deck that automatically
+ *                frames the full picture on screen whenever a folder or
+ *                slide thumbnail is selected
  *
  * Architectural Standards:
  *  - Strictly zero inline CSS (no `style` attributes anywhere in JSX).
@@ -154,7 +156,10 @@ const SorterThumbnail = memo(function SorterThumbnail({
   );
 });
 
-const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
+const BatchSlideDeck = memo(function BatchSlideDeck({
+  batch,
+  onEnsureViewerInFrame,
+}) {
   const rawImages = Array.isArray(batch.images) ? batch.images : [];
   const images = rawImages.map(resolveImageSrc).filter(Boolean);
 
@@ -259,11 +264,17 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
     };
   }, [nextSlide, prevSlide]);
 
-  const handleSelectThumbnail = useCallback((idx) => {
-    setShieldActive(false);
-    setIsPlaying(false);
-    setSlideIndex(idx);
-  }, []);
+  const handleSelectThumbnail = useCallback(
+    (idx) => {
+      setShieldActive(false);
+      setIsPlaying(false);
+      setSlideIndex(idx);
+      if (typeof onEnsureViewerInFrame === 'function') {
+        onEnsureViewerInFrame();
+      }
+    },
+    [onEnsureViewerInFrame]
+  );
 
   const handlePrevButtonClick = () => {
     setShieldActive(false);
@@ -271,7 +282,7 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
     prevSlide();
   };
 
-  /** Starts or pauses the slideshow while keeping the top batch selector bar visible. */
+  /** Starts or pauses the slideshow while keeping the sticky header bar visible. */
   const handleTogglePlayClick = () => {
     setShieldActive(false);
     setIsPlaying((prev) => {
@@ -430,6 +441,7 @@ const BatchSlideDeck = memo(function BatchSlideDeck({ batch }) {
 export default function BatchesScreen() {
   const [batches, setBatches] = useState(dynamicBatches);
   const [selectedBatchId, setSelectedBatchId] = useState(null);
+  const rootRef = useRef(null);
   const picturesViewRef = useRef(null);
 
   useEffect(() => {
@@ -450,26 +462,41 @@ export default function BatchesScreen() {
       window.removeEventListener('cbc-batches-updated', handleBatchesUpdated);
   }, []);
 
-  /**
-   * Opens a batch folder by normalized string ID and scrolls smoothly to the
-   * Batch Pictures viewer card so the header, slide stage, and footer controls
-   * are framed together in view (matching the dedicated viewer layout).
-   */
-  const openFolderPictures = useCallback((batchId) => {
-    const normalizedId = batchId ? String(batchId) : null;
-    setSelectedBatchId(normalizedId);
-
-    if (normalizedId) {
+  /** Scrolls the Batch Pictures card cleanly into view right below the site navbar. */
+  const scrollViewerIntoFrame = useCallback(() => {
+    requestAnimationFrame(() => {
       requestAnimationFrame(() => {
+        picturesViewRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      });
+    });
+  }, []);
+
+  /**
+   * Opens a batch folder by normalized string ID and scrolls cleanly to the
+   * Batch Pictures viewer card so its sticky `← All Folders` + batch heading
+   * bar and full picture remain visible right below the site navbar.
+   */
+  const openFolderPictures = useCallback(
+    (batchId) => {
+      const normalizedId = batchId ? String(batchId) : null;
+      setSelectedBatchId(normalizedId);
+
+      if (normalizedId) {
+        scrollViewerIntoFrame();
+      } else {
         requestAnimationFrame(() => {
-          picturesViewRef.current?.scrollIntoView({
+          rootRef.current?.scrollIntoView({
             behavior: 'smooth',
             block: 'start',
           });
         });
-      });
-    }
-  }, []);
+      }
+    },
+    [scrollViewerIntoFrame]
+  );
 
   const handleBatchDropdownChange = (e) => {
     openFolderPictures(e.target.value);
@@ -480,9 +507,9 @@ export default function BatchesScreen() {
     openFolderPictures(batchId);
   };
 
-  const handleBackToAllFolders = () => {
-    setSelectedBatchId(null);
-  };
+  const handleBackToAllFolders = useCallback(() => {
+    openFolderPictures(null);
+  }, [openFolderPictures]);
 
   const blockCardAction = (e) => {
     e.preventDefault();
@@ -493,10 +520,9 @@ export default function BatchesScreen() {
     null;
 
   return (
-    <div className="batches-screen-root">
+    <div ref={rootRef} className="batches-screen-root">
       {/* ====================================================================
-          1. Full-Bleed Hero Banner (Hidden when viewing a specific batch folder
-             so the screen focuses cleanly on the Batch Pictures viewer card)
+          1. Full-Bleed Hero Banner (Shown on the All Folders overview)
           ==================================================================== */}
       {!activeBatch && (
         <header
@@ -527,7 +553,7 @@ export default function BatchesScreen() {
       )}
 
       {/* ====================================================================
-          2. Main Batch Folders / Slide Deck Container
+          2. Main Batch Folders Grid OR Dedicated Batch Pictures Viewer Card
           ==================================================================== */}
       <div
         className={`batches-page-wrapper ${
@@ -627,8 +653,9 @@ export default function BatchesScreen() {
             ref={picturesViewRef}
             key={String(activeBatch.id)}
             className="batch-detail-card"
+            aria-labelledby="cbc-active-batch-heading"
           >
-            {/* Always-visible Sticky Navigation Header: ← All Folders | Title | Batch Switcher | Count */}
+            {/* Sticky Header Bar pinned right below the site's sticky navbar */}
             <div className="batch-detail-header">
               <div className="batch-detail-title-group">
                 <button
@@ -638,7 +665,10 @@ export default function BatchesScreen() {
                 >
                   ← All Folders
                 </button>
-                <h2 className="batch-card-title">
+                <h2
+                  id="cbc-active-batch-heading"
+                  className="batch-card-title"
+                >
                   {activeBatch.heading || `${activeBatch.label} Pictures`}
                 </h2>
               </div>
@@ -666,7 +696,10 @@ export default function BatchesScreen() {
               </div>
             </div>
 
-            <BatchSlideDeck batch={activeBatch} />
+            <BatchSlideDeck
+              batch={activeBatch}
+              onEnsureViewerInFrame={scrollViewerIntoFrame}
+            />
           </section>
         )}
       </div>
