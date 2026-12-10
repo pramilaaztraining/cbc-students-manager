@@ -4,7 +4,8 @@
  * @description PDF and Excel/CSV export helpers with a centered diagonal
  *              "CHRIST BIBLE COLLEGE (CBC)" watermark on printed PDFs,
  *              UTF-8 BOM encoding for Excel exports, Roll Number identity,
- *              BTC-only batch display, and zero inline CSS.
+ *              BTC-only batch display, spreadsheet formula neutralization,
+ *              and zero inline CSS.
  * ============================================================================
  */
 
@@ -19,6 +20,19 @@ const escapeHtml = (value) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+
+/**
+ * Neutralizes leading formula trigger characters (`=`, `+`, `-`, `@`, `\t`, `\r`)
+ * before quoting a cell for spreadsheet/CSV export.
+ *
+ * @param {*} value
+ * @returns {string}
+ */
+const sanitizeCsvCell = (value) => {
+  const raw = String(value ?? '');
+  const safeValue = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safeValue.replace(/"/g, '""')}"`;
+};
 
 export const exportToPDF = (sortedRows) => {
   const printWindow = window.open('', '_blank');
@@ -49,7 +63,7 @@ export const exportToPDF = (sortedRows) => {
         <style>
           @page {
             size: A4 portrait;
-            margin: 10mm 15mm;
+            margin: 12mm 15mm 16mm 15mm;
           }
           body {
             font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
@@ -128,6 +142,13 @@ export const exportToPDF = (sortedRows) => {
             margin-top: 5px;
             font-size: 11px;
           }
+          thead {
+            display: table-header-group;
+          }
+          tr {
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
           th {
             background: #334155;
             color: #ffffff;
@@ -161,21 +182,12 @@ export const exportToPDF = (sortedRows) => {
             background-color: rgba(248, 250, 252, 0.85);
           }
           .footer {
-            display: table;
-            width: 100%;
-            margin-top: 30px;
+            margin-top: 24px;
             border-top: 1px solid #e2e8f0;
             padding-top: 10px;
             font-size: 10px;
             color: #94a3b8;
-          }
-          .footer-left {
-            display: table-cell;
             text-align: left;
-          }
-          .footer-right {
-            display: table-cell;
-            text-align: right;
           }
         </style>
       </head>
@@ -210,12 +222,12 @@ export const exportToPDF = (sortedRows) => {
           </thead>
           <tbody>
             ${sortedRows
-              .map((row) => {
-                const rollNo = getStudentRollNumber(row, '—');
-                const batchDisplay = isBtcCourse(row.course)
-                  ? getDisplayBatch(row.course, row.batch, '—')
-                  : '—';
-                return `
+      .map((row) => {
+        const rollNo = getStudentRollNumber(row, '—');
+        const batchDisplay = isBtcCourse(row.course)
+          ? getDisplayBatch(row.course, row.batch, '—')
+          : '—';
+        return `
               <tr>
                 <td><b>${escapeHtml(rollNo)}</b></td>
                 <td>${escapeHtml(row.title_prefix || '—')}</td>
@@ -226,14 +238,13 @@ export const exportToPDF = (sortedRows) => {
                 <td>${escapeHtml(batchDisplay)}</td>
               </tr>
             `;
-              })
-              .join('')}
+      })
+      .join('')}
           </tbody>
         </table>
 
         <div class="footer">
-          <span class="footer-left">CBC Academic Records &amp; Campus Stay Management</span>
-          <span class="footer-right">Page 1 of 1</span>
+          CBC Academic Records &amp; Campus Stay Management
         </div>
       </body>
     </html>
@@ -267,19 +278,19 @@ export const exportToExcel = (sortedRows) => {
       : '';
 
     const values = [
-      `"${String(rollNo).replace(/"/g, '""')}"`,
-      `"${String(row.title_prefix || '').replace(/"/g, '""')}"`,
-      `"${String(row.first_name || '').replace(/"/g, '""')}"`,
-      `"${String(row.last_name || '').replace(/"/g, '""')}"`,
-      `"${String(row.district || '').replace(/"/g, '""')}"`,
-      `"${String(row.course || '').replace(/"/g, '""')}"`,
-      `"${String(batchDisplay).replace(/"/g, '""')}"`,
+      sanitizeCsvCell(rollNo),
+      sanitizeCsvCell(row.title_prefix || ''),
+      sanitizeCsvCell(row.first_name || ''),
+      sanitizeCsvCell(row.last_name || ''),
+      sanitizeCsvCell(row.district || ''),
+      sanitizeCsvCell(row.course || ''),
+      sanitizeCsvCell(batchDisplay),
     ];
     csvRows.push(values.join(','));
   });
 
-  // Prefix UTF-8 BOM so bilingual English & Telugu text renders cleanly in Excel
-  const blob = new Blob(['\uFEFF' + csvRows.join('\n')], {
+  // Prefix UTF-8 BOM and use CRLF line endings so bilingual English & Telugu text renders cleanly in Excel
+  const blob = new Blob(['\uFEFF' + csvRows.join('\r\n')], {
     type: 'text/csv;charset=utf-8;',
   });
   const url = URL.createObjectURL(blob);

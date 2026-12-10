@@ -3,18 +3,17 @@
  * @file src/screens/AboutUs/CbcBooks/CbcBooksScreen.jsx
  * @description Public "CBC Digital Library • ఉచిత పుస్తకాలు" screen for free
  *              theological books, study guides, and Bible training resources.
- *              Applies the diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark to
- *              both "Read Online" and "Download PDF".
- *              Contains zero inline CSS and zero inline JSX arrow handlers.
+ *              Uses the shared `usePdfPreviewModal` hook and `PdfPreviewModal`
+ *              component for in-app watermarked PDF reading and clean-filename
+ *              downloads. Contains zero inline CSS and zero inline JSX arrow
+ *              handlers.
  * ============================================================================
  */
 
 import React, { useState, useMemo } from 'react';
 import './CbcBooksScreen.css';
-import {
-  downloadPdfWithWatermark,
-  openPdfWithWatermark,
-} from '../../../utils/pdfWatermark';
+import PdfPreviewModal from '../../../components/PdfPreviewModal/PdfPreviewModal';
+import usePdfPreviewModal from '../../../hooks/usePdfPreviewModal';
 
 /** Catalog of free study handbooks and theological PDFs available in the library. */
 const CBC_DIGITAL_BOOKS = [
@@ -110,9 +109,15 @@ export default function CbcBooksScreen() {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedLanguage, setSelectedLanguage] = useState('All');
 
-  // Watermarked PDF action status states
-  const [noticeMessage, setNoticeMessage] = useState('');
-  const [busyBookKey, setBusyBookKey] = useState('');
+  // Shared watermarked PDF modal and download state
+  const {
+    previewModalData,
+    busyActionKey,
+    noticeMessage,
+    dismissNotice,
+    closePreviewModal,
+    openOrDownloadWatermarkedPdf,
+  } = usePdfPreviewModal();
 
   // Memoized book list matching active search text, category, and language
   const filteredBooks = useMemo(() => {
@@ -158,45 +163,30 @@ export default function CbcBooksScreen() {
   };
 
   /**
-   * Opens or downloads a watermarked copy of the selected PDF book while
-   * preventing duplicate clicks while a PDF operation is in progress.
+   * Delegates "Read Online" or "Download PDF" clicks to the shared
+   * `usePdfPreviewModal` hook.
    */
   const handleBookActionClick = async (e) => {
-    const url = e.currentTarget.getAttribute('href');
+    const fileUrl = e.currentTarget.getAttribute('href');
     const title = e.currentTarget.getAttribute('data-book-title') || '';
+    const teluguTitle =
+      e.currentTarget.getAttribute('data-book-telugu-title') || '';
     const bookId = e.currentTarget.getAttribute('data-book-id') || '';
     const isDownload = e.currentTarget.hasAttribute('download');
 
-    if (!url || busyBookKey) return;
+    if (!fileUrl) return;
     e.preventDefault();
 
-    const actionKey = `${bookId}:${isDownload ? 'download' : 'read'}`;
-    setBusyBookKey(actionKey);
-    setNoticeMessage('');
-
-    try {
-      if (isDownload) {
-        const safeFileName = `${title.replace(/[^a-z0-9]+/gi, '_')}_CBC.pdf`;
-        const result = await downloadPdfWithWatermark(url, safeFileName);
-        setNoticeMessage(
-          result.ok
-            ? `Downloaded "${title}" with the CHRIST BIBLE COLLEGE (CBC) watermark.`
-            : result.message
-        );
-      } else {
-        const result = await openPdfWithWatermark(url);
-        if (!result.ok) {
-          setNoticeMessage(result.message);
-        }
-      }
-    } finally {
-      setBusyBookKey('');
-    }
-  };
-
-  /** Dismisses the status notification banner. */
-  const handleCloseNotice = () => {
-    setNoticeMessage('');
+    await openOrDownloadWatermarkedPdf({
+      actionKey: `${bookId}:${isDownload ? 'download' : 'read'}`,
+      fileUrl,
+      isDownload,
+      modalTitle: title,
+      teluguTitle,
+      badgeLabel: 'CHRIST BIBLE COLLEGE (CBC) • DIGITAL LIBRARY READER',
+      fileNameSeed: `${title}_CBC`,
+      fallbackBase: 'CBC_Book',
+    });
   };
 
   return (
@@ -275,7 +265,7 @@ export default function CbcBooksScreen() {
           <button
             type="button"
             className="cbc-books-notice-close"
-            onClick={handleCloseNotice}
+            onClick={dismissNotice}
             aria-label="Dismiss notification"
           >
             ✕
@@ -302,8 +292,8 @@ export default function CbcBooksScreen() {
       ) : (
         <div className="cbc-books-grid">
           {filteredBooks.map((book) => {
-            const isReading = busyBookKey === `${book.id}:read`;
-            const isDownloading = busyBookKey === `${book.id}:download`;
+            const isReading = busyActionKey === `${book.id}:read`;
+            const isDownloading = busyActionKey === `${book.id}:download`;
 
             return (
               <article key={book.id} className="cbc-book-card">
@@ -332,10 +322,9 @@ export default function CbcBooksScreen() {
                 <div className="cbc-book-actions">
                   <a
                     href={book.downloadUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     data-book-id={book.id}
                     data-book-title={book.title}
+                    data-book-telugu-title={book.teluguTitle}
                     onClick={handleBookActionClick}
                     className="cbc-book-btn cbc-book-btn--read"
                   >
@@ -346,6 +335,7 @@ export default function CbcBooksScreen() {
                     download
                     data-book-id={book.id}
                     data-book-title={book.title}
+                    data-book-telugu-title={book.teluguTitle}
                     onClick={handleBookActionClick}
                     className="cbc-book-btn cbc-book-btn--download"
                   >
@@ -357,6 +347,12 @@ export default function CbcBooksScreen() {
           })}
         </div>
       )}
+
+      {/* Shared In-App Watermarked PDF Reader Modal */}
+      <PdfPreviewModal
+        previewData={previewModalData}
+        onClose={closePreviewModal}
+      />
     </div>
   );
 }

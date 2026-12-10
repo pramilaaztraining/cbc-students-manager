@@ -1,11 +1,11 @@
 /* ============================================================================
  * @file src/screens/AboutUs/CbcBooks/CbcBooksScreen.css
- * @description External stylesheet for CBC Digital Library (zero inline styles).
- *              Defines layout, search/filter controls, status banners, responsive
- *              book cards, and mobile/tablet breakpoints.
+ * @description External stylesheet for the CBC Digital Library screen.
+ *              Styles the header card, search & filter controls, status banner,
+ *              and responsive book cards grid with zero inline styles.
  * ============================================================================ */
 
-/* Main page container */
+/* Main page wrapper */
 .cbc-books-page-wrapper {
   max-width: 1350px;
   width: 92%;
@@ -15,7 +15,7 @@
   gap: 26px;
 }
 
-/* Hero header card with top navy accent */
+/* Hero card */
 .cbc-books-hero-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -51,6 +51,7 @@
   font-size: 30px;
   font-weight: 800;
   color: #0f172a;
+  line-height: 1.25;
 }
 
 .cbc-books-subtitle {
@@ -61,7 +62,6 @@
   max-width: 780px;
 }
 
-/* Total book count badge */
 .cbc-books-count-badge {
   background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
   color: #ffffff;
@@ -89,7 +89,7 @@
   margin-top: 4px;
 }
 
-/* Search & language filter toolbar */
+/* Search & language toolbar */
 .cbc-books-toolbar {
   display: flex;
   gap: 14px;
@@ -124,6 +124,13 @@
   background: #f8fafc;
   color: #0f172a;
   cursor: pointer;
+  outline: none;
+}
+
+.cbc-books-language-select:focus {
+  background: #ffffff;
+  border-color: #1e3a8a;
+  box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.14);
 }
 
 /* Category filter pills */
@@ -148,16 +155,16 @@
 .cbc-books-pill:hover {
   border-color: #1e3a8a;
   color: #1e3a8a;
-  background: #eff6ff;
 }
 
 .cbc-books-pill.is-active {
   background: #1e3a8a;
   border-color: #1e3a8a;
   color: #ffffff;
+  box-shadow: 0 3px 10px rgba(30, 58, 138, 0.25);
 }
 
-/* Watermark status notification banner */
+/* Status notification banner */
 .cbc-books-notice-banner {
   background: #eff6ff;
   border: 1px solid #93c5fd;
@@ -166,6 +173,7 @@
   border-radius: 10px;
   padding: 14px 18px;
   font-size: 14px;
+  font-weight: 600;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -180,9 +188,10 @@
   font-weight: 700;
   cursor: pointer;
   padding: 4px 8px;
+  line-height: 1;
 }
 
-/* Book cards grid */
+/* Books grid */
 .cbc-books-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
@@ -225,12 +234,11 @@
 }
 
 .cbc-book-lang-tag {
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fde68a;
+  background: #f1f5f9;
+  color: #334155;
   font-size: 11.5px;
-  font-weight: 800;
-  padding: 4px 11px;
+  font-weight: 700;
+  padding: 4px 10px;
   border-radius: 999px;
 }
 
@@ -241,28 +249,29 @@
 }
 
 .cbc-book-cover-badge {
-  width: 48px;
+  flex: 0 0 48px;
   height: 58px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+  border-radius: 9px;
+  background: linear-gradient(145deg, #0f172a 0%, #1e3a8a 100%);
   color: #fbbf24;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.8px;
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.16);
 }
 
 .cbc-book-headings {
-  flex: 1;
-  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .cbc-book-title {
-  margin: 0 0 5px 0;
-  font-size: 18px;
+  margin: 0;
+  font-size: 17.5px;
   font-weight: 800;
   color: #0f172a;
   line-height: 1.35;
@@ -332,9 +341,10 @@
 
 .cbc-book-btn--download:hover {
   background: #0f172a;
+  border-color: #0f172a;
 }
 
-/* Empty filter result card */
+/* Empty state */
 .cbc-books-empty-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -347,21 +357,32 @@
 .cbc-books-empty-card h3 {
   margin: 0 0 8px 0;
   color: #0f172a;
+  font-size: 18px;
 }
 
 .cbc-books-reset-btn {
-  margin-top: 12px;
+  margin-top: 16px;
   padding: 10px 20px;
   border-radius: 9px;
   border: none;
   background: #1e3a8a;
   color: #ffffff;
+  font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
 }
 
+.cbc-books-reset-btn:hover {
+  background: #0f172a;
+}
+
 /* Responsive adjustments */
 @media (max-width: 768px) {
+  .cbc-books-page-wrapper {
+    width: 94%;
+    margin: 24px auto 40px auto;
+  }
+
   .cbc-books-hero-card {
     padding: 24px 20px;
   }
@@ -376,5 +397,9 @@
 
   .cbc-books-language-select {
     flex: 1 1 100%;
+  }
+
+  .cbc-book-actions {
+    flex-direction: column;
   }
 }

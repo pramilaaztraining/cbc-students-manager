@@ -6,7 +6,8 @@
  *                royal-blue top accent bar housing header, pills, and all 5
  *                theology program cards
  *              - Dark-navy admissions contact grid & poster lightbox modal
- *              (zero inline CSS).
+ *              - Pairs cleanly with the shared `PdfPreviewModal` component
+ *                (zero inline CSS).
  * ============================================================================ */
 
 .courses-root {

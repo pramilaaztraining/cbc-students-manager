@@ -6,6 +6,9 @@
  *  - Single unified card section (`#courses-offered`) containing the header,
  *    meta badges, brochure poster trigger, status notice, and all 5 theology
  *    programmes (`BTC`, `D.Th`, `B.Th`, `M.Min / M.Div`, `M.Th`).
+ *  - Opens watermarked prospectus PDFs inside the shared `PdfPreviewModal`
+ *    with readable course/prospectus titles and triggers clean-filename PDF
+ *    downloads via `usePdfPreviewModal`.
  *  - Dark-navy Admissions & Registration Contact card grid.
  *  - Strictly uses external CSS (`CoursesScreen.css`) with zero inline styles
  *    and zero inline JSX arrow handlers.
@@ -15,10 +18,8 @@
 import React, { useState } from 'react';
 import './CoursesScreen.css';
 import { cbcCoursesPoster } from '../../assets/images';
-import {
-  downloadPdfWithWatermark,
-  openPdfWithWatermark,
-} from '../../utils/pdfWatermark';
+import PdfPreviewModal from '../../components/PdfPreviewModal/PdfPreviewModal';
+import usePdfPreviewModal from '../../hooks/usePdfPreviewModal';
 
 const DOCS_BASE_URL = `${process.env.PUBLIC_URL}/documents`;
 
@@ -151,8 +152,16 @@ const CONTACT_PHONES = [
 export default function CoursesScreen({ onOpenApplicationForm }) {
   const [isPosterOpen, setIsPosterOpen] = useState(false);
   const [openingCourse, setOpeningCourse] = useState('');
-  const [activeDocAction, setActiveDocAction] = useState('');
-  const [statusNotice, setStatusNotice] = useState('');
+
+  // Shared watermarked PDF preview modal, busy state, and status notice
+  const {
+    previewModalData,
+    busyActionKey,
+    noticeMessage,
+    dismissNotice,
+    closePreviewModal,
+    openOrDownloadWatermarkedPdf,
+  } = usePdfPreviewModal();
 
   /** Opens the direct Guest/Student Application Form for the chosen course. */
   const handleApplyButtonClick = async (e) => {
@@ -161,7 +170,7 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
     if (!courseCode || openingCourse) return;
 
     setOpeningCourse(courseCode);
-    setStatusNotice('');
+    dismissNotice();
     try {
       if (typeof onOpenApplicationForm === 'function') {
         await onOpenApplicationForm(courseCode);
@@ -171,60 +180,48 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
     }
   };
 
-  /** Opens a watermarked prospectus PDF in a new browser tab. */
+  /**
+   * Opens a watermarked prospectus PDF inside the in-app `PdfPreviewModal`
+   * with a readable title header.
+   */
   const handleViewDocClick = async (e) => {
     e.preventDefault();
-    if (activeDocAction) return;
-
     const fileUrl = e.currentTarget.dataset.fileUrl || '';
-    const docLabel = e.currentTarget.dataset.docLabel || '';
+    const docLabel = e.currentTarget.dataset.docLabel || 'CBC Prospectus';
+    const courseTitle = e.currentTarget.dataset.courseTitle || '';
+    const courseCode = e.currentTarget.dataset.courseCode || 'CBC';
+    const downloadName = e.currentTarget.dataset.downloadName || docLabel;
     if (!fileUrl) return;
 
-    setActiveDocAction(`view:${docLabel}`);
-    setStatusNotice('');
-
-    const result = await openPdfWithWatermark(fileUrl);
-    setActiveDocAction('');
-
-    if (!result.ok) {
-      setStatusNotice(
-        result.message ||
-          'This document is currently being updated. Please try again shortly.'
-      );
-    }
+    await openOrDownloadWatermarkedPdf({
+      actionKey: `view:${docLabel}`,
+      fileUrl,
+      isDownload: false,
+      modalTitle: courseTitle ? `${courseTitle} — ${docLabel}` : docLabel,
+      badgeLabel: `CHRIST BIBLE COLLEGE (CBC) • ${courseCode} PROSPECTUS`,
+      fileNameSeed: downloadName,
+      fallbackBase: 'CBC_Prospectus',
+    });
   };
 
   /** Stamps diagonal CBC watermark across every page and triggers download. */
   const handleDownloadDocClick = async (e) => {
     e.preventDefault();
-    if (activeDocAction) return;
-
     const fileUrl = e.currentTarget.dataset.fileUrl || '';
     const downloadName = e.currentTarget.dataset.downloadName || '';
-    const docLabel = e.currentTarget.dataset.docLabel || '';
+    const docLabel = e.currentTarget.dataset.docLabel || 'CBC Prospectus';
+    const courseCode = e.currentTarget.dataset.courseCode || 'CBC';
     if (!fileUrl) return;
 
-    setActiveDocAction(`download:${docLabel}`);
-    setStatusNotice('');
-
-    const result = await downloadPdfWithWatermark(fileUrl, downloadName);
-    setActiveDocAction('');
-
-    if (result.ok) {
-      setStatusNotice(
-        `Downloaded "${docLabel}" with the CHRIST BIBLE COLLEGE (CBC) watermark.`
-      );
-    } else {
-      setStatusNotice(
-        result.message ||
-          'This document is currently being updated. Please try again shortly.'
-      );
-    }
-  };
-
-  /** Dismisses the active status banner. */
-  const handleDismissNotice = () => {
-    setStatusNotice('');
+    await openOrDownloadWatermarkedPdf({
+      actionKey: `download:${docLabel}`,
+      fileUrl,
+      isDownload: true,
+      modalTitle: docLabel,
+      badgeLabel: `CHRIST BIBLE COLLEGE (CBC) • ${courseCode} PROSPECTUS`,
+      fileNameSeed: downloadName || docLabel,
+      fallbackBase: 'CBC_Prospectus',
+    });
   };
 
   /** Opens the full-screen course poster preview modal. */
@@ -316,13 +313,13 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
             </button>
           </div>
 
-          {statusNotice && (
+          {noticeMessage && (
             <div className="courses-notice-banner" role="status" aria-live="polite">
-              <span>ℹ️ {statusNotice}</span>
+              <span>ℹ️ {noticeMessage}</span>
               <button
                 type="button"
                 className="courses-notice-dismiss"
-                onClick={handleDismissNotice}
+                onClick={dismissNotice}
                 aria-label="Dismiss message"
               >
                 ✕
@@ -398,9 +395,9 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
 
                       const fileUrl = buildDocUrl(doc.fileName);
                       const targetDownloadName = doc.downloadName || doc.fileName;
-                      const isViewing = activeDocAction === `view:${doc.label}`;
+                      const isViewing = busyActionKey === `view:${doc.label}`;
                       const isDownloading =
-                        activeDocAction === `download:${doc.label}`;
+                        busyActionKey === `download:${doc.label}`;
 
                       return (
                         <div key={doc.label} className="course-doc-group">
@@ -408,12 +405,13 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
                           <div className="course-doc-buttons">
                             <a
                               href={fileUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
                               data-file-url={fileUrl}
+                              data-download-name={targetDownloadName}
                               data-doc-label={doc.label}
+                              data-course-code={course.courseCode}
+                              data-course-title={course.title}
                               onClick={handleViewDocClick}
-                              aria-disabled={Boolean(activeDocAction)}
+                              aria-disabled={Boolean(busyActionKey)}
                               className={`doc-btn doc-btn--view${
                                 isViewing ? ' doc-btn--busy' : ''
                               }`}
@@ -427,8 +425,9 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
                               data-file-url={fileUrl}
                               data-download-name={targetDownloadName}
                               data-doc-label={doc.label}
+                              data-course-code={course.courseCode}
                               onClick={handleDownloadDocClick}
-                              aria-disabled={Boolean(activeDocAction)}
+                              aria-disabled={Boolean(busyActionKey)}
                               className={`doc-btn ${
                                 doc.variant === 'secondary'
                                   ? 'doc-btn--secondary'
@@ -559,6 +558,12 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
             </div>
           </div>
         )}
+
+        {/* Shared In-App Watermarked Prospectus PDF Reader Modal */}
+        <PdfPreviewModal
+          previewData={previewModalData}
+          onClose={closePreviewModal}
+        />
       </div>
     </div>
   );
