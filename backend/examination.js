@@ -1,13 +1,44 @@
 /**
+ * ============================================================================
  * @file backend/examination.js
- * @description Native Node HTTP route handler for Examiner Batch Schedules,
- * Question Bank CRUD (with Correct Answer keys), Student Exam Submissions
- * with mandatory full-question completion check & per-question DB verification,
+ * @description Native Node HTTP route handler for Examiner Batch Schedules
+ * (7:00 AM – 6:00 AM IST active window), Question Bank CRUD (with Correct
+ * Answer keys), Student Exam Submissions enforcing
+ * `public.admission_statuses.can_take_exam = TRUE` (`EXAM_ELIGIBLE`),
+ * mandatory full-question completion check & per-question DB verification,
  * automatic Academic Evaluation "Exam Written" synchronization, and Test Reset.
+ * ============================================================================
  */
 
 const { pool } = require('./db');
 const { authorizeRoles } = require('./auth');
+
+const START_MINUTE = 7 * 60; // 07:00 AM IST (420 minutes from midnight)
+const END_MINUTE = 6 * 60;   // 06:00 AM IST (360 minutes from midnight)
+
+/**
+ * Checks whether the current IST timestamp falls inside the allowed overnight
+ * exam enabling window: 7:00 AM through 6:00 AM next morning.
+ * Locked only between 6:00 AM and 6:59 AM IST.
+ *
+ * @param {Date} [now=new Date()]
+ * @returns {{ isOpen: boolean, hour: number, minute: number }}
+ */
+const getIstExamWindowStatus = (now = new Date()) => {
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(now);
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
+  const totalMinutes = hour * 60 + minute;
+
+  const isOpen = totalMinutes >= START_MINUTE || totalMinutes < END_MINUTE;
+  return { isOpen, hour, minute };
+};
 
 const sendJson = (res, statusCode, payload) => {
   if (!res.headersSent) {
@@ -23,8 +54,10 @@ const normalizeCourseToTrackKey = (courseName) => {
     .replace(/\s+/g, '');
   if (!compact) return null;
   if (compact === 'BTC') return 'btc';
-  if (['D.TH', 'DTH', 'B.TH', 'BTH'].includes(compact)) return 'dth_bth';
-  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.TH', 'MTH'].includes(compact)) return 'mdiv_mth';
+  if (['D.TH', 'DTH', 'B.TH', 'BTH', 'D.TH&B.TH', 'D.TH/B.TH'].includes(compact)) return 'dth_bth';
+  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.DIV&M.TH', 'M.DIV/M.TH', 'M.TH', 'MTH'].includes(compact)) {
+    return 'mdiv_mth';
+  }
   return null;
 };
 
@@ -208,6 +241,8 @@ const ensureExamTables = async () => {
       student_id INTEGER,
       student_name VARCHAR(200),
       email VARCHAR(255),
+      course VARCHAR(100),
+      batch VARCHAR(50),
       subject VARCHAR(150) NOT NULL,
       exam_date DATE NOT NULL DEFAULT CURRENT_DATE,
       score NUMERIC(6, 2) NOT NULL DEFAULT 0,
@@ -222,6 +257,8 @@ const ensureExamTables = async () => {
       ADD COLUMN IF NOT EXISTS student_id INTEGER,
       ADD COLUMN IF NOT EXISTS student_name VARCHAR(200),
       ADD COLUMN IF NOT EXISTS email VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS course VARCHAR(100),
+      ADD COLUMN IF NOT EXISTS batch VARCHAR(50),
       ADD COLUMN IF NOT EXISTS exam_date DATE NOT NULL DEFAULT CURRENT_DATE,
       ADD COLUMN IF NOT EXISTS total_marks NUMERIC(6, 2) NOT NULL DEFAULT 0,
       ADD COLUMN IF NOT EXISTS answers_breakdown JSONB,
@@ -484,7 +521,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 5. POST /api/exams/submit
+    // 5. POST /api/exams/submit (Enforces `admission_statuses.can_take_exam = TRUE` for students)
     if (pathname === '/api/exams/submit' && req.method === 'POST') {
       const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
       if (!authorized) return true;
@@ -499,6 +536,64 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       if (!cleanSubject || !answers || typeof answers !== 'object' || Array.isArray(answers)) {
         sendJson(res, 400, { error: 'Subject and answers are required.' });
         return true;
+      }
+
+      let resolvedStudentId =
+        studentId !== undefined && studentId !== null && String(studentId).trim() !== ''
+          ? Number(studentId)
+          : null;
+      let resolvedCourse = String(body.course || '').trim();
+      let resolvedBatch = String(body.batch || '').trim();
+
+      if (resolvedStudentId) {
+        const stuLookup = await pool.query(
+          `SELECT id, course, batch FROM students WHERE id = $1::int LIMIT 1`,
+          [resolvedStudentId]
+        );
+        if (stuLookup.rows.length > 0) {
+          resolvedCourse = resolvedCourse || stuLookup.rows[0].course || '';
+          resolvedBatch = resolvedBatch || stuLookup.rows[0].batch || '';
+        }
+      } else if (cleanEmail || authorized.userId) {
+        const stuLookup = await pool.query(
+          `SELECT id, course, batch
+           FROM students
+           WHERE ($1 <> '' AND LOWER(TRIM(email)) = LOWER(TRIM($1)))
+              OR ($2 > 0 AND created_by_user_id = $2)
+           ORDER BY id DESC LIMIT 1`,
+          [cleanEmail, Number(authorized.userId) || 0]
+        );
+        if (stuLookup.rows.length > 0) {
+          resolvedStudentId = stuLookup.rows[0].id;
+          resolvedCourse = resolvedCourse || stuLookup.rows[0].course || '';
+          resolvedBatch = resolvedBatch || stuLookup.rows[0].batch || '';
+        }
+      }
+
+      if (authorized.role === 'student') {
+        if (!resolvedStudentId) {
+          sendJson(res, 403, {
+            error: 'No student profile linked to your account. Please complete registration first.',
+          });
+          return true;
+        }
+
+        const eligibilityRes = await pool.query(
+          `SELECT st.code, st.label_en, st.label_te, COALESCE(st.can_take_exam, FALSE) AS can_take_exam
+           FROM students s
+           LEFT JOIN public.admission_statuses st ON st.id = s.admission_status_id
+           WHERE s.id = $1::int
+           LIMIT 1`,
+          [resolvedStudentId]
+        );
+
+        const elig = eligibilityRes.rows[0];
+        if (!elig || !elig.can_take_exam) {
+          sendJson(res, 403, {
+            error: `Exam access denied. Current status: ${elig?.label_en || 'Pending Admission'} (${elig?.label_te || 'అడ్మిషన్ పెండింగ్'}). Your status must be "Exam Eligible / పరీక్షకు అర్హులు" before taking exams.`,
+          });
+          return true;
+        }
       }
 
       const qRes = await pool.query(
@@ -534,21 +629,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
           unansweredQuestionIds,
         });
         return true;
-      }
-
-      let resolvedStudentId =
-        studentId !== undefined && studentId !== null && String(studentId).trim() !== ''
-          ? Number(studentId)
-          : null;
-
-      if (!resolvedStudentId && cleanEmail) {
-        const stuLookup = await pool.query(
-          `SELECT id FROM students WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1`,
-          [cleanEmail]
-        );
-        if (stuLookup.rows.length > 0) {
-          resolvedStudentId = stuLookup.rows[0].id;
-        }
       }
 
       if (resolvedStudentId || cleanEmail) {
@@ -619,14 +699,16 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
 
       const subResult = await pool.query(
         `INSERT INTO exam_submissions (
-          student_id, student_name, email, subject, exam_date, score, total_marks, answers_breakdown, submitted_at
+          student_id, student_name, email, course, batch, subject, exam_date, score, total_marks, answers_breakdown, submitted_at
         )
-        VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8::jsonb, NOW())
+        VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10::jsonb, NOW())
         RETURNING *`,
         [
           resolvedStudentId,
           String(studentName || 'Student').trim(),
           cleanEmail,
+          resolvedCourse || null,
+          resolvedBatch || null,
           cleanSubject,
           resolvedExamDate,
           score,
@@ -715,24 +797,25 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
 
       if (authorized.role === 'student') {
         const result = await pool.query(
-          `SELECT id, student_id, student_name, email, subject,
+          `SELECT id, student_id, student_name, email, course, batch, subject,
                   TO_CHAR(exam_date, 'YYYY-MM-DD') AS exam_date,
                   score, total_marks, answers_breakdown, submitted_at
            FROM exam_submissions
-           WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))
+           WHERE ($1 <> '' AND LOWER(TRIM(email)) = LOWER(TRIM($1)))
               OR student_id IN (
                 SELECT id FROM students
-                WHERE created_by_user_id = $2 OR LOWER(TRIM(email)) = LOWER(TRIM($1))
+                WHERE ($2 > 0 AND created_by_user_id = $2)
+                   OR ($1 <> '' AND LOWER(TRIM(email)) = LOWER(TRIM($1)))
               )
            ORDER BY submitted_at DESC`,
-          [authorized.email || '', authorized.userId || 0]
+          [authorized.email || '', Number(authorized.userId) || 0]
         );
         sendJson(res, 200, result.rows);
         return true;
       }
 
       const result = await pool.query(
-        `SELECT id, student_id, student_name, email, subject,
+        `SELECT id, student_id, student_name, email, course, batch, subject,
                 TO_CHAR(exam_date, 'YYYY-MM-DD') AS exam_date,
                 score, total_marks, answers_breakdown, submitted_at
          FROM exam_submissions
@@ -782,7 +865,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 9. POST / PUT /api/exams/schedule (Admin/Faculty only)
+    // 9. POST / PUT /api/exams/schedule (Admin/Faculty only; 7:00 AM – 6:00 AM IST window)
     if (
       (pathname === '/api/exams/schedule' ||
         pathname === '/api/exams/schedules' ||
@@ -810,6 +893,15 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
 
       if (!subject) {
         sendJson(res, 400, { error: 'Subject is required.' });
+        return true;
+      }
+
+      const windowStatus = getIstExamWindowStatus();
+      if (isEnabled && !windowStatus.isOpen) {
+        sendJson(res, 403, {
+          error:
+            'Schedule Window Closed: Cannot enable exam between 6:00 AM and 7:00 AM IST. Exams can only be enabled between 7:00 AM and 6:00 AM IST.',
+        });
         return true;
       }
 

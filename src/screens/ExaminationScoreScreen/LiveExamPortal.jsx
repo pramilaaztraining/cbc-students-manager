@@ -1,13 +1,16 @@
 /**
  * ============================================================================
- * @file LiveExamPortal.jsx
+ * @file src/screens/ExaminationScoreScreen/LiveExamPortal.jsx
  * @description Student & Staff Live Examination Portal.
- *              - When BTC is selected: displays the dropdown as
- *                "BTC SECTION:" with `ALL SECTIONS`, `OT`, `NT`, and
- *                `Life of Christ`, filtering subjects by that BTC division.
+ *              - When BTC is selected: displays "BTC SECTION:" with
+ *                `ALL SECTIONS`, `OT`, `NT`, and `Life of Christ`, placing
+ *                Synoptic Gospels under NT and Life of Christ / Evangelism
+ *                under Life of Christ.
  *              - For all non-BTC courses: displays "YEAR / SEM:" with
- *                `ALL SEMESTERS` plus Year/Semester options and filters by
- *                Year/Semester.
+ *                `ALL SEMESTERS` plus deduplicated Year/Semester options
+ *                (normalizing `—`, `•`, `-`, and whitespace variants).
+ *              - Enforces active exam window: 7:00 AM – 6:00 AM IST
+ *                (locked only during 6:00 AM – 6:59 AM IST).
  *              - Supports inline expandable Live Question Paper accordion
  *                (`Start Exam` / `Hide Exam`, answered counter, 30:00 timer,
  *                bilingual question lines, and 4-column A/B/C/D options).
@@ -20,18 +23,19 @@ import {
   findScheduleForSubject,
   findSubmissionForSubject,
   findUnansweredQuestions,
+  formatCanonicalYearSemLabel,
   formatStudentFullName,
   getExamWindowStatus,
   getTodayDateString,
+  normalizeYearSemKey,
   resolveCourseTrackKey,
 } from './ExaminationHelpers';
 import { isBtcCourse } from '../../utils/courseBatchUtils';
 import { exportStudentAnswerSheetPdf } from './ExamAnswerSheetPdf';
 import './LiveExamPortal.css';
 
-const EXAM_DURATION_SECONDS = 30 * 60; // 30:00 timer per live exam
+const EXAM_DURATION_SECONDS = 30 * 60;
 
-/* BTC Division Definitions */
 const BTC_DIVISIONS = [
   {
     key: 'OT',
@@ -42,14 +46,6 @@ const BTC_DIVISIONS = [
     tone: 'amber',
   },
   {
-    key: 'NT',
-    optionLabel: 'NT',
-    badge_code: 'NT',
-    label: 'New Testament',
-    telugu_label: 'కొత్త నిబంధన',
-    tone: 'blue',
-  },
-  {
     key: 'LIFE_OF_CHRIST',
     optionLabel: 'Life of Christ',
     badge_code: 'LIFE OF CHRIST',
@@ -57,9 +53,16 @@ const BTC_DIVISIONS = [
     telugu_label: 'క్రీస్తు జీవిత చరిత్ర',
     tone: 'teal',
   },
+  {
+    key: 'NT',
+    optionLabel: 'NT',
+    badge_code: 'NT',
+    label: 'New Testament',
+    telugu_label: 'కొత్త నిబంధన',
+    tone: 'blue',
+  },
 ];
 
-/* Standard Telugu Subtitles for Year & Semester Cards */
 const SECTION_TELUGU_FALLBACKS = {
   y1_s1: 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్',
   y1_s2: 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్',
@@ -73,38 +76,18 @@ const toCompactToken = (val) =>
     .replace(/[^a-z0-9]/g, '');
 
 /**
- * Classifies a BTC subject into 'OT', 'NT', or 'LIFE_OF_CHRIST'.
- * Includes Life of Christ as well as the Four Gospels (Matthew, Mark, Luke, John),
- * while keeping 1/2/3 John epistles under NT.
+ * Classifies a BTC subject into 'OT', 'LIFE_OF_CHRIST', or 'NT'.
+ * Synoptic Gospels belongs to 'NT'.
  */
 const resolveBtcDivisionKey = (sub) => {
   const raw = `${sub?.subject_key || ''} ${sub?.subject_name || ''}`.toLowerCase();
   const compact = toCompactToken(raw);
 
-  const lifeOfChristKeywords = [
-    'lifeofchrist',
-    'christlife',
-    'gospel',
-    'matthew',
-    'mark',
-    'luke',
-    'john',
-  ];
-
-  // Exclude 1/2/3 John epistles so they remain under NT
-  const isJohnEpistle =
-    compact.includes('1john') ||
-    compact.includes('2john') ||
-    compact.includes('3john') ||
-    compact.includes('firstjohn') ||
-    compact.includes('secondjohn') ||
-    compact.includes('thirdjohn') ||
-    compact.includes('epistle');
-
   if (
-    !isJohnEpistle &&
-    (lifeOfChristKeywords.some((kw) => compact.includes(kw)) ||
-      (raw.includes('life') && raw.includes('christ')))
+    compact.includes('lifeofchrist') ||
+    compact.includes('christlife') ||
+    compact.includes('evangelism') ||
+    (raw.includes('life') && raw.includes('christ'))
   ) {
     return 'LIFE_OF_CHRIST';
   }
@@ -121,6 +104,23 @@ const resolveBtcDivisionKey = (sub) => {
     'songofsolomon',
     'majorprophet',
     'minorprophet',
+    'isaiah',
+    'jeremiah',
+    'lamentation',
+    'ezekiel',
+    'daniel',
+    'hosea',
+    'joel',
+    'amos',
+    'obadiah',
+    'jonah',
+    'micah',
+    'nahum',
+    'habakkuk',
+    'zephaniah',
+    'haggai',
+    'zechariah',
+    'malachi',
   ];
 
   if (otKeywords.some((kw) => compact.includes(kw))) {
@@ -136,6 +136,13 @@ const formatCountdown = (totalSeconds) => {
   const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 };
+
+async function parseApiFetchResponse(res) {
+  if (typeof res?.json === 'function') {
+    return await res.json().catch(() => ({}));
+  }
+  return res || {};
+}
 
 export default function LiveExamPortal({
   currentUser,
@@ -158,11 +165,9 @@ export default function LiveExamPortal({
   const [now, setNow] = useState(() => new Date());
   const [enabledTodayOnly, setEnabledTodayOnly] = useState(false);
 
-  // Separate filter states: BTC uses `selectedBtcDivision`; non-BTC uses `selectedYearSem`
   const [selectedBtcDivision, setSelectedBtcDivision] = useState('ALL');
-  const [selectedYearSem, setSelectedYearSem] = useState('ALL');
+  const [selectedYearSemKey, setSelectedYearSemKey] = useState('ALL');
 
-  // Inline expanded exam accordion state
   const [expandedSubjectKey, setExpandedSubjectKey] = useState('');
   const [questions, setQuestions] = useState([]);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
@@ -177,7 +182,6 @@ export default function LiveExamPortal({
     return () => clearInterval(timer);
   }, []);
 
-  // Countdown tick while a live exam accordion is open
   useEffect(() => {
     if (!expandedSubjectKey || loadingQuestions || submitting) return;
     const interval = setInterval(() => {
@@ -223,10 +227,9 @@ export default function LiveExamPortal({
     activeCourseObj?.course_name,
   ]);
 
-  // Reset active filter whenever switching between BTC and other courses
   useEffect(() => {
     setSelectedBtcDivision('ALL');
-    setSelectedYearSem('ALL');
+    setSelectedYearSemKey('ALL');
   }, [effectiveTrackKey, isBtcProgram]);
 
   const studentBatch = useMemo(() => {
@@ -274,30 +277,37 @@ export default function LiveExamPortal({
       : [];
   }, [sectionsByTrack, effectiveTrackKey]);
 
-  // Year / Semester options for non-BTC courses
+  // Deduplicate Year/Sem options by canonical label key (unifying `—`, `•`, `-`, spacing)
   const availableYearSemOptions = useMemo(() => {
     const optionsMap = new Map();
 
-    trackSections.forEach((sec) => {
-      if (sec?.section_key) {
-        optionsMap.set(sec.section_key, sec.label || sec.section_key);
+    const registerOption = (rawLabel, fallbackKey = '') => {
+      const formattedLabel = formatCanonicalYearSemLabel(rawLabel || fallbackKey);
+      const canonicalKey = normalizeYearSemKey(formattedLabel);
+      if (
+        !canonicalKey ||
+        canonicalKey === 'all semesters' ||
+        optionsMap.has(canonicalKey)
+      ) {
+        return;
       }
+      optionsMap.set(canonicalKey, {
+        value: canonicalKey,
+        label: formattedLabel,
+      });
+    };
+
+    trackSections.forEach((sec) => {
+      registerOption(sec?.label, sec?.section_key);
     });
 
     trackSubjects.forEach((sub) => {
-      const key = sub.section_key || sub.semester;
-      if (key && !optionsMap.has(key)) {
-        optionsMap.set(key, sub.semester || sub.section_key);
-      }
+      registerOption(sub?.semester || sub?.section_label, sub?.section_key);
     });
 
-    return Array.from(optionsMap.entries()).map(([value, label]) => ({
-      value,
-      label,
-    }));
+    return Array.from(optionsMap.values());
   }, [trackSections, trackSubjects]);
 
-  // Build Course Wrapper -> Inner Section Card(s)
   const courseGroupLayout = useMemo(() => {
     if (trackSubjects.length === 0) return null;
 
@@ -336,11 +346,12 @@ export default function LiveExamPortal({
         ) {
           return false;
         }
-      } else if (selectedYearSem !== 'ALL') {
-        const matchesSection =
-          sub.section_key === selectedYearSem ||
-          sub.semester === selectedYearSem;
-        if (!matchesSection) {
+      } else if (selectedYearSemKey !== 'ALL') {
+        const subSemKey = normalizeYearSemKey(
+          sub.semester || sub.section_label || sub.section_key || ''
+        );
+        const subSecKey = normalizeYearSemKey(sub.section_key || '');
+        if (subSemKey !== selectedYearSemKey && subSecKey !== selectedYearSemKey) {
           return false;
         }
       }
@@ -380,7 +391,6 @@ export default function LiveExamPortal({
     let sectionCards = [];
 
     if (isBtcProgram) {
-      // Group BTC subjects into OT, NT, and Life of Christ cards
       const divisionsToRender =
         selectedBtcDivision === 'ALL'
           ? BTC_DIVISIONS
@@ -397,11 +407,15 @@ export default function LiveExamPortal({
         }))
         .filter((sec) => sec.items.length > 0);
     } else if (trackSections.length > 0) {
-      const knownKeys = new Set(trackSections.map((s) => s.section_key));
+      const knownKeys = new Set(
+        trackSections.map((s) => normalizeYearSemKey(s.section_key || s.label))
+      );
 
       sectionCards = trackSections
         .map((sec) => {
           const secKeyLower = String(sec.section_key || '').toLowerCase();
+          const secNormKey = normalizeYearSemKey(sec.label || sec.section_key);
+          const cleanLabel = formatCanonicalYearSemLabel(sec.label || sec.section_key);
           return {
             key: sec.section_key,
             badge_code:
@@ -410,21 +424,31 @@ export default function LiveExamPortal({
                 .toUpperCase()
                 .replace('_', '-'),
             tone: 'teal',
-            label: sec.label || sec.section_key,
+            label: cleanLabel,
             telugu_label:
               sec.telugu_label || SECTION_TELUGU_FALLBACKS[secKeyLower] || '',
-            items: filteredSubjects.filter(
-              (s) =>
+            items: filteredSubjects.filter((s) => {
+              const sSemKey = normalizeYearSemKey(
+                s.semester || s.section_label || s.section_key || ''
+              );
+              const sSecKey = normalizeYearSemKey(s.section_key || '');
+              return (
                 s.section_key === sec.section_key ||
-                s.semester === sec.label
-            ),
+                sSemKey === secNormKey ||
+                sSecKey === secNormKey
+              );
+            }),
           };
         })
         .filter((sec) => sec.items.length > 0);
 
-      const unmapped = filteredSubjects.filter(
-        (s) => !knownKeys.has(s.section_key)
-      );
+      const unmapped = filteredSubjects.filter((s) => {
+        const sSemKey = normalizeYearSemKey(
+          s.semester || s.section_label || s.section_key || ''
+        );
+        const sSecKey = normalizeYearSemKey(s.section_key || '');
+        return !knownKeys.has(sSecKey) && !knownKeys.has(sSemKey);
+      });
       if (unmapped.length > 0) {
         sectionCards.push({
           key: 'general_subjects',
@@ -468,7 +492,7 @@ export default function LiveExamPortal({
     studentSubmissions,
     now,
     selectedBtcDivision,
-    selectedYearSem,
+    selectedYearSemKey,
     enabledTodayOnly,
   ]);
 
@@ -476,7 +500,6 @@ export default function LiveExamPortal({
     async (subjectObj) => {
       const subKey = subjectObj.subject_key || subjectObj.subject_name;
 
-      // Collapse if already expanded ("Hide Exam")
       if (expandedSubjectKey === subKey) {
         setExpandedSubjectKey('');
         setQuestions([]);
@@ -503,19 +526,21 @@ export default function LiveExamPortal({
         const res = await authorizedApiFetch(
           `/api/exams/questions?${query.toString()}`
         );
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
+        const data = await parseApiFetchResponse(res);
+
+        if (res?.ok === false || data?.error) {
           throw new Error(data.error || 'Failed to load exam questions.');
         }
+
         const loadedQuestions = Array.isArray(data)
           ? data
-          : Array.isArray(data.questions)
+          : Array.isArray(data?.questions)
             ? data.questions
             : [];
         setQuestions(loadedQuestions);
       } catch (err) {
         console.error('Error loading exam questions:', err);
-        setExamError(err.message || 'Unable to load exam questions.');
+        setExamError(err?.message || 'Unable to load exam questions.');
       } finally {
         setLoadingQuestions(false);
       }
@@ -572,19 +597,20 @@ export default function LiveExamPortal({
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      const data = await parseApiFetchResponse(res);
+
+      if (res?.ok === false || data?.error) {
         throw new Error(data.error || 'Failed to submit examination.');
       }
 
-      setLatestResult(data.submission || data);
+      setLatestResult(data?.submission || data);
       setExpandedSubjectKey('');
       setQuestions([]);
       setAnswers({});
       await onExamSubmitted?.();
     } catch (err) {
       console.error('Error submitting exam:', err);
-      setExamError(err.message || 'Network error while submitting exam.');
+      setExamError(err?.message || 'Network error while submitting exam.');
     } finally {
       setSubmitting(false);
     }
@@ -598,7 +624,6 @@ export default function LiveExamPortal({
 
   return (
     <div className="live-exam-flat-wrap">
-      {/* Top Filter Toolbar Card */}
       <div className="live-exam-toolbar-card">
         <div>
           <span className="live-exam-eyebrow">
@@ -608,7 +633,7 @@ export default function LiveExamPortal({
             Available Exams for Today ({todayDate}) • {toolbarBatchLabel}
           </h3>
           <p className="live-exam-subtext">
-            Exam links are active daily from 7:00 AM to 10:00 PM (automatically disabled from 10:00 PM to 7:00 AM).
+            Exam links are active from 7:00 AM through 6:00 AM IST (locked only between 6:00 AM and 7:00 AM IST).
           </p>
         </div>
 
@@ -642,7 +667,6 @@ export default function LiveExamPortal({
             </div>
           )}
 
-          {/* BTC shows OT / NT / Life of Christ dropdown; all other courses show YEAR / SEM */}
           {isBtcProgram ? (
             <div className="live-exam-select-pill">
               <label htmlFor="portal-btc-division-filter">BTC SECTION:</label>
@@ -664,8 +688,8 @@ export default function LiveExamPortal({
               <label htmlFor="portal-sem-filter">YEAR / SEM:</label>
               <select
                 id="portal-sem-filter"
-                value={selectedYearSem}
-                onChange={(e) => setSelectedYearSem(e.target.value)}
+                value={selectedYearSemKey}
+                onChange={(e) => setSelectedYearSemKey(e.target.value)}
               >
                 <option value="ALL">ALL SEMESTERS</option>
                 {availableYearSemOptions.map((opt) => (
@@ -679,7 +703,6 @@ export default function LiveExamPortal({
         </div>
       </div>
 
-      {/* Submission Confirmation Banner */}
       {latestResult && (
         <div className="live-exam-result-banner">
           <div>
@@ -718,7 +741,6 @@ export default function LiveExamPortal({
         </div>
       )}
 
-      {/* Course Wrapper -> Inner Section Card -> Subject Accordion Rows */}
       {!courseGroupLayout || courseGroupLayout.sectionCards.length === 0 ? (
         <div className="exam-empty-box">
           {enabledTodayOnly
@@ -729,7 +751,6 @@ export default function LiveExamPortal({
         <div
           className={`live-exam-course-wrapper track-${courseGroupLayout.trackKey}`}
         >
-          {/* Course Group Header */}
           <div className="live-exam-course-header">
             <div className="live-exam-course-header-left">
               <span className="live-exam-course-badge">
@@ -746,7 +767,6 @@ export default function LiveExamPortal({
             </span>
           </div>
 
-          {/* Inner Section Cards */}
           <div className="live-exam-sections-stack">
             {courseGroupLayout.sectionCards.map((sec) => (
               <div key={sec.key} className="live-exam-section-block">
@@ -774,7 +794,6 @@ export default function LiveExamPortal({
                   </span>
                 </div>
 
-                {/* Subject Rows with Inline Question Paper Accordion */}
                 <div className="live-exam-subjects-rows">
                   {sec.items.map((sub, idx) => {
                     const subKey = sub.subject_key || sub.subject_name;
@@ -917,7 +936,6 @@ export default function LiveExamPortal({
                           </div>
                         </div>
 
-                        {/* Inline Live Question Paper Accordion */}
                         {isExpanded && (
                           <div className="live-exam-inline-drawer">
                             {examError && (

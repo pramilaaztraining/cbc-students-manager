@@ -3,61 +3,110 @@
  * @file src/screens/ExaminationScoreScreen/ExamQuestionManager.jsx
  * @description Admin/Faculty Question Bank Manager to add, edit, verify
  *              correct answers, and remove multiple-choice questions in
- *              PostgreSQL for each subject (with explicit accessible labels
- *              and zero inline CSS).
+ *              PostgreSQL for each subject (with explicit accessible labels,
+ *              answer-key validation, and zero inline CSS).
  * ============================================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import './LiveExamPortal.css';
+
+const EMPTY_QUESTION_FORM = {
+  question_text: '',
+  option_a: '',
+  option_b: '',
+  option_c: '',
+  option_d: '',
+  correct_option: 'A',
+  marks: '1',
+};
+
+/**
+ * Unwraps either a raw Fetch `Response` or an already-parsed JSON payload
+ * returned by `authorizedApiFetch`.
+ */
+async function unwrapApiResponse(res) {
+  if (!res) {
+    return { ok: false, data: {}, error: 'No response from server.' };
+  }
+  if (typeof res.json === 'function') {
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok),
+      data,
+      error: data?.error || data?.message || `Request failed (${res.status})`,
+    };
+  }
+  const hasExplicitError = Boolean(res.error && res.ok === false);
+  return {
+    ok: !hasExplicitError,
+    data: res,
+    error: res.error || res.message || 'Request failed.',
+  };
+}
 
 export default function ExamQuestionManager({
   subjects = ['PENTATEUCH'],
   authorizedApiFetch = fetch,
 }) {
-  const [selectedSubject, setSelectedSubject] = useState(subjects[0] || 'PENTATEUCH');
+  const safeSubjects = useMemo(() => {
+    if (!Array.isArray(subjects) || subjects.length === 0) {
+      return ['PENTATEUCH'];
+    }
+    const normalized = subjects
+      .map((s) => (typeof s === 'string' ? s : s?.subject_name || s?.name || ''))
+      .map((s) => String(s).trim())
+      .filter(Boolean);
+    return normalized.length > 0 ? normalized : ['PENTATEUCH'];
+  }, [subjects]);
+
+  const [selectedSubject, setSelectedSubject] = useState(safeSubjects[0]);
   const [questions, setQuestions] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [form, setForm] = useState(EMPTY_QUESTION_FORM);
 
-  const [form, setForm] = useState({
-    question_text: '',
-    option_a: '',
-    option_b: '',
-    option_c: '',
-    option_d: '',
-    correct_option: 'A',
-    marks: '1',
-  });
+  // Keep selected subject valid if parent updates subject options
+  useEffect(() => {
+    if (!safeSubjects.includes(selectedSubject)) {
+      setSelectedSubject(safeSubjects[0]);
+    }
+  }, [safeSubjects, selectedSubject]);
 
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setEditingId(null);
-    setForm({
-      question_text: '',
-      option_a: '',
-      option_b: '',
-      option_c: '',
-      option_d: '',
-      correct_option: 'A',
-      marks: '1',
-    });
-  };
+    setForm(EMPTY_QUESTION_FORM);
+  }, []);
 
   const loadQuestions = useCallback(async () => {
     if (!selectedSubject) return;
     setLoading(true);
     try {
-      const res = await authorizedApiFetch(
+      const rawRes = await authorizedApiFetch(
         `/api/exams/questions?subject=${encodeURIComponent(selectedSubject)}&includeInactive=true`
       );
-      const data = await res.json();
-      if (res.ok) {
-        setQuestions(data.questions || []);
+      const { ok, data, error } = await unwrapApiResponse(rawRes);
+      if (ok) {
+        const list = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.questions)
+            ? data.questions
+            : [];
+        setQuestions(list);
+      } else {
+        setMessage({
+          type: 'error',
+          text: error || 'Failed to load questions from PostgreSQL.',
+        });
       }
     } catch (err) {
       console.error('Failed to load questions:', err);
+      setMessage({
+        type: 'error',
+        text: err?.message || 'Network error while loading questions.',
+      });
     } finally {
       setLoading(false);
     }
@@ -66,42 +115,61 @@ export default function ExamQuestionManager({
   useEffect(() => {
     resetForm();
     loadQuestions();
-  }, [loadQuestions]);
+  }, [loadQuestions, resetForm]);
 
   const handleSaveQuestion = async (e) => {
     e.preventDefault();
     setMessage({ type: '', text: '' });
-    setSaving(true);
 
+    // Prevent saving a correct answer key pointing to an empty option slot
+    const chosenKey = String(form.correct_option || 'A').toUpperCase();
+    const chosenOptionText = String(
+      form[`option_${chosenKey.toLowerCase()}`] || ''
+    ).trim();
+    if (!chosenOptionText) {
+      setMessage({
+        type: 'error',
+        text: `Option ${chosenKey} is empty. Enter text for Option ${chosenKey} or select a populated option as the Correct Answer Key.`,
+      });
+      return;
+    }
+
+    setSaving(true);
     try {
       const url = editingId
         ? `/api/exams/questions/${editingId}`
         : '/api/exams/questions';
       const method = editingId ? 'PUT' : 'POST';
 
-      const res = await authorizedApiFetch(url, {
+      const rawRes = await authorizedApiFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           subject: selectedSubject,
           ...form,
+          correct_option: chosenKey,
+          marks: Math.max(1, Number(form.marks) || 1),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not save question.');
+      const { ok, error } = await unwrapApiResponse(rawRes);
+      if (!ok) {
+        throw new Error(error || 'Could not save question.');
       }
 
+      const savedId = editingId;
       resetForm();
       setMessage({
         type: 'success',
-        text: editingId
-          ? `Question #${editingId} updated in ${selectedSubject}!`
+        text: savedId
+          ? `Question #${savedId} updated in ${selectedSubject}!`
           : `Question added to ${selectedSubject}!`,
       });
-      loadQuestions();
+      await loadQuestions();
     } catch (err) {
-      setMessage({ type: 'error', text: err.message });
+      setMessage({
+        type: 'error',
+        text: err?.message || 'Could not save question.',
+      });
     } finally {
       setSaving(false);
     }
@@ -124,15 +192,29 @@ export default function ExamQuestionManager({
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this question from PostgreSQL?')) return;
     try {
-      const res = await authorizedApiFetch(`/api/exams/questions/${id}`, {
+      const rawRes = await authorizedApiFetch(`/api/exams/questions/${id}`, {
         method: 'DELETE',
       });
-      if (res.ok) {
+      const { ok, error } = await unwrapApiResponse(rawRes);
+      if (ok) {
         if (editingId === id) resetForm();
-        loadQuestions();
+        setMessage({
+          type: 'success',
+          text: `Question #${id} removed from ${selectedSubject}.`,
+        });
+        await loadQuestions();
+      } else {
+        setMessage({
+          type: 'error',
+          text: error || 'Failed to delete question.',
+        });
       }
     } catch (err) {
       console.error('Delete failed:', err);
+      setMessage({
+        type: 'error',
+        text: err?.message || 'Network error while deleting question.',
+      });
     }
   };
 
@@ -140,7 +222,9 @@ export default function ExamQuestionManager({
     <div className="live-exam-portal-card qb-manager-card">
       <div className="live-exam-header">
         <div>
-          <span className="live-exam-eyebrow">EXAMINER QUESTION BANK &amp; ANSWER KEY</span>
+          <span className="live-exam-eyebrow">
+            EXAMINER QUESTION BANK &amp; ANSWER KEY
+          </span>
           <h3>
             {editingId
               ? `Edit Question #${editingId} (${selectedSubject})`
@@ -155,7 +239,7 @@ export default function ExamQuestionManager({
             value={selectedSubject}
             onChange={(e) => setSelectedSubject(e.target.value)}
           >
-            {subjects.map((sub) => (
+            {safeSubjects.map((sub) => (
               <option key={sub} value={sub}>
                 {sub}
               </option>
@@ -166,6 +250,7 @@ export default function ExamQuestionManager({
 
       {message.text && (
         <div
+          role={message.type === 'error' ? 'alert' : 'status'}
           className={`${
             message.type === 'error' ? 'exam-alert-error' : 'exam-result-badge'
           } qb-message-box`}
@@ -186,7 +271,9 @@ export default function ExamQuestionManager({
             required
             placeholder="పాత నిబంధనలో ఎన్ని పుస్తకాలు ఉన్నాయి?&#10;How many books are there in the Old Testament?"
             value={form.question_text}
-            onChange={(e) => setForm({ ...form, question_text: e.target.value })}
+            onChange={(e) =>
+              setForm({ ...form, question_text: e.target.value })
+            }
           />
         </div>
 
@@ -237,7 +324,9 @@ export default function ExamQuestionManager({
           <select
             id="qb-correct-option"
             value={form.correct_option}
-            onChange={(e) => setForm({ ...form, correct_option: e.target.value })}
+            onChange={(e) =>
+              setForm({ ...form, correct_option: e.target.value })
+            }
           >
             <option value="A">Option A</option>
             <option value="B">Option B</option>
@@ -282,7 +371,8 @@ export default function ExamQuestionManager({
           <div className="exam-empty-box">Loading questions...</div>
         ) : questions.length === 0 ? (
           <div className="exam-empty-box">
-            No questions stored in PostgreSQL for <strong>{selectedSubject}</strong> yet.
+            No questions stored in PostgreSQL for{' '}
+            <strong>{selectedSubject}</strong> yet.
           </div>
         ) : (
           questions.map((q, idx) => (

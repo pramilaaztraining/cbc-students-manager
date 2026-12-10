@@ -1,15 +1,16 @@
 /**
  * ============================================================================
- * @file ExaminationHelpers.js
- * @description Shared curriculum normalizers, Year & Semester groupers,
- *              subject/schedule/submission matchers, 7:00 AM – 10:00 PM IST
- *              exam availability & scheduling validation checks, completion
- *              checks, BTC-only batch helpers, and score/date utilities.
+ * @file src/screens/ExaminationScoreScreen/ExaminationHelpers.js
+ * @description Shared curriculum normalizers, canonical Year & Semester
+ *              groupers, subject/schedule/submission matchers, 7:00 AM –
+ *              6:00 AM IST exam availability & scheduling validation checks
+ *              (locked 6:00 AM – 6:59 AM IST), completion checks, BTC-only
+ *              batch helpers, and score/date utilities.
  * ============================================================================
  */
 
-export const EXAM_WINDOW_START_HOUR = 7;  // 7:00 AM (07:00)
-export const EXAM_WINDOW_END_HOUR = 22;   // 10:00 PM (22:00)
+export const EXAM_WINDOW_START_HOUR = 7; // 7:00 AM IST (07:00)
+export const EXAM_WINDOW_END_HOUR = 6;   // 6:00 AM IST next day (06:00)
 export const COLLEGE_TIMEZONE = 'Asia/Kolkata';
 
 /**
@@ -57,7 +58,12 @@ export const isBtcCourse = (courseOrTrack) => {
 export const formatCourseWithOptionalBatch = (course, batch) => {
   const cleanCourse = String(course || '').trim();
   const cleanBatch = String(batch || '').trim();
-  if (isBtcCourse(cleanCourse) && cleanBatch && cleanBatch.toUpperCase() !== 'ALL') {
+  if (
+    isBtcCourse(cleanCourse) &&
+    cleanBatch &&
+    cleanBatch.toUpperCase() !== 'ALL' &&
+    cleanBatch.toUpperCase() !== 'ALL BATCHES'
+  ) {
     return `${cleanCourse} • ${cleanBatch}`;
   }
   return cleanCourse || '—';
@@ -162,8 +168,24 @@ export const matchesScheduleDate = (rowDate, targetDate) => {
 };
 
 /**
+ * Checks if current IST minute-of-day is inside the active window
+ * (7:00 AM through 5:59 AM IST; locked only during 6:00 AM – 6:59 AM IST).
+ *
+ * @param {number} hour - 24-hour IST hour (0-23)
+ * @param {number} minute - Minute (0-59)
+ * @returns {boolean} True when inside active exam hours
+ */
+const isWithinActiveIstHours = (hour, minute) => {
+  const totalMinutes = hour * 60 + minute;
+  const startTotalMinutes = EXAM_WINDOW_START_HOUR * 60; // 420 (07:00)
+  const lockEndTotalMinutes = EXAM_WINDOW_END_HOUR * 60;  // 360 (06:00)
+  return totalMinutes >= startTotalMinutes || totalMinutes < lockEndTotalMinutes;
+};
+
+/**
  * Validates whether an examiner (Admin/Faculty) is allowed to ENABLE an exam
- * for `scheduledDate` at the current IST time (7:00 AM – 10:00 PM IST).
+ * for `scheduledDate` at the current IST time (active 7:00 AM – 6:00 AM IST;
+ * locked 6:00 AM – 6:59 AM IST).
  *
  * @param {string|Date} scheduledDate - Target exam date
  * @param {Date} [now=new Date()] - Current clock
@@ -189,25 +211,12 @@ export const validateCanEnableExam = (scheduledDate, now = new Date()) => {
     };
   }
 
-  const currentTotalMinutes = hour * 60 + minute;
-  const startTotalMinutes = EXAM_WINDOW_START_HOUR * 60;
-  const endTotalMinutes = EXAM_WINDOW_END_HOUR * 60;
-
-  if (currentTotalMinutes < startTotalMinutes) {
+  if (!isWithinActiveIstHours(hour, minute)) {
     return {
       allowed: false,
-      reason: 'BEFORE_7AM',
+      reason: 'WINDOW_LOCKED_6AM_7AM',
       message:
-        'Cannot enable exam before 7:00 AM. Exams can only be enabled during active exam hours (7:00 AM – 10:00 PM IST).',
-    };
-  }
-
-  if (currentTotalMinutes >= endTotalMinutes) {
-    return {
-      allowed: false,
-      reason: 'AFTER_10PM',
-      message:
-        'Cannot enable exam after 10:00 PM. Today’s exam schedule window (7:00 AM – 10:00 PM IST) is over.',
+        'Enabling exams is locked between 6:00 AM and 7:00 AM IST. Active student exam hours are 7:00 AM – 6:00 AM IST.',
     };
   }
 
@@ -220,8 +229,8 @@ export const validateCanEnableExam = (scheduledDate, now = new Date()) => {
 
 /**
  * Evaluates whether an enabled exam schedule is currently open for students.
- * Active only on `scheduledDate` between 7:00 AM (07:00) and 9:59:59 PM
- * (before 22:00) IST.
+ * Active on `scheduledDate` from 7:00 AM through 5:59 AM IST (locked only
+ * during 6:00 AM – 6:59 AM IST).
  *
  * @param {string|Date} scheduledDate - Target exam date
  * @param {boolean} isEnabled - Schedule toggle flag
@@ -254,38 +263,25 @@ export const getExamWindowStatus = (scheduledDate, isEnabled, now = new Date()) 
     return {
       isOpen: false,
       reason: 'FUTURE_DATE',
-      badgeText: `🕒 Scheduled (${dateStr} • 7:00 AM – 10:00 PM)`,
-      buttonText: 'Opens 7:00 AM',
+      badgeText: `🕒 Scheduled (${dateStr} • 7:00 AM – 6:00 AM IST)`,
+      buttonText: 'Opens 7:00 AM IST',
     };
   }
 
-  const currentTotalMinutes = hour * 60 + minute;
-  const startTotalMinutes = EXAM_WINDOW_START_HOUR * 60;
-  const endTotalMinutes = EXAM_WINDOW_END_HOUR * 60;
-
-  if (currentTotalMinutes < startTotalMinutes) {
+  if (!isWithinActiveIstHours(hour, minute)) {
     return {
       isOpen: false,
-      reason: 'BEFORE_7AM',
-      badgeText: '🕒 Disabled until 7:00 AM (Active 7:00 AM – 10:00 PM)',
-      buttonText: 'Disabled until 7:00 AM',
-    };
-  }
-
-  if (currentTotalMinutes >= endTotalMinutes) {
-    return {
-      isOpen: false,
-      reason: 'AFTER_10PM',
-      badgeText: '🔒 Disabled (10:00 PM – 7:00 AM)',
-      buttonText: 'Disabled (10:00 PM – 7:00 AM)',
+      reason: 'WINDOW_LOCKED_6AM_7AM',
+      badgeText: '🔒 Locked (6:00 AM – 7:00 AM IST)',
+      buttonText: 'Locked (6:00 AM – 7:00 AM IST)',
     };
   }
 
   return {
     isOpen: true,
     reason: 'OPEN',
-    badgeText: '✓ Enabled Today (Auto-disables at 10:00 PM)',
-    buttonText: 'Start Exam (Closes 10:00 PM)',
+    badgeText: '✓ Enabled Today (Active 7:00 AM – 6:00 AM IST)',
+    buttonText: 'Start Exam',
   };
 };
 
@@ -334,6 +330,33 @@ export const normalizeToken = (val) =>
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ');
+
+/**
+ * Normalizes Year / Semester labels across separator variants (`—`, `–`, `-`,
+ * `•`, `·`, `|`) and case differences so duplicate semester entries never
+ * appear in dropdowns or filters.
+ *
+ * @param {string} rawLabel - Raw Year / Semester label
+ * @returns {string} Canonical deduplication/lookup key
+ */
+export const normalizeYearSemKey = (rawLabel) =>
+  String(rawLabel || '')
+    .toLowerCase()
+    .replace(/[—–•·|-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * Formats a Year / Semester label consistently using `' — '` between parts.
+ *
+ * @param {string} rawLabel - Raw Year / Semester label
+ * @returns {string} Cleanly formatted label
+ */
+export const formatCanonicalYearSemLabel = (rawLabel) =>
+  String(rawLabel || '')
+    .replace(/\s*[—–•·|-]\s*/g, ' — ')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 /**
  * Resolves a subject's semester / section_key into a standardized Year &
@@ -600,4 +623,32 @@ export const calculatePercentage = (score, totalMarks) => {
   const t = Number(totalMarks) || 0;
   if (t <= 0) return 0;
   return Math.round((s / t) * 100);
+};
+
+export default {
+  EXAM_WINDOW_START_HOUR,
+  EXAM_WINDOW_END_HOUR,
+  COLLEGE_TIMEZONE,
+  normalizeCourseKey,
+  isBtcCourse,
+  formatCourseWithOptionalBatch,
+  getIstDateTimeParts,
+  getTodayDateString,
+  normalizeScheduleDateIso,
+  matchesScheduleDate,
+  validateCanEnableExam,
+  getExamWindowStatus,
+  findUnansweredQuestions,
+  normalizeToken,
+  normalizeYearSemKey,
+  formatCanonicalYearSemLabel,
+  getYearSemesterHeading,
+  groupSubjectsByYearSemester,
+  buildCurriculumIndex,
+  resolveCourseTrackKey,
+  matchesSubjectRecord,
+  findScheduleForSubject,
+  findSubmissionForSubject,
+  formatStudentFullName,
+  calculatePercentage,
 };

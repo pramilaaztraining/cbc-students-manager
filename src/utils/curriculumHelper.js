@@ -1,6 +1,8 @@
 /**
  * ============================================================================
- * Shared Curriculum Helper — Single Source of Truth for Courses & Subjects
+ * @file src/utils/curriculumHelper.js
+ * @description Single frontend source of truth for normalizing, fetching,
+ *              filtering, and grouping courses, sections, and subjects.
  * ============================================================================
  */
 
@@ -10,7 +12,7 @@ export const normalizeCourseKey = (val) =>
   String(val || '')
     .trim()
     .toLowerCase()
-    .replace(/\s+/g, '');
+    .replace(/[^a-z0-9]/g, '');
 
 export const getCourseCode = (item) => {
   if (!item) return '';
@@ -23,7 +25,7 @@ export const getCourseCode = (item) => {
 export const getCourseLabel = (courseObj) => {
   const code = getCourseCode(courseObj);
   if (!code) return '';
-  const title = String(courseObj.title || '').trim();
+  const title = String(courseObj?.title || '').trim();
   return title && title.toLowerCase() !== code.toLowerCase()
     ? `${code} — ${title}`
     : code;
@@ -40,12 +42,17 @@ export const doesCourseMatch = (courseObj, targetValue) => {
   const target = normalizeCourseKey(targetValue);
   if (!target || target === 'all') return true;
 
+  const aliases = Array.isArray(courseObj?.course_aliases)
+    ? courseObj.course_aliases
+    : Array.isArray(courseObj?.aliases)
+      ? courseObj.aliases
+      : [];
+
   const candidates = [
-    courseObj.track_key,
-    courseObj.course_name,
-    courseObj.code,
-    ...(Array.isArray(courseObj.course_aliases) ? courseObj.course_aliases : []),
-    ...(Array.isArray(courseObj.aliases) ? courseObj.aliases : []),
+    courseObj?.track_key,
+    courseObj?.course_name,
+    courseObj?.code,
+    ...aliases,
   ]
     .filter(Boolean)
     .map(normalizeCourseKey);
@@ -55,21 +62,20 @@ export const doesCourseMatch = (courseObj, targetValue) => {
   return candidates.some((c) =>
     c
       .split(/[&,/]/)
-      .map((part) => part.trim())
+      .map((part) => normalizeCourseKey(part))
       .includes(target)
   );
 };
 
 /**
- * Fetches and normalizes `/api/curriculum/catalog`.
- * Supports callers passing `apiFetch` / `authorizedApiFetch` (which already return
- * parsed JSON and throw on HTTP errors) as well as raw `fetch` `Response` objects.
+ * Fetches normalized curriculum data from `/api/curriculum`.
  *
  * @param {Function} [fetcher=apiFetch]
- * @returns {Promise<{ courses: Array, sections: Array, subjects: Array }>}
+ * @returns {Promise<{ courses: Array, sections: Array, subjects: Array, batches: Array }>}
  */
 export const fetchNormalizedCurriculum = async (fetcher = apiFetch) => {
-  const result = await fetcher('/api/curriculum/catalog');
+  const callFetcher = typeof fetcher === 'function' ? fetcher : apiFetch;
+  const result = await callFetcher('/api/curriculum');
 
   let data = result;
   if (result && typeof result.json === 'function' && 'ok' in result) {
@@ -80,7 +86,7 @@ export const fetchNormalizedCurriculum = async (fetcher = apiFetch) => {
   }
 
   if (!data || typeof data !== 'object') {
-    throw new Error('Invalid curriculum catalog payload');
+    throw new Error('Invalid curriculum payload');
   }
 
   const courses = (Array.isArray(data.courses) ? data.courses : []).map((c) => {
@@ -92,46 +98,39 @@ export const fetchNormalizedCurriculum = async (fetcher = apiFetch) => {
     };
   });
 
-  const sections = Array.isArray(data.sections) ? data.sections : [];
-  const subjects = Array.isArray(data.subjects) ? data.subjects : [];
-
-  return { courses, sections, subjects };
+  return {
+    courses,
+    sections: Array.isArray(data.sections) ? data.sections : [],
+    subjects: Array.isArray(data.subjects) ? data.subjects : [],
+    batches: Array.isArray(data.batches) ? data.batches : [],
+  };
 };
 
-export const filterSubjectsByCourse = (subjects = [], courses = [], courseValue = 'ALL') => {
+const filterByCourse = (items = [], courses = [], courseValue = 'ALL') => {
   if (!courseValue || String(courseValue).trim().toUpperCase() === 'ALL') {
-    return subjects;
+    return items;
   }
 
   const matchedCourses = courses.filter((c) => doesCourseMatch(c, courseValue));
   if (matchedCourses.length > 0) {
     const trackKeys = new Set(matchedCourses.map((c) => normalizeCourseKey(c.track_key)));
-    return subjects.filter((s) => trackKeys.has(normalizeCourseKey(s.track_key)));
+    return items.filter((item) => trackKeys.has(normalizeCourseKey(item?.track_key)));
   }
 
   const target = normalizeCourseKey(courseValue);
-  return subjects.filter(
-    (s) =>
-      normalizeCourseKey(s.track_key) === target ||
-      normalizeCourseKey(s.course_code) === target
+  return items.filter(
+    (item) =>
+      normalizeCourseKey(item?.track_key) === target ||
+      normalizeCourseKey(item?.course_code) === target
   );
 };
+
+export const filterSubjectsByCourse = (subjects = [], courses = [], courseValue = 'ALL') =>
+  filterByCourse(subjects, courses, courseValue);
 
 export const filterSectionsByCourse = (sections = [], courses = [], courseValue = '') => {
   if (!courseValue) return [];
-
-  const matchedCourses = courses.filter((c) => doesCourseMatch(c, courseValue));
-  if (matchedCourses.length > 0) {
-    const trackKeys = new Set(matchedCourses.map((c) => normalizeCourseKey(c.track_key)));
-    return sections.filter((sec) => trackKeys.has(normalizeCourseKey(sec.track_key)));
-  }
-
-  const target = normalizeCourseKey(courseValue);
-  return sections.filter(
-    (sec) =>
-      normalizeCourseKey(sec.track_key) === target ||
-      normalizeCourseKey(sec.course_code) === target
-  );
+  return filterByCourse(sections, courses, courseValue);
 };
 
 export const groupSubjectsBySemester = (subjects = [], courses = [], courseValue = 'ALL') => {
@@ -144,10 +143,6 @@ export const groupSubjectsBySemester = (subjects = [], courses = [], courseValue
   }, {});
 };
 
-/**
- * Returns structured Year & Semester sections (`course_sections`) with their
- * matching `course_subjects` joined by `(track_key, section_key)`.
- */
 export const buildStructuredSectionsForCourse = (
   sections = [],
   subjects = [],
@@ -161,14 +156,13 @@ export const buildStructuredSectionsForCourse = (
     return courseSections.map((sec) => {
       const secKey = normalizeCourseKey(sec.section_key || sec.section_code);
       const trackKey = normalizeCourseKey(sec.track_key);
-      const matchedSubjects = courseSubjects.filter(
-        (sub) =>
-          normalizeCourseKey(sub.track_key) === trackKey &&
-          normalizeCourseKey(sub.section_key || sub.section_code) === secKey
-      );
       return {
         ...sec,
-        subjects: matchedSubjects,
+        subjects: courseSubjects.filter(
+          (sub) =>
+            normalizeCourseKey(sub.track_key) === trackKey &&
+            normalizeCourseKey(sub.section_key || sub.section_code) === secKey
+        ),
       };
     });
   }

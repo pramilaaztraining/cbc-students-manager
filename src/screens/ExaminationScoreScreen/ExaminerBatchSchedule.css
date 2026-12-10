@@ -1,10 +1,10 @@
 /**
  * ============================================================================
- * @file ExaminerBatchSchedule.css
+ * @file src/screens/ExaminationScoreScreen/ExaminerBatchSchedule.css
  * @description Styles for ExaminerBatchSchedule (Course -> Section/Year-Sem
  *              -> Subject, BTC OT / LIFE OF CHRIST / NT chips & subsections,
- *              IST window alerts & toggles) with accessible focus-visible
- *              rings and zero inline CSS.
+ *              IST window alerts & toggles) with high-contrast pill text and
+ *              zero inline CSS.
  * ============================================================================
  */
 
@@ -358,28 +358,35 @@
   gap: 8px;
 }
 
+/* High-contrast BTC Section Pill Badges (OT / LIFE OF CHRIST / NT) */
 .live-exam-section-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  justify-content: center;
+  padding: 3px 10px;
   border-radius: 6px;
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .live-exam-section-pill.tone-amber {
-  background: #fef3c7;
-  color: #92400e;
+  background-color: #fef3c7 !important;
+  color: #92400e !important;
+  border: 1px solid #fcd34d;
 }
 
 .live-exam-section-pill.tone-teal {
-  background: #ccfbf1;
-  color: #0f766e;
+  background-color: #0f766e !important;
+  color: #ffffff !important;
+  border: 1px solid #0d9488;
 }
 
 .live-exam-section-pill.tone-blue {
-  background: #dbeafe;
-  color: #1e40af;
+  background-color: #1d4ed8 !important;
+  color: #ffffff !important;
+  border: 1px solid #1e40af;
 }
 
 .live-exam-subsection-title {

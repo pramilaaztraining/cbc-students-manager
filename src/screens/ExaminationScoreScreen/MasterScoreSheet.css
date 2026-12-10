@@ -125,6 +125,15 @@
   color: #ffffff;
 }
 
+/* Semester Filter Pills */
+.master-sem-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
 .master-score-export-btn:hover:not(:disabled) {
   background: #1e40af;
 }

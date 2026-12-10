@@ -1,6 +1,9 @@
 /**
  * ============================================================================
- * CurriculumContext — Application-Wide Provider for Courses, Sections & Subjects
+ * @file src/context/CurriculumContext.jsx
+ * @description Single application-wide context for Courses, Sections,
+ *              Subjects, and Active BTC Batches backed by `/api/curriculum`
+ *              and `curriculumHelper.js`.
  * ============================================================================
  */
 
@@ -28,8 +31,62 @@ import {
 
 const CurriculumContext = createContext(null);
 
+const isClosedBatch = (batchName) => {
+  const match = String(batchName || '').trim().match(/^batch\s*(\d+)$/i);
+  if (!match) return false;
+  const num = Number(match[1]);
+  return num >= 1 && num <= 7;
+};
+
+const extractActiveBtcBatches = (catalog) => {
+  const candidates = [
+    ...(Array.isArray(catalog?.btcBatches) ? catalog.btcBatches : []),
+    ...(Array.isArray(catalog?.batches) ? catalog.batches : []),
+  ];
+
+  const unique = new Set();
+  candidates.forEach((item) => {
+    if (!item) return;
+    if (typeof item === 'string') {
+      const label = item.trim();
+      if (label && !isClosedBatch(label)) unique.add(label);
+      return;
+    }
+
+    const courseTag = String(
+      item.course_code || item.course || item.track_key || ''
+    )
+      .trim()
+      .toUpperCase();
+    const isBtc = !courseTag || courseTag === 'BTC' || courseTag === 'ALL';
+    const isInactive =
+      item.is_active === false ||
+      item.is_blocked === true ||
+      String(item.status || '').toUpperCase() === 'CLOSED';
+    const label = String(
+      item.batch_name || item.batch_code || item.batch || item.name || item.label || ''
+    ).trim();
+
+    if (isBtc && !isInactive && label && !isClosedBatch(label)) {
+      unique.add(label);
+    }
+  });
+
+  return Array.from(unique).sort((a, b) => {
+    const numA = Number(String(a).match(/(\d+)/)?.[1] ?? Number.MAX_SAFE_INTEGER);
+    const numB = Number(String(b).match(/(\d+)/)?.[1] ?? Number.MAX_SAFE_INTEGER);
+    return numA !== numB ? numA - numB : a.localeCompare(b);
+  });
+};
+
 export function CurriculumProvider({ children, authorizedApiFetch }) {
-  const [catalog, setCatalog] = useState({ courses: [], sections: [], subjects: [] });
+  const [catalog, setCatalog] = useState({
+    courses: [],
+    sections: [],
+    subjects: [],
+    batches: [],
+    btcBatches: [],
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const isMountedRef = useRef(true);
@@ -48,13 +105,17 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
     }
     try {
       const normalized = await fetchNormalizedCurriculum(authorizedApiFetch);
-      if (isMountedRef.current) {
-        setCatalog({
-          courses: Array.isArray(normalized?.courses) ? normalized.courses : [],
-          sections: Array.isArray(normalized?.sections) ? normalized.sections : [],
-          subjects: Array.isArray(normalized?.subjects) ? normalized.subjects : [],
-        });
-      }
+      if (!isMountedRef.current) return;
+
+      const nextCatalog = {
+        courses: normalized.courses,
+        sections: normalized.sections,
+        subjects: normalized.subjects,
+        batches: normalized.batches,
+        btcBatches: [],
+      };
+      nextCatalog.btcBatches = extractActiveBtcBatches(nextCatalog);
+      setCatalog(nextCatalog);
     } catch (err) {
       console.error('Curriculum load error:', err);
       if (isMountedRef.current) {
@@ -105,20 +166,20 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
         catalog.courses,
         courseValue
       );
-      const keys = structured.map((s) => s.label).filter(Boolean);
-      if (!keys.includes('General / All Semesters')) {
-        keys.push('General / All Semesters');
-      }
-      return keys;
+      return Array.from(new Set(structured.map((s) => s.label).filter(Boolean)));
     },
     [catalog.sections, catalog.subjects, catalog.courses]
   );
+
+  const getBtcBatches = useCallback(() => catalog.btcBatches, [catalog.btcBatches]);
 
   const value = useMemo(
     () => ({
       courses: catalog.courses,
       sections: catalog.sections,
       subjects: catalog.subjects,
+      batches: catalog.batches,
+      btcBatches: catalog.btcBatches,
       loading,
       error,
       refreshCurriculum,
@@ -127,6 +188,7 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
       getStructuredSectionsForCourse,
       getGroupedSubjectsForCourse,
       getYearSemestersForCourse,
+      getBtcBatches,
       // Backward-compatible aliases
       getSubjectsByCourse: getSubjectsForCourse,
       getSectionsByCourse: getSectionsForCourse,
@@ -142,6 +204,7 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
       getStructuredSectionsForCourse,
       getGroupedSubjectsForCourse,
       getYearSemestersForCourse,
+      getBtcBatches,
     ]
   );
 

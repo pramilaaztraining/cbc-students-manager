@@ -1,12 +1,25 @@
 /**
+ * ============================================================================
  * @file backend/academicEvaluations.js
  * @description Handles student academic evaluations (`students.evaluations` JSONB)
  * with automatic read-only locking for subjects submitted in `exam_submissions`,
- * and Morning Devotion records (`public.student_devotions`).
+ * and Morning Devotion records (`public.student_devotions`), respecting
+ * `public.admission_statuses` lifecycle rules.
+ * ============================================================================
  */
 
 const { pool } = require('./db');
 const { authorizeRoles } = require('./auth');
+
+// Admitted/enrolled lifecycle status codes permitted to access academic evaluations & devotions
+const ADMITTED_LIFECYCLE_CODES = new Set([
+  'ADMITTED_FEE_PENDING',
+  'ACTIVE_ENROLLED',
+  'EXAM_ELIGIBLE',
+  'EXAM_COMPLETED',
+  'GRADUATION_CLEARED',
+  'PASSED_OUT',
+]);
 
 const normalizeCourseToTrackKey = (courseName) => {
   const compact = String(courseName || '')
@@ -15,8 +28,8 @@ const normalizeCourseToTrackKey = (courseName) => {
     .replace(/\s+/g, '');
   if (!compact) return null;
   if (compact === 'BTC') return 'btc';
-  if (['D.TH', 'DTH', 'B.TH', 'BTH'].includes(compact)) return 'dth_bth';
-  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.DIV&M.TH', 'M.TH', 'MTH'].includes(compact)) {
+  if (['D.TH', 'DTH', 'B.TH', 'BTH', 'D.TH&B.TH', 'D.TH/B.TH'].includes(compact)) return 'dth_bth';
+  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.DIV&M.TH', 'M.DIV/M.TH', 'M.TH', 'MTH'].includes(compact)) {
     return 'mdiv_mth';
   }
   return null;
@@ -109,21 +122,37 @@ const mergeExamSubmissionsIntoEvaluations = (evaluationsList, submittedSubjects)
   return list;
 };
 
-const canAccessStudentAcademics = async (authorizedUser, studentId) => {
+/**
+ * Verifies whether the caller can read/write a student's academic evaluations & devotions.
+ * Allows Admin & Faculty universally, and allows the student owner once admitted/approved
+ * (and blocks `ON_HOLD` / `is_read_only` on write operations).
+ */
+const canAccessStudentAcademics = async (authorizedUser, studentId, { requireWritable = false } = {}) => {
   if (['admin', 'faculty'].includes(authorizedUser.role)) {
     return true;
   }
 
   if (authorizedUser.role === 'student') {
     const res = await pool.query(
-      `SELECT id, created_by_user_id, email, is_batch_admitted
-       FROM public.students
-       WHERE id = $1
+      `SELECT s.id, s.created_by_user_id, s.email, s.is_batch_admitted, s.office_decision,
+              st.code AS status_code,
+              COALESCE(st.can_access_portal, TRUE) AS can_access_portal,
+              COALESCE(st.is_read_only, FALSE) AS is_read_only
+       FROM public.students s
+       LEFT JOIN public.admission_statuses st ON st.id = s.admission_status_id
+       WHERE s.id = $1
        LIMIT 1;`,
       [studentId]
     );
     if (res.rows.length === 0) return false;
     const stu = res.rows[0];
+
+    if (!stu.can_access_portal || stu.status_code === 'ON_HOLD') {
+      return false;
+    }
+    if (requireWritable && stu.is_read_only) {
+      return false;
+    }
 
     const isOwnerById =
       stu.created_by_user_id &&
@@ -133,7 +162,12 @@ const canAccessStudentAcademics = async (authorizedUser, studentId) => {
       String(stu.email || '').trim().toLowerCase() ===
         String(authorizedUser.email).trim().toLowerCase();
 
-    return Boolean((isOwnerById || isOwnerByEmail) && stu.is_batch_admitted);
+    const isApprovedOrAdmitted =
+      Boolean(stu.is_batch_admitted) ||
+      ADMITTED_LIFECYCLE_CODES.has(String(stu.status_code || '').toUpperCase()) ||
+      String(stu.office_decision || '').trim().toLowerCase() === 'approved';
+
+    return Boolean((isOwnerById || isOwnerByEmail) && isApprovedOrAdmitted);
   }
 
   return false;
@@ -154,7 +188,7 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    const allowed = await canAccessStudentAcademics(authorized, studentId);
+    const allowed = await canAccessStudentAcademics(authorized, studentId, { requireWritable: false });
     if (!allowed) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Access denied for this student evaluation record' }));
@@ -208,12 +242,12 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    const allowed = await canAccessStudentAcademics(authorized, studentId);
+    const allowed = await canAccessStudentAcademics(authorized, studentId, { requireWritable: true });
     if (!allowed) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          error: 'Only Admin, Faculty, or the batch-admitted student owner can update evaluations.',
+          error: 'Only Admin, Faculty, or an active admitted student owner can update evaluations.',
         })
       );
       return true;
@@ -264,7 +298,7 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    const allowed = await canAccessStudentAcademics(authorized, studentId);
+    const allowed = await canAccessStudentAcademics(authorized, studentId, { requireWritable: false });
     if (!allowed) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Access denied for this student devotion record' }));
@@ -306,12 +340,12 @@ const handleAcademicEvaluationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    const allowed = await canAccessStudentAcademics(authorized, studentId);
+    const allowed = await canAccessStudentAcademics(authorized, studentId, { requireWritable: true });
     if (!allowed) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          error: 'Only Admin, Faculty, or the batch-admitted student owner can update devotions.',
+          error: 'Only Admin, Faculty, or an active admitted student owner can update devotions.',
         })
       );
       return true;
