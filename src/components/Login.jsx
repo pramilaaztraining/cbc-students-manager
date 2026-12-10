@@ -13,11 +13,12 @@
  *
  * Architectural standards:
  *  - Zero inline CSS (`style={{...}}` is never used; all styling lives in Login.css).
+ *  - Zero inline JSX arrow handlers (`data-*` attributes + named handlers).
  *  - Comprehensive code comments preserved across all handlers and components.
  * ============================================================================
  */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import './Login.css';
 import { cbcLogo } from '../assets/images';
 import { apiFetch } from '../utils/api';
@@ -43,13 +44,17 @@ const formatCalloutBody = (title, message) => {
 function CbcCollegeEmblem({ logoSrc }) {
   const [imgFailed, setImgFailed] = useState(false);
 
+  const handleLogoError = useCallback(() => {
+    setImgFailed(true);
+  }, []);
+
   if (logoSrc && !imgFailed) {
     return (
       <img
         src={logoSrc}
         alt="Christ Bible College Logo"
         className="login-logo-img"
-        onError={() => setImgFailed(true)}
+        onError={handleLogoError}
       />
     );
   }
@@ -124,25 +129,98 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc, pendingCou
   }, [errorMessage, onboardingCallout, attentionPulseKey]);
 
   // Switches between modes while clearing stale errors, banners, and sensitive fields
-  const switchMode = (nextMode) => {
-    setMode(nextMode);
-    setErrorMessage('');
-    setInfoMessage('');
-    setOnboardingCallout(null);
-    setHighlightField('');
+  const switchMode = useCallback(
+    (nextMode) => {
+      setMode(nextMode);
+      setErrorMessage('');
+      setInfoMessage('');
+      setOnboardingCallout(null);
+      setHighlightField('');
 
-    setFullName('');
-    setPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
+      setFullName('');
+      setPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setOtpSent(false);
+      setOtpCode('');
+
+      // Prefill the current session's email when opening Forgot Password if available
+      if (nextMode === 'forgot' && currentUser?.email) {
+        setEmail(String(currentUser.email).trim());
+      }
+    },
+    [currentUser]
+  );
+
+  // Data-driven mode button click handler (tabs, Forgot Password, Back to Sign In, Create Account)
+  const handleModeButtonClick = useCallback(
+    (e) => {
+      const targetMode = e.currentTarget.getAttribute('data-mode');
+      if (targetMode) {
+        switchMode(targetMode);
+      }
+    },
+    [switchMode]
+  );
+
+  // Resets OTP verification step so the user can edit their email address
+  const handleResetOtpStep = useCallback(() => {
     setOtpSent(false);
     setOtpCode('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setInfoMessage('');
+    setHighlightField('');
+  }, []);
 
-    // Prefill the current session's email when opening Forgot Password if available
-    if (nextMode === 'forgot' && currentUser?.email) {
-      setEmail(String(currentUser.email).trim());
-    }
-  };
+  // Named field change handlers that clear active error highlight on edit
+  const handleFullNameChange = useCallback(
+    (e) => {
+      setFullName(e.target.value);
+      if (highlightField === 'fullName') setHighlightField('');
+    },
+    [highlightField]
+  );
+
+  const handleEmailChange = useCallback(
+    (e) => {
+      setEmail(e.target.value);
+      if (highlightField === 'email') setHighlightField('');
+    },
+    [highlightField]
+  );
+
+  const handlePasswordChange = useCallback(
+    (e) => {
+      setPassword(e.target.value);
+      if (highlightField === 'password') setHighlightField('');
+    },
+    [highlightField]
+  );
+
+  const handleOtpCodeChange = useCallback(
+    (e) => {
+      setOtpCode(e.target.value);
+      if (highlightField === 'otp') setHighlightField('');
+    },
+    [highlightField]
+  );
+
+  const handleNewPasswordChange = useCallback(
+    (e) => {
+      setNewPassword(e.target.value);
+      if (highlightField === 'newPassword') setHighlightField('');
+    },
+    [highlightField]
+  );
+
+  const handleConfirmPasswordChange = useCallback(
+    (e) => {
+      setConfirmPassword(e.target.value);
+      if (highlightField === 'confirmPassword') setHighlightField('');
+    },
+    [highlightField]
+  );
 
   // 1. Standard Email + Password Sign In
   const handleLoginSubmit = async (e) => {
@@ -444,484 +522,493 @@ export default function Login({ currentUser, onLoginSuccess, logoSrc, pendingCou
 
   return (
     <div className="login-page-wrapper">
-      <div className="login-card">
-        {/* Top Brand Header: Emblem + College Kicker aligned horizontally */}
-        <div className="login-top-row">
-          <div className="login-brand-row">
-            <div className="login-logo-box">
+      <div className="login-shell">
+        {/* Left Informational & Institutional Panel (Balances wide & zoomed-out viewports) */}
+        <aside className="login-showcase-panel" aria-label="CBC Manager Portal Overview">
+          <div className="login-showcase-badge-row">
+            <div className="login-showcase-logo">
               <CbcCollegeEmblem logoSrc={resolvedLogoSrc} />
             </div>
-            <span className="login-kicker">CHRIST BIBLE COLLEGE</span>
+            <div>
+              <span className="login-showcase-eyebrow">CHRIST BIBLE COLLEGE (CBC)</span>
+              <p className="login-showcase-location">Bangalore, India • Academic &amp; Student Portal</p>
+            </div>
           </div>
-          <h2 className="login-title">CBC Manager Portal</h2>
-          <p className="login-subtitle">
-            Sign in or register to create your student profile and access CBC Manager
+
+          <h1 className="login-showcase-heading">
+            Equipping Leaders for Christ&apos;s Kingdom
+          </h1>
+          <p className="login-showcase-lead">
+            Manage admissions, batch registrations, semester assignments, online examinations, and
+            campus accommodation in one unified academic workspace.
           </p>
-        </div>
 
-        {/* Selected Course Notice when redirected from Courses -> Application Form -> View */}
-        {pendingCourse && !errorMessage && !onboardingCallout && (
-          <div className="login-alert login-alert-info" role="status">
-            <span className="login-alert-icon" aria-hidden="true">
-              📋
-            </span>
-            <span>
-              Selected Course: <strong>{pendingCourse}</strong>. Sign in, register, or click{' '}
-              <strong>Continue as Guest</strong> below to fill out your application form.
-            </span>
+          <ul className="login-showcase-features">
+            <li>
+              <span className="login-feature-dot" aria-hidden="true">01</span>
+              <div>
+                <strong>Online Admissions &amp; Student Profiles</strong>
+                <span>Apply for BTC, D.Th, B.Th, M.Min &amp; M.Th programs or continue as a Guest.</span>
+              </div>
+            </li>
+            <li>
+              <span className="login-feature-dot" aria-hidden="true">02</span>
+              <div>
+                <strong>Semester Assignments &amp; Exam Portal</strong>
+                <span>Access course evaluations, exam scores, and faculty resources securely.</span>
+              </div>
+            </li>
+            <li>
+              <span className="login-feature-dot" aria-hidden="true">03</span>
+              <div>
+                <strong>Fee Plans &amp; Campus Stay Calendar</strong>
+                <span>Track fee installments and residential batch schedules in real time.</span>
+              </div>
+            </li>
+          </ul>
+        </aside>
+
+        {/* Right Authentication Card */}
+        <div className="login-card">
+          {/* Top Brand Header: Emblem + College Kicker aligned horizontally */}
+          <div className="login-top-row">
+            <div className="login-brand-row">
+              <div className="login-logo-box">
+                <CbcCollegeEmblem logoSrc={resolvedLogoSrc} />
+              </div>
+              <span className="login-kicker">CHRIST BIBLE COLLEGE</span>
+            </div>
+            <h2 className="login-title">CBC Manager Portal</h2>
+            <p className="login-subtitle">
+              Sign in or register to create your student profile and access CBC Manager
+            </p>
           </div>
-        )}
 
-        {/* Primary Authentication Mode Switcher Tabs */}
-        <div className="login-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'login'}
-            className={`login-tab-btn ${mode === 'login' ? 'active' : ''}`}
-            onClick={() => switchMode('login')}
-          >
-            Login
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'register'}
-            className={`login-tab-btn ${mode === 'register' ? 'active' : ''}`}
-            onClick={() => switchMode('register')}
-          >
-            Register
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'otp'}
-            className={`login-tab-btn ${mode === 'otp' ? 'active' : ''}`}
-            onClick={() => switchMode('otp')}
-          >
-            Email OTP
-          </button>
-        </div>
+          {/* Selected Course Notice when redirected from Courses -> Application Form -> View */}
+          {pendingCourse && !errorMessage && !onboardingCallout && (
+            <div className="login-alert login-alert-info" role="status">
+              <span className="login-alert-icon" aria-hidden="true">
+                📋
+              </span>
+              <span>
+                Selected Course: <strong>{pendingCourse}</strong>. Sign in, register, or click{' '}
+                <strong>Continue as Guest</strong> below to fill out your application form.
+              </span>
+            </div>
+          )}
 
-        {/* High-Visibility Onboarding / Account Not Found Callout */}
-        {onboardingCallout && (
-          <div
-            key={`callout-${attentionPulseKey}`}
-            ref={alertRef}
-            className={`login-welcome-callout ${
-              isNotFoundVariant
-                ? 'login-welcome-callout-warning login-attention-shake'
-                : ''
-            }`}
-            role="alert"
-            aria-live="assertive"
-          >
-            <div
-              className={`login-welcome-icon ${
-                isNotFoundVariant ? 'login-welcome-icon-warning' : ''
-              }`}
-              aria-hidden="true"
+          {/* Primary Authentication Mode Switcher Tabs */}
+          <div className="login-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              data-mode="login"
+              aria-selected={mode === 'login'}
+              className={`login-tab-btn ${mode === 'login' ? 'active' : ''}`}
+              onClick={handleModeButtonClick}
             >
-              {isNotFoundVariant ? '⚠️' : '👋'}
-            </div>
-            <div className="login-welcome-body">
-              <div className="login-welcome-header-row">
-                <h3
-                  className={`login-welcome-title ${
-                    isNotFoundVariant ? 'login-welcome-title-warning' : ''
-                  }`}
-                >
-                  {onboardingCallout.title}
-                </h3>
-                <button
-                  type="button"
-                  className={`login-welcome-cta ${
-                    isNotFoundVariant ? 'login-welcome-cta-warning' : ''
-                  }`}
-                  onClick={() => switchMode('register')}
-                >
-                  Create Account →
-                </button>
-              </div>
-              <p className="login-welcome-text">
-                {formatCalloutBody(onboardingCallout.title, onboardingCallout.message)}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* High-Visibility Validation & Authentication Error Alert */}
-        {errorMessage && (
-          <div
-            key={`error-${attentionPulseKey}`}
-            ref={alertRef}
-            className="login-alert login-alert-error login-attention-shake"
-            role="alert"
-            aria-live="assertive"
-          >
-            <span className="login-alert-icon" aria-hidden="true">
-              ⚠️
-            </span>
-            <span>{errorMessage}</span>
-          </div>
-        )}
-
-        {/* Informational / OTP / Reset Confirmation Banner */}
-        {infoMessage && (
-          <div className="login-alert login-alert-info" role="status">
-            <span className="login-alert-icon" aria-hidden="true">
-              ✅
-            </span>
-            <span>{infoMessage}</span>
-          </div>
-        )}
-
-        {/* Mode 1: Standard Login Form */}
-        {mode === 'login' && (
-          <form key="login-form" onSubmit={handleLoginSubmit} className="login-form">
-            <div className="login-field">
-              <label htmlFor="login-email">Email Address</label>
-              <input
-                id="login-email"
-                name="login_email"
-                type="email"
-                className={highlightField === 'email' ? 'login-input-error' : ''}
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (highlightField === 'email') setHighlightField('');
-                }}
-                placeholder="Enter your email..."
-                autoComplete="email"
-                required
-              />
-            </div>
-
-            <div className="login-field">
-              <div className="login-field-header">
-                <label htmlFor="login-password">Password</label>
-                <button
-                  type="button"
-                  className="login-link-btn"
-                  onClick={() => switchMode('forgot')}
-                >
-                  Forgot password?
-                </button>
-              </div>
-              <input
-                id="login-password"
-                name="login_password"
-                type="password"
-                className={highlightField === 'password' ? 'login-input-error' : ''}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (highlightField === 'password') setHighlightField('');
-                }}
-                placeholder="Enter your password..."
-                autoComplete="current-password"
-                required
-              />
-            </div>
-
-            <button type="submit" className="login-primary-btn" disabled={loading}>
-              {loading ? 'Signing In...' : 'Sign In'}
+              Login
             </button>
-          </form>
-        )}
-
-        {/* Mode 2: Student Registration Form */}
-        {mode === 'register' && (
-          <form
-            key="register-form"
-            onSubmit={handleRegisterSubmit}
-            className="login-form"
-            autoComplete="off"
-          >
-            <div className="login-field">
-              <label htmlFor="reg-fullname">Full Name</label>
-              <input
-                id="reg-fullname"
-                name="reg_full_name_new"
-                type="text"
-                className={highlightField === 'fullName' ? 'login-input-error' : ''}
-                value={fullName}
-                onChange={(e) => {
-                  setFullName(e.target.value);
-                  if (highlightField === 'fullName') setHighlightField('');
-                }}
-                placeholder="Enter your full name..."
-                autoComplete="off"
-                required
-              />
-            </div>
-
-            <div className="login-field">
-              <label htmlFor="reg-email">Email Address</label>
-              <input
-                id="reg-email"
-                name="reg_email_new"
-                type="email"
-                className={highlightField === 'email' ? 'login-input-error' : ''}
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (highlightField === 'email') setHighlightField('');
-                }}
-                placeholder="Enter your email..."
-                autoComplete="off"
-                required
-              />
-            </div>
-
-            <div className="login-field">
-              <label htmlFor="reg-password">Password (min. 6 characters)</label>
-              <input
-                id="reg-password"
-                name="reg_password_new"
-                type="password"
-                className={highlightField === 'password' ? 'login-input-error' : ''}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (highlightField === 'password') setHighlightField('');
-                }}
-                placeholder="Create a password..."
-                minLength={6}
-                autoComplete="new-password"
-                required
-              />
-            </div>
-
-            <button type="submit" className="login-primary-btn" disabled={loading}>
-              {loading
-                ? 'Creating Account...'
-                : currentUser?.is_anonymous
-                  ? 'Upgrade Guest to Student Account'
-                  : 'Create Student Account'}
+            <button
+              type="button"
+              role="tab"
+              data-mode="register"
+              aria-selected={mode === 'register'}
+              className={`login-tab-btn ${mode === 'register' ? 'active' : ''}`}
+              onClick={handleModeButtonClick}
+            >
+              Register
             </button>
-          </form>
-        )}
+            <button
+              type="button"
+              role="tab"
+              data-mode="otp"
+              aria-selected={mode === 'otp'}
+              className={`login-tab-btn ${mode === 'otp' ? 'active' : ''}`}
+              onClick={handleModeButtonClick}
+            >
+              Email OTP
+            </button>
+          </div>
 
-        {/* Mode 3: Passwordless Email OTP Form */}
-        {mode === 'otp' && (
-          <form key="otp-form" onSubmit={handleOtpSubmit} className="login-form" autoComplete="off">
-            <div className="login-field">
-              <label htmlFor="otp-email">Email Address</label>
-              <input
-                id="otp-email"
-                name="otp_email"
-                type="email"
-                className={highlightField === 'email' ? 'login-input-error' : ''}
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (highlightField === 'email') setHighlightField('');
-                }}
-                placeholder="Enter your email..."
-                autoComplete="off"
-                disabled={otpSent}
-                required
-              />
-            </div>
-
-            {otpSent && (
-              <div className="login-field">
-                <div className="login-field-header">
-                  <label htmlFor="otp-code">Verification OTP</label>
+          {/* High-Visibility Onboarding / Account Not Found Callout */}
+          {onboardingCallout && (
+            <div
+              key={`callout-${attentionPulseKey}`}
+              ref={alertRef}
+              className={`login-welcome-callout ${
+                isNotFoundVariant
+                  ? 'login-welcome-callout-warning login-attention-shake'
+                  : ''
+              }`}
+              role="alert"
+              aria-live="assertive"
+            >
+              <div
+                className={`login-welcome-icon ${
+                  isNotFoundVariant ? 'login-welcome-icon-warning' : ''
+                }`}
+                aria-hidden="true"
+              >
+                {isNotFoundVariant ? '⚠️' : '👋'}
+              </div>
+              <div className="login-welcome-body">
+                <div className="login-welcome-header-row">
+                  <h3
+                    className={`login-welcome-title ${
+                      isNotFoundVariant ? 'login-welcome-title-warning' : ''
+                    }`}
+                  >
+                    {onboardingCallout.title}
+                  </h3>
                   <button
                     type="button"
-                    className="login-link-btn"
-                    onClick={() => {
-                      setOtpSent(false);
-                      setOtpCode('');
-                      setInfoMessage('');
-                      setHighlightField('');
-                    }}
+                    data-mode="register"
+                    className={`login-welcome-cta ${
+                      isNotFoundVariant ? 'login-welcome-cta-warning' : ''
+                    }`}
+                    onClick={handleModeButtonClick}
                   >
-                    Change email
+                    Create Account →
                   </button>
                 </div>
+                <p className="login-welcome-text">
+                  {formatCalloutBody(onboardingCallout.title, onboardingCallout.message)}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* High-Visibility Validation & Authentication Error Alert */}
+          {errorMessage && (
+            <div
+              key={`error-${attentionPulseKey}`}
+              ref={alertRef}
+              className="login-alert login-alert-error login-attention-shake"
+              role="alert"
+              aria-live="assertive"
+            >
+              <span className="login-alert-icon" aria-hidden="true">
+                ⚠️
+              </span>
+              <span>{errorMessage}</span>
+            </div>
+          )}
+
+          {/* Informational / OTP / Reset Confirmation Banner */}
+          {infoMessage && (
+            <div className="login-alert login-alert-info" role="status">
+              <span className="login-alert-icon" aria-hidden="true">
+                ✅
+              </span>
+              <span>{infoMessage}</span>
+            </div>
+          )}
+
+          {/* Mode 1: Standard Login Form */}
+          {mode === 'login' && (
+            <form key="login-form" onSubmit={handleLoginSubmit} className="login-form">
+              <div className="login-field">
+                <label htmlFor="login-email">Email Address</label>
                 <input
-                  id="otp-code"
-                  name="otp_code"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  className={highlightField === 'otp' ? 'login-input-error' : ''}
-                  value={otpCode}
-                  onChange={(e) => {
-                    setOtpCode(e.target.value);
-                    if (highlightField === 'otp') setHighlightField('');
-                  }}
-                  placeholder="Enter 6-digit OTP..."
-                  autoComplete="one-time-code"
+                  id="login-email"
+                  name="login_email"
+                  type="email"
+                  className={highlightField === 'email' ? 'login-input-error' : ''}
+                  value={email}
+                  onChange={handleEmailChange}
+                  placeholder="Enter your email..."
+                  autoComplete="email"
                   required
                 />
               </div>
-            )}
 
-            <button type="submit" className="login-primary-btn" disabled={loading}>
-              {loading
-                ? 'Please wait...'
-                : otpSent
-                  ? 'Verify OTP & Sign In'
-                  : 'Send Email OTP'}
-            </button>
-          </form>
-        )}
-
-        {/* Mode 4: Role-Agnostic Forgot Password Reset Form (Any Role) */}
-        {mode === 'forgot' && (
-          <form
-            key="forgot-form"
-            onSubmit={handleForgotPasswordSubmit}
-            className="login-form"
-            autoComplete="off"
-          >
-            <div className="login-field">
-              <div className="login-field-header">
-                <label htmlFor="forgot-email">Email Address (Any Role)</label>
-                <button
-                  type="button"
-                  className="login-link-btn"
-                  onClick={() => switchMode('login')}
-                >
-                  Back to Sign In
-                </button>
+              <div className="login-field">
+                <div className="login-field-header">
+                  <label htmlFor="login-password">Password</label>
+                  <button
+                    type="button"
+                    data-mode="forgot"
+                    className="login-link-btn"
+                    onClick={handleModeButtonClick}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <input
+                  id="login-password"
+                  name="login_password"
+                  type="password"
+                  className={highlightField === 'password' ? 'login-input-error' : ''}
+                  value={password}
+                  onChange={handlePasswordChange}
+                  placeholder="Enter your password..."
+                  autoComplete="current-password"
+                  required
+                />
               </div>
-              <input
-                id="forgot-email"
-                name="forgot_email"
-                type="email"
-                className={highlightField === 'email' ? 'login-input-error' : ''}
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (highlightField === 'email') setHighlightField('');
-                }}
-                placeholder="Enter your email address..."
-                autoComplete="email"
-                disabled={otpSent}
-                required
-              />
-            </div>
 
-            {otpSent && (
-              <>
+              <button type="submit" className="login-primary-btn" disabled={loading}>
+                {loading ? 'Signing In...' : 'Sign In'}
+              </button>
+            </form>
+          )}
+
+          {/* Mode 2: Student Registration Form */}
+          {mode === 'register' && (
+            <form
+              key="register-form"
+              onSubmit={handleRegisterSubmit}
+              className="login-form"
+              autoComplete="off"
+            >
+              <div className="login-field">
+                <label htmlFor="reg-fullname">Full Name</label>
+                <input
+                  id="reg-fullname"
+                  name="reg_full_name_new"
+                  type="text"
+                  className={highlightField === 'fullName' ? 'login-input-error' : ''}
+                  value={fullName}
+                  onChange={handleFullNameChange}
+                  placeholder="Enter your full name..."
+                  autoComplete="off"
+                  required
+                />
+              </div>
+
+              <div className="login-field">
+                <label htmlFor="reg-email">Email Address</label>
+                <input
+                  id="reg-email"
+                  name="reg_email_new"
+                  type="email"
+                  className={highlightField === 'email' ? 'login-input-error' : ''}
+                  value={email}
+                  onChange={handleEmailChange}
+                  placeholder="Enter your email..."
+                  autoComplete="off"
+                  required
+                />
+              </div>
+
+              <div className="login-field">
+                <label htmlFor="reg-password">Password (min. 6 characters)</label>
+                <input
+                  id="reg-password"
+                  name="reg_password_new"
+                  type="password"
+                  className={highlightField === 'password' ? 'login-input-error' : ''}
+                  value={password}
+                  onChange={handlePasswordChange}
+                  placeholder="Create a password..."
+                  minLength={6}
+                  autoComplete="new-password"
+                  required
+                />
+              </div>
+
+              <button type="submit" className="login-primary-btn" disabled={loading}>
+                {loading
+                  ? 'Creating Account...'
+                  : currentUser?.is_anonymous
+                    ? 'Upgrade Guest to Student Account'
+                    : 'Create Student Account'}
+              </button>
+            </form>
+          )}
+
+          {/* Mode 3: Passwordless Email OTP Form */}
+          {mode === 'otp' && (
+            <form key="otp-form" onSubmit={handleOtpSubmit} className="login-form" autoComplete="off">
+              <div className="login-field">
+                <label htmlFor="otp-email">Email Address</label>
+                <input
+                  id="otp-email"
+                  name="otp_email"
+                  type="email"
+                  className={highlightField === 'email' ? 'login-input-error' : ''}
+                  value={email}
+                  onChange={handleEmailChange}
+                  placeholder="Enter your email..."
+                  autoComplete="off"
+                  disabled={otpSent}
+                  required
+                />
+              </div>
+
+              {otpSent && (
                 <div className="login-field">
                   <div className="login-field-header">
-                    <label htmlFor="forgot-otp">Verification Code (OTP)</label>
+                    <label htmlFor="otp-code">Verification OTP</label>
                     <button
                       type="button"
                       className="login-link-btn"
-                      onClick={() => {
-                        setOtpSent(false);
-                        setOtpCode('');
-                        setNewPassword('');
-                        setConfirmPassword('');
-                        setInfoMessage('');
-                        setHighlightField('');
-                      }}
+                      onClick={handleResetOtpStep}
                     >
                       Change email
                     </button>
                   </div>
                   <input
-                    id="forgot-otp"
-                    name="forgot_otp"
+                    id="otp-code"
+                    name="otp_code"
                     type="text"
                     inputMode="numeric"
                     maxLength={6}
                     className={highlightField === 'otp' ? 'login-input-error' : ''}
                     value={otpCode}
-                    onChange={(e) => {
-                      setOtpCode(e.target.value);
-                      if (highlightField === 'otp') setHighlightField('');
-                    }}
-                    placeholder="Enter 6-digit code..."
+                    onChange={handleOtpCodeChange}
+                    placeholder="Enter 6-digit OTP..."
                     autoComplete="one-time-code"
                     required
                   />
                 </div>
+              )}
 
-                <div className="login-field">
-                  <label htmlFor="forgot-new-password">New Password (min. 6 characters)</label>
-                  <input
-                    id="forgot-new-password"
-                    name="forgot_new_password"
-                    type="password"
-                    className={highlightField === 'newPassword' ? 'login-input-error' : ''}
-                    value={newPassword}
-                    onChange={(e) => {
-                      setNewPassword(e.target.value);
-                      if (highlightField === 'newPassword') setHighlightField('');
-                    }}
-                    placeholder="Create a new password..."
-                    minLength={6}
-                    autoComplete="new-password"
-                    required
-                  />
-                </div>
+              <button type="submit" className="login-primary-btn" disabled={loading}>
+                {loading
+                  ? 'Please wait...'
+                  : otpSent
+                    ? 'Verify OTP & Sign In'
+                    : 'Send Email OTP'}
+              </button>
+            </form>
+          )}
 
-                <div className="login-field">
-                  <label htmlFor="forgot-confirm-password">Confirm New Password</label>
-                  <input
-                    id="forgot-confirm-password"
-                    name="forgot_confirm_password"
-                    type="password"
-                    className={highlightField === 'confirmPassword' ? 'login-input-error' : ''}
-                    value={confirmPassword}
-                    onChange={(e) => {
-                      setConfirmPassword(e.target.value);
-                      if (highlightField === 'confirmPassword') setHighlightField('');
-                    }}
-                    placeholder="Re-enter your new password..."
-                    minLength={6}
-                    autoComplete="new-password"
-                    required
-                  />
-                </div>
-              </>
-            )}
-
-            <button type="submit" className="login-primary-btn" disabled={loading}>
-              {loading
-                ? 'Please wait...'
-                : otpSent
-                  ? 'Reset Password'
-                  : 'Send Reset Code'}
-            </button>
-          </form>
-        )}
-
-        {/* Guest Access Section for New Applicants */}
-        {!currentUser?.is_anonymous && (
-          <>
-            <div className="login-divider">
-              <span>New applicant without an account?</span>
-            </div>
-
-            <button
-              type="button"
-              className="login-guest-btn"
-              onClick={handleGuestContinue}
-              disabled={loading}
+          {/* Mode 4: Role-Agnostic Forgot Password Reset Form (Any Role) */}
+          {mode === 'forgot' && (
+            <form
+              key="forgot-form"
+              onSubmit={handleForgotPasswordSubmit}
+              className="login-form"
+              autoComplete="off"
             >
-              Continue as Guest (Create Student Profile)
-            </button>
-          </>
-        )}
+              <div className="login-field">
+                <div className="login-field-header">
+                  <label htmlFor="forgot-email">Email Address (Any Role)</label>
+                  <button
+                    type="button"
+                    data-mode="login"
+                    className="login-link-btn"
+                    onClick={handleModeButtonClick}
+                  >
+                    Back to Sign In
+                  </button>
+                </div>
+                <input
+                  id="forgot-email"
+                  name="forgot_email"
+                  type="email"
+                  className={highlightField === 'email' ? 'login-input-error' : ''}
+                  value={email}
+                  onChange={handleEmailChange}
+                  placeholder="Enter your email address..."
+                  autoComplete="email"
+                  disabled={otpSent}
+                  required
+                />
+              </div>
 
-        {/* Active Session Indicator */}
-        {currentUser && (
-          <p className="login-current-note">
-            Currently signed in as{' '}
-            <strong>
-              {currentUser.full_name || currentUser.email || currentUser.anonymous_id}
-            </strong>
-          </p>
-        )}
+              {otpSent && (
+                <>
+                  <div className="login-field">
+                    <div className="login-field-header">
+                      <label htmlFor="forgot-otp">Verification Code (OTP)</label>
+                      <button
+                        type="button"
+                        className="login-link-btn"
+                        onClick={handleResetOtpStep}
+                      >
+                        Change email
+                      </button>
+                    </div>
+                    <input
+                      id="forgot-otp"
+                      name="forgot_otp"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      className={highlightField === 'otp' ? 'login-input-error' : ''}
+                      value={otpCode}
+                      onChange={handleOtpCodeChange}
+                      placeholder="Enter 6-digit code..."
+                      autoComplete="one-time-code"
+                      required
+                    />
+                  </div>
+
+                  <div className="login-field">
+                    <label htmlFor="forgot-new-password">New Password (min. 6 characters)</label>
+                    <input
+                      id="forgot-new-password"
+                      name="forgot_new_password"
+                      type="password"
+                      className={highlightField === 'newPassword' ? 'login-input-error' : ''}
+                      value={newPassword}
+                      onChange={handleNewPasswordChange}
+                      placeholder="Create a new password..."
+                      minLength={6}
+                      autoComplete="new-password"
+                      required
+                    />
+                  </div>
+
+                  <div className="login-field">
+                    <label htmlFor="forgot-confirm-password">Confirm New Password</label>
+                    <input
+                      id="forgot-confirm-password"
+                      name="forgot_confirm_password"
+                      type="password"
+                      className={highlightField === 'confirmPassword' ? 'login-input-error' : ''}
+                      value={confirmPassword}
+                      onChange={handleConfirmPasswordChange}
+                      placeholder="Re-enter your new password..."
+                      minLength={6}
+                      autoComplete="new-password"
+                      required
+                    />
+                  </div>
+                </>
+              )}
+
+              <button type="submit" className="login-primary-btn" disabled={loading}>
+                {loading
+                  ? 'Please wait...'
+                  : otpSent
+                    ? 'Reset Password'
+                    : 'Send Reset Code'}
+              </button>
+            </form>
+          )}
+
+          {/* Guest Access Section for New Applicants */}
+          {!currentUser?.is_anonymous && (
+            <>
+              <div className="login-divider">
+                <span>New applicant without an account?</span>
+              </div>
+
+              <button
+                type="button"
+                className="login-guest-btn"
+                onClick={handleGuestContinue}
+                disabled={loading}
+              >
+                Continue as Guest (Create Student Profile)
+              </button>
+            </>
+          )}
+
+          {/* Active Session Indicator */}
+          {currentUser && (
+            <p className="login-current-note">
+              Currently signed in as{' '}
+              <strong>
+                {currentUser.full_name || currentUser.email || currentUser.anonymous_id}
+              </strong>
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );
