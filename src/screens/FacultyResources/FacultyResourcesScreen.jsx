@@ -43,10 +43,12 @@ export default function FacultyResourcesScreen({
     loadingDocs,
     uploadingRowKey,
     deletingDocId,
+    bulkDeleting,
     rowWarnings,
     statusBanner,
-    uploadFileForRow,
+    uploadMultipleFilesForRow,
     deleteDocument,
+    deleteMultipleDocuments,
   } = useFacultyResourceActions({
     isFacultyAllowed,
     initialStudents: rows,
@@ -309,10 +311,10 @@ export default function FacultyResourcesScreen({
     setExpandedSubjectKeys((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }));
   };
 
-  // Upload a file for a subject/category card and auto-expand its file list
-  const handleCardFileUpload = (file, rowKey, targetMeta, inputEl) => {
-    uploadFileForRow(
-      file,
+  // Upload one or more files for a subject/category card and auto-expand its file list
+  const handleCardFileUpload = (files, rowKey, targetMeta, inputEl) => {
+    uploadMultipleFilesForRow(
+      files,
       rowKey,
       targetMeta,
       (key) => setExpandedSubjectKeys((prev) => ({ ...prev, [key]: true })),
@@ -322,7 +324,7 @@ export default function FacultyResourcesScreen({
 
   if (!isFacultyAllowed) {
     return (
-      <div className="screen-section">
+      <div className="screen-section fr-screen-container">
         <div className="fr-restricted-card">
           <h3>Faculty Access Only</h3>
           <p>
@@ -335,45 +337,54 @@ export default function FacultyResourcesScreen({
   }
 
   return (
-    <div className="screen-section">
-      <div className="section-intro-bar">
-        <div className="section-intro">
-          <h2>Section 6: Faculty Resources</h2>
-          <p className="subtitle">
-            Courses, sections, and subjects are loaded live from the database.
-            Upload study materials or miscellaneous files (max {MAX_FILE_SIZE_MB}{' '}
-            MB each).
-          </p>
+    <div className="screen-section fr-screen-container">
+      {/* Top-Accented Unified Card matching Tabs 1–4 & 6 */}
+      <div className="fr-unified-card">
+        <div className="fr-unified-card-header">
+          <div className="fr-unified-header-left">
+            <h2>Course Study Materials &amp; Miscellaneous Files</h2>
+            <p className="subtitle">
+              Courses, sections, and subjects are loaded live from PostgreSQL.
+              Select or drop one or multiple files (max {MAX_FILE_SIZE_MB} MB
+              each).
+            </p>
+          </div>
+          <span className="fr-access-badge">
+            ACCESS: {userRole.toUpperCase()}
+          </span>
+        </div>
+
+        <div className="fr-unified-card-body">
+          {statusBanner.text && (
+            <div
+              className={`fr-status-banner ${
+                statusBanner.type === 'error' ? 'is-error' : 'is-success'
+              }`}
+              role="status"
+            >
+              {statusBanner.text}
+            </div>
+          )}
+
+          <ResourceFilterBar
+            courses={courses}
+            availableYearSemFilters={availableYearSemFilters}
+            filterScenario={filterScenario}
+            onFilterScenarioChange={setFilterScenario}
+            filterCourse={filterCourse}
+            onFilterCourseChange={setFilterCourse}
+            filterYearSem={filterYearSem}
+            onFilterYearSemChange={setFilterYearSem}
+            filterUploadStatus={filterUploadStatus}
+            onFilterUploadStatusChange={setFilterUploadStatus}
+            searchKeyword={searchKeyword}
+            onSearchKeywordChange={setSearchKeyword}
+          />
         </div>
       </div>
 
-      {statusBanner.text && (
-        <div
-          className={`fr-status-banner ${
-            statusBanner.type === 'error' ? 'is-error' : 'is-success'
-          }`}
-          role="status"
-        >
-          {statusBanner.text}
-        </div>
-      )}
-
-      <div className="summary-section">
-        <ResourceFilterBar
-          courses={courses}
-          availableYearSemFilters={availableYearSemFilters}
-          filterScenario={filterScenario}
-          onFilterScenarioChange={setFilterScenario}
-          filterCourse={filterCourse}
-          onFilterCourseChange={setFilterCourse}
-          filterYearSem={filterYearSem}
-          onFilterYearSemChange={setFilterYearSem}
-          filterUploadStatus={filterUploadStatus}
-          onFilterUploadStatusChange={setFilterUploadStatus}
-          searchKeyword={searchKeyword}
-          onSearchKeywordChange={setSearchKeyword}
-        />
-
+      {/* Bottom Course Sections & Miscellaneous Categories Stack */}
+      <div className="fr-courses-wrapper-card">
         {loadingDocs || loadingCurriculum ? (
           <div className="fr-empty-box">
             Loading courses, subjects &amp; uploaded documents from database...
@@ -473,9 +484,11 @@ export default function FacultyResourcesScreen({
                               onToggleExpand={toggleRowExpand}
                               uploadingRowKey={uploadingRowKey}
                               deletingDocId={deletingDocId}
+                              bulkDeleting={bulkDeleting}
                               rowWarning={rowWarnings[row.key] || ''}
                               onFileUpload={handleCardFileUpload}
                               onDeleteDoc={deleteDocument}
+                              onDeleteMultipleDocs={deleteMultipleDocuments}
                             />
                           ))}
                         </div>
@@ -546,9 +559,11 @@ export default function FacultyResourcesScreen({
                           onToggleExpand={toggleRowExpand}
                           uploadingRowKey={uploadingRowKey}
                           deletingDocId={deletingDocId}
+                          bulkDeleting={bulkDeleting}
                           rowWarning={rowWarnings[row.key] || ''}
                           onFileUpload={handleCardFileUpload}
                           onDeleteDoc={deleteDocument}
+                          onDeleteMultipleDocs={deleteMultipleDocuments}
                         />
                       ))}
                     </div>
@@ -556,6 +571,14 @@ export default function FacultyResourcesScreen({
                 </div>
               </div>
             )}
+
+            {courseGroupedSections.length === 0 &&
+              miscCategoryRows.length === 0 && (
+                <div className="fr-empty-box">
+                  No subjects or categories match the selected filters. Click{' '}
+                  <strong>Reset Filters</strong> to view all resources.
+                </div>
+              )}
           </div>
         )}
       </div>

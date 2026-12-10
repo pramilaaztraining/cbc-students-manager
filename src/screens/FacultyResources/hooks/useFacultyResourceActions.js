@@ -3,8 +3,11 @@
  * @file useFacultyResourceActions.js
  * @description Custom React hook managing Faculty Resources API operations:
  *              - Fetching persisted faculty documents and student rosters
- *              - Direct card click / drag-and-drop uploads (`uploadFileForRow`)
+ *              - Single & multi-file card click / drag-and-drop uploads
+ *                (`uploadFileForRow`, `uploadMultipleFilesForRow`)
  *              - Full form uploads (`uploadFormDocument`)
+ *              - Single & bulk document deletion (`deleteDocument`,
+ *                `deleteMultipleDocuments`)
  *              - On-demand binary `Blob` fetching & labeling for WhatsApp / Web
  *                Share (using `apiFetchBlob` without background downloading)
  *              - Batch SMTP email delivery to enrolled students
@@ -81,6 +84,8 @@ export function useFacultyResourceActions({
 
   const [uploading, setUploading] = useState(false);
   const [uploadingRowKey, setUploadingRowKey] = useState(null);
+  const [deletingDocId, setDeletingDocId] = useState(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [rowWarnings, setRowWarnings] = useState({});
   const [sendingBatchKey, setSendingBatchKey] = useState('');
   const [preparingFiles, setPreparingFiles] = useState(false);
@@ -143,7 +148,7 @@ export function useFacultyResourceActions({
         await Promise.all(
           uncachedDocs.map(async (doc) => {
             try {
-              const { blob } = await apiFetchBlob(
+              const blob = await apiFetchBlob(
                 `/api/faculty-documents/${doc.id}/download`
               );
               const readyFile = await prepareShareReadyFile(doc, blob);
@@ -197,25 +202,49 @@ export function useFacultyResourceActions({
       .catch(() => {});
   }, [isFacultyAllowed, loadDocuments, fetchWithAuth]);
 
-  const uploadFileForRow = useCallback(
-    async (file, rowKey, targetMeta, onSuccessExpand, inputEl = null) => {
-      if (!file) return;
+  /**
+   * Uploads one or multiple selected/dropped files to a subject or
+   * miscellaneous category card in sequence, validating each file's size.
+   */
+  const uploadMultipleFilesForRow = useCallback(
+    async (filesInput, rowKey, targetMeta, onSuccessExpand, inputEl = null) => {
+      const fileList = Array.isArray(filesInput)
+        ? filesInput.filter(Boolean)
+        : filesInput
+          ? [filesInput]
+          : [];
+
+      if (fileList.length === 0) return;
       setStatusBanner({ type: '', text: '' });
 
-      if (file.size > MAX_FILE_SIZE_BYTES) {
-        const msg = `"${file.name}" is ${formatBytes(
-          file.size
-        )}, which exceeds the ${MAX_FILE_SIZE_MB} MB limit. Please compress or choose a smaller file.`;
+      const validFiles = [];
+      const oversizedNames = [];
+
+      fileList.forEach((f) => {
+        if (f.size > MAX_FILE_SIZE_BYTES) {
+          oversizedNames.push(`${f.name} (${formatBytes(f.size)})`);
+        } else {
+          validFiles.push(f);
+        }
+      });
+
+      if (oversizedNames.length > 0) {
+        const msg = `${oversizedNames.join(', ')} exceeded the ${MAX_FILE_SIZE_MB} MB limit and ${
+          oversizedNames.length === 1 ? 'was' : 'were'
+        } skipped.`;
         setRowWarnings((prev) => ({ ...prev, [rowKey]: msg }));
+      } else {
+        setRowWarnings((prev) => {
+          const next = { ...prev };
+          delete next[rowKey];
+          return next;
+        });
+      }
+
+      if (validFiles.length === 0) {
         if (inputEl) inputEl.value = '';
         return;
       }
-
-      setRowWarnings((prev) => {
-        const next = { ...prev };
-        delete next[rowKey];
-        return next;
-      });
 
       setUploadingRowKey(rowKey);
 
@@ -227,60 +256,73 @@ export function useFacultyResourceActions({
       const effectiveSem = isCourseSub
         ? targetMeta.targetSem || 'General / All Semesters'
         : 'General / All Semesters';
-      const autoTitle = file.name.replace(/\.[^.]+$/, '');
+
+      let uploadedCount = 0;
+      let lastTitle = '';
+      let lastError = '';
 
       try {
-        const formData = new FormData();
-        formData.append('title', autoTitle);
-        formData.append('course', effectiveCourse);
-        formData.append('year_semester', effectiveSem);
-        formData.append('batch', 'ALL');
-        formData.append('subject', effectiveSubject);
-        formData.append('description', '');
-        formData.append('file', file);
+        for (const file of validFiles) {
+          const autoTitle = file.name.replace(/\.[^.]+$/, '');
+          const formData = new FormData();
+          formData.append('title', autoTitle);
+          formData.append('course', effectiveCourse);
+          formData.append('year_semester', effectiveSem);
+          formData.append('batch', 'ALL');
+          formData.append('subject', effectiveSubject);
+          formData.append('description', '');
+          formData.append('file', file);
 
-        const res = await fetchWithAuth('/api/faculty-documents', {
-          method: 'POST',
-          body: formData,
-        });
-        const { ok, data, error } = await resolveApiResponse(
-          res,
-          'Failed to upload document.'
-        );
+          const res = await fetchWithAuth('/api/faculty-documents', {
+            method: 'POST',
+            body: formData,
+          });
+          const { ok, data, error } = await resolveApiResponse(
+            res,
+            `Failed to upload "${file.name}".`
+          );
 
-        if (!ok) {
+          if (ok) {
+            uploadedCount += 1;
+            const savedDoc = data?.document || (data?.id ? data : null);
+            lastTitle = savedDoc?.title || autoTitle;
+
+            if (savedDoc?.id) {
+              const readyFile = await prepareShareReadyFile(savedDoc, file);
+              shareFileCacheRef.current.set(savedDoc.id, readyFile);
+            }
+          } else if (error) {
+            lastError = error;
+          }
+        }
+
+        if (uploadedCount > 0) {
+          const destinationLabel = isCourseSub
+            ? `${effectiveCourse} • ${effectiveSubject}`
+            : targetMeta.targetMiscCat;
+
+          setStatusBanner({
+            type: 'success',
+            text:
+              uploadedCount === 1
+                ? `Uploaded "${lastTitle}" under ${destinationLabel}.`
+                : `Uploaded ${uploadedCount} of ${validFiles.length} files under ${destinationLabel}.`,
+          });
+
+          if (typeof onSuccessExpand === 'function') {
+            onSuccessExpand(rowKey);
+          }
+          await loadDocuments();
+        } else {
           setStatusBanner({
             type: 'error',
-            text: error,
+            text: lastError || 'Failed to upload selected files.',
           });
-          return;
         }
-
-        const savedDoc = data?.document || (data?.id ? data : null);
-
-        if (savedDoc?.id) {
-          const readyFile = await prepareShareReadyFile(savedDoc, file);
-          shareFileCacheRef.current.set(savedDoc.id, readyFile);
-        }
-
-        const displayTitle = savedDoc?.title || autoTitle;
-        setStatusBanner({
-          type: 'success',
-          text: `Uploaded "${displayTitle}" under ${
-            isCourseSub
-              ? `${effectiveCourse} • ${effectiveSubject}`
-              : targetMeta.targetMiscCat
-          }.`,
-        });
-
-        if (typeof onSuccessExpand === 'function') {
-          onSuccessExpand(rowKey);
-        }
-        await loadDocuments();
       } catch (err) {
         setStatusBanner({
           type: 'error',
-          text: err.message || 'Network error uploading file.',
+          text: err.message || 'Network error uploading files.',
         });
       } finally {
         setUploadingRowKey(null);
@@ -288,6 +330,19 @@ export function useFacultyResourceActions({
       }
     },
     [fetchWithAuth, loadDocuments, prepareShareReadyFile]
+  );
+
+  // Backward-compatible single-file wrapper
+  const uploadFileForRow = useCallback(
+    (file, rowKey, targetMeta, onSuccessExpand, inputEl = null) =>
+      uploadMultipleFilesForRow(
+        file ? [file] : [],
+        rowKey,
+        targetMeta,
+        onSuccessExpand,
+        inputEl
+      ),
+    [uploadMultipleFilesForRow]
   );
 
   const uploadFormDocument = useCallback(
@@ -337,6 +392,119 @@ export function useFacultyResourceActions({
       }
     },
     [fetchWithAuth, loadDocuments, prepareShareReadyFile]
+  );
+
+  const deleteDocument = useCallback(
+    async (doc) => {
+      if (!doc?.id || deletingDocId === doc.id || bulkDeleting) return;
+      const confirmed = window.confirm(
+        `Delete "${doc.title || doc.original_filename}"? This action cannot be undone.`
+      );
+      if (!confirmed) return;
+
+      setDeletingDocId(doc.id);
+      setStatusBanner({ type: '', text: '' });
+
+      try {
+        const res = await fetchWithAuth(`/api/faculty-documents/${doc.id}`, {
+          method: 'DELETE',
+        });
+        const { ok, error } = await resolveApiResponse(
+          res,
+          'Failed to delete document.'
+        );
+
+        if (!ok) {
+          setStatusBanner({ type: 'error', text: error });
+          return;
+        }
+
+        shareFileCacheRef.current.delete(doc.id);
+        setStatusBanner({
+          type: 'success',
+          text: `Deleted "${doc.title || doc.original_filename}".`,
+        });
+        await loadDocuments();
+      } catch (err) {
+        setStatusBanner({
+          type: 'error',
+          text: err.message || 'Network error deleting document.',
+        });
+      } finally {
+        setDeletingDocId(null);
+      }
+    },
+    [deletingDocId, bulkDeleting, fetchWithAuth, loadDocuments]
+  );
+
+  /**
+   * Deletes multiple selected documents (or all documents in a subject/category)
+   * with a single confirmation prompt and state refresh.
+   */
+  const deleteMultipleDocuments = useCallback(
+    async (docsToDelete, onSuccessClear) => {
+      if (
+        !Array.isArray(docsToDelete) ||
+        docsToDelete.length === 0 ||
+        bulkDeleting
+      ) {
+        return;
+      }
+
+      const confirmed = window.confirm(
+        `Delete ${docsToDelete.length} file(s)? This action cannot be undone.`
+      );
+      if (!confirmed) return;
+
+      setBulkDeleting(true);
+      setStatusBanner({ type: '', text: '' });
+
+      let deletedCount = 0;
+      let lastError = '';
+
+      try {
+        for (const doc of docsToDelete) {
+          const res = await fetchWithAuth(`/api/faculty-documents/${doc.id}`, {
+            method: 'DELETE',
+          });
+          const { ok, error } = await resolveApiResponse(
+            res,
+            'Failed to delete document.'
+          );
+
+          if (ok) {
+            deletedCount += 1;
+            shareFileCacheRef.current.delete(doc.id);
+          } else if (error) {
+            lastError = error;
+          }
+        }
+
+        if (deletedCount > 0) {
+          if (typeof onSuccessClear === 'function') {
+            onSuccessClear(docsToDelete.map((d) => d.id));
+          }
+          setStatusBanner({
+            type: 'success',
+            text: `Deleted ${deletedCount} of ${docsToDelete.length} file(s).`,
+          });
+          await loadDocuments();
+        } else {
+          setStatusBanner({
+            type: 'error',
+            text: lastError || 'Failed to delete selected files.',
+          });
+        }
+      } catch (err) {
+        setStatusBanner({
+          type: 'error',
+          text: err.message || 'Network error deleting selected files.',
+        });
+      } finally {
+        setBulkDeleting(false);
+      }
+    },
+    [bulkDeleting, fetchWithAuth, loadDocuments]
   );
 
   const handleSendBatchSmtpEmail = useCallback(
@@ -454,6 +622,8 @@ export function useFacultyResourceActions({
     loadingDocs,
     uploading,
     uploadingRowKey,
+    deletingDocId,
+    bulkDeleting,
     rowWarnings,
     sendingBatchKey,
     preparingFiles,
@@ -461,7 +631,10 @@ export function useFacultyResourceActions({
     setStatusBanner,
     whatsappSentCounts,
     uploadFileForRow,
+    uploadMultipleFilesForRow,
     uploadFormDocument,
+    deleteDocument,
+    deleteMultipleDocuments,
     handleSendBatchSmtpEmail,
     handleShareSelectedToWhatsApp,
   };

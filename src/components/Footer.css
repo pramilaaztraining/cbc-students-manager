@@ -129,6 +129,26 @@
   gap: 8px;
 }
 
+.footer-gathering-block {
+  margin: 2px 0 14px 0;
+}
+
+.gathering-title {
+  margin: 0 0 2px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e2e8f0;
+  line-height: 1.4;
+}
+
+.gathering-time {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fbbf24;
+  line-height: 1.4;
+}
+
 /* Bottom Copyright Bar */
 .footer-bottom-bar {
   border-top: 1px solid rgba(148, 163, 184, 0.18);

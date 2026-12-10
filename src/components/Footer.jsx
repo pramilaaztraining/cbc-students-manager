@@ -139,6 +139,13 @@ export default function Footer({ setActiveScreen, onNavigate }) {
           <p className="footer-contact-line">
             📍 Gauribidanur, Bangalore, Karnataka, India
           </p>
+          <div className="footer-contact-line footer-gathering-block">
+            <span>⏰</span>
+            <div>
+              <p className="gathering-title">Sunday Worship Gathering</p>
+              <p className="gathering-time">9:00 AM</p>
+            </div>
+          </div>
           <p className="footer-contact-line">
             📞 +91 8074852725 | +91 8885831588
           </p>

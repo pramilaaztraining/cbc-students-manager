@@ -2,17 +2,29 @@
  * ============================================================================
  * @file ResourceCategoryCard.jsx
  * @description Single-row subject / miscellaneous category strip card with:
- *              - Drag-and-drop & click-to-upload file trigger (max 25 MB)
+ *              - Multi-file drag-and-drop & click-to-upload file trigger
+ *                (`multiple` enabled, max 25 MB per file)
  *              - Expandable file drawer listing all uploaded documents
+ *              - Select All / individual row checkboxes with Bulk Delete
+ *                ("Delete Selected (N)" or "Delete All (N)")
  *              - Authenticated binary `Blob` download via `apiFetchBlob`
- *                (saves directly in the same tab without corrupting bytes)
- *              - Document delete action with loading state
+ *                with CBC watermark stamping for Images & PDFs
  * ============================================================================
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { apiFetchBlob } from '../../../utils/api';
-import { MAX_FILE_SIZE_MB, formatBytes } from '../utils/resourceShareUtils';
+import {
+  buildReadablePdfFileName,
+  downloadPdfWithWatermark,
+} from '../../../utils/pdfWatermark';
+import {
+  MAX_FILE_SIZE_MB,
+  formatBytes,
+  resolveShareMimeType,
+  isImageMimeType,
+  createLabeledImageFile,
+} from '../utils/resourceShareUtils';
 
 // Upload cloud icon for the file picker trigger
 const UploadCloudIcon = () => (
@@ -44,62 +56,142 @@ export default function ResourceCategoryCard({
   onToggleExpand,
   uploadingRowKey,
   deletingDocId,
+  bulkDeleting,
   rowWarning,
   onFileUpload,
   onDeleteDoc,
+  onDeleteMultipleDocs,
 }) {
   const [isDragOver, setIsDragOver] = useState(false);
   const [downloadingDocId, setDownloadingDocId] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
 
   const hasFiles = docs.length > 0;
   const isUploadingThisRow = uploadingRowKey === rowKey;
   const inputId = `upfront-row-file-${rowKey}`;
 
-  // Handle file selection via the hidden native file input
-  const handleFileChange = (e) => {
-    const inputEl = e.target;
-    const file = inputEl.files?.[0] || null;
-    onFileUpload(file, rowKey, targetMeta, inputEl);
+  // Prune any stale selected IDs when documents are deleted or refreshed
+  useEffect(() => {
+    setSelectedIds((prev) =>
+      prev.filter((id) => docs.some((doc) => doc.id === id))
+    );
+  }, [docs]);
+
+  const selectedDocsInCard = useMemo(
+    () => docs.filter((doc) => selectedIds.includes(doc.id)),
+    [docs, selectedIds]
+  );
+
+  const allSelectedInCard =
+    docs.length > 0 && selectedDocsInCard.length === docs.length;
+
+  const handleToggleSelectAllInCard = () => {
+    if (allSelectedInCard) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(docs.map((d) => d.id));
+    }
   };
 
-  // Handle drag-and-drop onto the subject/category strip
+  const handleToggleSingleDoc = (docId) => {
+    setSelectedIds((prev) =>
+      prev.includes(docId)
+        ? prev.filter((id) => id !== docId)
+        : [...prev, docId]
+    );
+  };
+
+  // Handle single or multiple file selection via the hidden native file input
+  const handleFileChange = (e) => {
+    const inputEl = e.target;
+    const files = Array.from(inputEl.files || []);
+    if (files.length === 0) return;
+    onFileUpload(files, rowKey, targetMeta, inputEl);
+  };
+
+  // Handle single or multiple drag-and-drop files onto the subject/category strip
   const handleDrop = (e) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragOver(false);
-    const file = e.dataTransfer?.files?.[0] || null;
-    onFileUpload(file, rowKey, targetMeta, null);
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length === 0) return;
+    onFileUpload(files, rowKey, targetMeta, null);
   };
 
   /**
-   * Downloads a document via an authenticated binary `Blob` request and saves it
-   * directly to the user's browser Downloads folder in the same tab.
+   * Downloads a document via an authenticated binary `Blob` request, applies
+   * the CHRIST BIBLE COLLEGE (CBC) watermark for Images and PDFs, and saves
+   * it directly in the current tab without corrupting binary bytes.
    */
   const handleDownloadDoc = async (doc) => {
     if (!doc?.id || downloadingDocId === doc.id) return;
     setDownloadingDocId(doc.id);
 
+    let tempPdfUrl = '';
     try {
-      const { blob, filename } = await apiFetchBlob(
+      const rawBlob = await apiFetchBlob(
         `/api/faculty-documents/${doc.id}/download`
       );
 
-      const blobUrl = window.URL.createObjectURL(blob);
+      if (!(rawBlob instanceof Blob)) {
+        throw new Error('Invalid binary file received from server.');
+      }
+
+      const mimeType = resolveShareMimeType(
+        doc.original_filename,
+        rawBlob.type
+      );
+
+      // 1. Stamp CBC watermark on PDFs using pdfWatermark.js
+      if (mimeType === 'application/pdf') {
+        const readablePdfName = buildReadablePdfFileName(
+          doc.original_filename || doc.title,
+          'CBC_Document'
+        );
+        tempPdfUrl = window.URL.createObjectURL(rawBlob);
+        const result = await downloadPdfWithWatermark(
+          tempPdfUrl,
+          readablePdfName
+        );
+        if (result && result.ok === false) {
+          throw new Error(result.message || 'Failed to watermark PDF.');
+        }
+        return;
+      }
+
+      // 2. Stamp CBC title/course/subject watermark banner on Images
+      let finalBlob = rawBlob;
+      let downloadName = doc.original_filename || `${doc.title || 'document'}`;
+
+      if (isImageMimeType(mimeType)) {
+        const stampedImageFile = await createLabeledImageFile(rawBlob, doc);
+        finalBlob = stampedImageFile;
+        downloadName = stampedImageFile.name;
+      }
+
+      // 3. Save Images or Office/Text files directly in current tab
+      const blobUrl = window.URL.createObjectURL(finalBlob);
       const link = document.createElement('a');
       link.href = blobUrl;
-      link.download =
-        doc.original_filename || filename || `${doc.title || 'document'}.pdf`;
+      link.download = downloadName;
       document.body.appendChild(link);
       link.click();
       link.remove();
 
-      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1500);
     } catch (err) {
       alert(err.message || 'Failed to download document.');
     } finally {
+      if (tempPdfUrl) {
+        setTimeout(() => window.URL.revokeObjectURL(tempPdfUrl), 1500);
+      }
       setDownloadingDocId(null);
     }
   };
+
+  const docsTargetForBulkDelete =
+    selectedDocsInCard.length > 0 ? selectedDocsInCard : docs;
 
   return (
     <div
@@ -161,7 +253,7 @@ export default function ResourceCategoryCard({
               className={`fr-custom-file-trigger ${
                 isUploadingThisRow ? 'is-uploading' : ''
               }`}
-              title={`Click or drop a file up to ${MAX_FILE_SIZE_MB} MB`}
+              title={`Click or drop one or more files up to ${MAX_FILE_SIZE_MB} MB each`}
             >
               <UploadCloudIcon />
               <span>{isUploadingThisRow ? 'Uploading...' : 'Upload'}</span>
@@ -169,6 +261,7 @@ export default function ResourceCategoryCard({
             <input
               id={inputId}
               type="file"
+              multiple
               className="fr-hidden-native-input"
               accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,image/*"
               disabled={isUploadingThisRow}
@@ -190,13 +283,68 @@ export default function ResourceCategoryCard({
       {/* Expandable file drawer showing uploaded files for this subject/category */}
       {hasFiles && isExpanded && (
         <div className="fr-strip-docs-drawer">
+          {/* Subject / Category Select All & Bulk Delete Bar */}
+          <div className="fr-drawer-bulk-bar">
+            <label className="fr-drawer-select-all">
+              <input
+                type="checkbox"
+                checked={allSelectedInCard}
+                disabled={bulkDeleting}
+                onChange={handleToggleSelectAllInCard}
+              />
+              <span>
+                {selectedDocsInCard.length > 0
+                  ? `${selectedDocsInCard.length} of ${docs.length} selected`
+                  : `Select All (${docs.length})`}
+              </span>
+            </label>
+
+            {typeof onDeleteMultipleDocs === 'function' && (
+              <button
+                type="button"
+                className="fr-btn fr-btn-delete fr-btn-xs"
+                disabled={bulkDeleting}
+                onClick={() =>
+                  onDeleteMultipleDocs(docsTargetForBulkDelete, () =>
+                    setSelectedIds([])
+                  )
+                }
+                title={
+                  selectedDocsInCard.length > 0
+                    ? `Delete ${selectedDocsInCard.length} selected file(s)`
+                    : `Delete all ${docs.length} file(s) in ${title}`
+                }
+              >
+                {bulkDeleting
+                  ? 'Deleting...'
+                  : selectedDocsInCard.length > 0
+                    ? `Delete Selected (${selectedDocsInCard.length})`
+                    : `Delete All (${docs.length})`}
+              </button>
+            )}
+          </div>
+
           {docs.map((doc) => {
             const isDeletingThis = deletingDocId === doc.id;
             const isDownloadingThis = downloadingDocId === doc.id;
+            const isChecked = selectedIds.includes(doc.id);
 
             return (
-              <div key={doc.id} className="fr-drawer-doc-row">
+              <div
+                key={doc.id}
+                className={`fr-drawer-doc-row ${
+                  isChecked ? 'is-selected' : ''
+                }`}
+              >
                 <div className="fr-drawer-doc-left">
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    disabled={bulkDeleting}
+                    onChange={() => handleToggleSingleDoc(doc.id)}
+                    aria-label={`Select ${doc.title || doc.original_filename}`}
+                  />
+
                   <div className="fr-drawer-doc-info">
                     <div className="fr-drawer-doc-title-row">
                       <span className="fr-drawer-doc-title">{doc.title}</span>
@@ -215,7 +363,7 @@ export default function ResourceCategoryCard({
                   <button
                     type="button"
                     className="fr-btn fr-btn-download fr-btn-xs"
-                    disabled={isDownloadingThis}
+                    disabled={isDownloadingThis || bulkDeleting}
                     onClick={() => handleDownloadDoc(doc)}
                     title={`Download ${doc.original_filename || doc.title}`}
                   >
@@ -226,7 +374,7 @@ export default function ResourceCategoryCard({
                     <button
                       type="button"
                       className="fr-btn fr-btn-delete fr-btn-xs"
-                      disabled={isDeletingThis}
+                      disabled={isDeletingThis || bulkDeleting}
                       onClick={() => onDeleteDoc(doc)}
                       title={`Delete ${doc.title}`}
                     >
