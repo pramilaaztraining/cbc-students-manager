@@ -450,13 +450,12 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-/* Visual divider between consecutive field rows inside the same section */
-.sfs-category-card>.sfs-grid-2+.sfs-grid-2,
-.sfs-category-card>.sfs-grid-2+.sfs-grid-3,
-.sfs-category-card>.sfs-grid-3+.sfs-grid-3,
-.sfs-category-card>.sfs-grid-3+.sfs-grid-4,
-.sfs-category-card>.sfs-grid-4+.sfs-grid-3,
-.sfs-category-card>.sfs-grid-4+.sfs-grid-2,
+.sfs-category-card > .sfs-grid-2 + .sfs-grid-2,
+.sfs-category-card > .sfs-grid-2 + .sfs-grid-3,
+.sfs-category-card > .sfs-grid-3 + .sfs-grid-3,
+.sfs-category-card > .sfs-grid-3 + .sfs-grid-4,
+.sfs-category-card > .sfs-grid-4 + .sfs-grid-3,
+.sfs-category-card > .sfs-grid-4 + .sfs-grid-2,
 .sfs-row-gap {
   margin-top: 18px;
   padding-top: 18px;
@@ -542,7 +541,6 @@
   border: 1px solid #e2e8f0;
 }
 
-/* Radio Option Cards */
 .sfs-radio-group {
   display: flex;
   align-items: center;
@@ -565,7 +563,6 @@
   cursor: pointer;
 }
 
-/* Ministry Interest Pills */
 .sfs-interest-box {
   display: flex;
   flex-wrap: wrap;
@@ -867,147 +864,6 @@
   }
 }
 
-/* ==========================================================================
-   FilterableSelect & Form Grid Alignment Fix (Production / Vercel Safe)
-   Ensures Country, State, District, and Course dropdowns never shrink
-   ========================================================================== */
-
-.student-form-grid .filterable-select,
-.student-form-card .filterable-select,
-.filterable-select {
-  position: relative;
-  display: block;
-  width: 100% !important;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.student-form-grid .filterable-select-trigger,
-.student-form-card .filterable-select-trigger,
-.filterable-select-trigger {
-  display: flex !important;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100% !important;
-  min-height: 42px;
-  padding: 9px 12px !important;
-  background-color: #ffffff !important;
-  border: 1.5px solid #cbd5e1 !important;
-  border-radius: 8px !important;
-  font-family: inherit;
-  font-size: 0.9rem !important;
-  font-weight: 500;
-  color: #0f172a !important;
-  text-align: left;
-  cursor: pointer;
-  box-sizing: border-box;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.filterable-select-trigger:hover:not(:disabled) {
-  border-color: #94a3b8 !important;
-}
-
-.filterable-select-trigger:focus,
-.filterable-select.is-open .filterable-select-trigger {
-  outline: none;
-  border-color: #1e40af !important;
-  box-shadow: 0 0 0 3px rgba(30, 64, 175, 0.14);
-}
-
-.filterable-select-trigger.is-placeholder,
-.filterable-select-placeholder {
-  color: #64748b !important;
-  font-weight: 400;
-}
-
-.filterable-select-value {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.filterable-select-arrow {
-  flex-shrink: 0;
-  font-size: 0.72rem;
-  color: #475569;
-  margin-left: 6px;
-}
-
-.filterable-select-menu,
-.filterable-select-dropdown {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: 60;
-  width: 100%;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
-  overflow: hidden;
-}
-
-.filterable-select-search {
-  width: 100%;
-  padding: 9px 12px;
-  border: none;
-  border-bottom: 1px solid #e2e8f0;
-  font-size: 0.88rem;
-  color: #0f172a;
-  background: #f8fafc;
-  outline: none;
-  box-sizing: border-box;
-}
-
-.filterable-select-list,
-.filterable-select-options {
-  max-height: 220px;
-  overflow-y: auto;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
-}
-
-.filterable-select-option {
-  padding: 8px 10px;
-  border-radius: 6px;
-  font-size: 0.88rem;
-  color: #1e293b;
-  cursor: pointer;
-}
-
-.filterable-select-option:hover,
-.filterable-select-option.is-highlighted {
-  background: #eff6ff;
-  color: #1e40af;
-}
-
-.filterable-select-option.is-selected {
-  background: #dbeafe;
-  color: #1e3a8a;
-  font-weight: 700;
-}
-
-/* Ensure all form fields inside 2-col and 3-col rows stretch equally */
-.student-form-grid > div,
-.student-form-field {
-  min-width: 0;
-  width: 100%;
-}
-
-/* Keep right-side floating popup cleanly inside viewport */
-@media (max-width: 1360px) {
-  .floating-admission-card,
-  .promo-floating-card {
-    right: 12px !important;
-    max-width: 270px;
-  }
-}
-
 /* ============================================================================
  * 14. Searchable Dropdown Select (.sfs-fselect — Country & State Fields)
  * ============================================================================ */
@@ -1018,47 +874,68 @@
   min-width: 0;
 }
 
-.sfs-fselect-trigger {
-  appearance: none;
+.sfs-fselect-trigger-wrap {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   min-height: 42px;
-  padding: 9px 13px;
+  padding-right: 10px;
   border: 1.5px solid #cbd5e1;
   border-radius: 9px;
   background-color: #ffffff;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sfs-fselect-trigger-wrap:hover:not(.is-disabled) {
+  border-color: #94a3b8;
+}
+
+.sfs-fselect-trigger-wrap.is-open,
+.sfs-fselect-trigger-wrap:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+.sfs-fselect-trigger-wrap.is-disabled {
+  background-color: #f1f5f9;
+  cursor: not-allowed;
+}
+
+.sfs-fselect-trigger {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 9px 4px 9px 13px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
   color: #64748b;
   font-family: inherit;
   font-size: 14px;
   font-weight: 500;
   text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   cursor: pointer;
-  box-sizing: border-box;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .sfs-fselect-trigger.has-value {
   color: #0f172a;
 }
 
-.sfs-fselect-trigger:hover:not(:disabled) {
-  border-color: #94a3b8;
-}
-
-.sfs-fselect-trigger:focus,
-.sfs-fselect-trigger.is-open {
-  outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
-}
-
 .sfs-fselect-trigger:disabled {
-  background-color: #f1f5f9;
   color: #94a3b8;
   cursor: not-allowed;
+}
+
+.sfs-fselect-trigger:focus {
+  outline: none;
 }
 
 .sfs-fselect-value {
@@ -1069,19 +946,13 @@
   white-space: nowrap;
 }
 
-.sfs-fselect-icons {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
 .sfs-fselect-clear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
   border-radius: 999px;
   background-color: #e2e8f0;
   color: #475569;
@@ -1099,6 +970,7 @@
 .sfs-fselect-caret {
   font-size: 10px;
   color: #475569;
+  flex-shrink: 0;
 }
 
 .sfs-fselect-menu {

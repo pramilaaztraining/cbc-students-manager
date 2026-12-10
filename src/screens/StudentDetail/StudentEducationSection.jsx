@@ -38,7 +38,7 @@ export const QUALIFICATION_OPTIONS = [
   { value: 'Other', label: 'Other' },
 ];
 
-// Pure helper to compute the starting year of a 10-year decade block
+// Computes the starting year of a 10-year decade block
 function getDecadeStart(year, fallbackYear) {
   return Math.floor((year || fallbackYear) / 10) * 10;
 }
@@ -113,7 +113,7 @@ export function validateEducationDetails(data, { requireAtLeastOne = false } = {
 }
 
 /**
- * Interactive Decade-Based Calendar Year Picker
+ * Interactive Decade-Based Calendar Year Picker.
  * Renders a button trigger inside the table cell and opens a 12-year calendar
  * grid popover with previous/next decade controls, current-year shortcut, and clear.
  */
@@ -138,7 +138,7 @@ function YearCalendarPicker({ value, onChange, ariaLabel }) {
     }
   }, [isOpen, parsedSelected, currentYear]);
 
-  // Close the calendar popover when clicking outside the component
+  // Close the calendar popover on outside clicks or Escape key
   useEffect(() => {
     if (!isOpen) return undefined;
 
@@ -148,8 +148,18 @@ function YearCalendarPicker({ value, onChange, ariaLabel }) {
       }
     };
 
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+
     document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, [isOpen]);
 
   const yearsGrid = Array.from({ length: 12 }, (_, idx) => decadeStart - 1 + idx);
@@ -180,7 +190,6 @@ function YearCalendarPicker({ value, onChange, ariaLabel }) {
           role="dialog"
           aria-label="Select Year of Passing"
         >
-          {/* Decade Navigation Header */}
           <div className="sfs-edu-year-popover-header">
             <button
               type="button"
@@ -205,7 +214,6 @@ function YearCalendarPicker({ value, onChange, ariaLabel }) {
             </button>
           </div>
 
-          {/* 3x4 Year Selection Grid */}
           <div className="sfs-edu-year-grid">
             {yearsGrid.map((yr) => {
               const isOutOfBounds = yr < minYear || yr > currentYear;
@@ -218,8 +226,9 @@ function YearCalendarPicker({ value, onChange, ariaLabel }) {
                   type="button"
                   disabled={isOutOfBounds}
                   onClick={() => handleSelectYear(yr)}
-                  className={`sfs-edu-year-cell ${isSelected ? 'is-selected' : ''} ${isOutsideDecade ? 'is-muted' : ''
-                    }`}
+                  className={`sfs-edu-year-cell ${isSelected ? 'is-selected' : ''} ${
+                    isOutsideDecade ? 'is-muted' : ''
+                  }`}
                 >
                   {yr}
                 </button>
@@ -227,7 +236,6 @@ function YearCalendarPicker({ value, onChange, ariaLabel }) {
             })}
           </div>
 
-          {/* Quick-Select Current Year & Clear Footer */}
           <div className="sfs-edu-year-popover-footer">
             <button
               type="button"
@@ -264,6 +272,7 @@ export default function StudentEducationSection({
 }) {
   const qualifications = normalizeQualifications(formData.qualifications);
 
+  // Updates a single field (`degree` or `year`) on a qualification row
   const handleRowChange = (rowIndex, field, value) => {
     const updated = qualifications.map((row, idx) =>
       idx === rowIndex ? { ...row, [field]: value } : row
@@ -275,6 +284,7 @@ export default function StudentEducationSection({
     }));
   };
 
+  // Appends a new blank qualification row
   const handleAddRow = () => {
     setFormData((prev) => ({
       ...prev,
@@ -282,6 +292,7 @@ export default function StudentEducationSection({
     }));
   };
 
+  // Removes an extra qualification row beyond the initial 4 rows
   const handleRemoveRow = (rowIndex) => {
     if (qualifications.length <= 4) return;
     const updated = qualifications.filter((_, idx) => idx !== rowIndex);
@@ -291,6 +302,7 @@ export default function StudentEducationSection({
     }));
   };
 
+  // Updates how the applicant learned about Christ Bible College
   const handleReferralChange = (e) => {
     setFormData((prev) => ({
       ...prev,
@@ -311,7 +323,6 @@ export default function StudentEducationSection({
         </span>
       </div>
 
-      {/* Student Qualification Table (S. No, Qualification Dropdown, Year Calendar) */}
       <div className="sfs-edu-block">
         <div className="sfs-edu-label-row">
           <label className="sfs-label">
@@ -327,8 +338,9 @@ export default function StudentEducationSection({
         </div>
 
         <div
-          className={`sfs-edu-table-wrap ${errors.qualifications ? 'sfs-input-error' : ''
-            }`}
+          className={`sfs-edu-table-wrap ${
+            errors.qualifications ? 'sfs-input-error' : ''
+          }`}
         >
           <table className="sfs-edu-table">
             <thead>
@@ -350,7 +362,6 @@ export default function StudentEducationSection({
                   <tr key={index}>
                     <td className="sfs-edu-sno">{index + 1}</td>
 
-                    {/* Qualification Dropdown */}
                     <td>
                       <select
                         aria-label={`Qualification Row ${index + 1}`}
@@ -374,7 +385,6 @@ export default function StudentEducationSection({
                       </select>
                     </td>
 
-                    {/* Interactive Year Calendar Picker */}
                     <td className="sfs-edu-year-cell-wrap">
                       <YearCalendarPicker
                         ariaLabel={`Passing Year Row ${index + 1}`}
@@ -385,7 +395,6 @@ export default function StudentEducationSection({
                       />
                     </td>
 
-                    {/* Remove Button for Extra Rows (> 4) */}
                     {qualifications.length > 4 && (
                       <td className="sfs-edu-act-cell">
                         <button
@@ -410,7 +419,6 @@ export default function StudentEducationSection({
         )}
       </div>
 
-      {/* Referral Source Field */}
       <div className="sfs-field sfs-edu-referral-field">
         <label className="sfs-label">
           How did you know about Christ Bible College?

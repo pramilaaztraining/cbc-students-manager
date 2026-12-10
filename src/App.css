@@ -539,6 +539,7 @@ a:focus-visible,
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .cbc-guest-welcome-banner,
   .cbc-save-success-banner {
     animation: none;
@@ -609,6 +610,7 @@ a:focus-visible,
 
 /* Standard Mobile Viewports (<= 640px): tighten outer gutters and card margins */
 @media (max-width: 640px) {
+
   .cbc-guest-welcome-banner,
   .cbc-save-success-banner {
     width: calc(100% - 24px);
@@ -627,6 +629,7 @@ a:focus-visible,
 
 /* Compact Phone Viewports (<= 480px): optimize icon sizes, typography, and CTAs */
 @media (max-width: 480px) {
+
   .cbc-guest-welcome-banner,
   .cbc-save-success-banner {
     padding: 14px;

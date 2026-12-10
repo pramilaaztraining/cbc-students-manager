@@ -18,11 +18,13 @@ export default function FilterableSelect({
   hasError = false,
   disabled = false,
 }) {
+  // Dropdown open state and live search input text
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const wrapperRef = useRef(null);
   const searchInputRef = useRef(null);
 
+  // Match current value case-insensitively against provided options
   const selectedOption = useMemo(
     () =>
       options.find(
@@ -33,6 +35,7 @@ export default function FilterableSelect({
     [options, value]
   );
 
+  // Filter option list by label or value using the search term
   const filteredOptions = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
     if (!query) return options;
@@ -43,30 +46,49 @@ export default function FilterableSelect({
     );
   }, [options, searchTerm]);
 
-  useEffect(() => {
-    if (isOpen) {
-      setSearchTerm('');
-      setTimeout(() => searchInputRef.current?.focus(), 0);
-    }
-  }, [isOpen]);
-
+  // Reset search term and focus search input whenever the menu opens
   useEffect(() => {
     if (!isOpen) return undefined;
+    setSearchTerm('');
+    const focusTimer = setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 0);
+    return () => clearTimeout(focusTimer);
+  }, [isOpen]);
+
+  // Close dropdown on outside clicks or Escape key press
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
     const handleOutsideClick = (event) => {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
         setIsOpen(false);
       }
     };
+
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+
     document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, [isOpen]);
 
+  // Commit chosen option and close menu
   const handleSelect = (optValue) => {
     onChange?.(optValue);
     setIsOpen(false);
   };
 
+  // Clear active selection without toggling the dropdown open
   const handleClear = (e) => {
+    e.preventDefault();
     e.stopPropagation();
     onChange?.('');
     setIsOpen(false);
@@ -74,37 +96,40 @@ export default function FilterableSelect({
 
   return (
     <div className="sfs-fselect" ref={wrapperRef}>
-      <button
-        type="button"
-        disabled={disabled}
-        aria-expanded={isOpen}
-        onClick={() => !disabled && setIsOpen((prev) => !prev)}
-        className={`sfs-fselect-trigger ${selectedOption ? 'has-value' : ''} ${isOpen ? 'is-open' : ''
-          } ${hasError ? 'sfs-input-error' : ''}`}
+      <div
+        className={`sfs-fselect-trigger-wrap ${hasError ? 'sfs-input-error' : ''} ${
+          isOpen ? 'is-open' : ''
+        } ${disabled ? 'is-disabled' : ''}`}
       >
-        <span className="sfs-fselect-value">
-          {selectedOption ? selectedOption.label : placeholder}
-        </span>
-
-        <span className="sfs-fselect-icons">
-          {selectedOption && !disabled && (
-            <span
-              role="button"
-              tabIndex={-1}
-              aria-label="Clear selection"
-              className="sfs-fselect-clear"
-              onClick={handleClear}
-            >
-              ×
-            </span>
-          )}
+        <button
+          type="button"
+          disabled={disabled}
+          aria-expanded={isOpen}
+          onClick={() => !disabled && setIsOpen((prev) => !prev)}
+          className={`sfs-fselect-trigger ${selectedOption ? 'has-value' : ''}`}
+        >
+          <span className="sfs-fselect-value">
+            {selectedOption ? selectedOption.label : placeholder}
+          </span>
           <span className="sfs-fselect-caret" aria-hidden="true">
             ▼
           </span>
-        </span>
-      </button>
+        </button>
 
-      {isOpen && (
+        {selectedOption && !disabled && (
+          <span
+            title="Clear selection"
+            aria-label="Clear selection"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={handleClear}
+            className="sfs-fselect-clear"
+          >
+            ×
+          </span>
+        )}
+      </div>
+
+      {isOpen && !disabled && (
         <div className="sfs-fselect-menu">
           <input
             ref={searchInputRef}
@@ -128,8 +153,9 @@ export default function FilterableSelect({
                     role="option"
                     aria-selected={Boolean(isSelected)}
                     onClick={() => handleSelect(opt.value)}
-                    className={`sfs-fselect-option ${isSelected ? 'is-selected' : ''
-                      }`}
+                    className={`sfs-fselect-option ${
+                      isSelected ? 'is-selected' : ''
+                    }`}
                   >
                     {opt.label}
                   </li>

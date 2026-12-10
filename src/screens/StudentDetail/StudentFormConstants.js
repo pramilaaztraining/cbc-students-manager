@@ -160,13 +160,25 @@ export const calculateAgeFromDob = (dobString) => {
   return age >= 0 ? String(age) : '';
 };
 
-// Resolves relative uploaded asset paths against API_BASE_URL when needed
-export const resolveMediaUrl = (url) => {
-  if (!url) return '';
-  if (url.startsWith('data:') || url.startsWith('blob:') || /^https?:\/\//i.test(url)) {
-    return url;
+// Resolves relative uploaded asset paths against API_BASE_URL and optionally
+// appends a version query string to avoid stale cached images/documents
+export const resolveMediaUrl = (url, options = {}) => {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+
+  let resolved = raw;
+  if (!raw.startsWith('data:') && !raw.startsWith('blob:') && !/^https?:\/\//i.test(raw)) {
+    const cleanBase = String(API_BASE_URL || '').replace(/\/+$/, '');
+    resolved = `${cleanBase}${raw.startsWith('/') ? raw : `/${raw}`}`;
   }
-  return `${API_BASE_URL || ''}${url.startsWith('/') ? url : `/${url}`}`;
+
+  if (options?.cacheBust && !raw.startsWith('data:') && !raw.startsWith('blob:')) {
+    const token = options.version || Date.now();
+    const sep = resolved.includes('?') ? '&' : '?';
+    resolved = `${resolved}${sep}v=${encodeURIComponent(token)}`;
+  }
+
+  return resolved;
 };
 
 // Returns Husband / Wife labels and validation messages based on student gender
@@ -208,16 +220,12 @@ export const formatStudentFullName = (student = {}) =>
 
 /**
  * Formats a student's roll number:
- * - Prefers the persisted database `roll_no` (which resets to _01 per new batch).
- * - Fallback format if `roll_no` is not yet populated:
- *   - BTC (pending batch): BTC_NEW_<SEQ2>          -> e.g., BTC_NEW_01
- *   - BTC (assigned):      BTC_<BATCH2>_<SEQ2>       -> e.g., BTC_08_01
- *   - Other courses:       CBC_<COURSE>_<YEAR4>_<SEQ2> -> e.g., CBC_DTH_2026_01
+ * - Prefers the persisted database `roll_no` when available.
+ * - Otherwise builds a formatted roll number from course, batch/year, and serial.
  */
 export const formatStudentRollNo = (student = {}, options = {}) => {
   if (!student || typeof student !== 'object') return '';
 
-  // Prefer the database-persisted roll_no when available
   const storedRollNo = String(student.roll_no || '').trim();
   if (storedRollNo) {
     return storedRollNo.toUpperCase();
@@ -227,19 +235,16 @@ export const formatStudentRollNo = (student = {}, options = {}) => {
   const rawCourse = String(student.course || '').trim().toUpperCase();
   const isBtc = rawCourse === 'BTC';
 
-  // Normalize course tokens (e.g., "M.Min / M.Div" -> "MDIV", "D.Th" -> "DTH")
   const courseToken =
     rawCourse
       .replace(/M\.MIN\s*\/\s*M\.DIV/i, 'MDIV')
       .replace(/[^A-Z0-9]/g, '') || 'STU';
 
-  // Extract numeric batch portion and pad to 2 digits (e.g., "Batch 8" -> "08", pending -> "NEW")
   const batchMatch = String(student.batch || '').match(/(\d+)/);
   const batchToken = batchMatch
     ? String(Number(batchMatch[1])).padStart(2, '0')
     : 'NEW';
 
-  // Derive 4-digit year token from admission/creation timestamp or current year
   const dateSource =
     student.admitted_at || student.created_at || new Date().toISOString();
   const parsedDate = new Date(dateSource);
@@ -247,7 +252,6 @@ export const formatStudentRollNo = (student = {}, options = {}) => {
     ? String(new Date().getFullYear())
     : String(parsedDate.getFullYear());
 
-  // Use batch sequence if available, defaulting to 01 for a new batch
   const rawSeq = student.batch_serial ?? student.roll_seq ?? 1;
   const seqDigits = String(rawSeq).replace(/\D/g, '');
   const seqToken = seqDigits ? String(Number(seqDigits)).padStart(2, '0') : '01';

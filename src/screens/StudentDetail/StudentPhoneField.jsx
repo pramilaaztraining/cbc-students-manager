@@ -263,6 +263,7 @@ export default function StudentPhoneField({
   error = '',
   required = true,
 }) {
+  // Dial-code popover visibility, filter string, and blur-tracking state
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [touched, setTouched] = useState(false);
@@ -278,6 +279,7 @@ export default function StudentPhoneField({
     [activeEntry.isoCode]
   );
 
+  // Live validation feedback once interacted with or non-empty
   const liveError = useMemo(() => {
     if (!touched && !phone) return '';
     return validateCountryPhoneNumber({
@@ -289,6 +291,7 @@ export default function StudentPhoneField({
 
   const displayedError = error || liveError;
 
+  // Filter dial-code entries by country name, ISO code, or calling code
   const filteredOptions = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return ALL_DIAL_ENTRIES;
@@ -300,6 +303,7 @@ export default function StudentPhoneField({
     );
   }, [searchTerm]);
 
+  // Close the dial-code dropdown when clicking outside
   useEffect(() => {
     const handleOutsideClick = (event) => {
       if (containerRef.current && !containerRef.current.contains(event.target)) {
@@ -311,12 +315,14 @@ export default function StudentPhoneField({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  // Sanitize digits and clamp length to the selected country's max digits
   const handleDigitsInput = (e) => {
     setTouched(true);
     const cleaned = e.target.value.replace(/\D/g, '').slice(0, phoneMeta.maxDigits);
     onPhoneChange(cleaned);
   };
 
+  // Update dial code and clamp any existing digits to the new country's limit
   const handleSelectDial = (item) => {
     const nextMeta = getCountryPhoneMeta(item.isoCode);
     const trimmedPhone = String(phone || '')

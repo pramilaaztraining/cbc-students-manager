@@ -29,17 +29,11 @@ import {
 } from './StudentDirectoryPdfExport';
 import './StudentDirectoryTable.css';
 
-/**
- * Resolves a student record's formatted roll number:
- * - BTC_<BATCH>_<SEQ> for BTC students
- * - CBC_<COURSE>_<YEAR>_<SEQ> for non-BTC courses
- */
+// Resolves a student record's formatted roll number for display and filtering
 const resolveDisplayRollNo = (student = {}) =>
   formatStudentRollNo(student, { useYearForNonBtc: true }) || '—';
 
-/**
- * Evaluates whether a student record matches the selected Admission or Office Review status.
- */
+// Evaluates whether a student row matches the selected admission or review filter
 const matchesStudentStatus = (row, statusFilter) => {
   if (!statusFilter || statusFilter === 'ALL') return true;
 
@@ -62,11 +56,9 @@ const matchesStudentStatus = (row, statusFilter) => {
   }
 };
 
-/**
- * Opens an uploaded document URL (ID Proof or Education Document) inside a
- * centered compact browser popup window, falling back to a new tab if blocked.
- */
-const openDocumentPopup = (docUrl, windowTitle = 'Uploaded Document') => {
+// Opens an uploaded document URL in a centered compact popup window,
+// falling back to a standard new tab if popups are blocked
+const openDocumentPopup = (docUrl) => {
   if (!docUrl) return;
 
   const popupWidth = Math.min(
@@ -103,13 +95,7 @@ const openDocumentPopup = (docUrl, windowTitle = 'Uploaded Document') => {
   const popup = window.open(docUrl, '_blank', features);
   if (popup) {
     popup.focus();
-    try {
-      popup.document.title = windowTitle;
-    } catch {
-      // Cross-origin file URLs manage their own title
-    }
   } else {
-    // Fallback if browser blocks popups
     window.open(docUrl, '_blank', 'noopener,noreferrer');
   }
 };
@@ -125,7 +111,7 @@ export default function StudentDirectoryTable({
   handleAdmitStudentToBatch,
   lookupOwnProfile,
 }) {
-  // Per-student draft batch/course selections used by inline Admit/Update buttons
+  // Per-row inline admission draft state and table filter state
   const [admissionDrafts, setAdmissionDrafts] = useState({});
   const [selectedStudentId, setSelectedStudentId] = useState('ALL');
   const [batchFilter, setBatchFilter] = useState('ALL');
@@ -134,14 +120,12 @@ export default function StudentDirectoryTable({
 
   const safeRows = useMemo(() => (Array.isArray(rows) ? rows : []), [rows]);
 
-  // Reset selected student filter to ALL when status filter changes
+  // Reset selected student whenever the status filter changes
   useEffect(() => {
     setSelectedStudentId('ALL');
   }, [statusFilter]);
 
-  /**
-   * Updates per-row draft batch or course selection before clicking Admit / Update.
-   */
+  // Updates draft batch or course selection for a specific row
   const handleAdmissionDraftChange = (row, field, value) => {
     setAdmissionDrafts((prev) => ({
       ...prev,
@@ -154,11 +138,7 @@ export default function StudentDirectoryTable({
     }));
   };
 
-  /**
-   * Filters rows by course, BTC-only batch, and admission/office review status.
-   * Ignores batchFilter when a non-BTC course is selected so non-BTC students
-   * are never excluded by a stale batch value.
-   */
+  // Applies course, BTC-only batch, and status filters across rows
   const filteredByFacetRows = useMemo(() => {
     if (!canManageDirectory) {
       return safeRows;
@@ -180,7 +160,7 @@ export default function StudentDirectoryTable({
     });
   }, [safeRows, canManageDirectory, batchFilter, courseFilter, statusFilter]);
 
-  // Enrich filtered rows with formatted roll_no for searching and display without DB IDs
+  // Attach formatted roll numbers for search and table cells
   const enrichedFacetRows = useMemo(
     () =>
       filteredByFacetRows.map((row) => ({
@@ -190,7 +170,7 @@ export default function StudentDirectoryTable({
     [filteredByFacetRows]
   );
 
-  // Final rows displayed in the table (either ALL matching rows or the selected student)
+  // Narrow rows down to a single chosen student when one is selected in the filter bar
   const displayedRows = useMemo(() => {
     if (!canManageDirectory) {
       return enrichedFacetRows;
@@ -208,10 +188,7 @@ export default function StudentDirectoryTable({
     );
   }, [canManageDirectory, enrichedFacetRows, selectedStudentId]);
 
-  /**
-   * Validates and submits inline batch/course admission for a student row.
-   * Non-BTC courses clear batch to null since batches apply only to BTC.
-   */
+  // Validates and triggers inline admission/batch update for a row
   const onClickInlineAdmit = (row, rowIsBtc, draftBatch, draftCourse) => {
     if (!handleAdmitStudentToBatch) return;
 
@@ -234,7 +211,6 @@ export default function StudentDirectoryTable({
 
   return (
     <div className="sfs-directory-card">
-      {/* Directory Header & Filter Controls */}
       <div className="sfs-directory-toolbar">
         <div>
           <h3 className="sfs-directory-title">
@@ -252,7 +228,6 @@ export default function StudentDirectoryTable({
 
         {canManageDirectory ? (
           <div className="sfs-filter-group">
-            {/* Course, Batch (BTC only), and Roll No / Name Search Filter Bar */}
             <div className="sfs-filter-search">
               <AdminStudentFilterBar
                 inputId="directory-admin-filter"
@@ -281,7 +256,6 @@ export default function StudentDirectoryTable({
               />
             </div>
 
-            {/* Admission & Office Review Status Filter */}
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
@@ -302,7 +276,6 @@ export default function StudentDirectoryTable({
               )}
             </select>
 
-            {/* Landscape Directory PDF Download Button */}
             <button
               type="button"
               className="sfs-btn-download-pdf"
@@ -347,7 +320,6 @@ export default function StudentDirectoryTable({
         )}
       </div>
 
-      {/* Student Records Table */}
       <div className="sfs-table-scroll">
         <table className="sfs-table">
           <thead>
@@ -380,11 +352,21 @@ export default function StudentDirectoryTable({
               displayedRows.map((row) => {
                 const rollNo = resolveDisplayRollNo(row);
                 const fullName = formatStudentFullName(row);
-                const rowPhoto = resolveMediaUrl(row.photo_url);
-                const idProofLink = resolveMediaUrl(row.aadhar_card_url);
-                const educationDocLink = resolveMediaUrl(row.education_doc_url);
+                // Version media URLs by row update timestamp/ID so updated files refresh cleanly
+                const mediaVersion = row.updated_at || row.id || '';
+                const rowPhoto = resolveMediaUrl(row.photo_url, {
+                  cacheBust: Boolean(mediaVersion),
+                  version: mediaVersion,
+                });
+                const idProofLink = resolveMediaUrl(row.aadhar_card_url, {
+                  cacheBust: Boolean(mediaVersion),
+                  version: mediaVersion,
+                });
+                const educationDocLink = resolveMediaUrl(row.education_doc_url, {
+                  cacheBust: Boolean(mediaVersion),
+                  version: mediaVersion,
+                });
 
-                // Avoid pre-selecting closed batches (Batches 1–7) or "To Be Assigned"
                 const normalizedRowBatch = String(row.batch || '').trim();
                 const isPlaceholderBatch =
                   normalizedRowBatch.toLowerCase() === 'to be assigned';
@@ -475,12 +457,7 @@ export default function StudentDirectoryTable({
                       {idProofLink ? (
                         <button
                           type="button"
-                          onClick={() =>
-                            openDocumentPopup(
-                              idProofLink,
-                              `${fullName} - ID Proof`
-                            )
-                          }
+                          onClick={() => openDocumentPopup(idProofLink)}
                           className="sfs-doc-link aadhar sfs-nowrap"
                           title="Open ID Proof in small window"
                         >
@@ -494,12 +471,7 @@ export default function StudentDirectoryTable({
                       {educationDocLink ? (
                         <button
                           type="button"
-                          onClick={() =>
-                            openDocumentPopup(
-                              educationDocLink,
-                              `${fullName} - Education Document`
-                            )
-                          }
+                          onClick={() => openDocumentPopup(educationDocLink)}
                           className="sfs-doc-link education sfs-nowrap"
                           title="Open Education Document in small window"
                         >
@@ -511,7 +483,6 @@ export default function StudentDirectoryTable({
                     </td>
                     <td>
                       <div className="sfs-table-actions">
-                        {/* Admin inline batch/course assignment & admission update */}
                         {isAdmin && handleAdmitStudentToBatch && (
                           <div className="sfs-admit-group">
                             {rowIsBtc && (
@@ -560,7 +531,6 @@ export default function StudentDirectoryTable({
                           </div>
                         )}
 
-                        {/* Edit, Delete, and Single-Student PDF Export Actions */}
                         <div className="sfs-crud-group">
                           <button
                             type="button"

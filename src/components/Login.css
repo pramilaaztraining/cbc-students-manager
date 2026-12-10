@@ -1,7 +1,7 @@
 /* ============================================================================
  * @file src/components/Login.css
- * @description Styles for the CBC Manager Portal login, registration, and
- *              email OTP authentication card (zero inline CSS).
+ * @description Styles for the CBC Manager Portal login, registration, forgot
+ *              password, and email OTP authentication card (zero inline CSS).
  * ============================================================================ */
 
 /* Page container with soft navy and gold radial highlights */
@@ -324,15 +324,21 @@
 }
 
 @keyframes loginErrorShake {
-  0%, 100% {
+  0%,
+  100% {
     transform: translateX(0);
   }
-  18%, 54% {
+
+  18%,
+  54% {
     transform: translateX(-6px);
   }
-  36%, 72% {
+
+  36%,
+  72% {
     transform: translateX(6px);
   }
+
   88% {
     transform: translateX(-2px);
   }

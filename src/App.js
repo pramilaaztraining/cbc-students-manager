@@ -59,7 +59,7 @@ import { normalizeQualifications } from './screens/StudentDetail/StudentEducatio
 // Application-wide Authentication & Database Curriculum Providers
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CurriculumProvider } from './context/CurriculumContext';
-import { apiFetch } from './utils/api';
+import { apiFetch, setMemoryAuthToken } from './utils/api';
 
 /** Screens accessible without signing into a CBC Manager session. */
 const PUBLIC_SCREENS = [
@@ -115,14 +115,6 @@ function AppContent() {
   const [isAdmissionsMinimized, setIsAdmissionsMinimized] = useState(false);
   const [, setIsChatOpen] = useState(false);
 
-  // Clear any stale persisted auth tokens on mount so sessions start cleanly in memory
-  useEffect(() => {
-    localStorage.removeItem('cbc_token');
-    localStorage.removeItem('cbc_user');
-    sessionStorage.removeItem('cbc_token');
-    sessionStorage.removeItem('cbc_user');
-  }, []);
-
   const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
 
   // Keep AdmissionsPopup docked in the top Navbar whenever entering CBC Manager or Login
@@ -175,17 +167,17 @@ function AppContent() {
   // A student is batch-admitted only after Admin sets is_batch_admitted = true and assigns a batch
   const isBatchAdmitted = Boolean(
     ownStudentRecord?.is_batch_admitted &&
-      ownStudentRecord?.batch &&
-      String(ownStudentRecord.batch).trim().toUpperCase() !== 'ALL' &&
-      String(ownStudentRecord.batch).trim().toLowerCase() !==
-        PENDING_BATCH_VALUE.toLowerCase()
+    ownStudentRecord?.batch &&
+    String(ownStudentRecord.batch).trim().toUpperCase() !== 'ALL' &&
+    String(ownStudentRecord.batch).trim().toLowerCase() !==
+    PENDING_BATCH_VALUE.toLowerCase()
   );
 
   // A student unlocks all student screens (except Faculty Resources) once office_decision is 'Approved' (or admitted)
   const isStudentApproved = Boolean(
     ownStudentRecord &&
-      (resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' ||
-        isBatchAdmitted)
+    (resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' ||
+      isBatchAdmitted)
   );
 
   // Determine whether the current user can open a given screen
@@ -334,7 +326,7 @@ function AppContent() {
       spouse_occupation: existingStudent.spouse_occupation || '',
       children_count:
         existingStudent.children_count !== null &&
-        existingStudent.children_count !== undefined
+          existingStudent.children_count !== undefined
           ? String(existingStudent.children_count)
           : '0',
       occupation: existingStudent.occupation || '',
@@ -499,9 +491,8 @@ function AppContent() {
 
   // Initialize session state after successful login or guest session creation
   const handleLoginSuccess = (user, jwtToken = null) => {
-    const activeToken = jwtToken || localStorage.getItem('cbc_token') || '';
-    localStorage.removeItem('cbc_token');
-    localStorage.removeItem('cbc_user');
+    const activeToken = jwtToken ? String(jwtToken).trim() : '';
+    setMemoryAuthToken(activeToken);
     setRows([]);
     setOwnStudentRecord(null);
     setSaveSuccessNotice(null);
@@ -587,9 +578,8 @@ function AppContent() {
         );
       }
 
-      const activeToken = data.token || '';
-      localStorage.removeItem('cbc_token');
-      localStorage.removeItem('cbc_user');
+      const activeToken = data.token ? String(data.token).trim() : '';
+      setMemoryAuthToken(activeToken);
       setRows([]);
       setOwnStudentRecord(null);
       setSaveSuccessNotice(null);
@@ -676,10 +666,7 @@ function AppContent() {
 
   // Clear session state and return to the home screen
   const handleLogout = () => {
-    localStorage.removeItem('cbc_user');
-    localStorage.removeItem('cbc_token');
-    sessionStorage.removeItem('cbc_user');
-    sessionStorage.removeItem('cbc_token');
+    setMemoryAuthToken('');
     authContext?.logout?.();
     setToken('');
     setCurrentUser(null);
@@ -791,7 +778,7 @@ function AppContent() {
       spouse_occupation: hasSpouse ? targetData.spouse_occupation || '' : '',
       children_count:
         targetData.children_count !== undefined &&
-        targetData.children_count !== null
+          targetData.children_count !== null
           ? String(targetData.children_count)
           : '0',
       occupation: targetData.occupation || '',
@@ -842,15 +829,15 @@ function AppContent() {
 
     const hasPhoto = Boolean(
       targetData.photo instanceof File ||
-        targetData.photoUrl ||
-        targetData.photo_url ||
-        targetData.photoLink
+      targetData.photoUrl ||
+      targetData.photo_url ||
+      targetData.photoLink
     );
     const hasDocument = Boolean(
       targetData.aadhar_card instanceof File ||
-        targetData.aadhar_card_url ||
-        targetData.education_document instanceof File ||
-        targetData.education_doc_url
+      targetData.aadhar_card_url ||
+      targetData.education_document instanceof File ||
+      targetData.education_doc_url
     );
 
     if (

@@ -86,6 +86,10 @@ const ensurePrayerRequestsTable = async () => {
       submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS idx_prayer_requests_submitted_at
+    ON public.prayer_requests (submitted_at DESC, id DESC);
+  `);
 };
 
 const ensureDbInitialized = () => {
@@ -343,9 +347,9 @@ const trySendPrayerEmail = async (prayerRecord) => {
       auth:
         process.env.SMTP_USER && process.env.SMTP_PASS
           ? {
-              user: process.env.SMTP_USER,
-              pass: process.env.SMTP_PASS,
-            }
+            user: process.env.SMTP_USER,
+            pass: process.env.SMTP_PASS,
+          }
           : undefined,
     });
 

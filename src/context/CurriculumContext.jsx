@@ -11,6 +11,7 @@ import React, {
   useEffect,
   useCallback,
   useMemo,
+  useRef,
 } from 'react';
 import {
   fetchNormalizedCurriculum,
@@ -31,18 +32,38 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
   const [catalog, setCatalog] = useState({ courses: [], sections: [], subjects: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const refreshCurriculum = useCallback(async () => {
-    setLoading(true);
-    setError('');
+    if (isMountedRef.current) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const normalized = await fetchNormalizedCurriculum(authorizedApiFetch);
-      setCatalog(normalized);
+      if (isMountedRef.current) {
+        setCatalog({
+          courses: Array.isArray(normalized?.courses) ? normalized.courses : [],
+          sections: Array.isArray(normalized?.sections) ? normalized.sections : [],
+          subjects: Array.isArray(normalized?.subjects) ? normalized.subjects : [],
+        });
+      }
     } catch (err) {
       console.error('Curriculum load error:', err);
-      setError(err.message || 'Failed to load courses and subjects');
+      if (isMountedRef.current) {
+        setError(err?.message || 'Failed to load courses and subjects');
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [authorizedApiFetch]);
 

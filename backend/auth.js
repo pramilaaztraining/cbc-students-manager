@@ -3,17 +3,380 @@
  * @file backend/auth.js
  * @description Authentication, JWT signing/verification, RBAC middleware,
  * guest sessions, registration, login (with user-friendly guidance when no
- * accounts exist yet or an email is unregistered), OTP verification, and
- * admin user management. Enforces strict ownership matching (`created_by_user_id`
- * or `email`) so students never get linked to another student's profile.
+ * accounts exist yet or an email is unregistered), OTP verification,
+ * role-agnostic Forgot Password / Reset Password with automatic `.env.local`
+ * loading, PostgreSQL-backed reset OTP persistence so server restarts do not
+ * invalidate codes, direct user delivery + admin/support CC, and automatic
+ * fallback delivery to `pramilaaztraining@gmail.com` if direct delivery fails
+ * (no console OTP fallback), and admin user management. Enforces strict
+ * ownership matching (`created_by_user_id` or `email`) so students never get
+ * linked to another student's profile.
  * ============================================================================
  */
 
+const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
+const nodemailer = require('nodemailer');
 const { pool } = require('./db');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'cbc_portal_super_secret_key_change_in_prod';
+const DEFAULT_ADMIN_CC_EMAIL = 'pramilaaztraining@gmail.com';
+const DEFAULT_FALLBACK_EMAIL = 'pramilaaztraining@gmail.com';
+
+/**
+ * Loads `.env.local`, `.env.development`, or `.env` from the project root if
+ * `SMTP_HOST`, `SMTP_USER`, or `SMTP_PASS` is not already present in `process.env`.
+ * Ensures `npm run dev` picks up local SMTP credentials even when Node is
+ * started without `--env-file=.env.local`.
+ */
+const ensureEnvLoaded = () => {
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    return;
+  }
+
+  const rootDir = path.resolve(__dirname, '..');
+  const candidateFiles = ['.env.local', '.env.development', '.env'];
+
+  for (const fileName of candidateFiles) {
+    const fullPath = path.join(rootDir, fileName);
+    if (!fs.existsSync(fullPath)) continue;
+
+    if (typeof process.loadEnvFile === 'function') {
+      try {
+        process.loadEnvFile(fullPath);
+      } catch {
+        // Fallback to manual parser below if needed
+      }
+    }
+
+    const raw = fs.readFileSync(fullPath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"')) ||
+        (val.startsWith("'") && val.endsWith("'"))
+      ) {
+        val = val.slice(1, -1);
+      }
+      if (!process.env[key]) {
+        process.env[key] = val;
+      }
+    }
+  }
+};
+
+ensureEnvLoaded();
+
+const JWT_SECRET =
+  process.env.JWT_SECRET || 'cbc_portal_super_secret_key_change_in_prod';
 const otpStore = new Map();
+
+let resetOtpTableReady = false;
+
+/**
+ * Ensures the `password_reset_otps` table exists so reset codes survive
+ * backend server restarts during development or deployment.
+ *
+ * @returns {Promise<void>}
+ */
+const ensureResetOtpTable = async () => {
+  if (resetOtpTableReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS password_reset_otps (
+      email TEXT PRIMARY KEY,
+      otp TEXT NOT NULL,
+      user_id INTEGER,
+      role TEXT,
+      expires_at BIGINT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  resetOtpTableReady = true;
+};
+
+/**
+ * Persists a password reset OTP record in PostgreSQL.
+ *
+ * @param {Object} params
+ * @param {string} params.email - Normalized lowercase email
+ * @param {string} params.otp - 6-digit verification code
+ * @param {number|null} params.userId - Matched user ID or null
+ * @param {string|null} params.role - Matched user role or null
+ * @param {number} params.expiresAt - Expiration epoch in milliseconds
+ * @returns {Promise<void>}
+ */
+const saveResetOtpRecord = async ({ email, otp, userId, role, expiresAt }) => {
+  await ensureResetOtpTable();
+  await pool.query(
+    `INSERT INTO password_reset_otps (email, otp, user_id, role, expires_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, NOW())
+     ON CONFLICT (email)
+     DO UPDATE SET otp = EXCLUDED.otp,
+                   user_id = EXCLUDED.user_id,
+                   role = EXCLUDED.role,
+                   expires_at = EXCLUDED.expires_at,
+                   updated_at = NOW()`,
+    [email, otp, userId, role, expiresAt]
+  );
+};
+
+/**
+ * Reads a persisted password reset OTP record from PostgreSQL.
+ *
+ * @param {string} email - Normalized lowercase email
+ * @returns {Promise<{ email: string, otp: string, userId: number|null, role: string|null, expiresAt: number }|null>}
+ */
+const getResetOtpRecord = async (email) => {
+  await ensureResetOtpTable();
+  const res = await pool.query(
+    `SELECT email, otp, user_id, role, expires_at
+     FROM password_reset_otps
+     WHERE email = $1
+     LIMIT 1`,
+    [email]
+  );
+  if (res.rows.length === 0) return null;
+  const row = res.rows[0];
+  return {
+    email: row.email,
+    otp: String(row.otp || '').trim(),
+    userId: row.user_id ? Number(row.user_id) : null,
+    role: row.role || null,
+    expiresAt: Number(row.expires_at),
+  };
+};
+
+/**
+ * Deletes a password reset OTP record from PostgreSQL.
+ *
+ * @param {string} email - Normalized lowercase email
+ * @returns {Promise<void>}
+ */
+const deleteResetOtpRecord = async (email) => {
+  await ensureResetOtpTable();
+  await pool.query(`DELETE FROM password_reset_otps WHERE email = $1`, [email]);
+};
+
+/**
+ * Extracts optional bearer token claims without rejecting unauthenticated
+ * forgot-password requests.
+ *
+ * @param {import('http').IncomingMessage} req
+ * @returns {Object|null}
+ */
+const getOptionalBearerUser = (req) => {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  return verifyJwt(token);
+};
+
+/**
+ * Creates a configured Nodemailer transporter from environment variables.
+ * Throws a descriptive configuration error if SMTP is incomplete so OTPs
+ * are never silently dumped to the console instead of emailed.
+ *
+ * @returns {import('nodemailer').Transporter}
+ */
+const createMailTransporter = () => {
+  ensureEnvLoaded();
+
+  const host = String(process.env.SMTP_HOST || '').trim();
+  const port = Number(process.env.SMTP_PORT || 587);
+  const secure =
+    String(process.env.SMTP_SECURE || '').trim().toLowerCase() === 'true' ||
+    port === 465;
+  const user = String(process.env.SMTP_USER || '').trim();
+  const pass = String(process.env.SMTP_PASS || '').replace(/\s+/g, '');
+
+  if (!host || !user || !pass) {
+    throw new Error(
+      `Missing SMTP variables in .env.local (SMTP_HOST=${Boolean(host)}, SMTP_USER=${Boolean(user)}, SMTP_PASS=${Boolean(pass)}).`
+    );
+  }
+
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    auth: { user, pass },
+  });
+};
+
+/**
+ * Resolves the admin/support CC recipient address for password reset OTPs,
+ * avoiding duplicate delivery when `toEmail` already matches the CC address.
+ *
+ * @param {string} toEmail - Primary recipient email address
+ * @returns {string|undefined} CC email address or undefined
+ */
+const resolveResetCcAddress = (toEmail) => {
+  const ccEmail = String(
+    process.env.SMTP_CC || DEFAULT_ADMIN_CC_EMAIL
+  )
+    .trim()
+    .toLowerCase();
+
+  if (!ccEmail || ccEmail === String(toEmail || '').trim().toLowerCase()) {
+    return undefined;
+  }
+  return ccEmail;
+};
+
+/**
+ * Resolves the fallback recipient address when sending directly to `toEmail` fails.
+ *
+ * @returns {string} Fallback recipient email address
+ */
+const resolveResetFallbackAddress = () =>
+  String(process.env.SMTP_FALLBACK_TO || DEFAULT_FALLBACK_EMAIL)
+    .trim()
+    .toLowerCase();
+
+/**
+ * Builds the text and HTML email payload for a 6-digit password reset code.
+ *
+ * @param {Object} params
+ * @param {string} params.targetAccountEmail - Account email being reset
+ * @param {string} params.otp - 6-digit verification code
+ * @param {string} params.greetingName - Recipient display name
+ * @param {string} [params.fallbackReason] - Optional failure summary when sent via fallback
+ * @returns {{ subject: string, text: string, html: string }}
+ */
+const buildResetOtpContent = ({
+  targetAccountEmail,
+  otp,
+  greetingName,
+  fallbackReason = '',
+}) => {
+  const isFallbackNotice = Boolean(fallbackReason);
+  const subject = isFallbackNotice
+    ? `CBC Manager Portal — Fallback Reset Code for ${targetAccountEmail}`
+    : 'CBC Manager Portal — Password Reset Verification Code';
+
+  const textLines = [
+    `Hello ${greetingName},`,
+    '',
+    `We received a password reset request for account: ${targetAccountEmail}`,
+    `Your 6-digit password reset code is: ${otp}`,
+  ];
+
+  if (isFallbackNotice) {
+    textLines.push(
+      '',
+      `Note: Direct delivery to ${targetAccountEmail} encountered an issue (${fallbackReason}), so this code was routed to the fallback inbox.`
+    );
+  }
+
+  textLines.push(
+    '',
+    'This code will expire in 10 minutes. If you did not request a password reset, please ignore this email.'
+  );
+
+  const fallbackHtmlBlock = isFallbackNotice
+    ? `
+        <p style="margin: 0 0 12px; padding: 10px 12px; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 6px; font-size: 13px; color: #78350f;">
+          Direct delivery to <strong>${targetAccountEmail}</strong> failed (${fallbackReason}). Share this code with the user so they can complete their reset.
+        </p>
+      `
+    : '';
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; line-height: 1.5; color: #0f172a; max-width: 480px;">
+      <h2 style="margin: 0 0 12px; color: #1e3a8a;">Password Reset Verification</h2>
+      <p style="margin: 0 0 12px;">Hello <strong>${greetingName}</strong>,</p>
+      <p style="margin: 0 0 12px;">
+        We received a password reset request for <strong>${targetAccountEmail}</strong>.
+        Use the 6-digit verification code below to reset your CBC Manager Portal password:
+      </p>
+      ${fallbackHtmlBlock}
+      <div style="font-size: 24px; font-weight: 700; letter-spacing: 6px; padding: 12px 16px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; display: inline-block; color: #1e3a8a; margin-bottom: 14px;">
+        ${otp}
+      </div>
+      <p style="margin: 0; font-size: 13px; color: #475569;">
+        This code expires in 10 minutes. If you did not request this, please ignore this email.
+      </p>
+    </div>
+  `;
+
+  return { subject, text: textLines.join('\n'), html };
+};
+
+/**
+ * Sends a 6-digit password reset OTP email directly to `toEmail` (with admin/support
+ * `cc`), and if that fails, automatically falls back to sending the reset code
+ * directly to `pramilaaztraining@gmail.com` (`SMTP_FALLBACK_TO`).
+ *
+ * @param {Object} params
+ * @param {string} params.toEmail - Primary recipient email address
+ * @param {string} params.otp - 6-digit verification code
+ * @param {string} [params.fullName] - Optional recipient display name
+ * @returns {Promise<{ deliveredTo: string, usedFallback: boolean }>}
+ */
+const sendResetOtpEmail = async ({ toEmail, otp, fullName = '' }) => {
+  const transporter = createMailTransporter();
+  const fromAddress = String(
+    process.env.SMTP_FROM || process.env.SMTP_USER || ''
+  ).trim();
+  const cleanToEmail = String(toEmail || '').trim().toLowerCase();
+  const ccAddress = resolveResetCcAddress(cleanToEmail);
+  const fallbackAddress = resolveResetFallbackAddress();
+  const greetingName =
+    String(fullName || '').trim() || cleanToEmail.split('@')[0] || 'User';
+
+  const primaryContent = buildResetOtpContent({
+    targetAccountEmail: cleanToEmail,
+    otp,
+    greetingName,
+  });
+
+  const mailOptions = {
+    from: fromAddress,
+    to: cleanToEmail,
+    subject: primaryContent.subject,
+    text: primaryContent.text,
+    html: primaryContent.html,
+  };
+
+  if (ccAddress) {
+    mailOptions.cc = ccAddress;
+  }
+
+  try {
+    await transporter.sendMail(mailOptions);
+    return { deliveredTo: cleanToEmail, usedFallback: false };
+  } catch (primaryErr) {
+    if (!fallbackAddress) {
+      throw primaryErr;
+    }
+
+    console.warn(
+      `Direct reset OTP delivery to ${cleanToEmail} failed (${primaryErr?.message || primaryErr}). Falling back to ${fallbackAddress}...`
+    );
+
+    const fallbackContent = buildResetOtpContent({
+      targetAccountEmail: cleanToEmail,
+      otp,
+      greetingName,
+      fallbackReason: primaryErr?.message || 'SMTP delivery error',
+    });
+
+    await transporter.sendMail({
+      from: fromAddress,
+      to: fallbackAddress,
+      subject: fallbackContent.subject,
+      text: fallbackContent.text,
+      html: fallbackContent.html,
+    });
+
+    return { deliveredTo: fallbackAddress, usedFallback: true };
+  }
+};
 
 /**
  * Hashes a plaintext password using PBKDF2-SHA512 with a random 16-byte salt.
@@ -23,7 +386,9 @@ const otpStore = new Map();
  */
 const hashPassword = (password) => {
   const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
+  const hash = crypto
+    .pbkdf2Sync(password, salt, 10000, 64, 'sha512')
+    .toString('hex');
   return `${salt}:${hash}`;
 };
 
@@ -37,7 +402,9 @@ const hashPassword = (password) => {
 const verifyPassword = (password, storedHash) => {
   if (!storedHash || !storedHash.includes(':')) return false;
   const [salt, originalHash] = storedHash.split(':');
-  const hash = crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
+  const hash = crypto
+    .pbkdf2Sync(password, salt, 10000, 64, 'sha512')
+    .toString('hex');
   return hash === originalHash;
 };
 
@@ -116,13 +483,16 @@ const verifyJwt = (token) => {
  */
 const authenticateRequest = (req, res) => {
   const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const token = authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7).trim()
+    : null;
   const decoded = verifyJwt(token);
   if (!decoded) {
     res.writeHead(401, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        error: 'Your session has expired or is invalid. Please sign in again to continue.',
+        error:
+          'Your session has expired or is invalid. Please sign in again to continue.',
       })
     );
     return null;
@@ -142,7 +512,9 @@ const authenticateRequest = (req, res) => {
 const authorizeRoles = (req, res, ...allowedRoles) => {
   const user = authenticateRequest(req, res);
   if (!user) return null;
-  const userRoles = Array.isArray(user.roles) ? user.roles : [user.role].filter(Boolean);
+  const userRoles = Array.isArray(user.roles)
+    ? user.roles
+    : [user.role].filter(Boolean);
   const hasPermission = userRoles.some((r) => allowedRoles.includes(r));
   if (!hasPermission) {
     res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -257,13 +629,21 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
 
     if (!normalizedEmail || !password) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Please enter both your email address and a password.' }));
+      res.end(
+        JSON.stringify({
+          error: 'Please enter both your email address and a password.',
+        })
+      );
       return true;
     }
 
     if (String(password).length < 6) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Please choose a password that is at least 6 characters long.' }));
+      res.end(
+        JSON.stringify({
+          error: 'Please choose a password that is at least 6 characters long.',
+        })
+      );
       return true;
     }
 
@@ -275,7 +655,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          error: 'An account with this email already exists. Please switch to the Login tab to sign in.',
+          error:
+            'An account with this email already exists. Please switch to the Login tab to sign in.',
         })
       );
       return true;
@@ -386,7 +767,6 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // Check whether any registered user accounts exist yet
     const registeredCountRes = await pool.query(
       `SELECT COUNT(*)::int AS total
        FROM app_users
@@ -441,7 +821,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       res.end(
         JSON.stringify({
           code: 'ACCOUNT_INACTIVE',
-          error: 'Your account is currently inactive. Please contact the CBC office administrator for assistance.',
+          error:
+            'Your account is currently inactive. Please contact the CBC office administrator for assistance.',
         })
       );
       return true;
@@ -452,7 +833,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       res.end(
         JSON.stringify({
           code: 'INVALID_PASSWORD',
-          error: 'The password you entered is incorrect. Please check your password and try again.',
+          error:
+            'The password you entered is incorrect. Please check your password and try again.',
         })
       );
       return true;
@@ -469,7 +851,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     const tokenPayload = {
       userId: user.id,
       email: user.email,
-      full_name: user.full_name || (user.email ? user.email.split('@')[0] : 'Student'),
+      full_name:
+        user.full_name || (user.email ? user.email.split('@')[0] : 'Student'),
       is_anonymous: Boolean(user.is_anonymous),
       role: user.role,
       roles: [user.role],
@@ -490,9 +873,9 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 4. Change Password
+  // 4. Change Password (for authenticated sessions across roles)
   if (url.pathname === '/api/auth/change-password' && req.method === 'POST') {
-    const authUser = authorizeRoles(req, res, 'admin', 'faculty', 'student');
+    const authUser = authenticateRequest(req, res);
     if (!authUser) return true;
 
     const { currentPassword, newPassword } = await parseBody(req);
@@ -500,7 +883,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          error: 'Please provide your current password and a new password (at least 6 characters).',
+          error:
+            'Please provide your current password and a new password (at least 6 characters).',
         })
       );
       return true;
@@ -515,7 +899,11 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       !verifyPassword(currentPassword, userRes.rows[0].password_hash)
     ) {
       res.writeHead(401, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Your current password did not match. Please try again.' }));
+      res.end(
+        JSON.stringify({
+          error: 'Your current password did not match. Please try again.',
+        })
+      );
       return true;
     }
 
@@ -526,7 +914,252 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     ]);
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, message: 'Your password has been updated successfully!' }));
+    res.end(
+      JSON.stringify({
+        success: true,
+        message: 'Your password has been updated successfully!',
+      })
+    );
+    return true;
+  }
+
+  // 4B. Forgot Password (Role-Agnostic: sends 6-digit reset OTP to user email + CC, with fallback to pramilaaztraining@gmail.com)
+  if (url.pathname === '/api/auth/forgot-password' && req.method === 'POST') {
+    const bearerUser = getOptionalBearerUser(req);
+    const { email, anonymousUserId } = await parseBody(req);
+    const normalizedEmail = String(email || bearerUser?.email || '')
+      .trim()
+      .toLowerCase();
+
+    if (!normalizedEmail) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error:
+            'Please enter an email address to receive a password reset code.',
+        })
+      );
+      return true;
+    }
+
+    // Match any existing account with this email regardless of role
+    const existingAccountRes = await pool.query(
+      `SELECT u.id,
+              u.email,
+              u.full_name,
+              u.is_active,
+              u.is_anonymous,
+              COALESCE(r.name, u.role, 'student') AS role
+       FROM app_users u
+       LEFT JOIN roles r ON u.role_id = r.id
+       WHERE LOWER(TRIM(COALESCE(u.email, ''))) = $1
+       ORDER BY u.id ASC
+       LIMIT 1`,
+      [normalizedEmail]
+    );
+
+    let targetUser = existingAccountRes.rows[0] || null;
+
+    const sessionUserId =
+      (anonymousUserId && Number.isInteger(Number(anonymousUserId))
+        ? Number(anonymousUserId)
+        : null) || (bearerUser?.userId ? Number(bearerUser.userId) : null);
+
+    if (!targetUser && sessionUserId) {
+      const anonRes = await pool.query(
+        `SELECT u.id,
+                u.email,
+                u.full_name,
+                u.is_active,
+                u.is_anonymous,
+                COALESCE(r.name, u.role, 'anonymous') AS role
+         FROM app_users u
+         LEFT JOIN roles r ON u.role_id = r.id
+         WHERE u.id = $1
+         LIMIT 1`,
+        [sessionUserId]
+      );
+      targetUser = anonRes.rows[0] || null;
+    }
+
+    if (targetUser && targetUser.is_active === false) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error:
+            'This account is currently marked inactive. Please contact the CBC office administrator.',
+        })
+      );
+      return true;
+    }
+
+    const resetOtp = String(crypto.randomInt(100000, 1000000));
+    const expiresAt = Date.now() + 10 * 60 * 1000;
+
+    await saveResetOtpRecord({
+      email: normalizedEmail,
+      otp: resetOtp,
+      userId: targetUser ? targetUser.id : null,
+      role: targetUser ? targetUser.role : null,
+      expiresAt,
+    });
+
+    try {
+      const delivery = await sendResetOtpEmail({
+        toEmail: normalizedEmail,
+        otp: resetOtp,
+        fullName: targetUser?.full_name || bearerUser?.full_name || '',
+      });
+
+      const responseMessage = delivery.usedFallback
+        ? `Direct delivery to ${normalizedEmail} could not be completed; the 6-digit reset code was sent to ${delivery.deliveredTo}.`
+        : 'A 6-digit password reset code has been sent to your email.';
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          success: true,
+          message: responseMessage,
+          usedFallback: delivery.usedFallback,
+        })
+      );
+    } catch (mailErr) {
+      await deleteResetOtpRecord(normalizedEmail);
+      console.error('Failed to send password reset OTP email:', mailErr);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error: `Email delivery failed: ${
+            mailErr?.message || 'Please verify your SMTP configuration in .env.local.'
+          }`,
+        })
+      );
+    }
+    return true;
+  }
+
+  // 4C. Reset Password (Role-Agnostic: verifies reset OTP and updates password_hash for any role)
+  if (url.pathname === '/api/auth/reset-password' && req.method === 'POST') {
+    const { email, otp, newPassword, full_name, role } = await parseBody(req);
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const submittedOtp = String(otp || '').trim();
+
+    if (!normalizedEmail || !submittedOtp || !newPassword) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error:
+            'Email address, verification code, and new password are required.',
+        })
+      );
+      return true;
+    }
+
+    if (String(newPassword).length < 6) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error: 'Your new password must be at least 6 characters long.',
+        })
+      );
+      return true;
+    }
+
+    const record = await getResetOtpRecord(normalizedEmail);
+    if (!record || Date.now() > record.expiresAt || record.otp !== submittedOtp) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error:
+            'That reset code is invalid or has expired. Please request a new code and try again.',
+        })
+      );
+      return true;
+    }
+
+    const newHash = hashPassword(String(newPassword));
+    const displayName =
+      (full_name && String(full_name).trim()) || normalizedEmail.split('@')[0];
+
+    let updatedUserRow = null;
+
+    if (record.userId) {
+      const updRes = await pool.query(
+        `UPDATE app_users
+         SET email = COALESCE(NULLIF(TRIM(email), ''), $1),
+             password_hash = $2,
+             full_name = COALESCE(NULLIF(TRIM(full_name), ''), $3),
+             is_anonymous = CASE WHEN is_anonymous = TRUE THEN FALSE ELSE is_anonymous END
+         WHERE id = $4
+         RETURNING id, email, full_name, is_anonymous,
+                   COALESCE((SELECT name FROM roles WHERE id = role_id), role, 'student') AS role`,
+        [normalizedEmail, newHash, displayName, record.userId]
+      );
+      updatedUserRow = updRes.rows[0] || null;
+    }
+
+    if (!updatedUserRow) {
+      const byEmailRes = await pool.query(
+        `SELECT id FROM app_users WHERE LOWER(TRIM(COALESCE(email, ''))) = $1 LIMIT 1`,
+        [normalizedEmail]
+      );
+
+      if (byEmailRes.rows.length > 0) {
+        const updByEmail = await pool.query(
+          `UPDATE app_users
+           SET password_hash = $1,
+               full_name = COALESCE(NULLIF(TRIM(full_name), ''), $2)
+           WHERE id = $3
+           RETURNING id, email, full_name, is_anonymous,
+                     COALESCE((SELECT name FROM roles WHERE id = role_id), role, 'student') AS role`,
+          [newHash, displayName, byEmailRes.rows[0].id]
+        );
+        updatedUserRow = updByEmail.rows[0] || null;
+      } else {
+        const requestedRole =
+          String(role || 'student').trim().toLowerCase() || 'student';
+        const insRes = await pool.query(
+          `INSERT INTO app_users (email, password_hash, full_name, role, is_anonymous, role_id)
+           VALUES (
+             $1,
+             $2,
+             $3,
+             $4::text,
+             $5,
+             COALESCE((SELECT id FROM roles WHERE name = $4::text), (SELECT id FROM roles WHERE name = 'student'))
+           )
+           RETURNING id, email, full_name, is_anonymous,
+                     COALESCE((SELECT name FROM roles WHERE id = role_id), role, $4::text) AS role`,
+          [
+            normalizedEmail,
+            newHash,
+            displayName,
+            requestedRole,
+            requestedRole === 'anonymous' || requestedRole === 'guest',
+          ]
+        );
+        updatedUserRow = insRes.rows[0] || null;
+      }
+    }
+
+    if (updatedUserRow?.id) {
+      await pool.query(
+        `INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
+        [updatedUserRow.id]
+      );
+    }
+
+    await deleteResetOtpRecord(normalizedEmail);
+
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        success: true,
+        message:
+          'Password reset successfully! You can now sign in with your new password.',
+        role: updatedUserRow?.role || null,
+      })
+    );
     return true;
   }
 
@@ -537,7 +1170,12 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
 
     if (!normalizedEmail) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Please enter your email address to receive a verification code.' }));
+      res.end(
+        JSON.stringify({
+          error:
+            'Please enter your email address to receive a verification code.',
+        })
+      );
       return true;
     }
 
@@ -557,7 +1195,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
-            error: 'Your account is currently inactive. Please contact the CBC office administrator.',
+            error:
+              'Your account is currently inactive. Please contact the CBC office administrator.',
           })
         );
         return true;
@@ -630,7 +1269,12 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     console.log(`[CBC OTP] Email: ${normalizedEmail} | Code: ${otp}`);
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, message: 'A 6-digit verification code has been sent!' }));
+    res.end(
+      JSON.stringify({
+        success: true,
+        message: 'A 6-digit verification code has been sent!',
+      })
+    );
     return true;
   }
 
@@ -644,7 +1288,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       res.writeHead(401, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          error: 'That verification code is invalid or has expired. Please request a new code and try again.',
+          error:
+            'That verification code is invalid or has expired. Please request a new code and try again.',
         })
       );
       return true;
@@ -667,7 +1312,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
 
   // 6. Profile & Admin User Management
   if (url.pathname === '/api/profile' && req.method === 'GET') {
-    const user = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
+    const user = authenticateRequest(req, res);
     if (!user) return true;
 
     const profileRes = await pool.query(
@@ -734,7 +1379,11 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     const { userId, isActive } = await parseBody(req);
     if (typeof isActive !== 'boolean') {
       res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'A valid active status (true or false) is required.' }));
+      res.end(
+        JSON.stringify({
+          error: 'A valid active status (true or false) is required.',
+        })
+      );
       return true;
     }
 
