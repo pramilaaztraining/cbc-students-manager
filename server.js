@@ -6,21 +6,12 @@
  * Responsibilities:
  *  - Runs standalone locally (`node server.js`) and as a Serverless Function
  *    on Vercel via `api/index.js`.
- *  - Configures CORS, request timeouts, JSON body parsing (up to 25 MB),
- *    and secure static file serving for `/uploads/*`.
+ *  - Configures CORS, request timeouts, JSON body parsing (up to 120 MB to
+ *    support single/multiple 30–35 MB Base64 PDF/video proofs), and secure
+ *    static file serving for `/uploads/*`.
  *  - Performs lazy, timeout-guarded PostgreSQL schema & seed initialization
  *    (`initDatabase` and `ensurePrayerRequestsTable`).
- *  - Delegates domain-specific API endpoints to modular `./backend/*` handlers:
- *      • `./backend/prayerRequests`      -> POST / GET /api/prayer-requests
- *      • `./backend/feePayments`         -> GET / POST /api/fees* & /api/course-curriculum
- *      • `./backend/curriculum`          -> GET /api/curriculum & /api/curriculum/catalog
- *      • `./backend/auth`                -> /api/auth/*
- *      • `./backend/studentDetails`      -> /api/students/*
- *      • `./backend/academicEvaluations` -> /api/evaluations/*
- *      • `./backend/campusStay`          -> /api/campus-stay/*
- *      • `./backend/examination`         -> /api/exams/*
- *      • `./backend/facultyDocuments`    -> /api/faculty-documents/*
- *      • `./backend/chatbot`             -> /api/chatbot/*
+ *  - Delegates domain-specific API endpoints to modular `./backend/*` handlers.
  * ============================================================================
  */
 
@@ -58,11 +49,12 @@ const {
 // ============================================================================
 
 const PORT = Number(process.env.PORT || 5000);
-const MAX_BODY_BYTES = 25 * 1024 * 1024; // 25 MB maximum JSON payload size
-const ROUTE_TIMEOUT_MS = Number(process.env.ROUTE_TIMEOUT_MS || 12000); // Per-request timeout guard
-const DB_INIT_TIMEOUT_MS = Number(process.env.DB_INIT_TIMEOUT_MS || 4500); // Cold-start DB init timeout
+// 120 MB JSON body limit accommodates single or multiple 30–35 MB Base64 PDF/video proofs
+const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES || 120 * 1024 * 1024);
+// 60s route timeout so large JSONB saves complete without premature 504s
+const ROUTE_TIMEOUT_MS = Number(process.env.ROUTE_TIMEOUT_MS || 60000);
+const DB_INIT_TIMEOUT_MS = Number(process.env.DB_INIT_TIMEOUT_MS || 4500);
 
-// Optional comma-separated allowlist for CORS origins (defaults to '*' when unset)
 const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((o) => o.trim())
@@ -75,13 +67,6 @@ const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
 let dbInitPromise = null;
 let isDbInitialized = false;
 
-/**
- * Ensures PostgreSQL tables and seed data are initialized once per server
- * lifecycle. Guards against hanging connections or uncommitted pgAdmin locks
- * using `DB_INIT_TIMEOUT_MS`.
- *
- * @returns {Promise<void>}
- */
 const ensureDbInitialized = () => {
   if (isDbInitialized) return Promise.resolve();
 
@@ -105,7 +90,6 @@ const ensureDbInitialized = () => {
         isDbInitialized = true;
       })
       .catch((err) => {
-        // Reset promise so subsequent requests can retry initialization
         dbInitPromise = null;
         throw err;
       });
@@ -119,10 +103,9 @@ const ensureDbInitialized = () => {
 // ============================================================================
 
 /**
- * Reads and parses a JSON request body up to `MAX_BODY_BYTES`.
- * Note: Multipart (`multipart/form-data`) file uploads bypass `parseBody`
- * and are parsed directly inside `backend/studentDetails.js` or
- * `backend/facultyDocuments.js`.
+ * Reads and parses a JSON request body up to `MAX_BODY_BYTES` without abruptly
+ * resetting the TCP socket (`req.destroy()`), allowing a clean HTTP 413 JSON
+ * response with CORS headers if the limit is ever exceeded.
  *
  * @param {import('http').IncomingMessage} req
  * @returns {Promise<Object>}
@@ -131,24 +114,35 @@ const parseBody = (req) =>
   new Promise((resolve, reject) => {
     const chunks = [];
     let totalBytes = 0;
+    let limitExceeded = false;
 
     req.on('data', (chunk) => {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       totalBytes += buf.length;
 
       if (totalBytes > MAX_BODY_BYTES) {
-        const err = new Error('Request payload exceeds the 25 MB maximum size limit.');
+        limitExceeded = true;
+        chunks.length = 0; // Free buffered memory immediately while draining stream
+        return;
+      }
+
+      if (!limitExceeded) {
+        chunks.push(buf);
+      }
+    });
+
+    req.on('end', () => {
+      if (limitExceeded) {
+        const limitMb = Math.round(MAX_BODY_BYTES / (1024 * 1024));
+        const err = new Error(
+          `Request payload exceeds the ${limitMb} MB maximum size limit.`
+        );
         err.code = 'LIMIT_FILE_SIZE';
         err.statusCode = 413;
-        req.destroy();
         reject(err);
         return;
       }
 
-      chunks.push(buf);
-    });
-
-    req.on('end', () => {
       if (totalBytes === 0) return resolve({});
       const raw = Buffer.concat(chunks, totalBytes).toString('utf8').trim();
       if (!raw) return resolve({});
@@ -165,13 +159,6 @@ const parseBody = (req) =>
     req.on('error', reject);
   });
 
-/**
- * Attaches Express-style `.status(code)` and `.json(data)` convenience methods
- * to Node's native `http.ServerResponse` for handlers written with Express signatures
- * (such as `backend/feePayments.js`).
- *
- * @param {import('http').ServerResponse} res
- */
 const attachResponseHelpers = (res) => {
   res.status = (code) => {
     res.statusCode = code;
@@ -185,12 +172,6 @@ const attachResponseHelpers = (res) => {
   };
 };
 
-/**
- * Applies Cross-Origin Resource Sharing (CORS) headers to every incoming request.
- *
- * @param {import('http').IncomingMessage} req
- * @param {import('http').ServerResponse} res
- */
 const applyCorsHeaders = (req, res) => {
   const origin = req.headers.origin;
 
@@ -207,14 +188,6 @@ const applyCorsHeaders = (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 };
 
-/**
- * Serves uploaded student/faculty assets from `UPLOADS_DIR` under `/uploads/*`,
- * enforcing path-traversal protection so files outside `UPLOADS_DIR` cannot be read.
- *
- * @param {import('http').ServerResponse} res
- * @param {string} pathname
- * @returns {boolean} True if the request matched `/uploads/` and was handled.
- */
 const serveStaticUpload = (res, pathname) => {
   if (!pathname.startsWith('/uploads/')) return false;
 
@@ -230,7 +203,6 @@ const serveStaticUpload = (res, pathname) => {
   const normalizedRoot = path.resolve(UPLOADS_DIR);
   const candidatePath = path.resolve(normalizedRoot, decodedRelative);
 
-  // Prevent directory traversal outside UPLOADS_DIR
   if (
     candidatePath !== normalizedRoot &&
     !candidatePath.startsWith(`${normalizedRoot}${path.sep}`)
@@ -254,6 +226,8 @@ const serveStaticUpload = (res, pathname) => {
     '.webp': 'image/webp',
     '.gif': 'image/gif',
     '.pdf': 'application/pdf',
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
     '.doc': 'application/msword',
     '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   };
@@ -263,30 +237,24 @@ const serveStaticUpload = (res, pathname) => {
   return true;
 };
 
-/**
- * Formats upload, validation, PostgreSQL, and timeout errors into consistent
- * JSON HTTP responses.
- *
- * @param {import('http').ServerResponse} res
- * @param {any} err
- */
 const sendFormattedError = (res, err) => {
-  // File size limit exceeded (5 MB for Aadhaar/ID proof, 25 MB for general files)
   if (err?.code === 'LIMIT_FILE_SIZE') {
-    const limitLabel = err.field === 'aadhar_card' ? '5 MB' : '25 MB';
+    const limitLabel =
+      err.field === 'aadhar_card'
+        ? '5 MB'
+        : `${Math.round(MAX_BODY_BYTES / (1024 * 1024))} MB`;
     if (!res.headersSent) {
       res.writeHead(413, { 'Content-Type': 'application/json' });
     }
     res.end(
       JSON.stringify({
-        error: `Uploaded file exceeds the ${limitLabel} maximum size limit.`,
+        error: `Uploaded payload exceeds the ${limitLabel} maximum size limit.`,
         field: err.field || null,
       })
     );
     return;
   }
 
-  // Multer / multipart form parsing errors
   if (err?.name === 'MulterError') {
     if (!res.headersSent) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -303,17 +271,14 @@ const sendFormattedError = (res, err) => {
   let statusCode = err?.statusCode || 500;
   let message = err?.message || 'Internal server error';
 
-  // Map common PostgreSQL SQLSTATE error codes to clear HTTP statuses
   if (err?.code === '23505') {
-    // unique_violation
     statusCode = 409;
     message = err.detail || 'A record with these unique values already exists.';
   } else if (err?.code === '22P02') {
-    // invalid_text_representation
     statusCode = 400;
     message = 'Invalid input format for database field.';
   } else if (
-    err?.code === '57014' || // query_canceled (statement timeout)
+    err?.code === '57014' ||
     err?.code === 'ETIMEDOUT' ||
     err?.code === 'ECONNREFUSED'
   ) {
@@ -332,24 +297,15 @@ const sendFormattedError = (res, err) => {
 // Main HTTP Request Router
 // ============================================================================
 
-/**
- * Primary HTTP request handler exported for Vercel (`api/index.js`) and
- * bound to `http.createServer` when run directly via Node.
- *
- * @param {import('http').IncomingMessage} req
- * @param {import('http').ServerResponse} res
- */
 const requestHandler = async (req, res) => {
   applyCorsHeaders(req, res);
 
-  // Handle CORS preflight requests immediately
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
     return;
   }
 
-  // Guard against hung requests so clients receive a clean 504 instead of hanging
   const timeoutTimer = setTimeout(() => {
     if (!res.headersSent && !res.writableEnded) {
       res.writeHead(504, { 'Content-Type': 'application/json' });
@@ -371,17 +327,14 @@ const requestHandler = async (req, res) => {
     const host = req.headers.host || `localhost:${PORT}`;
     const url = new URL(req.url || '/', `${protocol}://${host}`);
 
-    // Lightweight liveness check (does not require DB initialization)
     if (url.pathname === '/api/health' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true, status: 'healthy' }));
       return;
     }
 
-    // Ensure database schema & seed data are ready before handling data routes
     await ensureDbInitialized();
 
-    // Public active flash announcements banner feed
     if (url.pathname === '/api/announcements' && req.method === 'GET') {
       const annRes = await pool.query(`
         SELECT id, message, is_active, created_at
@@ -395,15 +348,11 @@ const requestHandler = async (req, res) => {
       return;
     }
 
-    // Static uploaded files (/uploads/*)
     if (serveStaticUpload(res, url.pathname)) return;
 
-    // Public prayer request submission & admin listing (/api/prayer-requests)
     if (await handlePrayerRequestRoutes(req, res, url, parseBody)) return;
 
-    // ------------------------------------------------------------------------
-    // Fee Payments & Semester Fee Plan Routes (`backend/feePayments.js`)
-    // ------------------------------------------------------------------------
+    // Fee Payments & Semester Fee Plan Routes
     if (url.pathname === '/api/fees' && req.method === 'GET') {
       req.query = Object.fromEntries(url.searchParams.entries());
       attachResponseHelpers(res);
@@ -434,9 +383,7 @@ const requestHandler = async (req, res) => {
       return getCourseCurriculum(req, res);
     }
 
-    // ------------------------------------------------------------------------
     // Domain Module Routers
-    // ------------------------------------------------------------------------
     if (await handleCurriculumRoutes(req, res, url)) return;
     if (await handleAuthRoutes(req, res, url, parseBody)) return;
     if (await handleStudentRoutes(req, res, url, parseBody)) return;
@@ -446,7 +393,6 @@ const requestHandler = async (req, res) => {
     if (await handleFacultyDocumentRoutes(req, res, url, parseBody)) return;
     if (await handleChatbotRoutes(req, res, url, parseBody)) return;
 
-    // Fallback 404 for unmatched API endpoints
     if (!res.headersSent) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end(
@@ -473,9 +419,10 @@ process.on('unhandledRejection', (reason) => {
   console.error('Unhandled rejection in server:', reason);
 });
 
-// Start HTTP listener only when executed directly (`node server.js`), not when imported by Vercel
 if (require.main === module) {
   const server = http.createServer(requestHandler);
+  server.headersTimeout = 65000;
+  server.requestTimeout = 65000;
   server.listen(PORT, () => {
     console.log(`CBC Manager API server running on http://localhost:${PORT}`);
     ensureDbInitialized()

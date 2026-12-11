@@ -3,15 +3,43 @@
  * @file backend/academicEvaluations.js
  * @description Handles student academic evaluations (`students.evaluations` JSONB)
  * with automatic read-only locking for subjects submitted in `exam_submissions`,
- * and Morning Devotion records (`public.student_devotions`), respecting
- * `public.admission_statuses` lifecycle rules.
+ * server-side `0–20` clamping for `permissions`, multi-file `proof_files`
+ * preservation, and Morning Devotion records (`public.student_devotions`).
  * ============================================================================
  */
 
 const { pool } = require('./db');
 const { authorizeRoles } = require('./auth');
 
-// Admitted/enrolled lifecycle status codes permitted to access academic evaluations & devotions
+const MAX_PERMISSIONS = 20;
+
+const clampPermissions = (rawVal) => {
+  const parsed = parseInt(String(rawVal ?? '0'), 10);
+  if (Number.isNaN(parsed) || parsed < 0) return '0';
+  if (parsed > MAX_PERMISSIONS) return String(MAX_PERMISSIONS);
+  return String(parsed);
+};
+
+const normalizeProofFiles = (item) => {
+  if (Array.isArray(item?.proof_files) && item.proof_files.length > 0) {
+    return item.proof_files
+      .filter((f) => f && f.name)
+      .map((f) => ({
+        name: String(f.name),
+        url: typeof f.url === 'string' ? f.url : '',
+      }));
+  }
+  if (item?.video_file_name) {
+    return [
+      {
+        name: String(item.video_file_name),
+        url: typeof item.proof_file_url === 'string' ? item.proof_file_url : '',
+      },
+    ];
+  }
+  return [];
+};
+
 const ADMITTED_LIFECYCLE_CODES = new Set([
   'ADMITTED_FEE_PENDING',
   'ACTIVE_ENROLLED',
@@ -35,10 +63,6 @@ const normalizeCourseToTrackKey = (courseName) => {
   return null;
 };
 
-/**
- * Finds all `course_subjects` rows for which this student has already submitted
- * an exam in `exam_submissions` (matched by `student_id` or `email`).
- */
 const getSubmittedExamSubjectsForStudent = async (studentRow) => {
   const trackKey = normalizeCourseToTrackKey(studentRow.course);
   const subRes = await pool.query(
@@ -80,12 +104,19 @@ const getSubmittedExamSubjectsForStudent = async (studentRow) => {
   return Array.from(byKey.values());
 };
 
-/**
- * Merges `exam_submissions` into a student's evaluations array so submitted
- * exams always have `exam: true` and `exam_locked: true`.
- */
 const mergeExamSubmissionsIntoEvaluations = (evaluationsList, submittedSubjects) => {
-  const list = Array.isArray(evaluationsList) ? [...evaluationsList] : [];
+  const list = Array.isArray(evaluationsList)
+    ? evaluationsList.map((item) => {
+        const files = normalizeProofFiles(item);
+        return {
+          ...item,
+          permissions: clampPermissions(item?.permissions),
+          proof_files: files,
+          video_file_name: files.map((f) => f.name).join(', '),
+          proof_file_url: files[0]?.url || '',
+        };
+      })
+    : [];
 
   submittedSubjects.forEach((sub) => {
     const idx = list.findIndex(
@@ -114,7 +145,9 @@ const mergeExamSubmissionsIntoEvaluations = (evaluationsList, submittedSubjects)
         notes: false,
         classes: false,
         permissions: '0',
+        proof_files: [],
         video_file_name: '',
+        proof_file_url: '',
       });
     }
   });
@@ -122,11 +155,6 @@ const mergeExamSubmissionsIntoEvaluations = (evaluationsList, submittedSubjects)
   return list;
 };
 
-/**
- * Verifies whether the caller can read/write a student's academic evaluations & devotions.
- * Allows Admin & Faculty universally, and allows the student owner once admitted/approved
- * (and blocks `ON_HOLD` / `is_read_only` on write operations).
- */
 const canAccessStudentAcademics = async (authorizedUser, studentId, { requireWritable = false } = {}) => {
   if (['admin', 'faculty'].includes(authorizedUser.role)) {
     return true;

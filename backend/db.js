@@ -34,7 +34,7 @@ try {
 }
 
 // Configure PostgreSQL connection pool with explicit connection & query timeouts
-// so stalled connections fail fast instead of hanging requests in `(pending)`
+// (30000 ms query_timeout accommodates large JSONB evaluation payloads with 30–35 MB proofs)
 const isProductionDb = Boolean(
   process.env.DATABASE_URL &&
   !process.env.DATABASE_URL.includes('localhost') &&
@@ -59,7 +59,7 @@ const pool = new Pool({
   max: Number(process.env.PGPOOL_MAX || 15),
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 5000,
-  query_timeout: 8000,
+  query_timeout: Number(process.env.PG_QUERY_TIMEOUT_MS || 30000),
 });
 
 pool.on('error', (err) => {
