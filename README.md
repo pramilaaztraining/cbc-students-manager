@@ -6,16 +6,17 @@ A full-stack **React.js**, **Node.js**, and **PostgreSQL** web application built
 
 ## 🚀 Key Features
 
-* **Public Portal, Student Life & Bilingual Outreach (`Home`, `CoursesScreen`, `BatchesScreen`, `FlashAnnouncement`, `Footer.jsx` & `server.js`):**
+* **Public Portal, Student Life & Bilingual Outreach (`Home`, `CoursesScreen`, `BatchesScreen`, `FlashAnnouncement`, `AdmissionsPopup`, `FloatingSocialBar`, `Footer.jsx` & `server.js`):**
   * Showcases Christ Bible College's vision, spiritual pillars (*Oneness in Christ*, *Spirit of Service*, *Kingdom Reach*), campus and online fellowship life (Gauribidanur campus & online BTC across India), daily rhythms (*Morning Prayer & Worship*, *Shared Meals & Fellowship*, *Village Outreach & Evangelism*, *Sports & Team Fellowship*), Sunday worship details (`9:00 AM` at `#521, Alkapura Gate, Gauribidanur, Karnataka`), and bilingual English/Telugu notices.
-  * Provides a live database-driven announcement banner (`GET /api/announcements`), public or anonymous prayer request submissions (`POST /api/prayer-requests`) indexed via `idx_prayer_requests_submitted_at` with optional SMTP email notifications, a three-column institutional global footer (`Footer.jsx` / `Footer.css`), and side-by-side **View** and **Download PDF** actions for course syllabi, prospectuses, and application forms (`public/documents/`).
-* **Online Examination Portal, Bilingual Question Bank & Multi-Course Master Score Sheet (`ExaminationScoreScreen`, `EnableExamsControl`, `ExaminerBatchSchedule`, `ExamQuestionManager`, `LiveExamPortal`, `MasterScoreSheet`, `ExamAnswerSheetPdf` & `backend/examination.js`):**
-  * **Step 1 — Batch Scheduling & Window Control:** Configure batch-wise daily exam dates/windows (`ExaminerBatchSchedule`) and toggle active exam availability (`EnableExamsControl`).
+  * Provides a live database-driven announcement banner (`GET /api/announcements`), admissions popup modal (`AdmissionsPopup`), responsive right-edge quick links (`FloatingSocialBar`), public or anonymous prayer request submissions (`POST /api/prayer-requests`) indexed via `idx_prayer_requests_submitted_at` with optional SMTP email notifications, a three-column institutional global footer (`Footer.jsx` / `Footer.css`), and side-by-side **View** and **Download PDF** actions for course syllabi, prospectuses, and application forms (`public/documents/`).
+* **Online Examination Portal, Bilingual Question Bank & Multi-Course Master Score Sheet (`ExaminationScoreScreen`, `ExaminerBatchSchedule`, `ExamQuestionManager`, `LiveExamPortal`, `MasterScoreSheet`, `ExaminationHelpers`, `ExamAnswerSheetPdf` & `backend/examination.js`):**
+  * **Step 1 — Batch Scheduling & IST Window Control (`ExaminerBatchSchedule.jsx` & `ExaminationScoreScreen.jsx`):** Configure batch-wise daily exam dates, courses, and active IST exam windows (`7:00 AM – 6:00 AM IST` active window; locked `6:00 AM – 6:59 AM IST`), with `seenTrackSubjects` deduplication ensuring exact 5 unique subjects per semester across shared curriculum tracks (`dth_bth`, `mdiv_mth`). *(Obsolete `EnableExamsControl` removed.)*
   * **Step 2 — Bilingual Question Bank & Answer Keys (`ExamQuestionManager.jsx` & `LiveExamPortal.css`):** Add, edit, validate, and delete Telugu & English multiple-choice questions and Options A–D in PostgreSQL (`/api/exams/questions`), featuring a responsive 2-column form grid, 2×2 bilingual option preview cards, answer-key validation against empty option slots, and safe response unwrapping (`unwrapApiResponse`) for both raw Fetch `Response` and pre-parsed JSON payloads.
   * **Step 3 — Live Exam Room (`LiveExamPortal.jsx`):** Administer single-attempt timed exams with immediate server-side auto-grading in PostgreSQL and printable Answer Sheet PDFs (`ExamAnswerSheetPdf.js` + `public/ExamReportPrint.css`).
   * **Step 4 — Multi-Course Master Score Sheet (`MasterScoreSheet.jsx` & `MasterScoreSheet.css`):** Filter scores across individual tracks (`BTC`, `D.Th`, `B.Th`, `M.Div`, `M.Th`) or `ALL COURSES` (all 49 configured subjects), single-line Year/Semester pills, Batch dropdown, and live student search. Displays color-coded Year & Semester grid cards, matches submissions resiliently across student ID, email, roll number, and honorific-stripped names/subject titles, includes a dedicated **Faculty / Admin Preview & Unlinked Attempts** card, and exports individual Answer Sheet PDFs, Student Score Report PDFs, and Master Score Sheet PDFs.
-* **Faculty Resources, Authenticated Binary Downloads & Batch Sharing (`FacultyResourcesScreen`, `ResourceCategoryCard`, `useFacultyResourceActions`, `ResourceFilterBar`, `ResourceUploadForm` & `backend/facultyDocuments.js`):**
-  * Supports course-subject and miscellaneous file uploads (up to **25 MB**) via click-to-upload, drag-and-drop onto subject/category cards, or the structured upload form.
+* **Faculty Resources, Prominent Division Headings & Authenticated Binary Downloads (`FacultyResourcesScreen`, `ResourceCategoryCard`, `useFacultyResourceActions`, `ResourceFilterBar`, `ResourceUploadForm` & `backend/facultyDocuments.js`):**
+  * Supports course-subject and miscellaneous file uploads (up to **25 MB**) via click-to-upload, drag-and-drop onto deduplicated subject/category cards, or the structured upload form.
+  * Highlights curriculum division and semester headers (`.fr-cat-subgroup-header`) with color-coded gradient banners (`accent-amber` for Old Testament, `accent-blue` for New Testament, `accent-purple` for Life of Christ, and `accent-teal` for Year/Semester groups), thick left accent borders, and high-contrast 16px headings.
   * Uses authenticated `apiFetchBlob()` (`responseType: 'blob'`) in `src/utils/api.js` and in-tab browser downloads in `ResourceCategoryCard` so binary files (PDFs, images, Office documents, spreadsheets, text/CSV) download cleanly without passing binary bytes through UTF-8 JSON parsing or opening unauthenticated SPA tabs.
   * Exposes `Content-Disposition` (with ASCII fallback and UTF-8 `filename*`) from `GET /api/faculty-documents/:id/download` in `backend/facultyDocuments.js`, supports batch SMTP email distribution to matching student rosters, and prepares share-ready files on demand for WhatsApp / Web Share.
 * **4-Semester Course Fee, Installment Schedule & CBC Fee Structure (`FeePaymentsScreen`, `feeStructure.js`, `FeeSeedForm`, `FeePaymentDetailsCard`, `FeeInstallmentDrawer`, `FeePaymentHistorySection`, `FeeStatusOverviewTable`, `feePdfExports.js` & `backend/feePayments.js`):**
@@ -31,15 +32,16 @@ A full-stack **React.js**, **Node.js**, and **PostgreSQL** web application built
   * Enforces mandatory Passport Photo and Supporting Document upload (**ID proof or Education Document**) across frontend and backend layers with multipart `FormData` boundary safety in `src/utils/api.js`, while keeping Batches 1–7 closed and Batches 8–20 open.
 * **Admin-Only "FOR OFFICE USE ONLY" Review Panel (`StudentFormScreen` & `backend/studentDetails.js`):**
   * Displays a dedicated boxed **FOR OFFICE USE ONLY** panel strictly to **Admin** users (`userRole === 'admin'`) for recording application receipt, application fee receipt, student photograph verification, reviewer name, **Approved / Rejected / Pending** decision with date, and remarks—protected by role checks in both the UI and `PUT /api/students/:id/office-use`.
-* **In-Memory Session Security, RBAC & Context Providers (`AuthContext.jsx`, `CurriculumContext.jsx`, `api.js` & `backend/auth.js`):**
+* **In-Memory Session Security, RBAC & PostgreSQL Curriculum Context (`AuthContext.jsx`, `CurriculumContext.jsx`, `api.js`, `backend/curriculum.js` & `backend/auth.js`):**
   * Maintains strict in-memory session isolation (`setMemoryAuthToken` / `getMemoryAuthToken`) across page reloads, purging legacy token/user keys from both `localStorage` and `sessionStorage` via `clearPersistedAuthStorage()`.
-  * Supports Email + Password login, Email OTP verification, Guest registration sessions with account upgrades, case-insensitive `hasRole(...allowedRoles)` RBAC guards (`Admin`, `Faculty`, `Student`, `Anonymous/Guest`), and unmount-safe curriculum/subject selectors (`isMountedRef`).
+  * Loads courses, shared curriculum tracks (`dth_bth`, `mdiv_mth`), sections, subjects, and active BTC batches live from PostgreSQL (`GET /api/curriculum` & `src/DB_Scripts/courses.sql`) with unmount-safe `isMountedRef` guards and memoized selectors.
+  * Supports Email + Password login, Email OTP verification, Guest registration sessions with account upgrades, and case-insensitive `hasRole(...allowedRoles)` RBAC guards (`Admin`, `Faculty`, `Student`, `Anonymous/Guest`).
 * **CBC Portal Assistant Chatbot (`CbcChatbot` & `backend/chatbot.js`):** Floating bottom-left help assistant supporting quick-question chips, bold Markdown formatting, role-aware live PostgreSQL lookups (admin/faculty statistics and student admission/exam snapshots), and an automatic client-side FAQ fallback for offline/serverless resilience.
 * **Academic Evaluations, Morning Devotions & Semester Assignments (`AcademicEvaluationsScreen`, `CategorySubjectCard`, `CourseAssignmentsPanel`, `MorningDevotionSection`, `SemesterAssignmentsScreen` & `backend/academicEvaluations.js`):** Track professor-subject assignments, course assignments, exam completion, notes submission, and morning devotion attendance.
 * **Campus Accommodation & Calendar (`CampusAccomodationCalendarScreen` & `backend/campusStay.js`):** Manage arrival/departure windows (minimum 2-hour duration validation) and accompanying family member counts for admitted students and staff.
 * **Dedicated Print Stylesheets (`public/CampusAccommodationPrint.css`, `public/ExamReportPrint.css` & `public/StudentDirectoryPrint.css`):** Provides dedicated print stylesheets for clean physical printing and PDF exports of campus accommodation logs, exam reports, and student directories.
 * **Dynamic Batch-Wise Photo Gallery (`BatchesScreen`):** Automatically scans `src/assets/images/batches/batch-<number>/` folders via Webpack `require.context()`, builds a sorted dropdown menu, and opens full-screen lightbox previews with zero code edits for future batches.
-* **Directory Filtering, Printable PDF Exports & Shared Utilities (`StudentDirectoryTable`, `StudentDirectoryPdfExport`, `courseBatchUtils.js`, `exportUtils.js` & `studentIdentityUtils.js`):** Filter registered students by search term, batch, and course; trigger single-line batch admission/updates, edit, or delete actions; and export formatted directory tables or individual student profiles as PDFs.
+* **Directory Filtering, Printable PDF Exports & Shared Utilities (`StudentDirectoryTable`, `StudentDirectoryPdfExport`, `AdminStudentFilterBar`, `CourseSubjectSelector`, `StudentSelectDropdown`, `useCourseBatchStudentFilter`, `courseBatchUtils.js`, `curriculumHelper.js`, `exportUtils.js` & `studentIdentityUtils.js`):** Filter registered students by search term, batch, and course; trigger single-line batch admission/updates, edit, or delete actions; and export formatted directory tables or individual student profiles as PDFs.
 * **Vercel Serverless & Local Node Support (`server.js`, `api/index.js` & `vercel.json`):** Runs as a standalone HTTP server locally (`node server.js`) with bounded startup DB initialization (`DB_INIT_TIMEOUT_MS`) and route timeout protection (`ROUTE_TIMEOUT_MS`), and as a unified Serverless Function on Vercel (`api/index.js`).
 
 ---
@@ -55,7 +57,7 @@ cbc-students--manager/
 │   ├── auth.js                              # JWT auth, OTP verification, guest sessions & RBAC
 │   ├── campusStay.js                        # Campus accommodation & calendar CRUD
 │   ├── chatbot.js                           # Rule-based + live PostgreSQL chatbot endpoint (POST /api/chatbot)
-│   ├── curriculum.js                        # Structured curriculum tracks, sections & subjects API
+│   ├── curriculum.js                        # PostgreSQL-backed curriculum tracks, sections, subjects & BTC batches API
 │   ├── db.js                                # PostgreSQL connection pool, table migrations & seed data
 │   ├── examination.js                       # Exam schedules, question banks & auto-graded submissions
 │   ├── facultyDocuments.js                  # Faculty resource uploads, binary download stream & SMTP batch email
@@ -73,10 +75,17 @@ cbc-students--manager/
 │   │       ├── CBC Logo.jpeg                # Official Christ Bible College logo
 │   │       └── batches/                     # Auto-detected batch photo folders (batch-1/ ... batch-10/)
 │   ├── components/                          # Reusable UI components
+│   │   ├── common/                          # Shared selectors & filter bars
+│   │   │   ├── AdminStudentFilterBar.jsx    # Unified course, batch & status filter bar for staff views
+│   │   │   ├── CourseSubjectSelector.jsx    # Standardized PostgreSQL-backed course & subject selector
+│   │   │   └── StudentSelectDropdown.jsx    # Searchable student selector dropdown
+│   │   ├── AdmissionsPopup.jsx              # Institutional admissions modal & responsive styles
+│   │   ├── AdmissionsPopup.css              # Admissions popup modal stylesheet
 │   │   ├── CbcChatbot.jsx                   # Floating CBC Portal Assistant with live API + offline FAQ fallback
 │   │   ├── CbcChatbot.css                   # Chatbot dialog, bubble, suggestion chip & mobile styles
 │   │   ├── FlashAnnouncement.jsx            # Live database-driven announcement ticker
 │   │   ├── FloatingSocialBar.jsx            # Right-edge social & contact quick links
+│   │   ├── FloatingSocialBar.css            # Floating social bar positioning & responsive styles
 │   │   ├── Footer.jsx                       # Three-column dark-navy institutional global footer
 │   │   ├── Footer.css                       # Global footer layout, Sunday Worship Gathering & responsive rules
 │   │   ├── Header.jsx                       # CBC Manager screen switcher tabs
@@ -84,11 +93,14 @@ cbc-students--manager/
 │   │   └── Navbar.jsx                       # Top public & CBC Manager navigation bar
 │   ├── context/                             # React authentication & curriculum context providers
 │   │   ├── AuthContext.jsx                  # In-memory session state, storage cleanup & hasRole() RBAC helper
-│   │   └── CurriculumContext.jsx            # Unmount-safe curriculum fetcher & memoized course/semester selectors
-│   ├── DB_Scripts/                          # PostgreSQL schema, admission status, batch insert & role scripts
+│   │   └── CurriculumContext.jsx            # Unmount-safe PostgreSQL curriculum fetcher & memoized selectors
+│   ├── hooks/
+│   │   └── useCourseBatchStudentFilter.js   # Shared hook for course, batch & student roster filtering
+│   ├── DB_Scripts/                          # PostgreSQL schema, curriculum, admission status & role scripts
 │   │   ├── AdmissionStatus.sql              # Admission status SQL script
 │   │   ├── Batch_8_Inserts.sql              # Batch 8 student insert script
 │   │   ├── Batch_9_Inserts.sql              # Batch 9 student insert script
+│   │   ├── courses.sql                      # PostgreSQL courses, tracks, sections & subjects seed script
 │   │   └── Update_User_Roles.sql            # User role update script
 │   ├── screens/                             # Application pages & manager modules
 │   │   ├── AcademicEvaluations/             # Subject evaluations, course assignments & morning devotion tracking
@@ -98,17 +110,19 @@ cbc-students--manager/
 │   │   ├── Courses/                         # Theological courses (BTC, D.Th, B.Th, M.Div/M.Min, M.Th) + PDF actions
 │   │   ├── Donate/                          # Ministry contribution details
 │   │   ├── ExaminationScoreScreen/          # 4-step Examination & Master Score Sheet portal
-│   │   │   ├── ExaminationScoreScreen.jsx   # Guided 4-step exam & score report workflow shell
+│   │   │   ├── ExaminationScoreScreen.jsx   # Guided 4-step exam workflow shell with subject deduplication & IST clock
+│   │   │   ├── ExaminationScoreScreen.css   # Exam hub hero banner, IST pill & stepper layout styles
 │   │   │   ├── ExaminationHelpers.js        # Track resolution, year/semester normalization & score calculators
-│   │   │   ├── EnableExamsControl.jsx       # Active exam window toggle controls
-│   │   │   ├── ExaminerBatchSchedule.jsx    # Batch-wise exam date and schedule manager
-│   │   │   ├── ExamQuestionManager.jsx      # Bilingual MCQ & answer key manager with safe API unwrapping
-│   │   │   ├── LiveExamPortal.jsx           # Timed single-attempt student & preview exam room
+│   │   │   ├── ExaminerBatchSchedule.jsx    # Step 1 batch-wise exam date and window schedule manager
+│   │   │   ├── ExamQuestionManager.jsx      # Step 2 bilingual MCQ & answer key manager with safe API unwrapping
+│   │   │   ├── LiveExamPortal.jsx           # Step 3 timed single-attempt student & preview exam room
 │   │   │   ├── LiveExamPortal.css           # Exam portal, 2-column question editor & 2x2 option card styles
-│   │   │   ├── MasterScoreSheet.jsx         # Multi-course roster, semester grids, resilient lookup & preview card
+│   │   │   ├── MasterScoreSheet.jsx         # Step 4 multi-course roster, semester grids, resilient lookup & preview card
 │   │   │   ├── MasterScoreSheet.css         # Filter toolbar, semester pills & color-coded grid table styles
 │   │   │   └── ExamAnswerSheetPdf.js        # Answer Sheet, Student Score Report & Master Score Sheet PDF exports
-│   │   ├── FacultyResources/                # Study material & misc file cards, filters, upload form & hook actions
+│   │   ├── FacultyResources/                # Study material & misc file cards, accent headings, filters & upload actions
+│   │   │   ├── FacultyResourcesScreen.jsx   # Deduplicated subject & miscellaneous resource hub
+│   │   │   └── FacultyResourcesScreen.css   # Color-coded section headers (OT/NT/LOC/Sem) & card grid styles
 │   │   ├── FeePayments/                     # Modular 4-semester course fee & installment portal
 │   │   │   ├── FeePaymentsScreen.jsx        # Main screen state, course/batch/student bar & semester tabs
 │   │   │   ├── FeePaymentsScreen.css        # Portal shell, filter bar, semester tabs & alert banner styles
@@ -144,6 +158,7 @@ cbc-students--manager/
 │   ├── utils/
 │   │   ├── api.js                           # In-memory token wrapper, FormData boundary safety & apiFetchBlob()
 │   │   ├── courseBatchUtils.js              # Shared course and batch normalization & lookup helpers
+│   │   ├── curriculumHelper.js              # Canonical curriculum track, section & semester normalization helpers
 │   │   ├── exportUtils.js                   # Client-side export and PDF formatting utilities
 │   │   └── studentIdentityUtils.js          # Student roll number, name & identity formatting utilities
 │   ├── App.js                               # Main router, role-based access guard & layout shell
