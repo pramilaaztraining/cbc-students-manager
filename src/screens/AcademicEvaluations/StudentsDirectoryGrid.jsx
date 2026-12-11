@@ -2,13 +2,12 @@
  * ============================================================================
  * @file src/screens/AcademicEvaluations/StudentsDirectoryGrid.jsx
  * @description High-clarity Students Directory Grid:
- *              - Clear visual separation between Filter Controls and Data Table.
- *              - High-contrast table column headings (`ROLL NO`, `STUDENT NAME`,
- *                `COURSE & BATCH`, `YEAR`, `SEMESTER`, `DISTRICT`, `PHONE`,
- *                `PROGRESS`, `ACTION`) with separate District & Phone columns
- *                so every cell aligns directly beneath its heading.
- *              - BTC rows show `—` for Year & Semester; Non-BTC rows show
- *                Year & Semester badges.
+ *              - Unified Course pill tabs (All Courses, BTC first, B.Th, D.Th,
+ *                M.Min / M.Div, M.Th) + independent Roll No, Student Name,
+ *                Year & Semester (displayed for All Courses & Non-BTC; hidden
+ *                for BTC), and District/Phone filters.
+ *              - High-contrast column headings with separate District and
+ *                Phone columns and zero inline CSS.
  * ============================================================================
  */
 
@@ -66,7 +65,6 @@ export default function StudentsDirectoryGrid({
     [students]
   );
 
-  // Independent options — always populated even before student data is saved
   const filterOptions = useMemo(() => {
     const courseSet = new Set(buildAscendingCourseOptions(catalogCourses));
     enrichedStudents.forEach((s) => {
@@ -98,7 +96,6 @@ export default function StudentsDirectoryGrid({
     }
   };
 
-  // Independent multi-criteria filter + ascending sort (Roll No -> Student Name)
   const filteredGridStudents = useMemo(() => {
     const rollQ = rollNoFilter.trim().toLowerCase();
     const nameQ = nameFilter.trim().toLowerCase();
@@ -178,7 +175,6 @@ export default function StudentsDirectoryGrid({
       className="ae-dir-card"
       aria-label="Students Academic Evaluation Directory"
     >
-      {/* Top Filter Section */}
       <div className="ae-dir-header">
         <div className="ae-dir-header-top">
           <div className="ae-dir-heading-block">
@@ -206,7 +202,6 @@ export default function StudentsDirectoryGrid({
           )}
         </div>
 
-        {/* Course Segmented Pill Bar (BTC Always First) */}
         <div
           className="ae-dir-course-tabs"
           role="tablist"
@@ -245,7 +240,6 @@ export default function StudentsDirectoryGrid({
           })}
         </div>
 
-        {/* Filter Inputs Row */}
         <div className="ae-dir-filter-row">
           <div className="ae-dir-input-group">
             <label htmlFor="ae-dir-roll">Roll No</label>
@@ -332,7 +326,6 @@ export default function StudentsDirectoryGrid({
         </div>
       </div>
 
-      {/* Explicit Table Section Banner */}
       <div className="ae-dir-records-bar">
         <span className="ae-dir-records-label">
           Student Records{' '}
@@ -344,7 +337,6 @@ export default function StudentsDirectoryGrid({
         </span>
       </div>
 
-      {/* High-Contrast Column Headings + Dedicated District & Phone Columns */}
       <div className="ae-dir-table-container">
         <table className="ae-dir-table">
           <thead>

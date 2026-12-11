@@ -2,11 +2,11 @@
  * ============================================================================
  * @file src/screens/AcademicEvaluations/academicEvaluationHelpers.js
  * @description Pure utility helpers for Academic Evaluations & Students Grid.
- *              - Uses ONLY `courses`, `course_sections`, and `course_subjects`
+ *              - Uses `courses`, `course_sections`, and `course_subjects`
  *                from PostgreSQL (ignores redundant `course_semester_subjects`).
  *              - Keeps BTC first in course filters; BTC has no Year or
  *                Semester (`—`), while Non-BTC courses always show Year and
- *                Semester options.
+ *                Semester options even before student data is saved.
  * ============================================================================
  */
 
@@ -38,10 +38,6 @@ export function compareAscending(a, b) {
   });
 }
 
-/**
- * Sorts course names so "BTC" is always displayed first,
- * followed by remaining courses in ascending order.
- */
 export function compareCoursesBtcFirst(a, b) {
   const isBtcA = /^btc$/i.test(String(a ?? '').trim());
   const isBtcB = /^btc$/i.test(String(b ?? '').trim());
@@ -85,10 +81,6 @@ export function isClosedHistoricalBatch(batchLabel) {
   return num >= 1 && num <= 7;
 }
 
-/**
- * Maps any course label (BTC, B.Th, D.Th, M.Min / M.Div, M.Th) to its
- * `courses.track_key` (`btc`, `dth_bth`, `mdiv_mth`).
- */
 export function normalizeCourseTrackKey(courseName) {
   const compact = String(courseName || '')
     .trim()
@@ -162,9 +154,6 @@ function matchesTrackAlias(rawTrack, targetTrackKey) {
   return false;
 }
 
-/**
- * Expands `courses.course_name` entries into selectable course options with BTC first.
- */
 export function buildAscendingCourseOptions(catalogCourses = []) {
   const set = new Set(CANONICAL_COURSES_BTC_FIRST);
 
@@ -193,10 +182,6 @@ export function buildAscendingCourseOptions(catalogCourses = []) {
   return Array.from(set).sort(compareCoursesBtcFirst);
 }
 
-/**
- * Always returns all Non-BTC Years (Year 1, Year 2, plus any saved degree years)
- * in ascending order even when no student data is saved yet.
- */
 export function buildAscendingYearOptions(enrichedStudents = []) {
   const set = new Set(CANONICAL_YEARS_ASC);
   (enrichedStudents || []).forEach((s) => {
@@ -209,10 +194,6 @@ export function buildAscendingYearOptions(enrichedStudents = []) {
   return Array.from(set).sort(compareAscending);
 }
 
-/**
- * Always returns all Non-BTC Semesters (Semester 1 .. Semester 4, plus any saved
- * degree semesters) in ascending order even when no student data is saved yet.
- */
 export function buildAscendingSemesterOptions(enrichedStudents = []) {
   const set = new Set(CANONICAL_SEMESTERS_ASC);
   (enrichedStudents || []).forEach((s) => {
@@ -225,11 +206,6 @@ export function buildAscendingSemesterOptions(enrichedStudents = []) {
   return Array.from(set).sort(compareAscending);
 }
 
-/**
- * Resolves Year and Semester labels for directory grid rows:
- * - BTC: no Year (`—`) and no Semester (`—`)
- * - Non-BTC: Year (`Year 1`, `Year 2`) + Semester (`Semester 1` .. `Semester 4`)
- */
 export function resolveStudentYearAndSem(student) {
   const course = String(student?.course || '').trim();
   const batch = String(student?.batch || '').trim();
@@ -302,10 +278,6 @@ export function resolveStudentYearAndSem(student) {
   };
 }
 
-/**
- * Builds ordered sections and deduplicated subjects strictly from
- * `course_sections` (`catalog.sections`) and `course_subjects` (`catalog.subjects`).
- */
 export function buildCourseSectionsFromDb(catalog, targetCourseName) {
   const trackKey = normalizeCourseTrackKey(targetCourseName);
   const isBtc = trackKey === 'btc';
@@ -374,7 +346,9 @@ export function buildCourseSectionsFromDb(catalog, targetCourseName) {
   });
 
   dbSubjects.forEach((sub, idx) => {
-    const rawSecKey = String(sub.section_key || sub.semester || 'GENERAL').trim();
+    const rawSecKey = String(
+      sub.section_key || sub.semester || 'GENERAL'
+    ).trim();
     const normSecKey = rawSecKey.toUpperCase();
     const subUniqueKey = String(sub.subject_key || sub.subject_name || idx)
       .trim()

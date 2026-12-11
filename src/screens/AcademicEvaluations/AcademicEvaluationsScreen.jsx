@@ -4,6 +4,9 @@
  * @description Academic Evaluations & Devotions Coordinator Screen
  *              - Manages PostgreSQL curriculum catalog, ascending course/batch/
  *                student dropdowns, and evaluation/devotion API state.
+ *              - Syncs top Course, Batch, and Select Student dropdowns whenever
+ *                a student row or "Evaluate" button is clicked in the bottom
+ *                StudentsDirectoryGrid.
  *              - Delegates subject evaluation columns & devotion form to
  *                `SubjectEvaluationsForm` and the independent bottom student
  *                directory table to `StudentsDirectoryGrid`.
@@ -34,6 +37,12 @@ import SubjectEvaluationsForm from './SubjectEvaluationsForm';
 import StudentsDirectoryGrid from './StudentsDirectoryGrid';
 import './AcademicEvaluationsScreen.css';
 
+/**
+ * Safely parses a Fetch Response or plain JSON payload object.
+ *
+ * @param {Response|Object} res - Fetch response or pre-parsed payload
+ * @returns {Promise<Object>} Parsed JSON object
+ */
 async function safeReadJson(res) {
   if (!res) return {};
   if (typeof res.json === 'function') {
@@ -55,7 +64,7 @@ export default function AcademicEvaluationsScreen({
   ).toLowerCase();
   const isStaff = userRole === 'admin' || userRole === 'faculty';
 
-  // Top Cascading Filter States (independent from StudentsDirectoryGrid filters)
+  // Top Cascading Filter States (synced when "Evaluate" is clicked in the grid)
   const [selectedCourse, setSelectedCourse] = useState('ALL');
   const [selectedBatch, setSelectedBatch] = useState('ALL');
   const [selectedStudentId, setSelectedStudentId] = useState('');
@@ -364,8 +373,26 @@ export default function AcademicEvaluationsScreen({
     setSelectedStudentId('');
   };
 
+  /**
+   * Syncs top Course, Batch (for BTC), and Select Student dropdowns with the
+   * student row or "Evaluate" button clicked in StudentsDirectoryGrid.
+   */
   const handleSelectStudentFromGrid = (studentRow) => {
     const targetStu = studentRow?.raw || studentRow;
+    if (!targetStu?.id) return;
+
+    const stuCourse = String(targetStu.course || '').trim();
+    if (stuCourse) {
+      setSelectedCourse(stuCourse);
+    }
+
+    if (isBtcCourse(stuCourse)) {
+      const stuBatch = String(targetStu.batch || '').trim();
+      setSelectedBatch(stuBatch || 'ALL');
+    } else {
+      setSelectedBatch('ALL');
+    }
+
     setSelectedStudentId(String(targetStu.id));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -655,7 +682,7 @@ export default function AcademicEvaluationsScreen({
       </header>
 
       <div className="ae-main-body">
-        {/* Staff Cascading Filter Card (Scoped only to top Select Student dropdown) */}
+        {/* Staff Cascading Filter Card (Synced with StudentsDirectoryGrid selection) */}
         {isStaff && (
           <section
             className="ae-filter-box"

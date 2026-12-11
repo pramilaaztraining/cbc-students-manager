@@ -625,7 +625,7 @@ export const calculatePercentage = (score, totalMarks) => {
   return Math.round((s / t) * 100);
 };
 
-export default {
+const ExaminationHelpers = {
   EXAM_WINDOW_START_HOUR,
   EXAM_WINDOW_END_HOUR,
   COLLEGE_TIMEZONE,
@@ -652,3 +652,5 @@ export default {
   formatStudentFullName,
   calculatePercentage,
 };
+
+export default ExaminationHelpers;
