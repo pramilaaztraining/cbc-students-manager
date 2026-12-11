@@ -2,11 +2,11 @@
  * ============================================================================
  * @file src/screens/AcademicEvaluations/academicEvaluationHelpers.js
  * @description Pure utility helpers for Academic Evaluations & Students Grid.
- *              - BTC has no Year or Semester (`—`).
- *              - Non-BTC courses (B.Th, D.Th, M.Min / M.Div, M.Th) always
- *                resolve Year (Year 1, Year 2) and Semester (Semester 1–4).
- *              - Always includes all canonical Courses (BTC first), Years, and
- *                Semesters even before student data is saved.
+ *              - Uses ONLY `courses`, `course_sections`, and `course_subjects`
+ *                from PostgreSQL (ignores redundant `course_semester_subjects`).
+ *              - Keeps BTC first in course filters; BTC has no Year or
+ *                Semester (`—`), while Non-BTC courses always show Year and
+ *                Semester options.
  * ============================================================================
  */
 
@@ -40,7 +40,7 @@ export function compareAscending(a, b) {
 
 /**
  * Sorts course names so "BTC" is always displayed first,
- * followed by all remaining courses in ascending order (B.Th, D.Th, M.Min / M.Div, M.Th).
+ * followed by remaining courses in ascending order.
  */
 export function compareCoursesBtcFirst(a, b) {
   const isBtcA = /^btc$/i.test(String(a ?? '').trim());
@@ -87,7 +87,7 @@ export function isClosedHistoricalBatch(batchLabel) {
 
 /**
  * Maps any course label (BTC, B.Th, D.Th, M.Min / M.Div, M.Th) to its
- * PostgreSQL `public.courses.track_key` (`btc`, `dth_bth`, `mdiv_mth`).
+ * `courses.track_key` (`btc`, `dth_bth`, `mdiv_mth`).
  */
 export function normalizeCourseTrackKey(courseName) {
   const compact = String(courseName || '')
@@ -98,7 +98,17 @@ export function normalizeCourseTrackKey(courseName) {
   if (!compact) return '';
   if (compact === 'BTC' || compact.includes('BIBLETRAINING')) return 'btc';
   if (
-    ['D.TH', 'DTH', 'B.TH', 'BTH', 'D.TH&B.TH', 'D.TH/B.TH'].includes(compact)
+    [
+      'D.TH',
+      'DTH',
+      'B.TH',
+      'BTH',
+      'D.TH&B.TH',
+      'D.TH/B.TH',
+      'DTH_BTH',
+      'DTH&BTH',
+      'DTH/BTH',
+    ].includes(compact)
   ) {
     return 'dth_bth';
   }
@@ -113,6 +123,9 @@ export function normalizeCourseTrackKey(courseName) {
       'M.DIV/M.TH',
       'M.TH',
       'MTH',
+      'MDIV_MTH',
+      'MDIV&MTH',
+      'MDIV/MTH',
     ].includes(compact)
   ) {
     return 'mdiv_mth';
@@ -120,9 +133,37 @@ export function normalizeCourseTrackKey(courseName) {
   return compact.toLowerCase().replace(/[^a-z0-9]+/g, '_');
 }
 
+function matchesTrackAlias(rawTrack, targetTrackKey) {
+  const norm = normalizeCourseTrackKey(rawTrack);
+  if (!norm) return false;
+  if (norm === targetTrackKey) return true;
+
+  if (
+    targetTrackKey === 'dth_bth' &&
+    (norm === 'dth' ||
+      norm === 'bth' ||
+      norm.includes('dth') ||
+      norm.includes('bth'))
+  ) {
+    return true;
+  }
+
+  if (
+    targetTrackKey === 'mdiv_mth' &&
+    (norm === 'mdiv' ||
+      norm === 'mmin' ||
+      norm === 'mth' ||
+      norm.includes('mdiv') ||
+      norm.includes('mth'))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
- * Expands combined PostgreSQL catalog course names into individual selectable
- * courses with BTC always first.
+ * Expands `courses.course_name` entries into selectable course options with BTC first.
  */
 export function buildAscendingCourseOptions(catalogCourses = []) {
   const set = new Set(CANONICAL_COURSES_BTC_FIRST);
@@ -185,10 +226,9 @@ export function buildAscendingSemesterOptions(enrichedStudents = []) {
 }
 
 /**
- * Derives Year and Semester labels for a student row:
+ * Resolves Year and Semester labels for directory grid rows:
  * - BTC: no Year (`—`) and no Semester (`—`)
- * - Non-BTC (B.Th, D.Th, M.Min / M.Div, M.Th): Year (`Year 1`, `Year 2`) +
- *   Semester (`Semester 1` .. `Semester 4`)
+ * - Non-BTC: Year (`Year 1`, `Year 2`) + Semester (`Semester 1` .. `Semester 4`)
  */
 export function resolveStudentYearAndSem(student) {
   const course = String(student?.course || '').trim();
@@ -263,21 +303,20 @@ export function resolveStudentYearAndSem(student) {
 }
 
 /**
- * Builds ordered sections and deduplicated subjects in strict ascending order
- * for BTC (`btc`), B.Th / D.Th (`dth_bth`), and M.Min / M.Div / M.Th (`mdiv_mth`).
+ * Builds ordered sections and deduplicated subjects strictly from
+ * `course_sections` (`catalog.sections`) and `course_subjects` (`catalog.subjects`).
  */
 export function buildCourseSectionsFromDb(catalog, targetCourseName) {
   const trackKey = normalizeCourseTrackKey(targetCourseName);
   const isBtc = trackKey === 'btc';
 
-  let rawSections = (catalog.sections || []).filter(
-    (sec) => String(sec.track_key || '').trim().toLowerCase() === trackKey
+  let rawSections = (catalog?.sections || []).filter((sec) =>
+    matchesTrackAlias(sec?.track_key, trackKey)
   );
 
-  let rawSubjects = (catalog.subjects || []).filter(
+  let rawSubjects = (catalog?.subjects || []).filter(
     (sub) =>
-      sub.is_active !== false &&
-      String(sub.track_key || '').trim().toLowerCase() === trackKey
+      sub?.is_active !== false && matchesTrackAlias(sub?.track_key, trackKey)
   );
 
   if (isBtc) {
@@ -321,12 +360,12 @@ export function buildCourseSectionsFromDb(catalog, targetCourseName) {
   const sectionMap = new Map();
 
   dbSections.forEach((sec, idx) => {
-    const rawKey = String(sec.section_key || '').trim();
+    const rawKey = String(sec.section_key || `SEC_${idx + 1}`).trim();
     const normKey = rawKey.toUpperCase();
     sectionMap.set(normKey, {
       sectionKey: rawKey,
       badgeCode: sec.badge_code || normKey,
-      formattedLabel: sec.label || rawKey,
+      formattedLabel: sec.label || rawKey.replace(/_/g, ' '),
       telugu_label: sec.telugu_label || '',
       display_order: Number(sec.display_order) || idx + 1,
       subjects: [],
@@ -334,17 +373,17 @@ export function buildCourseSectionsFromDb(catalog, targetCourseName) {
     });
   });
 
-  dbSubjects.forEach((sub) => {
-    const rawSecKey = String(sub.section_key || '').trim();
+  dbSubjects.forEach((sub, idx) => {
+    const rawSecKey = String(sub.section_key || sub.semester || 'GENERAL').trim();
     const normSecKey = rawSecKey.toUpperCase();
-    const subUniqueKey = String(sub.subject_key || sub.subject_name)
+    const subUniqueKey = String(sub.subject_key || sub.subject_name || idx)
       .trim()
       .toUpperCase();
 
     if (!sectionMap.has(normSecKey)) {
       sectionMap.set(normSecKey, {
         sectionKey: rawSecKey,
-        badgeCode: normSecKey,
+        badgeCode: sub.badge_code || normSecKey.slice(0, 6),
         formattedLabel: rawSecKey.replace(/_/g, ' '),
         telugu_label: '',
         display_order: 99,
