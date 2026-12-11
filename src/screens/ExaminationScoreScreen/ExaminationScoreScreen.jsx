@@ -218,11 +218,17 @@ export default function ExaminationScoreScreen({
       },
     ];
 
-    // Group subjects into tracks
+    // Group subjects into tracks (deduplicated by track_key + normalized subject_name)
+    const seenTrackSubjects = new Set();
     subjects.forEach((sub) => {
       const tk = normalizeTrackKey(
         sub.track_key || sub.course_code || sub.course
       );
+      const rawName = sub.subject_name || sub.subject || sub.subject_key;
+      const dedupKey = `${tk}::${String(rawName || '').trim().toLowerCase()}`;
+      if (!rawName || seenTrackSubjects.has(dedupKey)) return;
+      seenTrackSubjects.add(dedupKey);
+
       if (!subMap[tk]) subMap[tk] = [];
       const cleanSem = sub.semester
         ? formatCanonicalYearSemLabel(sub.semester)
@@ -235,8 +241,8 @@ export default function ExaminationScoreScreen({
             ? 'btc_all'
             : sub.section_key || sub.section_code || 'general',
         semester: cleanSem || sub.semester,
-        subject_key: sub.subject_key || sub.subject_name || sub.subject,
-        subject_name: sub.subject_name || sub.subject || sub.subject_key,
+        subject_key: sub.subject_key || rawName,
+        subject_name: rawName,
       });
     });
 

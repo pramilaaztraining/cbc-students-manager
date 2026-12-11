@@ -9,7 +9,7 @@
  * ============================================================================
  */
 
-import { isBtcCourse, getDisplayBatch } from './courseBatchUtils';
+import { getDisplayBatch } from './courseBatchUtils';
 import { getStudentRollNumber } from './studentIdentityUtils';
 
 const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
@@ -222,12 +222,10 @@ export const exportToPDF = (sortedRows) => {
           </thead>
           <tbody>
             ${sortedRows
-      .map((row) => {
-        const rollNo = getStudentRollNumber(row, '—');
-        const batchDisplay = isBtcCourse(row.course)
-          ? getDisplayBatch(row.course, row.batch, '—')
-          : '—';
-        return `
+              .map((row) => {
+                const rollNo = getStudentRollNumber(row, '—');
+                const batchDisplay = getDisplayBatch(row.course, row.batch, '—');
+                return `
               <tr>
                 <td><b>${escapeHtml(rollNo)}</b></td>
                 <td>${escapeHtml(row.title_prefix || '—')}</td>
@@ -238,8 +236,8 @@ export const exportToPDF = (sortedRows) => {
                 <td>${escapeHtml(batchDisplay)}</td>
               </tr>
             `;
-      })
-      .join('')}
+              })
+              .join('')}
           </tbody>
         </table>
 
@@ -273,9 +271,7 @@ export const exportToExcel = (sortedRows) => {
 
   sortedRows.forEach((row) => {
     const rollNo = getStudentRollNumber(row, '');
-    const batchDisplay = isBtcCourse(row.course)
-      ? getDisplayBatch(row.course, row.batch, '')
-      : '';
+    const batchDisplay = getDisplayBatch(row.course, row.batch, '');
 
     const values = [
       sanitizeCsvCell(rollNo),

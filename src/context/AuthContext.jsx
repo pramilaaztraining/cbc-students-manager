@@ -1,15 +1,23 @@
+/**
+ * ============================================================================
+ * @file src/context/AuthContext.jsx
+ * @description In-memory authentication context for CBC Manager.
+ *              Delegates token persistence cleanup to `src/utils/api.js`
+ *              (`setMemoryAuthToken` & `clearMemoryAuthToken`) so storage keys
+ *              are managed in a single place.
+ * ============================================================================
+ */
+
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { setMemoryAuthToken } from '../utils/api';
+import { setMemoryAuthToken, clearMemoryAuthToken } from '../utils/api';
 
 const AuthContext = createContext(null);
 
-function clearPersistedAuthStorage() {
+function clearAllAuthStorage() {
+  clearMemoryAuthToken();
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage?.removeItem('cbc_token');
     window.localStorage?.removeItem('cbc_user');
-    window.localStorage?.removeItem('token');
-    window.localStorage?.removeItem('authToken');
     window.localStorage?.removeItem('jwt');
     window.sessionStorage?.removeItem('cbc_token');
     window.sessionStorage?.removeItem('cbc_user');
@@ -27,12 +35,11 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState('');
 
   useEffect(() => {
-    clearPersistedAuthStorage();
-    setMemoryAuthToken('');
+    clearAllAuthStorage();
   }, []);
 
   const login = useCallback((userData, jwtToken = '') => {
-    clearPersistedAuthStorage();
+    clearAllAuthStorage();
     const cleanToken = jwtToken ? String(jwtToken).trim() : '';
     setMemoryAuthToken(cleanToken);
     setUser(userData || null);
@@ -40,8 +47,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
-    clearPersistedAuthStorage();
-    setMemoryAuthToken('');
+    clearAllAuthStorage();
     setUser(null);
     setToken('');
   }, []);

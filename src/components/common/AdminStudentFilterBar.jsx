@@ -13,6 +13,7 @@ import {
   useCurriculum,
   getCourseCodeFromRecord,
   getCourseLabel,
+  doesCourseMatch,
 } from '../../context/CurriculumContext';
 import StudentSearchSelect from './StudentSearchSelect';
 import './AdminStudentFilterBar.css';
@@ -35,15 +36,37 @@ export default function AdminStudentFilterBar({
 
   const normalize = (val) => String(val || '').trim().toUpperCase();
 
+  // Deduplicate course options by normalized code so combined tracks never produce duplicate keys
+  const courseOptions = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    (Array.isArray(courses) ? courses : []).forEach((c, idx) => {
+      const code = getCourseCodeFromRecord(c);
+      const label = c.label || getCourseLabel(c);
+      const normKey = normalize(code || label);
+      if (!normKey || seen.has(normKey)) return;
+      seen.add(normKey);
+      list.push({
+        key: `course-${normKey}-${c.id ?? idx}`,
+        value: code,
+        label,
+      });
+    });
+    return list;
+  }, [courses]);
+
   // Scope students to the selected course first so batch and student lists stay aligned
   const courseFilteredStudents = useMemo(() => {
     if (!selectedCourse || normalize(selectedCourse) === 'ALL') {
       return students;
     }
-    const targetCourse = normalize(selectedCourse);
-    return students.filter(
-      (s) => normalize(s.course || s.course_code || s.program) === targetCourse
-    );
+    return students.filter((s) => {
+      const studentCourse = s.course || s.course_code || s.program || '';
+      return (
+        normalize(studentCourse) === normalize(selectedCourse) ||
+        doesCourseMatch(studentCourse, selectedCourse)
+      );
+    });
   }, [students, selectedCourse]);
 
   // Use explicit `batches` when supplied; otherwise extract unique batches from course-filtered students
@@ -98,14 +121,11 @@ export default function AdminStudentFilterBar({
           onChange={(e) => handleCourseSelect(e.target.value)}
         >
           {includeAllCourses && <option value="ALL">All Courses</option>}
-          {courses.map((c) => {
-            const code = getCourseCodeFromRecord(c);
-            return (
-              <option key={c.id || code} value={code}>
-                {c.label || getCourseLabel(c)}
-              </option>
-            );
-          })}
+          {courseOptions.map((opt) => (
+            <option key={opt.key} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
         </select>
       </div>
 
@@ -122,11 +142,11 @@ export default function AdminStudentFilterBar({
           onChange={(e) => handleBatchSelect(e.target.value)}
         >
           {includeAllBatches && <option value="ALL">All Batches</option>}
-          {batchOptions.map((b) => {
-            const value = typeof b === 'object' ? b.id || b.name : b;
+          {batchOptions.map((b, idx) => {
+            const value = typeof b === 'object' ? b.name || b.id : b;
             const label = typeof b === 'object' ? b.label || b.name : b;
             return (
-              <option key={value} value={value}>
+              <option key={`batch-${String(value)}-${idx}`} value={value}>
                 {label}
               </option>
             );

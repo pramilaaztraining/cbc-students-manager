@@ -15,6 +15,8 @@
  * ============================================================================
  */
 
+
+
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -48,11 +50,25 @@ const {
 // Server Configuration & Constants
 // ============================================================================
 
-const PORT = Number(process.env.PORT || 5000);
-// 120 MB JSON body limit accommodates single or multiple 30–35 MB Base64 PDF/video proofs
-const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES || 120 * 1024 * 1024);
-// 60s route timeout so large JSONB saves complete without premature 504s
-const ROUTE_TIMEOUT_MS = Number(process.env.ROUTE_TIMEOUT_MS || 60000);
+// Load local .env / .env.local automatically when running outside Vercel
+if (!process.env.VERCEL) {
+  try {
+    require('dotenv').config({ path: '.env.local' });
+    require('dotenv').config();
+  } catch {
+    // Fallback if dotenv is not installed; use `node --env-file=.env server.js`
+  }
+}
+
+const PORT = Number(process.env.API_PORT || 5000);
+const IS_VERCEL = Boolean(process.env.VERCEL);
+// Vercel enforces a 4.5 MB payload cap and 10s default Hobby timeout
+const MAX_BODY_BYTES = Number(
+  process.env.MAX_BODY_BYTES || (IS_VERCEL ? 4.5 * 1024 * 1024 : 120 * 1024 * 1024)
+);
+const ROUTE_TIMEOUT_MS = Number(
+  process.env.ROUTE_TIMEOUT_MS || (IS_VERCEL ? 9000 : 60000)
+);
 const DB_INIT_TIMEOUT_MS = Number(process.env.DB_INIT_TIMEOUT_MS || 4500);
 
 const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
@@ -63,6 +79,8 @@ const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
 // ============================================================================
 // Database Initialization (Singleton Promise with Cold-Start Timeout Guard)
 // ============================================================================
+
+
 
 let dbInitPromise = null;
 let isDbInitialized = false;

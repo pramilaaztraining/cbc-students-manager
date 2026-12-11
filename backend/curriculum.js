@@ -6,15 +6,18 @@
  *                  1. `public.courses`
  *                  2. `public.course_sections`
  *                  3. `public.course_subjects`
- *              - Supports BTC category sections (`OLD_TESTAMENT`, `NEW_TESTAMENT`,
- *                `LIFE_OF_CHRIST` with `semester = NULL`) and non-BTC Year &
- *                Semester sections (`y1_s1`, `y1_s2`, `y2_s1`, `y2_s2`).
+ *              - Eliminates hardcoded course fallbacks so active rows in
+ *                PostgreSQL are the single source of truth.
+ *              - Expands shared tracks (`dth_bth`, `mdiv_mth`) into individual
+ *                UI tracks (`dth`, `bth`, `mdiv`, `mth`) when present in Postgres
+ *                and deduplicates subjects by `(track_key, subject_name)` so
+ *                duplicate subject names never appear in the portal.
  * ============================================================================
  */
 
 const { pool } = require('./db');
 
-const CANONICAL_COURSES = [
+const INDIVIDUAL_TRACK_METADATA = [
   {
     track_key: 'btc',
     course_name: 'BTC',
@@ -52,11 +55,23 @@ const CANONICAL_COURSES = [
   },
 ];
 
+/**
+ * Identifies combined curriculum track keys stored in `public.courses`.
+ *
+ * @param {string} trackKey
+ * @returns {boolean}
+ */
 function isCombinedTrackKey(trackKey) {
   const key = String(trackKey || '').trim().toLowerCase();
   return key === 'dth_bth' || key === 'mdiv_mth' || key.includes('&');
 }
 
+/**
+ * Resolves all candidate PostgreSQL `track_key` values that apply to an individual UI course.
+ *
+ * @param {string} trackKey
+ * @returns {string[]}
+ */
 function resolveEquivalentTrackKeys(trackKey) {
   const key = String(trackKey || '').trim().toLowerCase();
   if (key === 'dth' || key === 'bth') return [key, 'dth_bth'];
@@ -64,6 +79,14 @@ function resolveEquivalentTrackKeys(trackKey) {
   return [key];
 }
 
+/**
+ * Handles `GET /api/curriculum` and `GET /api/curriculum/catalog` strictly from PostgreSQL.
+ *
+ * @param {import('http').IncomingMessage} req
+ * @param {import('http').ServerResponse} res
+ * @param {URL} url
+ * @returns {Promise<boolean>}
+ */
 const handleCurriculumRoutes = async (req, res, url) => {
   if (
     url.pathname !== '/api/curriculum' &&
@@ -79,7 +102,7 @@ const handleCurriculumRoutes = async (req, res, url) => {
   }
 
   try {
-    // Query strictly from the 3 master curriculum tables + active BTC batches
+    // Query strictly from the 3 master curriculum tables + active BTC batches in PostgreSQL
     const [coursesRes, sectionsRes, subjectsRes, batchesRes] = await Promise.all([
       pool.query(`
         SELECT id, track_key, course_name, title, subtitle, course_aliases, display_order, is_active
@@ -113,46 +136,49 @@ const handleCurriculumRoutes = async (req, res, url) => {
     const dbSections = sectionsRes.rows || [];
     const dbSubjects = subjectsRes.rows || [];
 
-    // 1. Build clean segregated individual courses list (excluding combined duplicates)
-    const individualDbCourses = dbCourses.filter(
-      (c) => !isCombinedTrackKey(c.track_key)
-    );
+    // 1. Build segregated individual courses strictly from active PostgreSQL `public.courses` rows
+    const courses = [];
+    const includedTrackKeys = new Set();
 
-    const coursesByTrack = new Map();
-    CANONICAL_COURSES.forEach((canon) => {
-      const dbMatch = individualDbCourses.find(
+    INDIVIDUAL_TRACK_METADATA.forEach((meta) => {
+      const candidateKeys = resolveEquivalentTrackKeys(meta.track_key);
+      const dbMatch = dbCourses.find(
         (row) =>
-          String(row.track_key || '').trim().toLowerCase() === canon.track_key ||
-          String(row.course_name || '').trim().toLowerCase() ===
-            canon.course_name.toLowerCase()
+          candidateKeys.includes(String(row.track_key || '').trim().toLowerCase()) ||
+          String(row.course_name || '').trim().toLowerCase() === meta.course_name.toLowerCase()
       );
-      coursesByTrack.set(canon.track_key, {
-        id: dbMatch?.id ?? null,
-        track_key: canon.track_key,
-        course_name: dbMatch?.course_name || canon.course_name,
-        title: dbMatch?.title || canon.title,
-        subtitle: dbMatch?.subtitle || '',
-        course_aliases: Array.isArray(dbMatch?.course_aliases)
-          ? dbMatch.course_aliases
-          : canon.aliases,
-        display_order: dbMatch?.display_order ?? canon.display_order,
-        is_active: true,
-      });
-    });
 
-    // Include any additional custom individual courses added in `public.courses`
-    individualDbCourses.forEach((row) => {
-      const tk = String(row.track_key || '').trim().toLowerCase();
-      if (tk && !coursesByTrack.has(tk)) {
-        coursesByTrack.set(tk, row);
+      if (dbMatch) {
+        includedTrackKeys.add(meta.track_key);
+        courses.push({
+          id: dbMatch.id,
+          track_key: meta.track_key,
+          course_name: meta.course_name,
+          title: meta.title,
+          subtitle: dbMatch.subtitle || '',
+          course_aliases: Array.isArray(dbMatch.course_aliases)
+            ? dbMatch.course_aliases
+            : meta.aliases,
+          display_order: meta.display_order,
+          is_active: true,
+        });
       }
     });
 
-    const courses = Array.from(coursesByTrack.values()).sort(
-      (a, b) => (a.display_order || 99) - (b.display_order || 99)
-    );
+    // Include any additional custom individual courses added directly in `public.courses`
+    dbCourses
+      .filter((row) => !isCombinedTrackKey(row.track_key))
+      .forEach((row) => {
+        const tk = String(row.track_key || '').trim().toLowerCase();
+        if (tk && !includedTrackKeys.has(tk)) {
+          includedTrackKeys.add(tk);
+          courses.push(row);
+        }
+      });
 
-    // 2. Map sections to each individual course `track_key`
+    courses.sort((a, b) => (a.display_order || 99) - (b.display_order || 99));
+
+    // 2. Map sections from `public.course_sections` to each individual course `track_key`
     const sections = [];
     const seenSectionPairs = new Set();
 
@@ -176,9 +202,9 @@ const handleCurriculumRoutes = async (req, res, url) => {
       });
     });
 
-    // 3. Map subjects from `public.course_subjects` to each individual course `track_key`
+    // 3. Map & deduplicate subjects from `public.course_subjects` by (track_key + subject_name)
     const subjects = [];
-    const seenSubjectPairs = new Set();
+    const seenSubjectKeys = new Set();
 
     courses.forEach((course) => {
       const candidateKeys = resolveEquivalentTrackKeys(course.track_key);
@@ -188,9 +214,10 @@ const handleCurriculumRoutes = async (req, res, url) => {
             (sub) => String(sub.track_key || '').trim().toLowerCase() === candKey
           )
           .forEach((sub) => {
-            const pairKey = `${course.track_key}:${sub.section_key}:${sub.subject_key}`;
-            if (seenSubjectPairs.has(pairKey)) return;
-            seenSubjectPairs.add(pairKey);
+            const normalizedSubjectName = String(sub.subject_name || '').trim().toLowerCase();
+            const dedupeKey = `${course.track_key}:${normalizedSubjectName}`;
+            if (seenSubjectKeys.has(dedupeKey)) return;
+            seenSubjectKeys.add(dedupeKey);
             subjects.push({
               ...sub,
               track_key: course.track_key,

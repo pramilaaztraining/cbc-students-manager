@@ -3,7 +3,8 @@
  * @file src/context/CurriculumContext.jsx
  * @description Single application-wide context for Courses, Sections,
  *              Subjects, and Active BTC Batches backed by `/api/curriculum`
- *              and `curriculumHelper.js`.
+ *              and `curriculumHelper.js`. Deduplicates subjects per track
+ *              and preserves `btcBatches` from the backend response.
  * ============================================================================
  */
 
@@ -79,6 +80,25 @@ const extractActiveBtcBatches = (catalog) => {
   });
 };
 
+/**
+ * Deduplicates subjects by `(track_key, subject_name)` so a course never
+ * renders duplicate subject cards (e.g., 20 instead of 40 for D.Th).
+ */
+const deduplicateSubjectsByTrack = (subjects = []) => {
+  const seen = new Set();
+  const unique = [];
+  for (const sub of Array.isArray(subjects) ? subjects : []) {
+    const track = normalizeCourseKey(sub?.track_key || sub?.course || '');
+    const name = String(sub?.subject_name || '').trim().toLowerCase();
+    if (!name) continue;
+    const key = `${track}:${name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(sub);
+  }
+  return unique;
+};
+
 export function CurriculumProvider({ children, authorizedApiFetch }) {
   const [catalog, setCatalog] = useState({
     courses: [],
@@ -107,11 +127,16 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
       const normalized = await fetchNormalizedCurriculum(authorizedApiFetch);
       if (!isMountedRef.current) return;
 
+      const rawBatches = [
+        ...(Array.isArray(normalized.btcBatches) ? normalized.btcBatches : []),
+        ...(Array.isArray(normalized.batches) ? normalized.batches : []),
+      ];
+
       const nextCatalog = {
         courses: normalized.courses,
         sections: normalized.sections,
-        subjects: normalized.subjects,
-        batches: normalized.batches,
+        subjects: deduplicateSubjectsByTrack(normalized.subjects),
+        batches: rawBatches,
         btcBatches: [],
       };
       nextCatalog.btcBatches = extractActiveBtcBatches(nextCatalog);

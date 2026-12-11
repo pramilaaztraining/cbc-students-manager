@@ -27,7 +27,7 @@ export default function StudentSelectDropdown({
           </span>
         }
         placeholder="-- Choose student from directory --"
-        searchPlaceholder="Search by name, ID, or district..."
+        searchPlaceholder="Search by Roll No, name, or district..."
         students={Array.isArray(rows) ? rows : []}
         selectedStudentId={selectedStudentId}
         onSelectStudent={(id) => {

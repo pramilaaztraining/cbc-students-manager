@@ -33,6 +33,24 @@ export default function CourseSubjectSelector({
     getYearSemestersForCourse,
   } = useCurriculum();
 
+  const courseOptions = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    (Array.isArray(courses) ? courses : []).forEach((c, idx) => {
+      const code = getCourseCodeFromRecord(c);
+      const label = c.label || getCourseLabel(c);
+      const normKey = String(code || label).trim().toUpperCase();
+      if (!normKey || seen.has(normKey)) return;
+      seen.add(normKey);
+      list.push({
+        key: `course-${normKey}-${c.id ?? idx}`,
+        value: code,
+        label,
+      });
+    });
+    return list;
+  }, [courses]);
+
   // Subjects filtered dynamically for the currently selected course
   const courseSubjects = useMemo(
     () => getSubjectsForCourse(course),
@@ -77,14 +95,11 @@ export default function CourseSubjectSelector({
           required={required}
         >
           {includeAllCourses && <option value="ALL">All Courses</option>}
-          {courses.map((c) => {
-            const code = getCourseCodeFromRecord(c);
-            return (
-              <option key={c.id || code} value={code}>
-                {c.label || getCourseLabel(c)}
-              </option>
-            );
-          })}
+          {courseOptions.map((opt) => (
+            <option key={opt.key} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
         </select>
       </div>
 
@@ -110,9 +125,9 @@ export default function CourseSubjectSelector({
                 required={required}
               />
               <datalist id="db-subjects-datalist">
-                {courseSubjects.map((sub) => (
+                {courseSubjects.map((sub, idx) => (
                   <option
-                    key={`${sub.source_table}_${sub.id}`}
+                    key={sub.subject_key || `${sub.track_key || course}-${sub.id ?? idx}`}
                     value={sub.subject_name}
                   />
                 ))}
@@ -131,9 +146,9 @@ export default function CourseSubjectSelector({
                   ? 'Loading subjects...'
                   : `-- Select ${course} Subject --`}
               </option>
-              {courseSubjects.map((sub) => (
+              {courseSubjects.map((sub, idx) => (
                 <option
-                  key={`${sub.source_table}_${sub.id}`}
+                  key={sub.subject_key || `${sub.track_key || course}-${sub.id ?? idx}`}
                   value={sub.subject_name}
                 >
                   {sub.subject_name}

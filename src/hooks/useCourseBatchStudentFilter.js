@@ -1,8 +1,10 @@
 /**
+ * ============================================================================
  * @file src/hooks/useCourseBatchStudentFilter.js
  * @description Reusable Course -> Batch (BTC-only) -> Student filter hook.
- *              Expands/filters out combined DB track names (`D.Th & B.Th`,
- *              `M.DIV & M.Th`) so only individual courses appear.
+ *              Fetches individual courses from PostgreSQL (`/api/curriculum`)
+ *              and filters out closed historical BTC batches (Batch 1–7).
+ * ============================================================================
  */
 
 import { useState, useMemo, useEffect } from 'react';
@@ -15,15 +17,6 @@ import {
   extractBtcBatches,
 } from '../utils/courseBatchUtils';
 import { getStudentBasicDetails } from '../utils/studentIdentityUtils';
-
-const isCombinedTrackName = (courseName) => {
-  const upper = String(courseName || '').trim().toUpperCase();
-  return (
-    upper.includes('&') ||
-    upper === 'DTH_BTH' ||
-    upper === 'MDIV_MTH'
-  );
-};
 
 const isClosedHistoricalBatch = (batchLabel) => {
   const match = String(batchLabel || '').trim().match(/^batch\s*(\d+)$/i);
@@ -50,13 +43,8 @@ export function useCourseBatchStudentFilter({
   useEffect(() => {
     let active = true;
     fetchDbCourses({ includeBtc }).then(({ courseNames }) => {
-      if (!active || !Array.isArray(courseNames)) return;
-      const individualOnly = courseNames.filter(
-        (name) => !isCombinedTrackName(name)
-      );
-      if (individualOnly.length > 0) {
-        setCourseOptions(individualOnly);
-      }
+      if (!active || !Array.isArray(courseNames) || courseNames.length === 0) return;
+      setCourseOptions(courseNames);
     });
     return () => {
       active = false;
@@ -69,8 +57,8 @@ export function useCourseBatchStudentFilter({
   );
 
   useEffect(() => {
-    if (!showBatchDropdown && selectedBatch !== 'ALL') {
-      setSelectedBatch('ALL');
+    if (!showBatchDropdown) {
+      setSelectedBatch((prev) => (prev !== 'ALL' ? 'ALL' : prev));
     }
     setSelectedStudentId('');
   }, [selectedCourse, showBatchDropdown]);

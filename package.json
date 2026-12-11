@@ -20,13 +20,14 @@
     "web-vitals": "^6.2.3",
     "xlsx": "^0.18.5"
   },
-  "scripts": {
+"scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
     "test": "react-scripts test",
     "eject": "react-scripts eject",
-    "dev": "concurrently \"node server.js\" \"react-scripts start\""
+    "dev": "concurrently \"node --env-file-if-exists=.env.local --env-file-if-exists=.env server.js\" \"react-scripts start\""
   },
+
   "eslintConfig": {
     "extends": [
       "react-app",

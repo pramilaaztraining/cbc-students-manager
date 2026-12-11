@@ -8,11 +8,46 @@
 
 import { apiFetch } from './api';
 
-export const normalizeCourseKey = (val) =>
-  String(val || '')
+/**
+ * Normalizes any course or track string into a canonical lowercase alphanumeric
+ * key (e.g., "M.Min / M.Div" -> "mminmdiv", "D.Th" -> "dth").
+ *
+ * @param {string} val
+ * @returns {string}
+ */
+export const normalizeCourseKey = (val) => {
+  const alnum = String(val || '')
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
+
+  if (!alnum) return '';
+  if (alnum === 'mmin' || alnum === 'mdiv' || alnum === 'mminmdiv') {
+    return 'mminmdiv';
+  }
+  return alnum;
+};
+
+/**
+ * Returns true ONLY when the course or track represents BTC.
+ *
+ * @param {string|object} courseOrTrack
+ * @returns {boolean}
+ */
+export const isBtcCourse = (courseOrTrack) => {
+  if (courseOrTrack && typeof courseOrTrack === 'object') {
+    if (typeof courseOrTrack.has_batches === 'boolean') {
+      return courseOrTrack.has_batches;
+    }
+    return isBtcCourse(
+      courseOrTrack.code ||
+        courseOrTrack.course_name ||
+        courseOrTrack.course ||
+        courseOrTrack.track_key
+    );
+  }
+  return normalizeCourseKey(courseOrTrack) === 'btc';
+};
 
 export const getCourseCode = (item) => {
   if (!item) return '';

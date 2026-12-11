@@ -1,12 +1,17 @@
 /**
+ * ============================================================================
  * @file backend/feePayments.js
- * @description 4-Semester Course Fee, Installment History & Courseware Curriculum APIs.
- *              Applies uniform CBC fee structure across all fee-applicable courses:
- *              - Application & Admission Fee: Rs. 1,000
- *              - Tuition Fee (Monthly): Rs. 500/mo x 24 months = Rs. 12,000
- *              - Graduation, Certificate & Marks Memo Fee: Rs. 5,000
- *              - Total Course Fee (D.Th, B.Th, M.Min / M.Div, M.Th): Rs. 18,000 (Rs. 4,500/sem)
- *              - BTC: Free (Rs. 0)
+ * @description 4-Semester Course Fee, Installment History & Master Curriculum APIs.
+ *              - Applies uniform CBC fee structure across all fee-applicable courses:
+ *                * Application & Admission Fee: Rs. 1,000
+ *                * Tuition Fee (Monthly): Rs. 500/mo x 20 months = Rs. 10,000
+ *                * Graduation, Certificate & Marks Memo Fee: Rs. 5,000
+ *                * Total Course Fee (D.Th, B.Th, M.Min / M.Div, M.Th): Rs. 16,000 (Rs. 4,000/sem)
+ *                * BTC: Free (Rs. 0)
+ *              - `getCourseCurriculum` reads directly from PostgreSQL master
+ *                `public.course_subjects` & `public.course_sections` tables
+ *                instead of a duplicate semester subjects table.
+ * ============================================================================
  */
 
 const { pool } = require('./db');
@@ -14,28 +19,28 @@ const { authorizeRoles } = require('./auth');
 
 const APPLICATION_ADMISSION_FEE = 1000;
 const MONTHLY_TUITION_FEE = 500;
-const COURSE_MONTHS = 24;
+const COURSE_MONTHS = 20;
 const UNIFORM_GRAD_CERT_MEMO_FEE = 5000;
 const UNIFORM_TOTAL_COURSE_FEE =
   APPLICATION_ADMISSION_FEE + MONTHLY_TUITION_FEE * COURSE_MONTHS + UNIFORM_GRAD_CERT_MEMO_FEE;
 
-const GRADUATION_CERT_MEMO_FEE = {  
+const GRADUATION_CERT_MEMO_FEE = {
   'BTC': 0,
   'D.Th': UNIFORM_GRAD_CERT_MEMO_FEE,
   'B.Th': UNIFORM_GRAD_CERT_MEMO_FEE,
-  'M.Min / M.Div': UNIFORM_GRAD_CERT_MEMO_FEE,  
+  'M.Min / M.Div': UNIFORM_GRAD_CERT_MEMO_FEE,
   'M.Min': UNIFORM_GRAD_CERT_MEMO_FEE,
   'M.Th': UNIFORM_GRAD_CERT_MEMO_FEE,
 };
 
-const DEFAULT_4_SEM_FEES = {  
+const DEFAULT_4_SEM_FEES = {
   'BTC': { totalCourseFee: 0, installmentsPerSem: 1 },
-  'D.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
-  'B.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
-  'M.Min / M.Div': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
-  'M.Div': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
-  'M.Min': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
-  'M.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 },
+  'D.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 5 },
+  'B.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 5 },
+  'M.Min / M.Div': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 5 },
+  'M.Div': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 5 },
+  'M.Min': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 5 },
+  'M.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 5 },
 };
 
 function getCourseFeePreset(course) {
@@ -43,10 +48,10 @@ function getCourseFeePreset(course) {
   if (DEFAULT_4_SEM_FEES[raw]) return DEFAULT_4_SEM_FEES[raw];
 
   const compact = raw.toUpperCase().replace(/\s+/g, '');
-  if (compact === 'BTC' ) {
+  if (compact === 'BTC') {
     return { totalCourseFee: 0, installmentsPerSem: 1 };
   }
-  return { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 6 };
+  return { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 5 };
 }
 
 function splitTotalAcrossSemesters(totalCourseFee, semesterCount = 4) {
@@ -421,21 +426,89 @@ async function recordInstallmentPayment(req, res) {
   }
 }
 
+/**
+ * Resolves a human-readable course label to the matching PostgreSQL `track_key`.
+ *
+ * @param {string} courseName
+ * @returns {string|null}
+ */
+function resolveCourseTrackKey(courseName) {
+  const compact = String(courseName || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+  if (!compact) return null;
+  if (compact === 'BTC') return 'btc';
+  if (['D.TH', 'DTH', 'B.TH', 'BTH', 'D.TH&B.TH', 'D.TH/B.TH'].includes(compact)) return 'dth_bth';
+  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.DIV&M.TH', 'M.DIV/M.TH', 'M.TH', 'MTH'].includes(compact)) {
+    return 'mdiv_mth';
+  }
+  return compact.toLowerCase();
+}
+
+/**
+ * Maps a `section_key` or `semester` label from `public.course_subjects` to semester number (1–4).
+ *
+ * @param {string} sectionKey
+ * @param {string} semesterLabel
+ * @returns {number}
+ */
+function deriveSemesterNumber(sectionKey, semesterLabel) {
+  const sec = String(sectionKey || '').trim().toLowerCase();
+  if (sec === 'y1_s1') return 1;
+  if (sec === 'y1_s2') return 2;
+  if (sec === 'y2_s1') return 3;
+  if (sec === 'y2_s2') return 4;
+
+  const semMatch = String(semesterLabel || '').match(/(\d+)/);
+  return semMatch ? Math.min(4, Math.max(1, Number(semMatch[1]))) : 1;
+}
+
+/**
+ * Reads course curriculum subjects strictly from PostgreSQL master `public.course_subjects`
+ * so fee/courseware views share the exact same single source of truth as exams and evaluations.
+ */
 async function getCourseCurriculum(req, res) {
   try {
     const { course } = req.query;
     const params = [];
-    let where = '';
+    let where = 'WHERE COALESCE(cs.is_active, TRUE) = TRUE';
+
     if (course) {
-      params.push(course);
-      where = 'WHERE course = $1';
+      const trackKey = resolveCourseTrackKey(course);
+      params.push(trackKey);
+      where += ' AND LOWER(TRIM(cs.track_key)) = $1';
     }
+
     const result = await pool.query(
-      `SELECT * FROM course_semester_subjects ${where}
-       ORDER BY course ASC, semester_number ASC, id ASC`,
-      params
+      `SELECT
+         cs.id,
+         COALESCE($2::text, c.course_name, cs.track_key) AS course,
+         cs.track_key,
+         cs.section_key,
+         cs.subject_key,
+         cs.subject_name,
+         cs.semester,
+         cs.credit_hours,
+         cs.display_order
+       FROM public.course_subjects cs
+       LEFT JOIN public.courses c ON c.track_key = cs.track_key
+       ${where}
+       ORDER BY cs.track_key ASC, cs.display_order ASC, cs.id ASC`,
+      course ? [params[0], String(course).trim()] : [null]
     );
-    return res.json({ success: true, subjects: result.rows });
+
+    const subjects = result.rows.map((row) => ({
+      ...row,
+      semester_number: deriveSemesterNumber(row.section_key, row.semester),
+      chapters_count: 8,
+      assignments_count: 2,
+      question_count: 15,
+      duration_mins: 30,
+      due_date: '2027-02-14',
+    }));
+
+    return res.json({ success: true, subjects });
   } catch (err) {
     console.error('getCourseCurriculum error:', err);
     return res.status(500).json({ success: false, message: 'Failed to load curriculum.' });

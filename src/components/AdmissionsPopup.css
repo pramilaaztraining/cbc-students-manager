@@ -8,7 +8,7 @@
   border-radius: 16px;
   border: 1px solid #e2e8f0;
   box-shadow: 0 18px 40px rgba(15, 23, 42, 0.22);
-  z-index: 1400; /* Sits cleanly below CbcChatbot (1500) so chat is never blocked */
+  z-index: 1400; /* Sits above FloatingSocialBar (900) and below CbcChatbot (1500) */
   overflow: hidden;
   animation: cbcPopupSlideUp 0.3s ease-out;
 }
@@ -255,14 +255,15 @@
 
 @media (max-width: 600px) {
   .cbc-admissions-popup {
-    right: 14px;
-    bottom: 14px;
-    width: calc(100vw - 28px);
+    left: 12px;
+    right: 12px;
+    bottom: 72px; /* Sits above the bottom-left chatbot launcher on mobile */
+    width: auto;
     max-width: none;
   }
 
   .cbc-admissions-reopen-btn {
     right: 14px;
-    bottom: 14px;
+    bottom: 72px;
   }
 }

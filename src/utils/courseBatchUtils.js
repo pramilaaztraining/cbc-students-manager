@@ -2,27 +2,23 @@
  * ============================================================================
  * @file src/utils/courseBatchUtils.js
  * @description Single Source of Truth for Courses & Batches across the entire
- *              CBC Students Manager application.
- *
- *              Key Responsibilities:
- *              1. Fetches courses dynamically from PostgreSQL via
- *                 `fetchNormalizedCurriculum` (`/api/curriculum/catalog`) with
- *                 in-memory caching and `STANDARD_COURSES` cold-start fallback
- *                 so dropdowns render immediately before the backend wakes up.
- *              2. Normalizes course keys (e.g., "M.Min", "M.Div" -> "M.MIN/M.DIV").
- *              3. Derives tuition-free vs. fee-applicable courses dynamically
- *                 from `STANDARD_COURSES` and DB metadata (no duplicate list).
- *              4. Enforces BTC-only batch visibility, filtering, and formatting
- *                 across all screens, tables, and PDF/Excel exports.
+ *              CBC Students Manager application. Delegates canonical course key
+ *              and BTC checks to `curriculumHelper.js` to avoid duplication.
  * ============================================================================
  */
 
 import { apiFetch } from './api';
-import { fetchNormalizedCurriculum } from './curriculumHelper';
+import {
+  fetchNormalizedCurriculum,
+  normalizeCourseKey,
+  isBtcCourse,
+} from './curriculumHelper';
+
+export { normalizeCourseKey, isBtcCourse };
 
 /**
  * Cold-start & offline fallback course list used immediately on initial render
- * before `/api/curriculum/catalog` responds or if the backend is unreachable.
+ * before `/api/curriculum` responds or if the backend is unreachable.
  */
 export const STANDARD_COURSES = [
   'BTC',
@@ -32,64 +28,10 @@ export const STANDARD_COURSES = [
   'M.Th',
 ];
 
-// Backward-compatible alias for any callers referencing `ALL_STANDARD_COURSES`
 export const ALL_STANDARD_COURSES = STANDARD_COURSES;
 
-// In-memory cache so multiple screens (Registration, Fees, Exams, Reports)
-// share one database fetch per session unless `forceRefresh` is requested.
 let cachedCourseCatalog = null;
 let inFlightCourseRequest = null;
-
-/**
- * Normalizes any course or track string into a canonical uppercase key
- * (e.g., "M.Min", "M.Div", "mmin_mdiv" -> "M.MIN/M.DIV").
- *
- * @param {string} val
- * @returns {string}
- */
-export const normalizeCourseKey = (val) => {
-  const compact = String(val || '')
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, '');
-
-  if (!compact) return '';
-  if (
-    compact === 'M.MIN' ||
-    compact === 'M.DIV' ||
-    compact === 'M.MIN/M.DIV' ||
-    compact === 'MMIN' ||
-    compact === 'MDIV' ||
-    compact === 'MMINMDIV'
-  ) {
-    return 'M.MIN/M.DIV';
-  }
-  return compact;
-};
-
-/**
- * Returns true ONLY when the course or track represents BTC.
- * Non-BTC courses (D.Th, B.Th, M.Min / M.Div, M.Th) do not use batches.
- *
- * @param {string|object} courseOrTrack
- * @returns {boolean}
- */
-export const isBtcCourse = (courseOrTrack) => {
-  if (courseOrTrack && typeof courseOrTrack === 'object') {
-    if (typeof courseOrTrack.has_batches === 'boolean') {
-      return courseOrTrack.has_batches;
-    }
-    return isBtcCourse(
-      courseOrTrack.code || courseOrTrack.course_name || courseOrTrack.course
-    );
-  }
-
-  const alnum = String(courseOrTrack || '')
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '');
-  return alnum === 'BTC';
-};
 
 /**
  * Determines whether a course is tuition-free using DB metadata
@@ -114,8 +56,7 @@ export const isTuitionFreeCourse = (courseOrObj) => {
 };
 
 /**
- * Dynamically derives fee-applicable courses from `STANDARD_COURSES` (or any
- * supplied course array) by excluding tuition-free courses.
+ * Dynamically derives fee-applicable courses by excluding tuition-free courses.
  *
  * @param {Array<string|object>} [courses=STANDARD_COURSES]
  * @returns {Array<string|object>}
@@ -127,27 +68,17 @@ export const getFeeApplicableCourses = (courses = STANDARD_COURSES) =>
 
 /**
  * Checks whether a student's or record's course matches a selected filter.
- *
- * @param {string} recordCourse
- * @param {string} filterVal
- * @returns {boolean}
  */
 export const matchesCourseFilter = (recordCourse, filterVal) => {
   if (!filterVal || String(filterVal).toUpperCase() === 'ALL') return true;
   return normalizeCourseKey(recordCourse) === normalizeCourseKey(filterVal);
 };
 
-// Backward-compatible alias for screens that previously imported `matchesSelectedCourse`
 export const matchesSelectedCourse = matchesCourseFilter;
 
 /**
  * Checks whether a student's or record's batch matches a selected batch filter.
  * Always returns true for non-BTC courses since they do not have batches.
- *
- * @param {string} recordCourse
- * @param {string} recordBatch
- * @param {string} batchFilterVal
- * @returns {boolean}
  */
 export const matchesBatchFilter = (recordCourse, recordBatch, batchFilterVal) => {
   if (!isBtcCourse(recordCourse)) return true;
@@ -160,12 +91,7 @@ export const matchesBatchFilter = (recordCourse, recordBatch, batchFilterVal) =>
 
 /**
  * Builds a deduplicated list of course names starting with `extraCourses`
- * (defaults to `STANDARD_COURSES` cold-start fallback) plus any custom/DB
- * courses found in `records`.
- *
- * @param {Array<string|object>} [records=[]]
- * @param {Array<string|object>} [extraCourses=STANDARD_COURSES]
- * @returns {string[]}
+ * plus any custom/DB courses found in `records`.
  */
 export const buildCourseFilterOptions = (
   records = [],
@@ -195,15 +121,8 @@ export const buildCourseFilterOptions = (
 };
 
 /**
- * Builds course dropdown options from a base course list (defaults to
- * `STANDARD_COURSES`) plus student records, with optional exclusion of
- * tuition-free courses (e.g., on Fee screens).
- *
- * @param {Array<object>} [students=[]]
- * @param {object} [options={}]
- * @param {boolean} [options.includeBtc=true]
- * @param {Array<string|object>} [options.baseCourses=STANDARD_COURSES]
- * @returns {string[]}
+ * Builds course dropdown options from a base course list plus student records,
+ * with optional exclusion of tuition-free courses (e.g., on Fee screens).
  */
 export const buildCourseOptions = (
   students = [],
@@ -240,14 +159,8 @@ export const buildCourseOptions = (
 };
 
 /**
- * Fetches courses from PostgreSQL (`/api/curriculum/catalog`) once and caches
- * the result across all screens, falling back cleanly to `STANDARD_COURSES`
- * during cold starts or offline states.
- *
- * @param {object} [options={}]
- * @param {boolean} [options.forceRefresh=false] - Bypasses in-memory cache
- * @param {boolean} [options.includeBtc=true]    - Pass `false` on Fee screens
- * @returns {Promise<{ courseNames: string[], feeCourses: string[], courseObjects: object[] }>}
+ * Fetches courses from PostgreSQL (`/api/curriculum`) once and caches
+ * the result across all screens, falling back to `STANDARD_COURSES`.
  */
 export const fetchDbCourses = async ({
   forceRefresh = false,
@@ -260,13 +173,11 @@ export const fetchDbCourses = async ({
           const dbObjects = Array.isArray(courses) ? courses : [];
           const dbCodes = dbObjects.map((c) => c.code).filter(Boolean);
 
-          // Merge DB courses with STANDARD_COURSES cold-start baseline
           const mergedNames =
             dbCodes.length > 0
               ? buildCourseFilterOptions(dbCodes, STANDARD_COURSES)
               : [...STANDARD_COURSES];
 
-          // Derive fee-applicable courses using DB metadata when available
           const feeOnly =
             dbObjects.length > 0
               ? mergedNames.filter((name) => {
@@ -287,7 +198,6 @@ export const fetchDbCourses = async ({
           return cachedCourseCatalog;
         })
         .catch(() => {
-          // Cold-start / offline fallback so dropdowns never render empty
           cachedCourseCatalog = {
             courseNames: [...STANDARD_COURSES],
             feeCourses: getFeeApplicableCourses(STANDARD_COURSES),
@@ -312,10 +222,6 @@ export const fetchDbCourses = async ({
 
 /**
  * Extracts sorted unique batch labels from BTC records only.
- *
- * @param {Array<object>} [records=[]]
- * @param {string[]} [defaultBatches=[]]
- * @returns {string[]}
  */
 export const extractBtcBatches = (records = [], defaultBatches = []) => {
   const set = new Set(
@@ -336,11 +242,6 @@ export const extractBtcBatches = (records = [], defaultBatches = []) => {
 /**
  * Formats course and batch together for BTC (e.g., "BTC • Batch 10"),
  * or returns the course name alone for non-BTC courses (e.g., "B.Th").
- *
- * @param {string} course
- * @param {string} batch
- * @param {string} [separator=' • ']
- * @returns {string}
  */
 export const formatCourseAndBatch = (course, batch, separator = ' • ') => {
   const cleanCourse = String(course || '').trim();
@@ -357,19 +258,13 @@ export const formatCourseAndBatch = (course, batch, separator = ' • ') => {
   return cleanCourse || '—';
 };
 
-// Backward-compatible alias for screens that previously imported `formatCourseWithOptionalBatch`
 export const formatCourseWithOptionalBatch = formatCourseAndBatch;
 
 /**
- * Returns the batch display value for BTC, or empty/fallback for non-BTC.
- *
- * @param {string} course
- * @param {string} batch
- * @param {string} [nonBtcFallback='—']
- * @returns {string}
+ * Returns the batch display value for BTC, or `nonBtcFallback` for non-BTC.
  */
 export const getDisplayBatch = (course, batch, nonBtcFallback = '—') => {
   if (!isBtcCourse(course)) return nonBtcFallback;
   const cleanBatch = String(batch || '').trim();
-  return cleanBatch || '—';
+  return cleanBatch || nonBtcFallback;
 };

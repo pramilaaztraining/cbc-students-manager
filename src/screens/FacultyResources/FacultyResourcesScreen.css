@@ -305,7 +305,9 @@
   border-radius: 999px;
 }
 
-/* Section Groups Inside Course */
+/* ============================================================================
+ * Prominent Section / Division Headings (OT, NT, LOC & Year/Semester Banners)
+ * ============================================================================ */
 .fr-cat-subgroups-stack {
   display: flex;
   flex-direction: column;
@@ -326,17 +328,43 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 9px 14px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  padding: 12px 16px;
+  background: linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%);
+  border: 1px solid #bfdbfe;
+  border-left: 5px solid #1d4ed8;
   border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+
+.fr-cat-subgroup-box.accent-amber .fr-cat-subgroup-header {
+  background: linear-gradient(90deg, #fffbeb 0%, #fefce8 100%);
+  border-color: #fde68a;
+  border-left-color: #d97706;
+}
+
+.fr-cat-subgroup-box.accent-teal .fr-cat-subgroup-header {
+  background: linear-gradient(90deg, #f0fdfa 0%, #f8fafc 100%);
+  border-color: #99f6e4;
+  border-left-color: #0d9488;
+}
+
+.fr-cat-subgroup-box.accent-blue .fr-cat-subgroup-header {
+  background: linear-gradient(90deg, #eff6ff 0%, #f0f9ff 100%);
+  border-color: #bfdbfe;
+  border-left-color: #2563eb;
+}
+
+.fr-cat-subgroup-box.accent-purple .fr-cat-subgroup-header {
+  background: linear-gradient(90deg, #f5f3ff 0%, #faf5ff 100%);
+  border-color: #ddd6fe;
+  border-left-color: #7c3aed;
 }
 
 .fr-cat-subgroup-title-line {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 9px;
+  gap: 10px;
 }
 
 .fr-cat-subgroup-actions {
@@ -347,52 +375,58 @@
 }
 
 .fr-cat-group-tag {
-  padding: 3px 9px;
-  font-size: 11px;
-  font-weight: 700;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
   border-radius: 6px;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.5px;
   text-transform: uppercase;
 }
 
 .fr-cat-group-tag.accent-amber {
   background: #fef3c7;
   color: #92400e;
+  border: 1px solid #fcd34d;
 }
 
 .fr-cat-group-tag.accent-teal {
   background: #ccfbf1;
   color: #115e59;
+  border: 1px solid #5eead4;
 }
 
 .fr-cat-group-tag.accent-blue {
-  background: #e0f2fe;
-  color: #075985;
+  background: #dbeafe;
+  color: #1e40af;
+  border: 1px solid #93c5fd;
 }
 
 .fr-cat-group-tag.accent-purple {
-  background: #f3e8ff;
-  color: #6b21a8;
+  background: #ede9fe;
+  color: #5b21b6;
+  border: 1px solid #c4b5fd;
 }
 
 .fr-cat-group-name {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 800;
   color: #0f172a;
+  letter-spacing: -0.01em;
 }
 
 .fr-cat-group-telugu {
-  font-size: 12.5px;
-  color: #64748b;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #334155;
 }
 
 .fr-cat-group-count {
-  padding: 3px 10px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #475569;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #cbd5e1;
   border-radius: 999px;
 }
 

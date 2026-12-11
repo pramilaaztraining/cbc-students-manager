@@ -50,7 +50,7 @@ import {
 
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CurriculumProvider } from './context/CurriculumContext';
-import { apiFetch, setMemoryAuthToken } from './utils/api';
+import { apiFetch } from './utils/api';
 
 const PUBLIC_SCREENS = [
   'home',
@@ -78,12 +78,9 @@ function jumpToPageTop() {
 }
 
 function AppContent() {
-  const authContext = useAuth();
+  const { user: currentUser, token, login: authLogin, logout: authLogout } = useAuth();
 
-  const [token, setToken] = useState('');
-  const [currentUser, setCurrentUser] = useState(null);
   const [ownStudentRecord, setOwnStudentRecord] = useState(null);
-
   const [rows, setRows] = useState([]);
   const [formData, setFormData] = useState(EMPTY_RESET_STATE);
   const [isEditing, setIsEditing] = useState(false);
@@ -93,9 +90,7 @@ function AppContent() {
   const [guestCourseWelcome, setGuestCourseWelcome] = useState(null);
   const [saveSuccessNotice, setSaveSuccessNotice] = useState(null);
   const [calendarFilterDate, setCalendarFilterDate] = useState('');
-
   const [isAdmissionsMinimized, setIsAdmissionsMinimized] = useState(false);
-  const [, setIsChatOpen] = useState(false);
 
   const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
 
@@ -474,14 +469,11 @@ function AppContent() {
 
   const handleLoginSuccess = (user, jwtToken = null) => {
     const activeToken = jwtToken ? String(jwtToken).trim() : '';
-    setMemoryAuthToken(activeToken);
     setRows([]);
     setOwnStudentRecord(null);
     setSaveSuccessNotice(null);
     setIsAdmissionsMinimized(true);
-    setToken(activeToken);
-    setCurrentUser(user);
-    authContext?.login?.(user, activeToken);
+    authLogin(user, activeToken);
 
     const chosenCourse = pendingApplicationCourse || '';
     if (chosenCourse) setPendingApplicationCourse('');
@@ -548,13 +540,10 @@ function AppContent() {
       }
 
       const activeToken = data.token ? String(data.token).trim() : '';
-      setMemoryAuthToken(activeToken);
       setRows([]);
       setOwnStudentRecord(null);
       setSaveSuccessNotice(null);
-      setToken(activeToken);
-      setCurrentUser(data.user);
-      authContext?.login?.(data.user, activeToken);
+      authLogin(data.user, activeToken);
 
       setIsEditing(false);
       setPendingApplicationCourse('');
@@ -625,10 +614,7 @@ function AppContent() {
   );
 
   const handleLogout = () => {
-    setMemoryAuthToken('');
-    authContext?.logout?.();
-    setToken('');
-    setCurrentUser(null);
+    authLogout();
     setOwnStudentRecord(null);
     setRows([]);
     setIsEditing(false);
@@ -1274,7 +1260,6 @@ function AppContent() {
         <CbcChatbot
           currentUser={currentUser}
           authorizedApiFetch={authorizedApiFetch}
-          onToggleOpen={setIsChatOpen}
         />
 
         <Footer

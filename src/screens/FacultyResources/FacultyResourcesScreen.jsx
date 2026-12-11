@@ -166,7 +166,16 @@ export default function FacultyResourcesScreen({
 
         const subGroups = filteredSections
           .map((secRow, idx) => {
+            const seenSubjectNames = new Set();
             const rowsList = (secRow.subjects || [])
+              .filter((sub) => {
+                const norm = String(sub.subject_name || '')
+                  .trim()
+                  .toUpperCase();
+                if (!norm || seenSubjectNames.has(norm)) return false;
+                seenSubjectNames.add(norm);
+                return true;
+              })
               .map((sub) => {
                 const rawName = String(sub.subject_name || '').trim();
                 const fullYearSem = formatYearSemesterLabel(sub);
@@ -457,7 +466,8 @@ export default function FacultyResourcesScreen({
 
                           <div className="fr-cat-subgroup-actions">
                             <span className="fr-cat-group-count">
-                              {grp.rows.length} Subjects
+                              {grp.rows.length}{' '}
+                              {grp.rows.length === 1 ? 'Subject' : 'Subjects'}
                             </span>
                           </div>
                         </div>
@@ -537,7 +547,10 @@ export default function FacultyResourcesScreen({
                         </strong>
                       </div>
                       <span className="fr-cat-group-count">
-                        {miscCategoryRows.length} Categories
+                        {miscCategoryRows.length}{' '}
+                        {miscCategoryRows.length === 1
+                          ? 'Category'
+                          : 'Categories'}
                       </span>
                     </div>
 

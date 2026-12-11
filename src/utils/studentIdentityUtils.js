@@ -2,42 +2,22 @@
  * ============================================================================
  * @file src/utils/studentIdentityUtils.js
  * @description Centralized student basic-details & identity helpers across
- *              the application.
- *
- *              Rules enforced everywhere:
- *              1. Prefer Roll Number over internal numeric/database ID.
- *              2. Keep Student Name and Roll Number separate (never joined
- *                 into a single combined string).
- *              3. Apply Batch display and formatting exclusively to BTC.
+ *              the application. Re-exports batch/course helpers from
+ *              `courseBatchUtils.js` to avoid duplicate logic.
  * ============================================================================
  */
 
 import {
-  isBtcCourse,
   formatStudentRollNo,
   formatStudentFullName,
 } from '../screens/StudentDetail/StudentFormConstants';
+import {
+  isBtcCourse,
+  getDisplayBatch,
+  formatCourseAndBatch,
+} from './courseBatchUtils';
 
-/**
- * Returns the batch string exclusively for BTC courses, or `fallback` otherwise.
- */
-export const getDisplayBatch = (course, batch, fallback = '') => {
-  if (!isBtcCourse(course)) return fallback;
-  const cleanBatch = String(batch || '').trim();
-  return cleanBatch || fallback;
-};
-
-/**
- * Formats Course and Batch together (e.g., "BTC (Batch 14)" for BTC, "D.Th" for non-BTC).
- */
-export const formatCourseAndBatch = (course, batch, fallback = '—') => {
-  const cleanCourse = String(course || '').trim();
-  if (!cleanCourse) return fallback;
-  if (isBtcCourse(cleanCourse) && String(batch || '').trim()) {
-    return `${cleanCourse} (${String(batch).trim()})`;
-  }
-  return cleanCourse;
-};
+export { isBtcCourse, getDisplayBatch, formatCourseAndBatch };
 
 /**
  * Resolves a student's formatted roll number from common record field names.
