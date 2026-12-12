@@ -1,6 +1,15 @@
 /**
  * ============================================================================
- * FacultyResourcesScreen — Course Study Materials & Miscellaneous File Hub
+ * @file FacultyResourcesScreen.jsx
+ * @description Course Study Materials & Miscellaneous File Hub:
+ *              - Deduplicates courses by normalized course code AND merges
+ *                duplicate year/semester sections (`Y1-S1`, `Y1-S2`, etc.)
+ *                so section banners and subjects never repeat
+ *              - Single-row filtering by scenario, course, year/semester,
+ *                upload status, and keyword search (`ResourceFilterBar`)
+ *              - 2-column subject/category strip cards (`ResourceCategoryCard`)
+ *                with multi-file upload, drag-and-drop, bulk delete, and
+ *                watermarked binary downloads
  * ============================================================================
  */
 
@@ -65,7 +74,19 @@ export default function FacultyResourcesScreen({
   const [filterUploadStatus, setFilterUploadStatus] = useState('ALL');
   const [searchKeyword, setSearchKeyword] = useState('');
 
-  // Derive year/semester filter options based on the currently selected course
+  // Deduplicate courses by normalized course code
+  const uniqueCourses = useMemo(() => {
+    const seen = new Set();
+    return courses.filter((c) => {
+      const code = getCourseCodeFromRecord(c);
+      const norm = normalizeCourseKey(code);
+      if (!norm || seen.has(norm)) return false;
+      seen.add(norm);
+      return true;
+    });
+  }, [courses]);
+
+  // Derive deduplicated year/semester filter options for the selected course
   const availableYearSemFilters = useMemo(() => {
     const targetSections =
       !filterCourse || filterCourse === 'ALL'
@@ -105,12 +126,14 @@ export default function FacultyResourcesScreen({
 
   // Build grouped course sections and subject rows with matched documents
   const courseGroupedSections = useMemo(() => {
-    if (filterScenario === 'MISCELLANEOUS' || courses.length === 0) return [];
+    if (filterScenario === 'MISCELLANEOUS' || uniqueCourses.length === 0) {
+      return [];
+    }
 
     const targetCourses =
       !filterCourse || filterCourse === 'ALL'
-        ? courses
-        : courses.filter(
+        ? uniqueCourses
+        : uniqueCourses.filter(
             (c) =>
               normalizeCourseKey(getCourseCodeFromRecord(c)) ===
               normalizeCourseKey(filterCourse)
@@ -119,9 +142,10 @@ export default function FacultyResourcesScreen({
     const q = searchKeyword.trim().toLowerCase();
 
     return targetCourses
-      .map((courseObj) => {
+      .map((courseObj, courseIdx) => {
         const courseCode = getCourseCodeFromRecord(courseObj);
         const courseKey = normalizeCourseKey(courseCode);
+        const uniqueCourseId = `${courseKey || 'course'}_${courseIdx}`;
         const allCourseSections = getStructuredSectionsForCourse(courseCode);
 
         const filteredSections =
@@ -133,6 +157,29 @@ export default function FacultyResourcesScreen({
                 );
                 return secKeyNorm === filterYearSem;
               });
+
+        // Merge duplicate section rows (e.g., two Y1-S1 rows) into a single group
+        const mergedSectionMap = new Map();
+        filteredSections.forEach((secRow, rawIdx) => {
+          const normSecKey =
+            normalizeSectionFilterKey(
+              secRow.section_key || secRow.badge_code || secRow.label
+            ) || `sec_${rawIdx}`;
+
+          if (!mergedSectionMap.has(normSecKey)) {
+            mergedSectionMap.set(normSecKey, {
+              ...secRow,
+              normSecKey,
+              subjects: [...(secRow.subjects || [])],
+            });
+          } else {
+            const existing = mergedSectionMap.get(normSecKey);
+            existing.subjects.push(...(secRow.subjects || []));
+            if (!existing.telugu_label && secRow.telugu_label) {
+              existing.telugu_label = secRow.telugu_label;
+            }
+          }
+        });
 
         const courseDocs = documents.filter((d) => {
           const info = classifyDocumentScenario(d);
@@ -164,9 +211,16 @@ export default function FacultyResourcesScreen({
           return true;
         };
 
-        const subGroups = filteredSections
+        const subGroups = Array.from(mergedSectionMap.values())
           .map((secRow, idx) => {
+            const secCode =
+              secRow.badge_code ||
+              secRow.code ||
+              secRow.section_key ||
+              `SEC_${idx}`;
+            const subGroupKey = `${uniqueCourseId}_${secRow.normSecKey}`;
             const seenSubjectNames = new Set();
+
             const rowsList = (secRow.subjects || [])
               .filter((sub) => {
                 const norm = String(sub.subject_name || '')
@@ -189,7 +243,7 @@ export default function FacultyResourcesScreen({
                 });
 
                 return {
-                  key: `${courseCode}_${secRow.section_key}_${rawName.toUpperCase()}`,
+                  key: `${subGroupKey}_${rawName.toUpperCase()}`,
                   subjectName: rawName,
                   semesterShort: sub.semester || secRow.label || fullYearSem,
                   fullYearSem,
@@ -200,7 +254,8 @@ export default function FacultyResourcesScreen({
               .filter(filterRow);
 
             return {
-              code: secRow.badge_code || secRow.code || secRow.section_key,
+              groupKey: subGroupKey,
+              code: secCode,
               title: secRow.label || secRow.title || secRow.section_key,
               subtitle: secRow.telugu_label || secRow.subtitle || '',
               accentClass: ACCENT_CYCLE[idx % ACCENT_CYCLE.length],
@@ -215,6 +270,7 @@ export default function FacultyResourcesScreen({
         ).length;
 
         return {
+          courseKey: uniqueCourseId,
           course: courseCode,
           courseTitle: courseObj.title || `${courseCode} Subjects`,
           courseSubtitle: courseObj.subtitle || '',
@@ -225,7 +281,7 @@ export default function FacultyResourcesScreen({
       })
       .filter((sec) => sec.subGroups.length > 0);
   }, [
-    courses,
+    uniqueCourses,
     documents,
     filterScenario,
     filterCourse,
@@ -376,7 +432,7 @@ export default function FacultyResourcesScreen({
           )}
 
           <ResourceFilterBar
-            courses={courses}
+            courses={uniqueCourses}
             availableYearSemFilters={availableYearSemFilters}
             filterScenario={filterScenario}
             onFilterScenarioChange={setFilterScenario}
@@ -409,7 +465,7 @@ export default function FacultyResourcesScreen({
                   : 0;
 
               return (
-                <div key={sec.course} className="fr-cat-course-block">
+                <div key={sec.courseKey} className="fr-cat-course-block">
                   <div className="fr-cat-course-header">
                     <div className="fr-cat-course-left">
                       <span className="fr-cat-dark-badge">{sec.course}</span>
@@ -444,7 +500,7 @@ export default function FacultyResourcesScreen({
                   <div className="fr-cat-subgroups-stack">
                     {sec.subGroups.map((grp) => (
                       <div
-                        key={`${sec.course}_${grp.code}`}
+                        key={grp.groupKey}
                         className={`fr-cat-subgroup-box ${grp.accentClass}`}
                       >
                         <div className="fr-cat-subgroup-header">

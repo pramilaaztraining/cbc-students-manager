@@ -1,5 +1,9 @@
 /* ============================================================================
- * FacultyResourcesScreen — Unified Card Shell & Refined Editorial Theme
+ * @file FacultyResourcesScreen.css
+ * @description Styles for Faculty Resources unified card shell, single-row
+ *              filter toolbar, color-coded OT/NT/LOC & Year/Semester section
+ *              headers, 2-column subject/category strip cards, and expandable
+ *              file drawers with bulk selection & delete controls.
  * ============================================================================ */
 
 /* Center and align width with Tabs 1–4 & 6 (clears right-edge social dock) */

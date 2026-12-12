@@ -5,11 +5,10 @@
  *              - Fetching persisted faculty documents and student rosters
  *              - Single & multi-file card click / drag-and-drop uploads
  *                (`uploadFileForRow`, `uploadMultipleFilesForRow`)
- *              - Full form uploads (`uploadFormDocument`)
  *              - Single & bulk document deletion (`deleteDocument`,
  *                `deleteMultipleDocuments`)
- *              - On-demand binary `Blob` fetching & labeling for WhatsApp / Web
- *                Share (using `apiFetchBlob` without background downloading)
+ *              - On-demand binary `Blob` fetching & image labeling for
+ *                watermarked downloads and WhatsApp / Web Share
  *              - Batch SMTP email delivery to enrolled students
  * ============================================================================
  */
@@ -102,6 +101,7 @@ export function useFacultyResourceActions({
 
   const shareFileCacheRef = useRef(new Map());
 
+  // Auto-dismiss success status banners after 5 seconds
   useEffect(() => {
     if (!statusBanner.text || statusBanner.type !== 'success') return undefined;
     const timer = setTimeout(() => {
@@ -136,11 +136,13 @@ export function useFacultyResourceActions({
 
   /**
    * Downloads and caches only the specific documents requested for sharing
-   * using binary `apiFetchBlob` when the user clicks WhatsApp / Web Share.
+   * using binary `apiFetchBlob` when the user triggers WhatsApp / Web Share.
    */
   const prefetchDocumentFiles = useCallback(
     async (docsList) => {
-      const uncachedDocs = docsList.filter((d) => !shareFileCacheRef.current.has(d.id));
+      const uncachedDocs = docsList.filter(
+        (d) => !shareFileCacheRef.current.has(d.id)
+      );
       if (uncachedDocs.length === 0) return;
 
       setPreparingFiles(true);
@@ -199,7 +201,7 @@ export function useFacultyResourceActions({
           setStudents(data);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [isFacultyAllowed, loadDocuments, fetchWithAuth]);
 
   /**
@@ -229,9 +231,8 @@ export function useFacultyResourceActions({
       });
 
       if (oversizedNames.length > 0) {
-        const msg = `${oversizedNames.join(', ')} exceeded the ${MAX_FILE_SIZE_MB} MB limit and ${
-          oversizedNames.length === 1 ? 'was' : 'were'
-        } skipped.`;
+        const msg = `${oversizedNames.join(', ')} exceeded the ${MAX_FILE_SIZE_MB} MB limit and ${oversizedNames.length === 1 ? 'was' : 'were'
+          } skipped.`;
         setRowWarnings((prev) => ({ ...prev, [rowKey]: msg }));
       } else {
         setRowWarnings((prev) => {
@@ -519,16 +520,19 @@ export function useFacultyResourceActions({
 
       try {
         for (const doc of docsToEmail) {
-          const res = await fetchWithAuth(`/api/faculty-documents/${doc.id}/send-email`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              course: doc.course,
-              batch: doc.batch,
-              customMessage: doc.description,
-              attachFile: attachFileToEmail,
-            }),
-          });
+          const res = await fetchWithAuth(
+            `/api/faculty-documents/${doc.id}/send-email`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                course: doc.course,
+                batch: doc.batch,
+                customMessage: doc.description,
+                attachFile: attachFileToEmail,
+              }),
+            }
+          );
           const { ok, data, error } = await resolveApiResponse(
             res,
             'Failed to send files via email.'
@@ -570,7 +574,9 @@ export function useFacultyResourceActions({
       if (!docsToShare || docsToShare.length === 0) return;
       setStatusBanner({ type: '', text: '' });
 
-      const missingDocs = docsToShare.filter((d) => !shareFileCacheRef.current.has(d.id));
+      const missingDocs = docsToShare.filter(
+        (d) => !shareFileCacheRef.current.has(d.id)
+      );
       if (missingDocs.length > 0) {
         prefetchDocumentFiles(missingDocs);
         setStatusBanner({
@@ -580,7 +586,9 @@ export function useFacultyResourceActions({
         return;
       }
 
-      const fileObjects = docsToShare.map((doc) => shareFileCacheRef.current.get(doc.id));
+      const fileObjects = docsToShare.map((doc) =>
+        shareFileCacheRef.current.get(doc.id)
+      );
       const supportsFileShare =
         typeof navigator !== 'undefined' &&
         typeof navigator.share === 'function' &&

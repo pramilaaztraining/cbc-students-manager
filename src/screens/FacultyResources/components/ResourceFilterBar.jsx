@@ -1,9 +1,9 @@
 /**
  * ============================================================================
  * @file ResourceFilterBar.jsx
- * @description Single-row filter bar inside the top unified card (Scenario,
- *              Course, Year/Semester, Upload Status, Keyword Search, and
- *              contextual Reset Filters button).
+ * @description Single-row filter toolbar inside the Faculty Resources unified
+ *              card (Scenario, Course, Year/Semester, Upload Status, Keyword
+ *              Search, and contextual Reset Filters button).
  * ============================================================================
  */
 
@@ -79,10 +79,10 @@ export default function ResourceFilterBar({
           onChange={(e) => onFilterCourseChange(e.target.value)}
         >
           <option value="ALL">All Courses ({courses.length})</option>
-          {courses.map((c) => {
+          {courses.map((c, idx) => {
             const code = getCourseCodeFromRecord(c);
             return (
-              <option key={code} value={code}>
+              <option key={`${code}_${idx}`} value={code}>
                 {code} — {c.title || `${code} Subjects`}
               </option>
             );
@@ -96,8 +96,8 @@ export default function ResourceFilterBar({
           disabled={filterScenario === 'MISCELLANEOUS'}
         >
           <option value="ALL">All Years &amp; Semesters</option>
-          {availableYearSemFilters.map((sec) => (
-            <option key={sec.value} value={sec.value}>
+          {availableYearSemFilters.map((sec, idx) => (
+            <option key={`${sec.value}_${idx}`} value={sec.value}>
               {sec.display}
             </option>
           ))}

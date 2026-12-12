@@ -195,9 +195,8 @@ export default function ResourceCategoryCard({
 
   return (
     <div
-      className={`fr-cat-strip ${hasFiles ? 'is-uploaded' : 'is-empty'} ${
-        isDragOver ? 'is-drag-over' : ''
-      } ${isExpanded ? 'is-panel-open' : ''}`}
+      className={`fr-cat-strip ${hasFiles ? 'is-uploaded' : 'is-empty'} ${isDragOver ? 'is-drag-over' : ''
+        } ${isExpanded ? 'is-panel-open' : ''}`}
       onDragOver={(e) => {
         e.preventDefault();
         if (!isDragOver) setIsDragOver(true);
@@ -233,9 +232,8 @@ export default function ResourceCategoryCard({
           {hasFiles && (
             <button
               type="button"
-              className={`fr-btn fr-btn-toggle-files fr-btn-xs ${
-                isExpanded ? 'is-open' : ''
-              }`}
+              className={`fr-btn fr-btn-toggle-files fr-btn-xs ${isExpanded ? 'is-open' : ''
+                }`}
               aria-expanded={isExpanded}
               onClick={() => onToggleExpand(rowKey)}
               title={isExpanded ? 'Hide attached files' : 'View attached files'}
@@ -250,9 +248,8 @@ export default function ResourceCategoryCard({
           <div className="fr-upfront-picker-wrap">
             <label
               htmlFor={inputId}
-              className={`fr-custom-file-trigger ${
-                isUploadingThisRow ? 'is-uploading' : ''
-              }`}
+              className={`fr-custom-file-trigger ${isUploadingThisRow ? 'is-uploading' : ''
+                }`}
               title={`Click or drop one or more files up to ${MAX_FILE_SIZE_MB} MB each`}
             >
               <UploadCloudIcon />
@@ -332,9 +329,8 @@ export default function ResourceCategoryCard({
             return (
               <div
                 key={doc.id}
-                className={`fr-drawer-doc-row ${
-                  isChecked ? 'is-selected' : ''
-                }`}
+                className={`fr-drawer-doc-row ${isChecked ? 'is-selected' : ''
+                  }`}
               >
                 <div className="fr-drawer-doc-left">
                   <input

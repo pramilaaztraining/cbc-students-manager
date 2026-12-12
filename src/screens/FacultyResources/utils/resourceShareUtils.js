@@ -1,6 +1,13 @@
 /**
  * ============================================================================
- * resourceShareUtils — Constants, Classification, Filenames & Image Banners
+ * @file resourceShareUtils.js
+ * @description Shared Faculty Resources utilities:
+ *              - File size limits (`25 MB`), accent banner cycle, and
+ *                miscellaneous category definitions
+ *              - MIME type resolution, byte formatting, and section/scenario
+ *                classification (`COURSE_SUBJECT` vs `MISCELLANEOUS`)
+ *              - Safe ASCII filename sanitization and canvas image banner
+ *                watermarking (`createLabeledImageFile`)
  * ============================================================================
  */
 
@@ -8,7 +15,12 @@ export const MAX_FILE_SIZE_MB = 25;
 export const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 export const WHATSAPP_SENT_STORAGE_KEY = 'cbc_faculty_whatsapp_sent_counts';
 
-export const ACCENT_CYCLE = ['accent-amber', 'accent-teal', 'accent-blue', 'accent-purple'];
+export const ACCENT_CYCLE = [
+  'accent-amber',
+  'accent-teal',
+  'accent-blue',
+  'accent-purple',
+];
 
 export const MISC_CATEGORIES = [
   { key: 'Timetable & Academic Calendar', code: 'TIMETABLE', tag: 'Schedule' },
@@ -47,7 +59,8 @@ export const resolveShareMimeType = (filename, blobType) => {
   return MIME_BY_EXT[ext] || 'application/octet-stream';
 };
 
-export const isImageMimeType = (mimeType) => String(mimeType || '').startsWith('image/');
+export const isImageMimeType = (mimeType) =>
+  String(mimeType || '').startsWith('image/');
 
 export const isStampableImageMimeType = (mimeType) => {
   const clean = String(mimeType || '').toLowerCase();
@@ -68,14 +81,17 @@ export const normalizeSectionFilterKey = (val) =>
     .replace(/[\s_-]+/g, '');
 
 /**
- * Return ONLY the documents in `groupDocs` that are currently checked in `selectedDocIds`.
- * Returns an empty array [] if none are selected.
+ * Returns ONLY the documents in `groupDocs` that are currently checked in
+ * `selectedDocIds`. Returns an empty array `[]` if none are selected.
  */
 export const resolveScopedDocsToSend = (groupDocs, selectedDocIds = []) => {
   if (!Array.isArray(groupDocs) || groupDocs.length === 0) return [];
   return groupDocs.filter((doc) => selectedDocIds.includes(doc.id));
 };
 
+/**
+ * Classifies an uploaded document into either `COURSE_SUBJECT` or `MISCELLANEOUS`.
+ */
 export const classifyDocumentScenario = (doc) => {
   const rawSub = String(doc.subject || '').trim();
   const rawCourse = String(doc.course || '').trim().toUpperCase();
@@ -84,7 +100,8 @@ export const classifyDocumentScenario = (doc) => {
     return {
       scenario: 'MISCELLANEOUS',
       miscCategory:
-        rawSub.slice(MISC_SUBJECT_PREFIX.length).trim() || 'General / Uncategorized',
+        rawSub.slice(MISC_SUBJECT_PREFIX.length).trim() ||
+        'General / Uncategorized',
       subjectLabel: '',
     };
   }
@@ -130,7 +147,8 @@ export const buildTitleAndDescriptionFilename = (doc) => {
     metaParts.length > 0 ? `[${metaParts.join(' - ')}]` : '',
   ].filter(Boolean);
 
-  const finalBase = sanitizeFilenameSegment(labelParts.join(' ')).slice(0, 180) || 'Document';
+  const finalBase =
+    sanitizeFilenameSegment(labelParts.join(' ')).slice(0, 180) || 'Document';
   return `${finalBase}${ext}`;
 };
 
@@ -188,6 +206,10 @@ const wrapCanvasLines = (ctx, text, maxWidth) => {
   return lines;
 };
 
+/**
+ * Stamps a footer banner containing the document title, course/subject metadata,
+ * and instructions onto an image `Blob` and returns a JPEG `File`.
+ */
 export const createLabeledImageFile = (blob, doc) =>
   new Promise((resolve) => {
     const titledFilename = buildTitleAndDescriptionFilename(doc);
