@@ -1074,7 +1074,10 @@ export default function StudentFormScreen({
                 <span className="sfs-editing-pill">Editing Existing Record</span>
               )}
               {isExistingRecord && currentStatusMeta && (
-                <span className="sfs-editing-pill">
+                <span
+                  className="sfs-editing-pill"
+                  title={currentStatusMeta.description || currentStatusMeta.label_en}
+                >
                   Status: {currentStatusMeta.label_en} • {currentStatusMeta.label_te}
                 </span>
               )}
@@ -1944,6 +1947,11 @@ export default function StudentFormScreen({
                           </option>
                         ))}
                       </select>
+                      {currentStatusMeta?.description && (
+                        <span className="sfs-field-hint">
+                          {currentStatusMeta.description}
+                        </span>
+                      )}
                     </div>
 
                     <div className="sfs-field">
@@ -2024,6 +2032,7 @@ export default function StudentFormScreen({
               canManageDirectory={canManageDirectory}
               isAdmin={isAdmin}
               formData={formData}
+              admissionStatuses={admissionStatuses}
               handleEdit={handleEditRowAndResetTabs}
               handleDelete={handleDelete}
               handleAdmitStudentToBatch={handleAdmitStudentToBatch}

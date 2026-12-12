@@ -5,10 +5,12 @@
  *              Faculty; self-only profile card for Students/Guests) with
  *              AdminStudentFilterBar (Course, Batch, and Roll No / Student Name
  *              without internal DB IDs), formatted roll numbers
- *              (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>), shared status
- *              filtering, uploaded filenames beneath ID Proof & Education Doc
- *              buttons, watermarked in-app document viewer with Download option,
- *              inline batch/course admission, and PDF export.
+ *              (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>), normalized
+ *              10-stage `public.admission_statuses` badges (English + Telugu +
+ *              hover description) & lifecycle filters, uploaded filenames beneath
+ *              ID Proof & Education Doc buttons, watermarked in-app document
+ *              viewer with Download option, inline batch/course admission, and
+ *              PDF export.
  * ============================================================================
  */
 
@@ -16,10 +18,13 @@ import React, { useState, useMemo, useEffect } from 'react';
 import AdminStudentFilterBar from '../../components/common/AdminStudentFilterBar';
 import {
   ALL_BATCH_ITEMS,
+  DEFAULT_ADMISSION_STATUSES,
   STUDENT_STATUS_FILTER_OPTIONS,
   isBtcCourse,
   isBatchBlocked,
   isExtendedCourse,
+  isStudentAdmitted,
+  resolveAdmissionStatusMeta,
   resolveEffectiveOfficeDecision,
   matchesStudentStatusFilter,
   resolveMediaUrl,
@@ -70,6 +75,7 @@ export default function StudentDirectoryTable({
   canManageDirectory,
   isAdmin,
   formData,
+  admissionStatuses = DEFAULT_ADMISSION_STATUSES,
   handleEdit,
   handleDelete,
   handleAdmitStudentToBatch,
@@ -163,7 +169,7 @@ export default function StudentDirectoryTable({
     }));
   };
 
-  // Applies course, BTC-only batch, and shared status filters across rows
+  // Applies course, BTC-only batch, and 10-stage `admission_statuses` filters across rows
   const filteredByFacetRows = useMemo(() => {
     if (!canManageDirectory) {
       return safeRows;
@@ -180,10 +186,10 @@ export default function StudentDirectoryTable({
 
       if (applyBatchFilter && rowBatch !== normBatch) return false;
       if (normCourse !== 'ALL' && rowCourse !== normCourse) return false;
-      if (!matchesStudentStatusFilter(row, statusFilter)) return false;
+      if (!matchesStudentStatusFilter(row, statusFilter, admissionStatuses)) return false;
       return true;
     });
-  }, [safeRows, canManageDirectory, batchFilter, courseFilter, statusFilter]);
+  }, [safeRows, canManageDirectory, batchFilter, courseFilter, statusFilter, admissionStatuses]);
 
   // Attach formatted roll numbers for search and table cells
   const enrichedFacetRows = useMemo(
@@ -234,8 +240,11 @@ export default function StudentDirectoryTable({
     });
   };
 
-  const admissionStatusOptions = STUDENT_STATUS_FILTER_OPTIONS.filter(
-    (opt) => opt.group === 'Admission Status'
+  const quickSummaryOptions = STUDENT_STATUS_FILTER_OPTIONS.filter(
+    (opt) => opt.group === 'Quick Summary'
+  );
+  const lifecycleStageOptions = STUDENT_STATUS_FILTER_OPTIONS.filter(
+    (opt) => opt.group === 'Lifecycle Stage'
   );
   const officeReviewOptions = STUDENT_STATUS_FILTER_OPTIONS.filter(
     (opt) => opt.group === 'Office Review'
@@ -295,8 +304,15 @@ export default function StudentDirectoryTable({
               aria-label="Filter by Status"
             >
               <option value="ALL">All Statuses</option>
-              <optgroup label="Admission Status">
-                {admissionStatusOptions.map((opt) => (
+              <optgroup label="Quick Summary">
+                {quickSummaryOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Admission Lifecycle Stage">
+                {lifecycleStageOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -424,11 +440,15 @@ export default function StudentDirectoryTable({
                   admissionDrafts[row.id]?.batch ?? defaultDraftBatch;
                 const draftCourse =
                   admissionDrafts[row.id]?.course ?? row.course ?? '';
-                const admitted = Boolean(row.is_batch_admitted);
+                const admitted = isStudentAdmitted(row);
                 const rowIsBtc = isBtcCourse(row.course);
                 const courseDisplay = rowIsBtc
                   ? `${row.course}${row.batch ? ` (${row.batch})` : ''}`
                   : row.course || '—';
+
+                const statusMeta = resolveAdmissionStatusMeta(row, admissionStatuses);
+                const statusVariant =
+                  statusMeta?.badge_variant || (admitted ? 'primary' : 'warning');
 
                 const locationLabel = [row.district, row.city, row.state]
                   .filter(Boolean)
@@ -471,16 +491,16 @@ export default function StudentDirectoryTable({
                     <td>{row.email || '—'}</td>
                     <td className="sfs-nowrap">{courseDisplay}</td>
                     <td>
-                      {admitted ? (
-                        <span className="sfs-editing-pill sfs-nowrap">
-                          {rowIsBtc && row.batch
-                            ? `Admitted (${row.batch})`
-                            : 'Admitted'}
-                        </span>
-                      ) : (
-                        <span className="sfs-pending-pill sfs-nowrap">
-                          Pending Admission
-                        </span>
+                      <span
+                        className={`sfs-status-pill variant-${statusVariant} sfs-nowrap`}
+                        title={statusMeta?.description || statusMeta?.label_en}
+                      >
+                        {statusMeta?.label_en ||
+                          (admitted ? 'Active / Enrolled' : 'Pending Admission')}
+                        {rowIsBtc && row.batch && admitted ? ` (${row.batch})` : ''}
+                      </span>
+                      {statusMeta?.label_te && (
+                        <div className="sfs-subcell-meta">{statusMeta.label_te}</div>
                       )}
                     </td>
                     {isAdmin && (

@@ -1,168 +1,189 @@
 /* ============================================================================
  * @file StudentDirectoryTable.css
- * @description Complete external stylesheet for StudentDirectoryTable designed
- *              to display all columns cleanly without a horizontal scrollbar on
- *              desktop viewports, featuring compact cell padding, smart text
- *              wrapping, admission/office-review status badges, popup document
- *              viewer buttons (ID Proof & Education Doc), and inline actions.
+ * @description External stylesheet for StudentDirectoryTable including toolbar
+ *              filters, AdminStudentFilterBar alignment, scrollable directory
+ *              table, status badges for all 10 `public.admission_statuses`
+ *              stages, uploaded document filename labels, watermarked in-app
+ *              Document View Pane modal, and inline action buttons.
  * ============================================================================ */
 
 /* ============================================================================
- * 1. Directory Card Shell & Header Toolbar
+ * 1. Directory Card Shell & Toolbar
  * ============================================================================ */
 .sfs-directory-card {
   background-color: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
-  padding: 20px 20px;
-  margin-top: 24px;
-  box-shadow: 0 10px 28px -10px rgba(15, 23, 42, 0.08);
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.1);
+  overflow: hidden;
 }
 
 .sfs-directory-toolbar {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 14px;
-  margin-bottom: 16px;
+  padding: 16px 20px;
+  background: linear-gradient(90deg, #f8fafc 0%, #eff6ff 100%);
+  border-bottom: 1.5px solid #dbeafe;
 }
 
 .sfs-directory-title {
   margin: 0;
-  font-size: 18.5px;
+  font-size: 17px;
   font-weight: 800;
   color: #0f172a;
-  line-height: 1.3;
 }
 
 .sfs-directory-subnote {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: 12.5px;
   color: #475569;
-  line-height: 1.45;
 }
 
 /* ============================================================================
- * 2. Filter & Search Control Bar
+ * 2. Filter Bar Group & AdminStudentFilterBar Overrides
  * ============================================================================ */
 .sfs-filter-group {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
+  flex: 1 1 auto;
+  justify-content: flex-end;
 }
 
 .sfs-filter-search {
-  min-width: 260px;
-  flex: 1 1 260px;
+  min-width: 340px;
+  flex: 1 1 380px;
 }
 
-.sfs-filter-select {
-  min-width: 135px;
-  padding: 8px 10px;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
+.sfs-filter-search .asfb-bar {
+  margin-bottom: 0;
+  padding: 6px 10px;
   background-color: #ffffff;
-  color: #0f172a;
-  font-family: inherit;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: none;
+  gap: 8px;
+}
+
+.sfs-filter-search .asfb-field {
+  min-width: 110px;
+  gap: 2px;
+}
+
+.sfs-filter-search .asfb-field-student {
+  min-width: 170px;
+}
+
+.sfs-filter-search .asfb-label {
+  font-size: 10px;
+  line-height: 1.1;
+}
+
+.sfs-filter-search .asfb-select,
+.sfs-filter-search .asfb-input {
+  height: 32px;
+  padding: 4px 8px;
   font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
 }
 
-.sfs-filter-select:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 1px;
-}
-
-.sfs-filter-status {
-  min-width: 155px;
+.sfs-filter-select.sfs-filter-status {
+  width: auto;
+  min-width: 195px;
+  min-height: 40px;
+  padding: 7px 11px;
+  font-size: 13px;
 }
 
 .sfs-btn-download-pdf {
   appearance: none;
-  padding: 8px 14px;
+  padding: 9px 14px;
   border: none;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+  border-radius: 9px;
+  background-color: #1e3a8a;
   color: #ffffff;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 3px 10px rgba(30, 58, 138, 0.2);
-  transition: background-color 0.15s ease, transform 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 
 .sfs-btn-download-pdf:hover {
-  background: #1e40af;
-  transform: translateY(-1px);
+  background-color: #1d4ed8;
 }
 
 /* ============================================================================
- * 3. Full-Fit Table Container & Compact Column Layout (No Horizontal Scrollbar)
+ * 3. Scrollable Table Container & Core Table Styling
  * ============================================================================ */
 .sfs-table-scroll {
   width: 100%;
-  overflow-x: visible;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
+  overflow-x: auto;
 }
 
 .sfs-table {
   width: 100%;
-  min-width: 0;
-  table-layout: auto;
   border-collapse: collapse;
-  background-color: #ffffff;
-  font-size: 12px;
-  text-align: left;
+  font-size: 13px;
+  color: #1e293b;
 }
 
-.sfs-table thead tr {
-  background-color: #f1f5f9;
-  border-bottom: 2px solid #cbd5e1;
-}
-
-.sfs-table th {
-  padding: 9px 7px;
+.sfs-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 12px 12px;
+  background-color: #0f172a;
+  color: #f8fafc;
   font-size: 11.5px;
   font-weight: 800;
-  color: #1e293b;
-  line-height: 1.25;
-  white-space: normal;
-  letter-spacing: 0.1px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 2px solid #1e3a8a;
 }
 
-.sfs-table td {
-  padding: 9px 7px;
+.sfs-table tbody td {
+  padding: 11px 12px;
   border-bottom: 1px solid #e2e8f0;
-  color: #1e293b;
-  line-height: 1.35;
   vertical-align: middle;
-  overflow-wrap: anywhere;
-  word-break: normal;
 }
 
-.sfs-table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.sfs-table tbody tr:hover {
+.sfs-table tbody tr:nth-child(even) {
   background-color: #f8fafc;
 }
 
-.sfs-table tbody tr.sfs-active-row {
-  background-color: #f0fdf4;
+.sfs-table tbody tr:hover {
+  background-color: #eff6ff;
 }
 
+.sfs-table tbody tr.sfs-active-row {
+  background-color: #fefce8;
+  outline: 2px solid #f59e0b;
+  outline-offset: -2px;
+}
+
+.sfs-empty-row {
+  padding: 28px 16px !important;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+/* ============================================================================
+ * 4. Cell Typography, Avatars & Metadata Sub-lines
+ * ============================================================================ */
 .sfs-col-id {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: #0f172a;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1e3a8a;
   white-space: nowrap;
 }
 
@@ -171,12 +192,8 @@
   color: #0f172a;
 }
 
-.sfs-subcell-meta {
-  margin-top: 2px;
-  font-size: 11px;
-  font-weight: 500;
-  color: #64748b;
-  line-height: 1.25;
+.sfs-nowrap {
+  white-space: nowrap;
 }
 
 .sfs-muted {
@@ -184,23 +201,16 @@
   font-weight: 600;
 }
 
-.sfs-nowrap {
-  white-space: nowrap;
-}
-
-.sfs-empty-row {
-  padding: 22px 14px;
-  text-align: center;
-  font-size: 13px;
+.sfs-subcell-meta {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 500;
   color: #64748b;
 }
 
-/* ============================================================================
- * 4. Student Photo Thumbnail
- * ============================================================================ */
 .sfs-table-avatar {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   object-fit: cover;
   border: 1.5px solid #cbd5e1;
@@ -208,40 +218,91 @@
 }
 
 /* ============================================================================
- * 5. Admission & Office Review Status Pills
+ * 5. Normalized `public.admission_statuses` Lifecycle & Office Review Pills
  * ============================================================================ */
-.sfs-editing-pill {
+.sfs-status-pill {
   display: inline-flex;
   align-items: center;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
-  background-color: #fef3c7;
-  color: #92400e;
-  border: 1px solid #f59e0b;
   font-size: 11.5px;
   font-weight: 800;
+  border: 1px solid transparent;
+}
+
+.sfs-status-pill.variant-neutral {
+  background-color: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.sfs-status-pill.variant-warning {
+  background-color: #fef3c7;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.sfs-status-pill.variant-danger {
+  background-color: #fee2e2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.sfs-status-pill.variant-info {
+  background-color: #e0f2fe;
+  border-color: #7dd3fc;
+  color: #075985;
+}
+
+.sfs-status-pill.variant-primary {
+  background-color: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e3a8a;
+}
+
+.sfs-status-pill.variant-success {
+  background-color: #d1fae5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+
+.sfs-status-pill.variant-purple {
+  background-color: #f3e8ff;
+  border-color: #d8b4fe;
+  color: #6b21a8;
+}
+
+.sfs-status-pill.variant-teal {
+  background-color: #ccfbf1;
+  border-color: #5eead4;
+  color: #115e59;
+}
+
+.sfs-status-pill.variant-muted {
+  background-color: #e2e8f0;
+  border-color: #94a3b8;
+  color: #334155;
 }
 
 .sfs-pending-pill {
   display: inline-flex;
   align-items: center;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
-  background-color: #f1f5f9;
-  color: #475569;
-  border: 1px solid #cbd5e1;
+  background-color: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fcd34d;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .sfs-office-status-pill {
   display: inline-flex;
   align-items: center;
-  padding: 3px 8px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 800;
-  white-space: nowrap;
 }
 
 .sfs-office-status-pill.status-approved {
@@ -251,9 +312,9 @@
 }
 
 .sfs-office-status-pill.status-pending {
-  background-color: #fef9c3;
-  color: #854d0e;
-  border: 1px solid #fde047;
+  background-color: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
 }
 
 .sfs-office-status-pill.status-rejected {
@@ -263,198 +324,7 @@
 }
 
 /* ============================================================================
- * 6. Uploaded Document Column Popup Buttons (ID Proof & Education Document)
- * ============================================================================ */
-.sfs-doc-link {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 700;
-  text-align: center;
-  text-decoration: none;
-  line-height: 1.25;
-  padding: 4px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.sfs-doc-link.aadhar {
-  color: #1d4ed8;
-  background-color: #eff6ff;
-  border: 1px solid #bfdbfe;
-}
-
-.sfs-doc-link.aadhar:hover {
-  background-color: #dbeafe;
-}
-
-.sfs-doc-link.education {
-  color: #047857;
-  background-color: #ecfdf5;
-  border: 1px solid #a7f3d0;
-}
-
-.sfs-doc-link.education:hover {
-  background-color: #d1fae5;
-}
-
-/* ============================================================================
- * 7. Row Action Controls (Inline Batch Admit, Edit, Delete, PDF)
- * ============================================================================ */
-.sfs-table-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.sfs-admit-group,
-.sfs-crud-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.sfs-action-select {
-  padding: 4px 6px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  background-color: #ffffff;
-  color: #0f172a;
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.sfs-btn-admit,
-.sfs-btn-edit,
-.sfs-btn-delete,
-.sfs-btn-pdf {
-  appearance: none;
-  padding: 4px 8px;
-  border-radius: 6px;
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.sfs-btn-admit {
-  border: 1px solid #059669;
-  background-color: #047857;
-  color: #ffffff;
-}
-
-.sfs-btn-admit:hover {
-  background-color: #065f46;
-}
-
-.sfs-btn-admit.is-admitted {
-  border-color: #2563eb;
-  background-color: #1d4ed8;
-}
-
-.sfs-btn-admit.is-admitted:hover {
-  background-color: #1e40af;
-}
-
-.sfs-btn-edit {
-  border: 1px solid #bfdbfe;
-  background-color: #eff6ff;
-  color: #1d4ed8;
-}
-
-.sfs-btn-edit:hover {
-  background-color: #dbeafe;
-}
-
-.sfs-btn-delete {
-  border: 1px solid #fecaca;
-  background-color: #fef2f2;
-  color: #dc2626;
-}
-
-.sfs-btn-delete:hover {
-  background-color: #fee2e2;
-}
-
-.sfs-btn-pdf {
-  border: 1px solid #cbd5e1;
-  background-color: #f8fafc;
-  color: #334155;
-}
-
-.sfs-btn-pdf:hover {
-  background-color: #e2e8f0;
-  color: #0f172a;
-}
-
-/* ============================================================================
- * 8. Responsive Adjustments (Tablet & Mobile Stacked Card Layout — No Scrollbar)
- * ============================================================================ */
-@media (max-width: 960px) {
-  .sfs-directory-card {
-    padding: 16px;
-    border-radius: 12px;
-  }
-
-  .sfs-filter-search {
-    min-width: 100%;
-  }
-
-  .sfs-filter-select,
-  .sfs-btn-download-pdf {
-    flex: 1 1 auto;
-  }
-
-  .sfs-table-scroll {
-    border: none;
-  }
-
-  .sfs-table,
-  .sfs-table tbody,
-  .sfs-table tr,
-  .sfs-table td {
-    display: block;
-    width: 100%;
-  }
-
-  .sfs-table thead {
-    display: none;
-  }
-
-  .sfs-table tbody tr {
-    border: 1px solid #cbd5e1;
-    border-radius: 12px;
-    padding: 10px 12px;
-    margin-bottom: 12px;
-    background-color: #ffffff;
-  }
-
-  .sfs-table tbody tr:last-child {
-    margin-bottom: 0;
-  }
-
-  .sfs-table td {
-    padding: 5px 0;
-    border-bottom: 1px dashed #e2e8f0;
-  }
-
-  .sfs-table td:last-child {
-    border-bottom: none;
-    padding-top: 8px;
-  }
-}
-
-/* ============================================================================
- * 9. Uploaded Document Filename Sub-label & Watermarked Document View Pane
+ * 6. Document Preview Link Buttons & Uploaded Filename Labels
  * ============================================================================ */
 .sfs-doc-cell {
   display: inline-flex;
@@ -476,6 +346,126 @@
   white-space: nowrap;
 }
 
+.sfs-doc-link {
+  appearance: none;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.sfs-doc-link.aadhar {
+  background-color: #eff6ff;
+  border: 1px solid #93c5fd;
+  color: #1e3a8a;
+}
+
+.sfs-doc-link.aadhar:hover {
+  background-color: #dbeafe;
+}
+
+.sfs-doc-link.education {
+  background-color: #f5f3ff;
+  border: 1px solid #c4b5fd;
+  color: #5b21b6;
+}
+
+.sfs-doc-link.education:hover {
+  background-color: #ede9fe;
+}
+
+/* ============================================================================
+ * 7. Row Action Controls (Inline Admit, Edit, Delete, PDF)
+ * ============================================================================ */
+.sfs-table-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sfs-admit-group,
+.sfs-crud-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sfs-action-select {
+  padding: 4px 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background-color: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sfs-btn-admit,
+.sfs-btn-edit,
+.sfs-btn-delete,
+.sfs-btn-pdf {
+  appearance: none;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.sfs-btn-admit {
+  border: none;
+  background-color: #047857;
+  color: #ffffff;
+}
+
+.sfs-btn-admit.is-admitted {
+  background-color: #0284c7;
+}
+
+.sfs-btn-admit:hover {
+  opacity: 0.92;
+}
+
+.sfs-btn-edit {
+  border: 1px solid #93c5fd;
+  background-color: #eff6ff;
+  color: #1e3a8a;
+}
+
+.sfs-btn-edit:hover {
+  background-color: #dbeafe;
+}
+
+.sfs-btn-delete {
+  border: 1px solid #fca5a5;
+  background-color: #fef2f2;
+  color: #b91c1c;
+}
+
+.sfs-btn-delete:hover {
+  background-color: #fee2e2;
+}
+
+.sfs-btn-pdf {
+  border: 1px solid #cbd5e1;
+  background-color: #f8fafc;
+  color: #334155;
+}
+
+.sfs-btn-pdf:hover {
+  background-color: #e2e8f0;
+}
+
+/* ============================================================================
+ * 8. In-App Watermarked Document View Pane Modal
+ * ============================================================================ */
 .sfs-viewer-backdrop {
   position: fixed;
   inset: 0;
@@ -656,4 +646,23 @@
   margin: 0;
   font-size: 13px;
   color: #475569;
+}
+
+/* ============================================================================
+ * 9. Responsive Toolbar Breakpoint
+ * ============================================================================ */
+@media (max-width: 768px) {
+  .sfs-filter-group {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .sfs-filter-search {
+    min-width: 100%;
+  }
+
+  .sfs-filter-select.sfs-filter-status,
+  .sfs-btn-download-pdf {
+    flex: 1;
+  }
 }
