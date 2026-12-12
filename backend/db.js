@@ -3,7 +3,8 @@
  * @file backend/db.js
  * @description PostgreSQL connection pool with fast connection/query timeouts,
  * upload directory resolution, idempotent schema creation (including `roles`
- * with `can_browse_all`, `app_users`, `user_profiles`, `admission_statuses`,
+ * with `can_browse_all`, `app_users`, `user_profiles`, `password_reset_otps`
+ * for serverless-safe password reset OTP persistence, `admission_statuses`,
  * `students` with educational qualifications & referral source columns,
  * `student_status_history`, and single-source-of-truth normalized curriculum
  * tables `courses`, `course_sections`, and `course_subjects`), automatic
@@ -133,11 +134,11 @@ const SEED_SUBJECTS = [
 
 /**
  * Initializes all required tables (`roles`, `app_users`, `user_profiles`,
- * `admission_statuses`, `students`, `student_status_history`,
- * `student_devotions`, `student_stays`, `examination_scores`,
- * `announcements`, fee tables, and normalized master curriculum tables),
- * deduplicates master subjects by `(track_key, subject_name)`, seeds
- * default roles, admission lifecycle statuses, and curriculum mappings,
+ * `password_reset_otps`, `admission_statuses`, `students`,
+ * `student_status_history`, `student_devotions`, `student_stays`,
+ * `examination_scores`, `announcements`, fee tables, and normalized master
+ * curriculum tables), deduplicates master subjects by `(track_key, subject_name)`,
+ * seeds default roles, admission lifecycle statuses, and curriculum mappings,
  * and applies column migrations idempotently.
  *
  * @returns {Promise<void>}
@@ -208,6 +209,18 @@ const initDatabase = async () => {
       avatar_url TEXT,
       bio TEXT DEFAULT '',
       phone VARCHAR(30) DEFAULT ''
+    );
+  `);
+
+  // Password reset OTP table (persists reset codes across server restarts & Vercel serverless cold starts)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS password_reset_otps (
+      email TEXT PRIMARY KEY,
+      otp TEXT NOT NULL,
+      user_id INTEGER,
+      role TEXT,
+      expires_at BIGINT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
 

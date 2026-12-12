@@ -4,13 +4,15 @@
  * @description Authentication, JWT signing/verification, RBAC middleware,
  * guest sessions, registration, login (with user-friendly guidance when no
  * accounts exist yet or an email is unregistered), OTP verification,
- * role-agnostic Forgot Password / Reset Password with automatic `.env.local`
- * loading, PostgreSQL-backed reset OTP persistence so server restarts do not
- * invalidate codes, direct user delivery + admin/support CC, and automatic
- * fallback delivery to `pramilaaztraining@gmail.com` if direct delivery fails
- * (no console OTP fallback), and admin user management. Enforces strict
- * ownership matching (`created_by_user_id` or `email`) so students never get
- * linked to another student's profile.
+ * role-agnostic Forgot Password / Reset Password with automatic local `.env`
+ * loading + Vercel environment variable support (`SMTP_*` and `EMAIL_*`
+ * aliases), bounded serverless SMTP timeouts, PostgreSQL-backed reset OTP
+ * persistence (`password_reset_otps`) so server restarts and Vercel cold
+ * starts do not invalidate codes, direct user delivery + admin/support CC,
+ * automatic fallback delivery to `pramilaaztraining@gmail.com` if direct
+ * delivery fails (no console OTP fallback), and admin user management.
+ * Enforces strict ownership matching (`created_by_user_id` or `email`) so
+ * students never get linked to another student's profile.
  * ============================================================================
  */
 
@@ -25,12 +27,14 @@ const DEFAULT_FALLBACK_EMAIL = 'pramilaaztraining@gmail.com';
 
 /**
  * Loads `.env.local`, `.env.development`, or `.env` from the project root if
- * `SMTP_HOST`, `SMTP_USER`, or `SMTP_PASS` is not already present in `process.env`.
- * Ensures `npm run dev` picks up local SMTP credentials even when Node is
- * started without `--env-file=.env.local`.
+ * SMTP credentials are not already present in `process.env`. Ensures local
+ * development picks up local SMTP credentials even when Node is started
+ * without `--env-file=.env.local`, while respecting Vercel runtime env vars.
  */
 const ensureEnvLoaded = () => {
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+  const hasSmtpUser = Boolean(process.env.SMTP_USER || process.env.EMAIL_USER);
+  const hasSmtpPass = Boolean(process.env.SMTP_PASS || process.env.EMAIL_PASS);
+  if (hasSmtpUser && hasSmtpPass) {
     return;
   }
 
@@ -80,7 +84,7 @@ let resetOtpTableReady = false;
 
 /**
  * Ensures the `password_reset_otps` table exists so reset codes survive
- * backend server restarts during development or deployment.
+ * backend server restarts and Vercel serverless cold starts.
  *
  * @returns {Promise<void>}
  */
@@ -178,25 +182,37 @@ const getOptionalBearerUser = (req) => {
 
 /**
  * Creates a configured Nodemailer transporter from environment variables.
- * Throws a descriptive configuration error if SMTP is incomplete so OTPs
- * are never silently dumped to the console instead of emailed.
+ * Supports both `SMTP_*` and `EMAIL_*` aliases (with automatic Gmail SMTP
+ * host inference when `SMTP_USER` ends with `@gmail.com`) and sets bounded
+ * serverless timeouts so Vercel functions fail fast and fall back cleanly.
  *
  * @returns {import('nodemailer').Transporter}
  */
 const createMailTransporter = () => {
   ensureEnvLoaded();
 
-  const host = String(process.env.SMTP_HOST || '').trim();
-  const port = Number(process.env.SMTP_PORT || 587);
+  const user = String(
+    process.env.SMTP_USER || process.env.EMAIL_USER || ''
+  ).trim();
+  const pass = String(
+    process.env.SMTP_PASS || process.env.EMAIL_PASS || ''
+  ).replace(/\s+/g, '');
+  const host = String(
+    process.env.SMTP_HOST ||
+      process.env.MAIL_HOST ||
+      (user.toLowerCase().endsWith('@gmail.com') ? 'smtp.gmail.com' : '')
+  ).trim();
+  const port = Number(process.env.SMTP_PORT || process.env.MAIL_PORT || 587);
   const secure =
     String(process.env.SMTP_SECURE || '').trim().toLowerCase() === 'true' ||
     port === 465;
-  const user = String(process.env.SMTP_USER || '').trim();
-  const pass = String(process.env.SMTP_PASS || '').replace(/\s+/g, '');
 
   if (!host || !user || !pass) {
+    const envSource = process.env.VERCEL
+      ? 'Vercel Project Environment Variables'
+      : '.env.local';
     throw new Error(
-      `Missing SMTP variables in .env.local (SMTP_HOST=${Boolean(host)}, SMTP_USER=${Boolean(user)}, SMTP_PASS=${Boolean(pass)}).`
+      `Missing SMTP variables in ${envSource} (SMTP_HOST=${Boolean(host)}, SMTP_USER=${Boolean(user)}, SMTP_PASS=${Boolean(pass)}).`
     );
   }
 
@@ -205,6 +221,9 @@ const createMailTransporter = () => {
     port,
     secure,
     auth: { user, pass },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
   });
 };
 
@@ -321,7 +340,7 @@ const buildResetOtpContent = ({
 const sendResetOtpEmail = async ({ toEmail, otp, fullName = '' }) => {
   const transporter = createMailTransporter();
   const fromAddress = String(
-    process.env.SMTP_FROM || process.env.SMTP_USER || ''
+    process.env.SMTP_FROM || process.env.SMTP_USER || process.env.EMAIL_USER || ''
   ).trim();
   const cleanToEmail = String(toEmail || '').trim().toLowerCase();
   const ccAddress = resolveResetCcAddress(cleanToEmail);
@@ -1030,7 +1049,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       res.end(
         JSON.stringify({
           error: `Email delivery failed: ${
-            mailErr?.message || 'Please verify your SMTP configuration in .env.local.'
+            mailErr?.message || 'Please verify your SMTP configuration.'
           }`,
         })
       );
