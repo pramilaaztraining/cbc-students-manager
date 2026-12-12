@@ -5,8 +5,9 @@
  *              Faculty; self-only profile card for Students/Guests) with
  *              AdminStudentFilterBar (Course, Batch, and Roll No / Student Name
  *              without internal DB IDs), formatted roll numbers
- *              (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>), status
- *              filtering, separate ID Proof & Education Doc popup viewers,
+ *              (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>), shared status
+ *              filtering, uploaded filenames beneath ID Proof & Education Doc
+ *              buttons, watermarked in-app document viewer with Download option,
  *              inline batch/course admission, and PDF export.
  * ============================================================================
  */
@@ -15,10 +16,12 @@ import React, { useState, useMemo, useEffect } from 'react';
 import AdminStudentFilterBar from '../../components/common/AdminStudentFilterBar';
 import {
   ALL_BATCH_ITEMS,
+  STUDENT_STATUS_FILTER_OPTIONS,
   isBtcCourse,
   isBatchBlocked,
   isExtendedCourse,
   resolveEffectiveOfficeDecision,
+  matchesStudentStatusFilter,
   resolveMediaUrl,
   formatStudentRollNo,
   formatStudentFullName,
@@ -33,71 +36,32 @@ import './StudentDirectoryTable.css';
 const resolveDisplayRollNo = (student = {}) =>
   formatStudentRollNo(student, { useYearForNonBtc: true }) || '—';
 
-// Evaluates whether a student row matches the selected admission or review filter
-const matchesStudentStatus = (row, statusFilter) => {
-  if (!statusFilter || statusFilter === 'ALL') return true;
+// Extracts a clean, decoded filename from a stored document URL or fallback name
+const extractUploadedFileName = (rawUrl, fallbackName = '') => {
+  const cleanUrl = String(rawUrl || '').trim();
+  if (!cleanUrl) return String(fallbackName || '').trim();
 
-  const admitted = Boolean(row.is_batch_admitted);
-  const decision = resolveEffectiveOfficeDecision(row).toLowerCase();
+  const withoutQuery = cleanUrl.split('?')[0].split('#')[0];
+  const lastSegment = withoutQuery.split('/').pop() || '';
+  if (!lastSegment) return String(fallbackName || '').trim();
 
-  switch (statusFilter) {
-    case 'ADMITTED':
-      return admitted;
-    case 'PENDING_ADMISSION':
-      return !admitted;
-    case 'APPROVED':
-      return decision === 'approved';
-    case 'PENDING_REVIEW':
-      return decision === 'pending';
-    case 'REJECTED':
-      return decision === 'rejected';
-    default:
-      return true;
+  try {
+    return decodeURIComponent(lastSegment);
+  } catch {
+    return lastSegment;
   }
 };
 
-// Opens an uploaded document URL in a centered compact popup window,
-// falling back to a standard new tab if popups are blocked
-const openDocumentPopup = (docUrl) => {
-  if (!docUrl) return;
-
-  const popupWidth = Math.min(
-    880,
-    Math.max(520, Math.round(window.screen.availWidth * 0.65))
-  );
-  const popupHeight = Math.min(
-    700,
-    Math.max(460, Math.round(window.screen.availHeight * 0.75))
-  );
-  const left = Math.max(
-    0,
-    Math.round((window.screen.availWidth - popupWidth) / 2)
-  );
-  const top = Math.max(
-    0,
-    Math.round((window.screen.availHeight - popupHeight) / 2)
-  );
-
-  const features = [
-    'popup=yes',
-    `width=${popupWidth}`,
-    `height=${popupHeight}`,
-    `left=${left}`,
-    `top=${top}`,
-    'resizable=yes',
-    'scrollbars=yes',
-    'menubar=no',
-    'toolbar=no',
-    'location=no',
-    'status=no',
-  ].join(',');
-
-  const popup = window.open(docUrl, '_blank', features);
-  if (popup) {
-    popup.focus();
-  } else {
-    window.open(docUrl, '_blank', 'noopener,noreferrer');
+// Detects whether a file URL/name is an image, PDF, or other document type
+const detectPreviewFileType = (url, fileName = '') => {
+  const target = `${String(fileName || '')} ${String(url || '').split('?')[0]}`.toLowerCase();
+  if (/\.(png|jpe?g|gif|webp|bmp|svg)(\b|$)/i.test(target)) {
+    return 'image';
   }
+  if (/\.pdf(\b|$)/i.test(target)) {
+    return 'pdf';
+  }
+  return 'other';
 };
 
 export default function StudentDirectoryTable({
@@ -118,12 +82,73 @@ export default function StudentDirectoryTable({
   const [courseFilter, setCourseFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
+  // In-app watermarked Document View Pane state
+  const [previewDoc, setPreviewDoc] = useState(null);
+  const [isDownloadingDoc, setIsDownloadingDoc] = useState(false);
+
   const safeRows = useMemo(() => (Array.isArray(rows) ? rows : []), [rows]);
 
   // Reset selected student whenever the status filter changes
   useEffect(() => {
     setSelectedStudentId('ALL');
   }, [statusFilter]);
+
+  // Close in-app document viewer modal on Escape key press
+  useEffect(() => {
+    if (!previewDoc) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setPreviewDoc(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewDoc]);
+
+  // Opens an uploaded document in the watermarked in-app View Pane
+  const openDocumentViewer = ({ title, url, fileName }) => {
+    if (!url) return;
+    const resolvedName = fileName || extractUploadedFileName(url) || 'document';
+    const fileType = detectPreviewFileType(url, resolvedName);
+    setPreviewDoc({
+      title,
+      url,
+      fileName: resolvedName,
+      fileType,
+    });
+  };
+
+  // Downloads the currently viewed document when user clicks Download inside the pane
+  const handleDownloadPreviewedDoc = async () => {
+    if (!previewDoc?.url || isDownloadingDoc) return;
+    setIsDownloadingDoc(true);
+    try {
+      const response = await fetch(previewDoc.url);
+      if (!response.ok) throw new Error('Download failed');
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = previewDoc.fileName || 'document';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    } catch {
+      const fallbackLink = document.createElement('a');
+      fallbackLink.href = previewDoc.url;
+      fallbackLink.download = previewDoc.fileName || 'document';
+      fallbackLink.target = '_blank';
+      fallbackLink.rel = 'noopener noreferrer';
+      document.body.appendChild(fallbackLink);
+      fallbackLink.click();
+      document.body.removeChild(fallbackLink);
+    } finally {
+      setIsDownloadingDoc(false);
+    }
+  };
 
   // Updates draft batch or course selection for a specific row
   const handleAdmissionDraftChange = (row, field, value) => {
@@ -138,7 +163,7 @@ export default function StudentDirectoryTable({
     }));
   };
 
-  // Applies course, BTC-only batch, and status filters across rows
+  // Applies course, BTC-only batch, and shared status filters across rows
   const filteredByFacetRows = useMemo(() => {
     if (!canManageDirectory) {
       return safeRows;
@@ -155,7 +180,7 @@ export default function StudentDirectoryTable({
 
       if (applyBatchFilter && rowBatch !== normBatch) return false;
       if (normCourse !== 'ALL' && rowCourse !== normCourse) return false;
-      if (!matchesStudentStatus(row, statusFilter)) return false;
+      if (!matchesStudentStatusFilter(row, statusFilter)) return false;
       return true;
     });
   }, [safeRows, canManageDirectory, batchFilter, courseFilter, statusFilter]);
@@ -208,6 +233,13 @@ export default function StudentDirectoryTable({
         : 'ACTIVE_ENROLLED',
     });
   };
+
+  const admissionStatusOptions = STUDENT_STATUS_FILTER_OPTIONS.filter(
+    (opt) => opt.group === 'Admission Status'
+  );
+  const officeReviewOptions = STUDENT_STATUS_FILTER_OPTIONS.filter(
+    (opt) => opt.group === 'Office Review'
+  );
 
   return (
     <div className="sfs-directory-card">
@@ -264,14 +296,19 @@ export default function StudentDirectoryTable({
             >
               <option value="ALL">All Statuses</option>
               <optgroup label="Admission Status">
-                <option value="ADMITTED">Admitted</option>
-                <option value="PENDING_ADMISSION">Pending Admission</option>
+                {admissionStatusOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </optgroup>
               {isAdmin && (
                 <optgroup label="Office Review">
-                  <option value="APPROVED">Approved</option>
-                  <option value="PENDING_REVIEW">Pending Review</option>
-                  <option value="REJECTED">Rejected</option>
+                  {officeReviewOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </optgroup>
               )}
             </select>
@@ -362,10 +399,19 @@ export default function StudentDirectoryTable({
                   cacheBust: Boolean(mediaVersion),
                   version: mediaVersion,
                 });
+                const idProofFileName = extractUploadedFileName(
+                  row.aadhar_card_url,
+                  row.aadhar_card_name
+                );
+
                 const educationDocLink = resolveMediaUrl(row.education_doc_url, {
                   cacheBust: Boolean(mediaVersion),
                   version: mediaVersion,
                 });
+                const educationDocFileName = extractUploadedFileName(
+                  row.education_doc_url,
+                  row.education_doc_name
+                );
 
                 const normalizedRowBatch = String(row.batch || '').trim();
                 const isPlaceholderBatch =
@@ -455,28 +501,60 @@ export default function StudentDirectoryTable({
                     <td>{row.country || 'India'}</td>
                     <td>
                       {idProofLink ? (
-                        <button
-                          type="button"
-                          onClick={() => openDocumentPopup(idProofLink)}
-                          className="sfs-doc-link aadhar sfs-nowrap"
-                          title="Open ID Proof in small window"
-                        >
-                          View ID Proof
-                        </button>
+                        <div className="sfs-doc-cell">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDocumentViewer({
+                                title: `ID Proof — ${fullName}`,
+                                url: idProofLink,
+                                fileName: idProofFileName,
+                              })
+                            }
+                            className="sfs-doc-link aadhar sfs-nowrap"
+                            title="Preview ID Proof with watermark"
+                          >
+                            View ID Proof
+                          </button>
+                          {idProofFileName && (
+                            <span
+                              className="sfs-doc-filename"
+                              title={idProofFileName}
+                            >
+                              {idProofFileName}
+                            </span>
+                          )}
+                        </div>
                       ) : (
                         <span className="sfs-muted">—</span>
                       )}
                     </td>
                     <td>
                       {educationDocLink ? (
-                        <button
-                          type="button"
-                          onClick={() => openDocumentPopup(educationDocLink)}
-                          className="sfs-doc-link education sfs-nowrap"
-                          title="Open Education Document in small window"
-                        >
-                          View Education Doc
-                        </button>
+                        <div className="sfs-doc-cell">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDocumentViewer({
+                                title: `Education Document — ${fullName}`,
+                                url: educationDocLink,
+                                fileName: educationDocFileName,
+                              })
+                            }
+                            className="sfs-doc-link education sfs-nowrap"
+                            title="Preview Education Document with watermark"
+                          >
+                            View Education Doc
+                          </button>
+                          {educationDocFileName && (
+                            <span
+                              className="sfs-doc-filename"
+                              title={educationDocFileName}
+                            >
+                              {educationDocFileName}
+                            </span>
+                          )}
+                        </div>
                       ) : (
                         <span className="sfs-muted">—</span>
                       )}
@@ -570,6 +648,96 @@ export default function StudentDirectoryTable({
           </tbody>
         </table>
       </div>
+
+      {/* In-App Watermarked Document View Pane Modal (with optional Download button) */}
+      {previewDoc && (
+        <div
+          className="sfs-viewer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sfs-viewer-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPreviewDoc(null);
+          }}
+        >
+          <div className="sfs-viewer-pane">
+            <div className="sfs-viewer-header">
+              <div className="sfs-viewer-meta">
+                <h4 id="sfs-viewer-title" className="sfs-viewer-title">
+                  {previewDoc.title}
+                </h4>
+                <span className="sfs-viewer-filename" title={previewDoc.fileName}>
+                  {previewDoc.fileName}
+                </span>
+              </div>
+
+              <div className="sfs-viewer-actions">
+                <button
+                  type="button"
+                  onClick={handleDownloadPreviewedDoc}
+                  disabled={isDownloadingDoc}
+                  className="sfs-viewer-download-btn"
+                >
+                  {isDownloadingDoc ? 'Downloading...' : '⬇ Download'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="sfs-viewer-close-btn"
+                  aria-label="Close document preview"
+                >
+                  ✕ Close
+                </button>
+              </div>
+            </div>
+
+            <div className="sfs-viewer-body">
+              {previewDoc.fileType === 'image' && (
+                <div className="sfs-viewer-media-stage">
+                  <img
+                    src={previewDoc.url}
+                    alt={previewDoc.fileName}
+                    className="sfs-viewer-image"
+                  />
+                  <div className="sfs-viewer-watermark" aria-hidden="true">
+                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                  </div>
+                </div>
+              )}
+
+              {previewDoc.fileType === 'pdf' && (
+                <div className="sfs-viewer-pdf-stage">
+                  <iframe
+                    src={`${previewDoc.url}#toolbar=0&navpanes=0`}
+                    title={previewDoc.fileName}
+                    className="sfs-viewer-iframe"
+                  />
+                  <div className="sfs-viewer-watermark" aria-hidden="true">
+                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                  </div>
+                </div>
+              )}
+
+              {previewDoc.fileType === 'other' && (
+                <div className="sfs-viewer-fallback">
+                  <p className="sfs-viewer-fallback-title">
+                    Inline preview is not available for this file format (
+                    {previewDoc.fileName}).
+                  </p>
+                  <p className="sfs-viewer-fallback-sub">
+                    Click <strong>Download</strong> above to save and open the file on
+                    your device.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -3,9 +3,9 @@
  * @file StudentFormConstants.js
  * @description Shared constants, batch/course helpers, age calculation,
  *              normalized `admission_statuses` lookup metadata, admission
- *              decision normalization, dynamic spouse labels, roll number / ID
- *              formatting, and initial/reset state for student registration
- *              and directory management.
+ *              decision normalization, shared status filter helpers, dynamic
+ *              spouse labels, roll number / ID formatting, and initial/reset
+ *              state for student registration and directory management.
  * ============================================================================
  */
 
@@ -132,6 +132,38 @@ export const resolveEffectiveOfficeDecision = (record = {}) => {
   if (raw.toLowerCase() === 'rejected' || code === 'ON_HOLD') return 'Rejected';
   if (isStudentAdmitted(record) || raw.toLowerCase() === 'approved') return 'Approved';
   return 'Pending';
+};
+
+// Shared student status filter options for Directory, Admin filter bars, and Reports
+export const STUDENT_STATUS_FILTER_OPTIONS = [
+  { value: 'ADMITTED', label: 'Admitted', group: 'Admission Status', adminOnly: false },
+  { value: 'PENDING_ADMISSION', label: 'Pending Admission', group: 'Admission Status', adminOnly: false },
+  { value: 'APPROVED', label: 'Approved', group: 'Office Review', adminOnly: true },
+  { value: 'PENDING_REVIEW', label: 'Pending Review', group: 'Office Review', adminOnly: true },
+  { value: 'REJECTED', label: 'Rejected', group: 'Office Review', adminOnly: true },
+];
+
+// Evaluates whether a student row matches the selected admission or office-review filter
+export const matchesStudentStatusFilter = (row, statusFilter) => {
+  if (!statusFilter || statusFilter === 'ALL') return true;
+
+  const admitted = Boolean(row?.is_batch_admitted);
+  const decision = resolveEffectiveOfficeDecision(row).toLowerCase();
+
+  switch (statusFilter) {
+    case 'ADMITTED':
+      return admitted;
+    case 'PENDING_ADMISSION':
+      return !admitted;
+    case 'APPROVED':
+      return decision === 'approved';
+    case 'PENDING_REVIEW':
+      return decision === 'pending';
+    case 'REJECTED':
+      return decision === 'rejected';
+    default:
+      return true;
+  }
 };
 
 // Returns true when the selected course requires extended student admission fields

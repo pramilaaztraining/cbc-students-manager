@@ -3,6 +3,9 @@
  * @file src/App.js
  * @description CBC Student Manager & Exam Portal — Main Application Router,
  *              Centralized Section Jump Coordinator & Lifecycle RBAC Guard.
+ *              Supports course-agnostic Guest registration, course pre-population
+ *              from CoursesScreen, and automatic "To Be Decided by Admin" batch
+ *              handling when BTC is selected.
  * ============================================================================
  */
 
@@ -72,6 +75,10 @@ const ADMITTED_LIFECYCLE_CODES = new Set([
   'GRADUATION_CLEARED',
   'PASSED_OUT',
 ]);
+
+function isBtcCourse(courseValue) {
+  return String(courseValue || '').trim().toUpperCase() === 'BTC';
+}
 
 function jumpToPageTop() {
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -271,6 +278,10 @@ function AppContent() {
       ? String(existingStudent.office_decision_date).slice(0, 10)
       : '';
     const derivedAge = calculateAgeFromDob(formattedDob);
+    const resolvedCourse = existingStudent.course || '';
+    const resolvedBatch = isBtcCourse(resolvedCourse) && !existingStudent.is_batch_admitted
+      ? PENDING_BATCH_VALUE
+      : existingStudent.batch || PENDING_BATCH_VALUE;
 
     setIsEditing(true);
     setFormData({
@@ -282,8 +293,8 @@ function AppContent() {
       first_name: existingStudent.first_name || '',
       last_name: existingStudent.last_name || '',
       email: sanitizeStudentEmail(existingStudent.email),
-      course: existingStudent.course || '',
-      batch: existingStudent.batch || PENDING_BATCH_VALUE,
+      course: resolvedCourse,
+      batch: resolvedBatch,
       district: existingStudent.district || '',
       phone: existingStudent.phone || '',
       phone_country_code: existingStudent.phone_country_code || '+91',
@@ -467,7 +478,14 @@ function AppContent() {
     }
   };
 
+  /**
+   * Handles successful login, registration, OTP verification, or Guest session creation.
+   * Works identically regardless of course—pre-populating any course chosen from
+   * CoursesScreen, always showing the Guest Application Mode banner for anonymous
+   * guest sessions, and navigating to `creation` (Student Registration & Profile).
+   */
   const handleLoginSuccess = (user, jwtToken = null) => {
+    if (!user) return;
     const activeToken = jwtToken ? String(jwtToken).trim() : '';
     setRows([]);
     setOwnStudentRecord(null);
@@ -489,8 +507,9 @@ function AppContent() {
         course: chosenCourse,
         batch: PENDING_BATCH_VALUE,
       });
-      if (chosenCourse) setGuestCourseWelcome({ course: chosenCourse });
+      setGuestCourseWelcome({ course: chosenCourse });
       setActiveScreen('creation');
+      jumpToPageTop();
     } else if (role === 'student') {
       setIsEditing(false);
       setGuestCourseWelcome(null);
@@ -502,12 +521,18 @@ function AppContent() {
         first_name: user?.full_name || '',
       });
       setActiveScreen('creation');
+      jumpToPageTop();
     } else {
       setGuestCourseWelcome(null);
       setActiveScreen('creation');
+      jumpToPageTop();
     }
   };
 
+  /**
+   * Opens the Student Registration & Profile screen from a selected course card
+   * on CoursesScreen, pre-populating that course and starting a Guest session if needed.
+   */
   const handleOpenCourseApplicationForm = async (selectedCourse) => {
     const normalizedCourse = selectedCourse || '';
     setIsAdmissionsMinimized(true);
@@ -517,7 +542,9 @@ function AppContent() {
         setFormData((prev) => ({
           ...prev,
           course: normalizedCourse,
-          batch: prev.batch || PENDING_BATCH_VALUE,
+          batch: isBtcCourse(normalizedCourse)
+            ? PENDING_BATCH_VALUE
+            : prev.batch || PENDING_BATCH_VALUE,
         }));
         if (currentUser.is_anonymous) {
           setGuestCourseWelcome({ course: normalizedCourse });
@@ -552,7 +579,7 @@ function AppContent() {
         course: normalizedCourse,
         batch: PENDING_BATCH_VALUE,
       });
-      setGuestCourseWelcome({ course: normalizedCourse || 'Selected Program' });
+      setGuestCourseWelcome({ course: normalizedCourse });
       setActiveScreen('creation');
       jumpToPageTop();
     } catch (err) {
@@ -628,7 +655,22 @@ function AppContent() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => {
+      if (name === 'course') {
+        return {
+          ...prev,
+          course: value,
+          batch: isBtcCourse(value) ? PENDING_BATCH_VALUE : prev.batch,
+        };
+      }
+      if (name === 'batch' && isBtcCourse(prev.course) && !prev.is_batch_admitted) {
+        return {
+          ...prev,
+          batch: PENDING_BATCH_VALUE,
+        };
+      }
+      return { ...prev, [name]: value };
+    });
   };
 
   const handleFileChange = (e, docType = null) => {
@@ -674,7 +716,9 @@ function AppContent() {
       Boolean(targetData.save_as_draft) ||
       String(targetData.status_code || '').trim().toUpperCase() === 'DRAFT';
     const resolvedBatch =
-      String(targetData.batch || '').trim() || PENDING_BATCH_VALUE;
+      isBtcCourse(targetData.course) && !targetData.is_batch_admitted
+        ? PENDING_BATCH_VALUE
+        : String(targetData.batch || '').trim() || PENDING_BATCH_VALUE;
     const cleanEmail = sanitizeStudentEmail(targetData.email);
 
     if (!isStaffRole && isStudentRecordReadOnly) {
