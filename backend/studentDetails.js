@@ -7,8 +7,9 @@
  * transition endpoints (`DRAFT`, `PENDING_ADMISSION`, `DOCS_REQUIRED`,
  * `ADMITTED_FEE_PENDING`, `ACTIVE_ENROLLED`, `EXAM_ELIGIBLE`, `EXAM_COMPLETED`,
  * `GRADUATION_CLEARED`, `PASSED_OUT`, `ON_HOLD`), `is_read_only` lock
- * enforcement, Admin-only "FOR OFFICE USE ONLY" review fields, and batch
- * admission endpoints.
+ * enforcement, Admin-only "FOR OFFICE USE ONLY" review fields, and unified
+ * BTC / non-BTC inline admission, update, and rejection endpoints (storing `''`
+ * instead of `NULL` for non-BTC `batch` values to prevent `NOT NULL` errors).
  * ============================================================================
  */
 
@@ -1074,7 +1075,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 3. Admin admits or revokes batch admission for a registered student
+  // 3. Admin admits, updates, or rejects admission for a registered student (BTC & Non-BTC)
   if (url.pathname.match(/^\/api\/students\/\d+\/admit$/) && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin');
     if (!authorized) return true;
@@ -1086,23 +1087,27 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    const { batch, course, admit = true } = await parseBody(req);
-    const shouldAdmit = Boolean(admit);
+    const body = await parseBody(req);
+    const {
+      batch,
+      course,
+      admit = true,
+      office_decision,
+      office_reviewed_by,
+      admission_status_code,
+    } = body;
 
-    if (shouldAdmit && (!batch || !String(batch).trim())) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Please select a Batch before admitting the student.' }));
-      return true;
-    }
-
-    if (shouldAdmit && isBlockedBatch(batch)) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: `${batch} is closed/blocked. Please select Batch 8 or later.` }));
-      return true;
-    }
+    const isRejected =
+      admit === false ||
+      String(office_decision || '').trim().toLowerCase() === 'rejected' ||
+      String(admission_status_code || '').trim().toUpperCase() === 'ON_HOLD';
+    const shouldAdmit = !isRejected && Boolean(admit);
 
     const currentRes = await pool.query(
-      `SELECT id, roll_no, course, batch, admission_status_id FROM students WHERE id = $1 LIMIT 1`,
+      `SELECT id, roll_no, course, batch, admission_status_id, office_reviewed_by
+       FROM students
+       WHERE id = $1
+       LIMIT 1`,
       [studentId]
     );
     if (currentRes.rows.length === 0) {
@@ -1112,15 +1117,46 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     }
 
     const currentStu = currentRes.rows[0];
-    const effectiveBatch = String(batch || '').trim() || currentStu.batch;
     const effectiveCourse = String(course || '').trim() || currentStu.course;
+    const isNonBtcCourse = requiresExtendedDetails(effectiveCourse);
+    const rawBatch =
+      batch === null
+        ? ''
+        : String(batch !== undefined ? batch : currentStu.batch || '').trim();
+    // Store '' (never NULL) for non-BTC courses so PostgreSQL NOT NULL constraints on `batch` are satisfied
+    const effectiveBatch = isNonBtcCourse ? '' : rawBatch;
 
-    const targetStatusCode = shouldAdmit
-      ? requiresExtendedDetails(effectiveCourse)
-        ? 'ADMITTED_FEE_PENDING'
-        : 'ACTIVE_ENROLLED'
-      : 'PENDING_ADMISSION';
-    const targetStatusRow = await resolveAdmissionStatusRow({ statusCode: targetStatusCode });
+    if (shouldAdmit && !isNonBtcCourse && isBlockedBatch(effectiveBatch)) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error: `${effectiveBatch} is closed/blocked. Please select Batch 8 or later.`,
+        })
+      );
+      return true;
+    }
+
+    const targetStatusCode = isRejected
+      ? 'ON_HOLD'
+      : shouldAdmit
+        ? isNonBtcCourse
+          ? 'ADMITTED_FEE_PENDING'
+          : 'ACTIVE_ENROLLED'
+        : 'PENDING_ADMISSION';
+    const targetStatusRow = await resolveAdmissionStatusRow({
+      statusCode: targetStatusCode,
+    });
+
+    const nextOfficeDecision = isRejected
+      ? 'Rejected'
+      : shouldAdmit
+        ? 'Approved'
+        : 'Pending';
+    const reviewerName =
+      String(office_reviewed_by || '').trim() ||
+      currentStu.office_reviewed_by ||
+      authorized.email ||
+      'Admin';
 
     const batchChanged =
       String(currentStu.batch || '').trim().toUpperCase() !==
@@ -1145,7 +1181,10 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
       if (
         shouldAdmit &&
-        (!assignedRollNo || !String(assignedRollNo).trim() || batchChanged || hasCollisionInTargetBatch)
+        (!assignedRollNo ||
+          !String(assignedRollNo).trim() ||
+          batchChanged ||
+          hasCollisionInTargetBatch)
       ) {
         assignedRollNo = await generateNextRollNo(
           pool,
@@ -1162,16 +1201,20 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
              course = $2,
              roll_no = COALESCE(NULLIF(TRIM($3), ''), roll_no),
              is_batch_admitted = $4::boolean,
-             office_decision = CASE WHEN $4::boolean THEN 'Approved' ELSE 'Pending' END,
-             admission_status_id = COALESCE($5, admission_status_id),
-             admitted_at = CASE WHEN $4::boolean THEN CURRENT_TIMESTAMP ELSE NULL END
-         WHERE id = $6
+             office_decision = $5,
+             office_reviewed_by = $6,
+             office_decision_date = CURRENT_DATE,
+             admission_status_id = COALESCE($7, admission_status_id),
+             admitted_at = CASE WHEN $4::boolean THEN COALESCE(admitted_at, CURRENT_TIMESTAMP) ELSE NULL END
+         WHERE id = $8
          RETURNING ${STUDENT_SELECT_COLUMNS}`,
         [
           effectiveBatch,
           effectiveCourse,
           assignedRollNo || '',
           shouldAdmit,
+          nextOfficeDecision,
+          reviewerName,
           targetStatusRow ? targetStatusRow.id : null,
           studentId,
         ]
@@ -1191,8 +1234,14 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
           studentId,
           currentStu.admission_status_id || null,
           targetStatusRow.id,
-          authorized.email || 'Admin',
-          shouldAdmit ? `Admitted to ${effectiveBatch}` : 'Batch admission revoked',
+          reviewerName,
+          isRejected
+            ? 'Application rejected (On Hold)'
+            : shouldAdmit
+              ? effectiveBatch
+                ? `Admitted to ${effectiveBatch}`
+                : `Admitted to ${effectiveCourse}`
+              : 'Admission status set to Pending',
         ]
       );
     }
@@ -1495,6 +1544,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
     const extFields = normalizeExtendedFields(data);
     const officeFields = normalizeOfficeUseFields(data, authorized.role === 'admin');
+    const normalizedBatch = requiresExtendedDetails(course) ? '' : String(batch || '').trim();
 
     // Determine initial admission_status_id (`DRAFT` Step 1 or `PENDING_ADMISSION` Step 2 by default)
     let initialStatusRow = null;
@@ -1529,11 +1579,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     const result = await executeWithRollNoRetry(async () => {
       const generatedRollNo =
         !isDraftSave && String(course || '').trim()
-          ? await generateNextRollNo(
-              pool,
-              String(course).trim(),
-              String(batch || '').trim()
-            )
+          ? await generateNextRollNo(pool, String(course).trim(), normalizedBatch)
           : '';
 
       return pool.query(
@@ -1571,7 +1617,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
           String(phone).trim(),
           String(email || '').trim(),
           String(course || '').trim() || null,
-          String(batch || '').trim() || null,
+          normalizedBatch,
           extFields.date_of_birth,
           extFields.age,
           extFields.mother_tongue,
@@ -1755,6 +1801,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
     const extFields = normalizeExtendedFields(data);
     const officeFields = normalizeOfficeUseFields(data, authorized.role === 'admin', existing);
+    const normalizedBatch = requiresExtendedDetails(course) ? '' : String(batch || '').trim();
 
     // Resolve updated admission_status_id
     let nextStatusRow = null;
@@ -1789,7 +1836,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
     const courseOrBatchChanged =
       String(existing.course || '').trim().toUpperCase() !== String(course || '').trim().toUpperCase() ||
-      String(existing.batch || '').trim().toUpperCase() !== String(batch || '').trim().toUpperCase();
+      String(existing.batch || '').trim().toUpperCase() !== normalizedBatch.toUpperCase();
 
     const uploadedPhoto = resolveUploadedFileUrl(files.photo?.[0]);
     const finalPhoto = uploadedPhoto
@@ -1829,7 +1876,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
           ? await generateNextRollNo(
               pool,
               String(course).trim(),
-              String(batch || '').trim(),
+              normalizedBatch,
               new Date(),
               studentId
             )
@@ -1863,7 +1910,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
           String(phone).trim(),
           effectiveEmail,
           String(course || '').trim() || null,
-          String(batch || '').trim() || null,
+          normalizedBatch,
           extFields.date_of_birth,
           extFields.age,
           extFields.mother_tongue,

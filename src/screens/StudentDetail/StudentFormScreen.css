@@ -3,7 +3,9 @@
  * @description External stylesheet for StudentFormScreen with distinct visual
  *              section framing, shaded section headers, stepper-style section
  *              tabs, elevated form controls, dashed upload dropzones, Office Use
- *              panel styling, and responsive mobile/tablet grids (no inline CSS).
+ *              panel styling, centered status/error popups, centered OK/No
+ *              confirmation modal, and responsive mobile/tablet grids
+ *              (no inline CSS).
  * ============================================================================ */
 
 /* ============================================================================
@@ -1039,4 +1041,229 @@
   font-size: 13px;
   color: #64748b;
   text-align: center;
+}
+
+/* ============================================================================
+ * 15. Centered Auto-Vanishing Popups & Custom OK / No Confirmation Modal
+ * ============================================================================ */
+.sfs-grid-toast-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(1.5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: sfsToastFadeIn 0.2s ease-out;
+}
+
+.sfs-grid-toast {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 10000;
+  max-width: 540px;
+  width: calc(100vw - 40px);
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px 22px;
+  border-radius: 14px;
+  box-shadow: 0 22px 48px rgba(15, 23, 42, 0.28);
+  animation: sfsCenterPopIn 0.22s ease-out;
+}
+
+.sfs-grid-toast.is-success {
+  background: #e6f7ef;
+  border: 1.5px solid #4cc38a;
+  border-left: 6px solid #0b6e4f;
+}
+
+.sfs-grid-toast.is-error {
+  background: #fef2f2;
+  border: 1.5px solid #f87171;
+  border-left: 6px solid #dc2626;
+}
+
+.sfs-inline-notice-icon.is-error {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.sfs-inline-pill.is-error {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.sfs-inline-notice-title.is-error {
+  color: #7f1d1d;
+}
+
+.sfs-inline-notice-text.is-error {
+  color: #991b1b;
+}
+
+.sfs-inline-dismiss-btn.is-error {
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+/* Custom Styled Confirmation Modal (OK / No) — replaces native window.confirm */
+.sdt-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: sfsToastFadeIn 0.18s ease-out;
+}
+
+.sdt-confirm-modal {
+  width: 100%;
+  max-width: 460px;
+  background: #ffffff;
+  border-radius: 14px;
+  border-top: 5px solid #1e3a8a;
+  padding: 22px 24px;
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.28);
+  animation: sdtPopIn 0.2s ease-out;
+}
+
+.sdt-confirm-modal.is-admit {
+  border-top-color: #0b6e4f;
+}
+
+.sdt-confirm-modal.is-reject,
+.sdt-confirm-modal.is-delete {
+  border-top-color: #dc2626;
+}
+
+.sdt-confirm-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.sdt-confirm-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #0b6e4f;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sdt-confirm-icon.is-reject,
+.sdt-confirm-icon.is-delete {
+  background: #dc2626;
+}
+
+.sdt-confirm-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.sdt-confirm-message {
+  margin: 0 0 20px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #334155;
+}
+
+.sdt-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.sdt-confirm-btn {
+  min-width: 84px;
+  padding: 9px 18px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.sdt-confirm-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.sdt-confirm-btn.is-no {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+.sdt-confirm-btn.is-no:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+.sdt-confirm-btn.is-ok.is-admit {
+  background: #0b6e4f;
+  color: #ffffff;
+}
+
+.sdt-confirm-btn.is-ok.is-admit:hover:not(:disabled) {
+  background: #09583f;
+}
+
+.sdt-confirm-btn.is-ok.is-reject,
+.sdt-confirm-btn.is-ok.is-delete {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.sdt-confirm-btn.is-ok.is-reject:hover:not(:disabled),
+.sdt-confirm-btn.is-ok.is-delete:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+@keyframes sfsToastFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sfsCenterPopIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -54%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes sdtPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
 }

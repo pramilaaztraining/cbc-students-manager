@@ -1,11 +1,14 @@
 /**
  * ============================================================================
- * @file StudentFormConstants.js
+ * @file src/screens/StudentDetail/StudentFormConstants.js
  * @description Shared constants, batch/course helpers, age calculation,
- *              normalized `admission_statuses` lookup metadata, admission
- *              decision normalization, shared status filter helpers, dynamic
- *              spouse labels, roll number / ID formatting, and initial/reset
- *              state for student registration and directory management.
+ *              normalized `public.admission_statuses` lookup metadata (rows
+ *              1–10 with English/Telugu labels & descriptions), synchronized
+ *              admission decision & lifecycle resolution, shared lifecycle &
+ *              office-review filter helpers, dynamic spouse labels, roll
+ *              number / ID formatting, deterministic Course -> Roll No -> Name
+ *              sorting, and initial/reset state for student registration and
+ *              directory management.
  * ============================================================================
  */
 
@@ -19,22 +22,122 @@ export const GENDER_OPTIONS = ['Male', 'Female'];
 export const MARITAL_STATUS_OPTIONS = ['Single', 'Engaged', 'Married', 'Widowed'];
 export const INTEREST_OPTIONS = ['Singing', 'Preaching', 'Testimony Sharing'];
 
-// Fallback list matching `public.admission_statuses` rows (used before API fetch completes)
+// Fallback list matching `public.admission_statuses` rows 1–10 (used before API fetch completes)
 export const DEFAULT_ADMISSION_STATUSES = [
-  { id: 1, code: 'DRAFT', label_en: 'Saved Draft', label_te: 'డ్రాఫ్ట్', badge_variant: 'neutral', step_order: 1, can_take_exam: false, is_read_only: false },
-  { id: 2, code: 'PENDING_ADMISSION', label_en: 'Pending Admission', label_te: 'అడ్మిషన్ పెండింగ్', badge_variant: 'warning', step_order: 2, can_take_exam: false, is_read_only: false },
-  { id: 3, code: 'DOCS_REQUIRED', label_en: 'Corrections Needed', label_te: 'సవరణ అవసరం', badge_variant: 'danger', step_order: 3, can_take_exam: false, is_read_only: false },
-  { id: 4, code: 'ADMITTED_FEE_PENDING', label_en: 'Admitted (Fee Pending)', label_te: 'ఫీజు పెండింగ్', badge_variant: 'info', step_order: 4, can_take_exam: false, is_read_only: false },
-  { id: 5, code: 'ACTIVE_ENROLLED', label_en: 'Active / Enrolled', label_te: 'చురుకైన విద్యార్థి', badge_variant: 'primary', step_order: 5, can_take_exam: false, is_read_only: false },
-  { id: 6, code: 'EXAM_ELIGIBLE', label_en: 'Exam Eligible', label_te: 'పరీక్షకు అర్హులు', badge_variant: 'success', step_order: 6, can_take_exam: true, is_read_only: false },
-  { id: 7, code: 'EXAM_COMPLETED', label_en: 'Exams Completed', label_te: 'పరీక్షలు పూర్తయ్యాయి', badge_variant: 'info', step_order: 7, can_take_exam: false, is_read_only: false },
-  { id: 8, code: 'GRADUATION_CLEARED', label_en: 'Ready for Graduation', label_te: 'పట్టాకు సిద్ధం', badge_variant: 'purple', step_order: 8, can_take_exam: false, is_read_only: false },
-  { id: 9, code: 'PASSED_OUT', label_en: 'Passed Out / Alumni', label_te: 'ఉత్తీర్ణులయ్యారు', badge_variant: 'teal', step_order: 9, can_take_exam: false, is_read_only: true },
-  { id: 10, code: 'ON_HOLD', label_en: 'On Hold / Discontinued', label_te: 'నిలిపివేయబడింది', badge_variant: 'muted', step_order: 10, can_take_exam: false, is_read_only: true },
+  {
+    id: 1,
+    code: 'DRAFT',
+    label_en: 'Saved Draft',
+    label_te: 'డ్రాఫ్ట్',
+    description: 'Application saved partially by applicant',
+    badge_variant: 'neutral',
+    step_order: 1,
+    can_take_exam: false,
+    is_read_only: false,
+  },
+  {
+    id: 2,
+    code: 'PENDING_ADMISSION',
+    label_en: 'Pending Admission',
+    label_te: 'అడ్మిషన్ పెండింగ్',
+    description: 'Submitted and awaiting admin document verification',
+    badge_variant: 'warning',
+    step_order: 2,
+    can_take_exam: false,
+    is_read_only: false,
+  },
+  {
+    id: 3,
+    code: 'DOCS_REQUIRED',
+    label_en: 'Corrections Needed',
+    label_te: 'సవరణ అవసరం',
+    description: 'Admin requested re-upload or correction of documents',
+    badge_variant: 'danger',
+    step_order: 3,
+    can_take_exam: false,
+    is_read_only: false,
+  },
+  {
+    id: 4,
+    code: 'ADMITTED_FEE_PENDING',
+    label_en: 'Admitted (Fee Pending)',
+    label_te: 'ఫీజు పెండింగ్',
+    description: 'Approved for paid course; awaiting 1st fee installment or waiver',
+    badge_variant: 'info',
+    step_order: 4,
+    can_take_exam: false,
+    is_read_only: false,
+  },
+  {
+    id: 5,
+    code: 'ACTIVE_ENROLLED',
+    label_en: 'Active / Enrolled',
+    label_te: 'చురుకైన విద్యార్థి',
+    description: 'Roll number active; attending classes, devotions, and evaluations',
+    badge_variant: 'primary',
+    step_order: 5,
+    can_take_exam: false,
+    is_read_only: false,
+  },
+  {
+    id: 6,
+    code: 'EXAM_ELIGIBLE',
+    label_en: 'Exam Eligible',
+    label_te: 'పరీక్షకు అర్హులు',
+    description: 'Attendance, notes, and fee dues cleared for semester exams',
+    badge_variant: 'success',
+    step_order: 6,
+    can_take_exam: true,
+    is_read_only: false,
+  },
+  {
+    id: 7,
+    code: 'EXAM_COMPLETED',
+    label_en: 'Exams Completed',
+    label_te: 'పరీక్షలు పూర్తయ్యాయి',
+    description: 'Semester exams submitted and scores locked',
+    badge_variant: 'info',
+    step_order: 7,
+    can_take_exam: false,
+    is_read_only: false,
+  },
+  {
+    id: 8,
+    code: 'GRADUATION_CLEARED',
+    label_en: 'Ready for Graduation',
+    label_te: 'పట్టాకు సిద్ధం',
+    description: 'All semesters passed and cleared for convocation',
+    badge_variant: 'purple',
+    step_order: 8,
+    can_take_exam: false,
+    is_read_only: false,
+  },
+  {
+    id: 9,
+    code: 'PASSED_OUT',
+    label_en: 'Passed Out / Alumni',
+    label_te: 'ఉత్తీర్ణులయ్యారు',
+    description: 'Graduated from college; portal switched to read-only alumni mode',
+    badge_variant: 'teal',
+    step_order: 9,
+    can_take_exam: false,
+    is_read_only: true,
+  },
+  {
+    id: 10,
+    code: 'ON_HOLD',
+    label_en: 'On Hold / Discontinued',
+    label_te: 'నిలిపివేయబడింది',
+    description: 'Enrollment paused or discontinued by administration',
+    badge_variant: 'muted',
+    step_order: 10,
+    can_take_exam: false,
+    is_read_only: true,
+  },
 ];
 
 // Default placeholder batch value for Guest / self-registering applicants whose
-// batch will be assigned by Admin after application review & approval
+// batch will be assigned by Admin/Faculty after application review & approval
 export const PENDING_BATCH_VALUE = 'To Be Assigned';
 export const PENDING_BATCH_LABEL = 'To Be Assigned by Office (New Applicant)';
 
@@ -81,22 +184,38 @@ export const isPendingBatchAssignment = (batchValue) => {
   return !normalized || normalized === PENDING_BATCH_VALUE.toLowerCase() || normalized === 'tba';
 };
 
-// Returns true when a student record/state is admitted into an active batch
+// Returns true when the selected course requires extended student admission fields
+export const isExtendedCourse = (courseValue) => {
+  const normalized = String(courseValue || '').trim().toUpperCase();
+  return Boolean(normalized && normalized !== 'BTC');
+};
+
+// Returns true when a student record/state is admitted into an active batch / stage
+// Keeps `office_decision === 'Approved'` synchronized with admitted lifecycle stages
 export const isStudentAdmitted = (record = {}) => {
   if (!record || typeof record !== 'object') return false;
   if (record.is_batch_admitted) return true;
+
   const code = String(record.admission_status_code || '').trim().toUpperCase();
-  return [
-    'ADMITTED_FEE_PENDING',
-    'ACTIVE_ENROLLED',
-    'EXAM_ELIGIBLE',
-    'EXAM_COMPLETED',
-    'GRADUATION_CLEARED',
-    'PASSED_OUT',
-  ].includes(code);
+  if (
+    [
+      'ADMITTED_FEE_PENDING',
+      'ACTIVE_ENROLLED',
+      'EXAM_ELIGIBLE',
+      'EXAM_COMPLETED',
+      'GRADUATION_CLEARED',
+      'PASSED_OUT',
+    ].includes(code)
+  ) {
+    return true;
+  }
+
+  const decision = String(record.office_decision || '').trim().toLowerCase();
+  return decision === 'approved' && code !== 'ON_HOLD' && code !== 'DOCS_REQUIRED';
 };
 
-// Resolves normalized admission status metadata for a student record
+// Resolves normalized admission status metadata for a student record, preventing
+// mismatches between Office Review ('Approved' / 'Rejected') and Admission Status
 export const resolveAdmissionStatusMeta = (
   record = {},
   statusCatalog = DEFAULT_ADMISSION_STATUSES
@@ -106,21 +225,46 @@ export const resolveAdmissionStatusMeta = (
       ? statusCatalog
       : DEFAULT_ADMISSION_STATUSES;
 
+  const decision = String(record?.office_decision || '').trim().toLowerCase();
+  const rawCode = String(record?.admission_status_code || '').trim().toUpperCase();
   const statusId = Number(record?.admission_status_id);
+
+  // 1. Explicitly rejected applications always resolve to ON_HOLD (Stage 10)
+  if (decision === 'rejected') {
+    return catalog.find((s) => s.code === 'ON_HOLD') || catalog[9];
+  }
+
+  // 2. If Office Review is 'Approved' (or is_batch_admitted is true) while status_id/code
+  //    was still left at DRAFT (1) or PENDING_ADMISSION (2), promote to admitted stage
+  const isPreAdmissionStage =
+    (!rawCode && (!statusId || statusId <= 2)) ||
+    rawCode === 'DRAFT' ||
+    rawCode === 'PENDING_ADMISSION';
+
+  if ((decision === 'approved' || record?.is_batch_admitted) && isPreAdmissionStage) {
+    const admittedCode = isExtendedCourse(record?.course)
+      ? 'ADMITTED_FEE_PENDING'
+      : 'ACTIVE_ENROLLED';
+    return catalog.find((s) => s.code === admittedCode) || catalog[4];
+  }
+
   if (Number.isInteger(statusId) && statusId > 0) {
     const byId = catalog.find((s) => Number(s.id) === statusId);
     if (byId) return byId;
   }
 
-  const code = String(record?.admission_status_code || '').trim().toUpperCase();
-  if (code) {
-    const byCode = catalog.find((s) => String(s.code).toUpperCase() === code);
+  if (rawCode) {
+    const byCode = catalog.find((s) => String(s.code).toUpperCase() === rawCode);
     if (byCode) return byCode;
   }
 
   if (isStudentAdmitted(record)) {
-    return catalog.find((s) => s.code === 'ACTIVE_ENROLLED') || catalog[4];
+    const fallbackCode = isExtendedCourse(record?.course)
+      ? 'ADMITTED_FEE_PENDING'
+      : 'ACTIVE_ENROLLED';
+    return catalog.find((s) => s.code === fallbackCode) || catalog[4];
   }
+
   return catalog.find((s) => s.code === 'PENDING_ADMISSION') || catalog[1];
 };
 
@@ -134,27 +278,48 @@ export const resolveEffectiveOfficeDecision = (record = {}) => {
   return 'Pending';
 };
 
-// Shared student status filter options for Directory, Admin filter bars, and Reports
+// Shared student status filter options aligned with `public.admission_statuses`
 export const STUDENT_STATUS_FILTER_OPTIONS = [
-  { value: 'ADMITTED', label: 'Admitted', group: 'Admission Status', adminOnly: false },
-  { value: 'PENDING_ADMISSION', label: 'Pending Admission', group: 'Admission Status', adminOnly: false },
-  { value: 'APPROVED', label: 'Approved', group: 'Office Review', adminOnly: true },
-  { value: 'PENDING_REVIEW', label: 'Pending Review', group: 'Office Review', adminOnly: true },
-  { value: 'REJECTED', label: 'Rejected', group: 'Office Review', adminOnly: true },
+  // Quick Summary Filters
+  { value: 'ADMITTED', label: 'All Admitted (Stages 4–9)', group: 'Quick Summary', adminOnly: false },
+  { value: 'NOT_ADMITTED', label: 'All Pre-Admission (Stages 1–3)', group: 'Quick Summary', adminOnly: false },
+
+  // Exact `public.admission_statuses` Lifecycle Stages (1–10)
+  { value: 'DRAFT', label: '1. Saved Draft', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'PENDING_ADMISSION', label: '2. Pending Admission', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'DOCS_REQUIRED', label: '3. Corrections Needed', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'ADMITTED_FEE_PENDING', label: '4. Admitted (Fee Pending)', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'ACTIVE_ENROLLED', label: '5. Active / Enrolled', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'EXAM_ELIGIBLE', label: '6. Exam Eligible', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'EXAM_COMPLETED', label: '7. Exams Completed', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'GRADUATION_CLEARED', label: '8. Ready for Graduation', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'PASSED_OUT', label: '9. Passed Out / Alumni', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'ON_HOLD', label: '10. On Hold / Discontinued', group: 'Lifecycle Stage', adminOnly: false },
+
+  // Office Review Filters (Admin & Faculty)
+  { value: 'APPROVED', label: 'Approved', group: 'Office Review', adminOnly: false },
+  { value: 'PENDING_REVIEW', label: 'Pending Review', group: 'Office Review', adminOnly: false },
+  { value: 'REJECTED', label: 'Rejected', group: 'Office Review', adminOnly: false },
 ];
 
-// Evaluates whether a student row matches the selected admission or office-review filter
-export const matchesStudentStatusFilter = (row, statusFilter) => {
+// Evaluates whether a student row matches the selected lifecycle stage or office-review filter
+export const matchesStudentStatusFilter = (
+  row,
+  statusFilter,
+  statusCatalog = DEFAULT_ADMISSION_STATUSES
+) => {
   if (!statusFilter || statusFilter === 'ALL') return true;
 
-  const admitted = Boolean(row?.is_batch_admitted);
+  const resolvedMeta = resolveAdmissionStatusMeta(row, statusCatalog);
+  const rowStatusCode = String(resolvedMeta?.code || '').trim().toUpperCase();
+  const admitted = isStudentAdmitted(row);
   const decision = resolveEffectiveOfficeDecision(row).toLowerCase();
 
   switch (statusFilter) {
     case 'ADMITTED':
       return admitted;
-    case 'PENDING_ADMISSION':
-      return !admitted;
+    case 'NOT_ADMITTED':
+      return !admitted && rowStatusCode !== 'ON_HOLD';
     case 'APPROVED':
       return decision === 'approved';
     case 'PENDING_REVIEW':
@@ -162,14 +327,9 @@ export const matchesStudentStatusFilter = (row, statusFilter) => {
     case 'REJECTED':
       return decision === 'rejected';
     default:
-      return true;
+      // Matches any exact `admission_statuses.code` ('DRAFT', 'DOCS_REQUIRED', 'EXAM_ELIGIBLE', etc.)
+      return rowStatusCode === String(statusFilter).trim().toUpperCase();
   }
-};
-
-// Returns true when the selected course requires extended student admission fields
-export const isExtendedCourse = (courseValue) => {
-  const normalized = String(courseValue || '').trim().toUpperCase();
-  return Boolean(normalized && normalized !== 'BTC');
 };
 
 // Computes whole-year age from a YYYY-MM-DD date of birth string
@@ -295,6 +455,53 @@ export const formatStudentRollNo = (student = {}, options = {}) => {
   return useYearForNonBtc
     ? `CBC_${courseToken}_${yearToken}_${seqToken}`
     : `CBC_${courseToken}_${batchToken}_${seqToken}`;
+};
+
+// Deterministic comparator sorting student records by:
+// 1. Course order (COURSE_OPTIONS: BTC -> D.Th -> B.Th -> M.Min / M.Div -> M.Th)
+// 2. Roll Number (natural alphanumeric/numeric order, case-insensitive)
+// 3. Full Name (case-insensitive alphabetical order)
+export const compareStudentsByCourseRollName = (a = {}, b = {}) => {
+  const courseA = String(a.course || '').trim();
+  const courseB = String(b.course || '').trim();
+
+  const rankA = COURSE_OPTIONS.findIndex(
+    (c) => c.toLowerCase() === courseA.toLowerCase()
+  );
+  const rankB = COURSE_OPTIONS.findIndex(
+    (c) => c.toLowerCase() === courseB.toLowerCase()
+  );
+
+  const normalizedRankA = rankA === -1 ? COURSE_OPTIONS.length : rankA;
+  const normalizedRankB = rankB === -1 ? COURSE_OPTIONS.length : rankB;
+
+  if (normalizedRankA !== normalizedRankB) {
+    return normalizedRankA - normalizedRankB;
+  }
+
+  const courseFallbackDiff = courseA.localeCompare(courseB, undefined, {
+    sensitivity: 'base',
+  });
+  if (courseFallbackDiff !== 0) {
+    return courseFallbackDiff;
+  }
+
+  const rollA = formatStudentRollNo(a, { useYearForNonBtc: true });
+  const rollB = formatStudentRollNo(b, { useYearForNonBtc: true });
+  const rollDiff = rollA.localeCompare(rollB, undefined, {
+    numeric: true,
+    sensitivity: 'base',
+  });
+  if (rollDiff !== 0) {
+    return rollDiff;
+  }
+
+  const nameA = formatStudentFullName(a);
+  const nameB = formatStudentFullName(b);
+  return nameA.localeCompare(nameB, undefined, {
+    numeric: true,
+    sensitivity: 'base',
+  });
 };
 
 // Clean default state used when creating a new student record or canceling an edit

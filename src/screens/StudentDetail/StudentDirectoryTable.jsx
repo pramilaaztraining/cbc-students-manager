@@ -2,15 +2,16 @@
  * ============================================================================
  * @file src/screens/StudentDetail/StudentDirectoryTable.jsx
  * @description Renders the student directory table (full directory for Admin/
- *              Faculty; self-only profile card for Students/Guests) with
- *              AdminStudentFilterBar (Course, Batch, and Roll No / Student Name
- *              without internal DB IDs), formatted roll numbers
- *              (BTC_<BATCH>_<SEQ> or CBC_<COURSE>_<YEAR>_<SEQ>), normalized
- *              10-stage `public.admission_statuses` badges (English + Telugu +
- *              hover description) & lifecycle filters, uploaded filenames beneath
- *              ID Proof & Education Doc buttons, watermarked in-app document
- *              viewer with Download option, inline batch/course admission, and
- *              PDF export.
+ *              Faculty; self-only profile card for Students/Guests) sorted
+ *              deterministically by Course -> Roll No -> Name, with zero
+ *              horizontal scroll, aligned fixed-column Actions across all
+ *              courses, direct action confirmation dialogs (without blocking
+ *              batch alerts), immediate optimistic + server-synced grid refresh
+ *              upon Admit / Update / Reject, AdminStudentFilterBar, formatted
+ *              roll numbers, synchronized 10-stage `public.admission_statuses`
+ *              badges, masked synthetic guest emails, uploaded filenames beneath
+ *              document buttons, watermarked in-app document viewer, and PDF
+ *              export.
  * ============================================================================
  */
 
@@ -30,6 +31,7 @@ import {
   resolveMediaUrl,
   formatStudentRollNo,
   formatStudentFullName,
+  compareStudentsByCourseRollName,
 } from './StudentFormConstants';
 import {
   downloadStudentDirectoryPdf,
@@ -40,6 +42,13 @@ import './StudentDirectoryTable.css';
 // Resolves a student record's formatted roll number for display and filtering
 const resolveDisplayRollNo = (student = {}) =>
   formatStudentRollNo(student, { useYearForNonBtc: true }) || '—';
+
+// Hides synthetic guest session emails (e.g., "anon_36968a1a-...") from display
+const formatDisplayEmail = (rawEmail) => {
+  const clean = String(rawEmail || '').trim();
+  if (!clean || /^anon_/i.test(clean)) return '—';
+  return clean;
+};
 
 // Extracts a clean, decoded filename from a stored document URL or fallback name
 const extractUploadedFileName = (rawUrl, fallbackName = '') => {
@@ -79,10 +88,13 @@ export default function StudentDirectoryTable({
   handleEdit,
   handleDelete,
   handleAdmitStudentToBatch,
+  onRefreshStudents,
   lookupOwnProfile,
 }) {
-  // Per-row inline admission draft state and table filter state
+  // Per-row inline admission draft state, optimistic updates, busy IDs, and filters
   const [admissionDrafts, setAdmissionDrafts] = useState({});
+  const [optimisticOverrides, setOptimisticOverrides] = useState({});
+  const [busyRowIds, setBusyRowIds] = useState({});
   const [selectedStudentId, setSelectedStudentId] = useState('ALL');
   const [batchFilter, setBatchFilter] = useState('ALL');
   const [courseFilter, setCourseFilter] = useState('ALL');
@@ -93,6 +105,22 @@ export default function StudentDirectoryTable({
   const [isDownloadingDoc, setIsDownloadingDoc] = useState(false);
 
   const safeRows = useMemo(() => (Array.isArray(rows) ? rows : []), [rows]);
+
+  // Clear optimistic overrides once fresh server `rows` arrive from parent state
+  useEffect(() => {
+    setOptimisticOverrides({});
+  }, [rows]);
+
+  // Merge any immediate post-action overrides with server rows so the grid
+  // reflects Admit / Update / Reject instantaneously
+  const mergedRows = useMemo(() => {
+    if (Object.keys(optimisticOverrides).length === 0) return safeRows;
+    return safeRows.map((row) =>
+      optimisticOverrides[row.id]
+        ? { ...row, ...optimisticOverrides[row.id] }
+        : row
+    );
+  }, [safeRows, optimisticOverrides]);
 
   // Reset selected student whenever the status filter changes
   useEffect(() => {
@@ -172,7 +200,7 @@ export default function StudentDirectoryTable({
   // Applies course, BTC-only batch, and 10-stage `admission_statuses` filters across rows
   const filteredByFacetRows = useMemo(() => {
     if (!canManageDirectory) {
-      return safeRows;
+      return mergedRows;
     }
 
     const normBatch = String(batchFilter || '').trim().toUpperCase();
@@ -180,7 +208,7 @@ export default function StudentDirectoryTable({
     const applyBatchFilter =
       normBatch !== 'ALL' && (normCourse === 'ALL' || isBtcCourse(courseFilter));
 
-    return safeRows.filter((row) => {
+    return mergedRows.filter((row) => {
       const rowBatch = String(row.batch || '').trim().toUpperCase();
       const rowCourse = String(row.course || '').trim().toUpperCase();
 
@@ -189,16 +217,30 @@ export default function StudentDirectoryTable({
       if (!matchesStudentStatusFilter(row, statusFilter, admissionStatuses)) return false;
       return true;
     });
-  }, [safeRows, canManageDirectory, batchFilter, courseFilter, statusFilter, admissionStatuses]);
+  }, [mergedRows, canManageDirectory, batchFilter, courseFilter, statusFilter, admissionStatuses]);
 
-  // Attach formatted roll numbers for search and table cells
+  // Sort all rows deterministically by Course -> Roll No -> Name and attach formatted roll_no
   const enrichedFacetRows = useMemo(
     () =>
-      filteredByFacetRows.map((row) => ({
-        ...row,
-        roll_no: resolveDisplayRollNo(row),
-      })),
+      [...filteredByFacetRows]
+        .sort(compareStudentsByCourseRollName)
+        .map((row) => ({
+          ...row,
+          roll_no: resolveDisplayRollNo(row),
+        })),
     [filteredByFacetRows]
+  );
+
+  // Sorted student list passed into AdminStudentFilterBar so dropdown order matches table order
+  const sortedFilterBarStudents = useMemo(
+    () =>
+      [...mergedRows]
+        .sort(compareStudentsByCourseRollName)
+        .map((r) => ({
+          ...r,
+          roll_no: resolveDisplayRollNo(r),
+        })),
+    [mergedRows]
   );
 
   // Narrow rows down to a single chosen student when one is selected in the filter bar
@@ -219,25 +261,142 @@ export default function StudentDirectoryTable({
     );
   }, [canManageDirectory, enrichedFacetRows, selectedStudentId]);
 
-  // Validates and triggers inline admission/batch update for a row
-  const onClickInlineAdmit = (row, rowIsBtc, draftBatch, draftCourse) => {
-    if (!handleAdmitStudentToBatch) return;
+  // Asks for confirmation for the specific Admit or Update action and refreshes the grid
+  const onClickInlineAdmit = async (
+    row,
+    rowIsBtc,
+    draftBatch,
+    draftCourse,
+    isAlreadyAdmitted
+  ) => {
+    if (!handleAdmitStudentToBatch || busyRowIds[row.id]) return;
 
     const targetCourse = draftCourse || row.course || '';
-    if (rowIsBtc && !String(draftBatch || '').trim()) {
-      alert('Please select an active Batch (Batch 8–20) before admitting a BTC student.');
-      return;
-    }
+    const cleanBatch = String(draftBatch || '').trim();
+    const resolvedBatch = rowIsBtc
+      ? cleanBatch || (isBatchBlocked(row.batch) ? '' : row.batch || '')
+      : '';
 
-    handleAdmitStudentToBatch(row.id, {
-      batch: rowIsBtc ? draftBatch : null,
+    const fullName = formatStudentFullName(row) || 'this student';
+    const rollNo = resolveDisplayRollNo(row);
+    const actionLabel = isAlreadyAdmitted ? 'Update' : 'Admit';
+    const programLabel =
+      rowIsBtc && resolvedBatch
+        ? `${targetCourse} (${resolvedBatch})`
+        : targetCourse || 'the selected course';
+
+    const confirmed = window.confirm(
+      `Are you sure you want to ${actionLabel} ${fullName} (${rollNo}) for ${programLabel}?`
+    );
+    if (!confirmed) return;
+
+    const targetStatusCode = isExtendedCourse(targetCourse)
+      ? 'ADMITTED_FEE_PENDING'
+      : 'ACTIVE_ENROLLED';
+    const matchedStatus = admissionStatuses.find((s) => s.code === targetStatusCode);
+
+    const payload = {
+      batch: rowIsBtc ? resolvedBatch || null : null,
       course: targetCourse,
       is_batch_admitted: true,
       office_decision: 'Approved',
-      admission_status_code: isExtendedCourse(targetCourse)
-        ? 'ADMITTED_FEE_PENDING'
-        : 'ACTIVE_ENROLLED',
-    });
+      admission_status_id:
+        matchedStatus?.id ?? (isExtendedCourse(targetCourse) ? 4 : 5),
+      admission_status_code: targetStatusCode,
+    };
+
+    setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
+    try {
+      const updatedRecord = await handleAdmitStudentToBatch(row.id, payload);
+
+      const nextPatch =
+        updatedRecord && typeof updatedRecord === 'object' && updatedRecord.id
+          ? updatedRecord
+          : {
+              ...payload,
+              admitted_at: row.admitted_at || new Date().toISOString(),
+              roll_no:
+                rowIsBtc && resolvedBatch && resolvedBatch !== row.batch
+                  ? formatStudentRollNo({ ...row, batch: resolvedBatch, roll_no: '' })
+                  : row.roll_no,
+            };
+
+      setOptimisticOverrides((prev) => ({
+        ...prev,
+        [row.id]: nextPatch,
+      }));
+
+      setAdmissionDrafts((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+
+      if (typeof onRefreshStudents === 'function') {
+        await onRefreshStudents();
+      }
+    } finally {
+      setBusyRowIds((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+    }
+  };
+
+  // Asks for confirmation for the Reject action and refreshes the grid
+  const onClickInlineReject = async (row) => {
+    if (!handleAdmitStudentToBatch || busyRowIds[row.id]) return;
+
+    const fullName = formatStudentFullName(row) || 'this student';
+    const rollNo = resolveDisplayRollNo(row);
+    const courseLabel = row.course || 'the selected course';
+
+    const confirmed = window.confirm(
+      `Are you sure you want to Reject ${fullName} (${rollNo}) for ${courseLabel}?`
+    );
+    if (!confirmed) return;
+
+    const onHoldStatus = admissionStatuses.find((s) => s.code === 'ON_HOLD');
+    const payload = {
+      batch: isBtcCourse(row.course) ? row.batch || null : null,
+      course: row.course || '',
+      is_batch_admitted: false,
+      office_decision: 'Rejected',
+      admission_status_id: onHoldStatus?.id ?? 10,
+      admission_status_code: 'ON_HOLD',
+    };
+
+    setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
+    try {
+      const updatedRecord = await handleAdmitStudentToBatch(row.id, payload);
+
+      const nextPatch =
+        updatedRecord && typeof updatedRecord === 'object' && updatedRecord.id
+          ? updatedRecord
+          : payload;
+
+      setOptimisticOverrides((prev) => ({
+        ...prev,
+        [row.id]: nextPatch,
+      }));
+
+      setAdmissionDrafts((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+
+      if (typeof onRefreshStudents === 'function') {
+        await onRefreshStudents();
+      }
+    } finally {
+      setBusyRowIds((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+    }
   };
 
   const quickSummaryOptions = STUDENT_STATUS_FILTER_OPTIONS.filter(
@@ -249,6 +408,17 @@ export default function StudentDirectoryTable({
   const officeReviewOptions = STUDENT_STATUS_FILTER_OPTIONS.filter(
     (opt) => opt.group === 'Office Review'
   );
+
+  // Enable Office Review column & inline batch admission for both Admin and Faculty
+  const canReviewAdmissions = Boolean(canManageDirectory || isAdmin);
+  const totalColumns = canReviewAdmissions ? 8 : 7;
+
+  // Build deterministic grid class for the aligned Actions bar based on role capabilities
+  const actionsGridModifier = canReviewAdmissions
+    ? isAdmin
+      ? 'is-admin-grid'
+      : 'is-faculty-grid'
+    : 'is-self-grid';
 
   return (
     <div className="sfs-directory-card">
@@ -272,10 +442,7 @@ export default function StudentDirectoryTable({
             <div className="sfs-filter-search">
               <AdminStudentFilterBar
                 inputId="directory-admin-filter"
-                students={safeRows.map((r) => ({
-                  ...r,
-                  roll_no: resolveDisplayRollNo(r),
-                }))}
+                students={sortedFilterBarStudents}
                 selectedCourse={courseFilter}
                 onCourseChange={(nextCourse) => {
                   setCourseFilter(nextCourse || 'ALL');
@@ -318,7 +485,7 @@ export default function StudentDirectoryTable({
                   </option>
                 ))}
               </optgroup>
-              {isAdmin && (
+              {canReviewAdmissions && (
                 <optgroup label="Office Review">
                   {officeReviewOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -342,7 +509,7 @@ export default function StudentDirectoryTable({
                     courseFilter,
                     statusFilter,
                   },
-                  isAdmin,
+                  isAdmin: canReviewAdmissions,
                 })
               }
             >
@@ -374,28 +541,23 @@ export default function StudentDirectoryTable({
       </div>
 
       <div className="sfs-table-scroll">
-        <table className="sfs-table">
+        <table className={`sfs-table ${canReviewAdmissions ? 'has-review-col' : 'no-review-col'}`}>
           <thead>
             <tr>
-              <th className="sfs-col-id">Roll No</th>
-              <th>Photo</th>
-              <th>Full Name</th>
-              <th>Phone</th>
-              <th>Email</th>
-              <th>Course / Batch</th>
-              <th>Admission Status</th>
-              {isAdmin && <th>Office Review</th>}
-              <th>District / City / State</th>
-              <th>Country</th>
-              <th>ID Proof</th>
-              <th>Education Doc</th>
-              <th>Actions</th>
+              <th className="sfs-th-student">Student</th>
+              <th className="sfs-th-contact">Contact</th>
+              <th className="sfs-th-course">Course / Batch</th>
+              <th className="sfs-th-status">Admission Status</th>
+              {canReviewAdmissions && <th className="sfs-th-review">Office Review</th>}
+              <th className="sfs-th-location">Location</th>
+              <th className="sfs-th-docs">Documents</th>
+              <th className="sfs-th-actions">Actions</th>
             </tr>
           </thead>
           <tbody>
             {displayedRows.length === 0 ? (
               <tr>
-                <td colSpan={isAdmin ? 13 : 12} className="sfs-empty-row">
+                <td colSpan={totalColumns} className="sfs-empty-row">
                   {canManageDirectory
                     ? 'No student records found.'
                     : 'No student profile saved yet. Fill out the form above and click "Save Student Details" (or enter your registered Phone Number and click "Find My Existing Record").'}
@@ -405,7 +567,7 @@ export default function StudentDirectoryTable({
               displayedRows.map((row) => {
                 const rollNo = resolveDisplayRollNo(row);
                 const fullName = formatStudentFullName(row);
-                // Version media URLs by row update timestamp/ID so updated files refresh cleanly
+                const displayEmail = formatDisplayEmail(row.email);
                 const mediaVersion = row.updated_at || row.id || '';
                 const rowPhoto = resolveMediaUrl(row.photo_url, {
                   cacheBust: Boolean(mediaVersion),
@@ -442,9 +604,7 @@ export default function StudentDirectoryTable({
                   admissionDrafts[row.id]?.course ?? row.course ?? '';
                 const admitted = isStudentAdmitted(row);
                 const rowIsBtc = isBtcCourse(row.course);
-                const courseDisplay = rowIsBtc
-                  ? `${row.course}${row.batch ? ` (${row.batch})` : ''}`
-                  : row.course || '—';
+                const isRowBusy = Boolean(busyRowIds[row.id]);
 
                 const statusMeta = resolveAdmissionStatusMeta(row, admissionStatuses);
                 const statusVariant =
@@ -455,44 +615,74 @@ export default function StudentDirectoryTable({
                   .join(', ');
 
                 const decision = resolveEffectiveOfficeDecision(row);
+                const isRejected = decision.toLowerCase() === 'rejected';
 
                 return (
                   <tr
                     key={row.id}
-                    className={
+                    className={`${
                       Number(activeStudentId) === Number(row.id)
                         ? 'sfs-active-row'
                         : ''
-                    }
+                    } ${isRowBusy ? 'sfs-row-busy' : ''}`}
                   >
-                    <td className="sfs-col-id">{rollNo}</td>
-                    <td>
-                      {rowPhoto ? (
-                        <img
-                          src={rowPhoto}
-                          alt={fullName}
-                          className="sfs-table-avatar"
-                        />
-                      ) : (
-                        <span className="sfs-muted">—</span>
-                      )}
+                    {/* 1. Consolidated Student Cell (Avatar + Roll No + Name + Meta) */}
+                    <td className="sfs-cell-student">
+                      <div className="sfs-student-identity">
+                        {rowPhoto ? (
+                          <img
+                            src={rowPhoto}
+                            alt={fullName}
+                            className="sfs-table-avatar"
+                          />
+                        ) : (
+                          <div className="sfs-table-avatar-fallback">
+                            {(row.first_name || 'S')[0].toUpperCase()}
+                          </div>
+                        )}
+                        <div className="sfs-student-text">
+                          <span className="sfs-col-id">{rollNo}</span>
+                          <div className="sfs-bold sfs-truncate" title={fullName}>
+                            {fullName}
+                          </div>
+                          {row.gender && (
+                            <div className="sfs-subcell-meta sfs-truncate">
+                              {row.gender}
+                              {row.age ? ` • ${row.age} yrs` : ''}
+                              {row.marital_status ? ` • ${row.marital_status}` : ''}
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </td>
-                    <td className="sfs-bold">
-                      {fullName}
-                      {row.gender && (
+
+                    {/* 2. Consolidated Contact Cell (Phone + Masked Email) */}
+                    <td className="sfs-cell-contact">
+                      <div className="sfs-nowrap sfs-bold">{row.phone || '—'}</div>
+                      <div
+                        className="sfs-email-wrap"
+                        title={displayEmail !== '—' ? displayEmail : ''}
+                      >
+                        {displayEmail}
+                      </div>
+                    </td>
+
+                    {/* 3. Course & Batch */}
+                    <td className="sfs-cell-course">
+                      <div className="sfs-bold sfs-truncate" title={row.course || '—'}>
+                        {row.course || '—'}
+                      </div>
+                      {rowIsBtc && (
                         <div className="sfs-subcell-meta">
-                          {row.gender}
-                          {row.age ? ` • ${row.age} yrs` : ''}
-                          {row.marital_status ? ` • ${row.marital_status}` : ''}
+                          {row.batch || 'To Be Assigned'}
                         </div>
                       )}
                     </td>
-                    <td className="sfs-nowrap">{row.phone || '—'}</td>
-                    <td>{row.email || '—'}</td>
-                    <td className="sfs-nowrap">{courseDisplay}</td>
-                    <td>
+
+                    {/* 4. Synchronized Lifecycle Badge (English + Telugu) */}
+                    <td className="sfs-cell-status">
                       <span
-                        className={`sfs-status-pill variant-${statusVariant} sfs-nowrap`}
+                        className={`sfs-status-pill variant-${statusVariant}`}
                         title={statusMeta?.description || statusMeta?.label_en}
                       >
                         {statusMeta?.label_en ||
@@ -500,160 +690,232 @@ export default function StudentDirectoryTable({
                         {rowIsBtc && row.batch && admitted ? ` (${row.batch})` : ''}
                       </span>
                       {statusMeta?.label_te && (
-                        <div className="sfs-subcell-meta">{statusMeta.label_te}</div>
+                        <div className="sfs-subcell-meta sfs-truncate">
+                          {statusMeta.label_te}
+                        </div>
                       )}
                     </td>
-                    {isAdmin && (
-                      <td>
+
+                    {/* 5. Office Review (Admin & Faculty) */}
+                    {canReviewAdmissions && (
+                      <td className="sfs-cell-review">
                         <span
                           className={`sfs-office-status-pill sfs-nowrap status-${decision.toLowerCase()}`}
                         >
                           {decision}
                         </span>
                         {row.office_reviewed_by && (
-                          <div className="sfs-subcell-meta">
+                          <div
+                            className="sfs-subcell-meta sfs-truncate"
+                            title={`By: ${row.office_reviewed_by}`}
+                          >
                             By: {row.office_reviewed_by}
                           </div>
                         )}
                       </td>
                     )}
-                    <td>{locationLabel || '—'}</td>
-                    <td>{row.country || 'India'}</td>
-                    <td>
-                      {idProofLink ? (
-                        <div className="sfs-doc-cell">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openDocumentViewer({
-                                title: `ID Proof — ${fullName}`,
-                                url: idProofLink,
-                                fileName: idProofFileName,
-                              })
-                            }
-                            className="sfs-doc-link aadhar sfs-nowrap"
-                            title="Preview ID Proof with watermark"
-                          >
-                            View ID Proof
-                          </button>
-                          {idProofFileName && (
-                            <span
-                              className="sfs-doc-filename"
-                              title={idProofFileName}
-                            >
-                              {idProofFileName}
-                            </span>
+
+                    {/* 6. Consolidated Location Cell */}
+                    <td className="sfs-cell-location">
+                      <div className="sfs-location-text" title={locationLabel || '—'}>
+                        {locationLabel || '—'}
+                      </div>
+                      {row.country && row.country !== 'India' && (
+                        <div className="sfs-subcell-meta">{row.country}</div>
+                      )}
+                    </td>
+
+                    {/* 7. Consolidated Documents Cell (ID Proof + Education Doc) */}
+                    <td className="sfs-cell-docs">
+                      {idProofLink || educationDocLink ? (
+                        <div className="sfs-docs-combined">
+                          {idProofLink && (
+                            <div className="sfs-doc-cell">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openDocumentViewer({
+                                    title: `ID Proof — ${fullName}`,
+                                    url: idProofLink,
+                                    fileName: idProofFileName,
+                                  })
+                                }
+                                className="sfs-doc-link aadhar sfs-nowrap"
+                                title="Preview ID Proof with watermark"
+                              >
+                                View ID Proof
+                              </button>
+                              {idProofFileName && (
+                                <span
+                                  className="sfs-doc-filename"
+                                  title={idProofFileName}
+                                >
+                                  {idProofFileName}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {educationDocLink && (
+                            <div className="sfs-doc-cell">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openDocumentViewer({
+                                    title: `Education Document — ${fullName}`,
+                                    url: educationDocLink,
+                                    fileName: educationDocFileName,
+                                  })
+                                }
+                                className="sfs-doc-link education sfs-nowrap"
+                                title="Preview Education Document with watermark"
+                              >
+                                View Edu Doc
+                              </button>
+                              {educationDocFileName && (
+                                <span
+                                  className="sfs-doc-filename"
+                                  title={educationDocFileName}
+                                >
+                                  {educationDocFileName}
+                                </span>
+                              )}
+                            </div>
                           )}
                         </div>
                       ) : (
                         <span className="sfs-muted">—</span>
                       )}
                     </td>
-                    <td>
-                      {educationDocLink ? (
-                        <div className="sfs-doc-cell">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openDocumentViewer({
-                                title: `Education Document — ${fullName}`,
-                                url: educationDocLink,
-                                fileName: educationDocFileName,
-                              })
-                            }
-                            className="sfs-doc-link education sfs-nowrap"
-                            title="Preview Education Document with watermark"
-                          >
-                            View Education Doc
-                          </button>
-                          {educationDocFileName && (
-                            <span
-                              className="sfs-doc-filename"
-                              title={educationDocFileName}
-                            >
-                              {educationDocFileName}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="sfs-muted">—</span>
-                      )}
-                    </td>
-                    <td>
-                      <div className="sfs-table-actions">
-                        {isAdmin && handleAdmitStudentToBatch && (
-                          <div className="sfs-admit-group">
-                            {rowIsBtc && (
-                              <select
-                                value={draftBatch}
-                                onChange={(e) =>
-                                  handleAdmissionDraftChange(
+
+                    {/* 8. Fixed-Slot Single-Line Actions Grid (Vertically Aligned Across All Courses) */}
+                    <td className="sfs-cell-actions">
+                      <div className={`sfs-actions-inline-bar ${actionsGridModifier}`}>
+                        {canReviewAdmissions && handleAdmitStudentToBatch && (
+                          <>
+                            {/* Slot 1: Batch Selector for BTC, aligned placeholder for non-BTC */}
+                            <div className="sfs-action-slot sfs-slot-batch">
+                              {rowIsBtc ? (
+                                <select
+                                  value={draftBatch}
+                                  disabled={isRowBusy}
+                                  onChange={(e) =>
+                                    handleAdmissionDraftChange(
+                                      row,
+                                      'batch',
+                                      e.target.value
+                                    )
+                                  }
+                                  className="sfs-action-select"
+                                  aria-label={`Select batch for ${fullName}`}
+                                  title="Select Active Batch (Batch 8–20)"
+                                >
+                                  <option value="">Batch...</option>
+                                  {ALL_BATCH_ITEMS.map((b) => (
+                                    <option
+                                      key={b.value}
+                                      value={b.value}
+                                      disabled={b.isBlocked}
+                                    >
+                                      {b.isBlocked
+                                        ? `${b.label} (Closed)`
+                                        : b.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span
+                                  className="sfs-batch-na-badge"
+                                  title="Batch not applicable for this course"
+                                >
+                                  —
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Slot 2: Admit / Update */}
+                            <div className="sfs-action-slot sfs-slot-admit">
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() =>
+                                  onClickInlineAdmit(
                                     row,
-                                    'batch',
-                                    e.target.value
+                                    rowIsBtc,
+                                    draftBatch,
+                                    draftCourse,
+                                    admitted
                                   )
                                 }
-                                className="sfs-action-select"
-                                aria-label={`Select batch for ${fullName}`}
+                                className={`sfs-act-btn sfs-btn-admit ${
+                                  admitted ? 'is-admitted' : ''
+                                }`}
+                                title={
+                                  rowIsBtc
+                                    ? 'Admit or update BTC student batch'
+                                    : 'Approve & admit or update student'
+                                }
                               >
-                                <option value="">Batch...</option>
-                                {ALL_BATCH_ITEMS.map((b) => (
-                                  <option
-                                    key={b.value}
-                                    value={b.value}
-                                    disabled={b.isBlocked}
-                                  >
-                                    {b.isBlocked
-                                      ? `${b.label} (Closed)`
-                                      : b.label}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
+                                {admitted ? 'Update' : 'Admit'}
+                              </button>
+                            </div>
+
+                            {/* Slot 3: Reject */}
+                            <div className="sfs-action-slot sfs-slot-reject">
+                              {!isRejected ? (
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => onClickInlineReject(row)}
+                                  className="sfs-act-btn sfs-btn-reject"
+                                  title="Reject / Place On Hold"
+                                >
+                                  Reject
+                                </button>
+                              ) : (
+                                <span className="sfs-slot-placeholder" aria-hidden="true" />
+                              )}
+                            </div>
+                          </>
+                        )}
+
+                        {/* Slot 4: Edit */}
+                        <div className="sfs-action-slot sfs-slot-edit">
+                          <button
+                            type="button"
+                            disabled={isRowBusy}
+                            onClick={() => handleEdit(row)}
+                            className="sfs-act-btn sfs-btn-edit"
+                            title="Edit Student Details"
+                          >
+                            Edit
+                          </button>
+                        </div>
+
+                        {/* Slot 5: Delete (Admin only) */}
+                        {isAdmin && (
+                          <div className="sfs-action-slot sfs-slot-delete">
                             <button
                               type="button"
-                              onClick={() =>
-                                onClickInlineAdmit(
-                                  row,
-                                  rowIsBtc,
-                                  draftBatch,
-                                  draftCourse
-                                )
-                              }
-                              className={`sfs-btn-admit ${
-                                admitted ? 'is-admitted' : ''
-                              }`}
+                              disabled={isRowBusy}
+                              onClick={() => handleDelete(row.id)}
+                              className="sfs-act-btn sfs-btn-delete"
+                              title="Delete Student Record"
                             >
-                              {admitted ? 'Update' : 'Admit'}
+                              Delete
                             </button>
                           </div>
                         )}
 
-                        <div className="sfs-crud-group">
+                        {/* Slot 6: PDF */}
+                        <div className="sfs-action-slot sfs-slot-pdf">
                           <button
                             type="button"
-                            onClick={() => handleEdit(row)}
-                            className="sfs-btn-edit"
-                          >
-                            Edit
-                          </button>
-
-                          {isAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(row.id)}
-                              className="sfs-btn-delete"
-                            >
-                              Delete
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
+                            disabled={isRowBusy}
                             onClick={() =>
-                              downloadSingleStudentPdf(row, isAdmin)
+                              downloadSingleStudentPdf(row, canReviewAdmissions)
                             }
-                            className="sfs-btn-pdf"
+                            className="sfs-act-btn sfs-btn-pdf"
                             title="Download Student Profile PDF"
                           >
                             PDF

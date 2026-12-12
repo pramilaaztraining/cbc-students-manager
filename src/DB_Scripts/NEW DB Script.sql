@@ -1250,3 +1250,9 @@ WHERE roll_no IS NOT NULL AND TRIM(roll_no) <> ''
   AND batch IS NOT NULL AND TRIM(batch) <> '';
 
   --------------======================================
+
+  ALTER TABLE public.students
+  ALTER COLUMN batch DROP NOT NULL;
+
+ALTER TABLE public.students
+  ALTER COLUMN batch SET DEFAULT '';

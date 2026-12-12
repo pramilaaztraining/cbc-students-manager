@@ -5,6 +5,18 @@
  *              combining the status/welcome banner, section-tabbed form,
  *              normalized `admission_statuses` lifecycle controls, and
  *              the role-scoped Student Profile table inside one clean card.
+ *
+ *              Notification Routing:
+ *              - Top-form saves/updates (`saveSuccessNotice.source !== 'grid'`):
+ *                renders the inline green `sfs-inline-notice is-success` banner
+ *                in the top section of the page.
+ *              - Directory grid updates/admissions/rejections/deletions
+ *                (`saveSuccessNotice.source === 'grid'`): renders a floating
+ *                green popup toast (`sfs-grid-toast is-success`) that
+ *                automatically vanishes after 5 seconds.
+ *              - Directory grid errors (`gridErrorNotice`): renders a floating
+ *                red user-friendly popup toast (`sfs-grid-toast is-error`) that
+ *                automatically vanishes after 5 seconds.
  * ============================================================================
  */
 
@@ -88,6 +100,9 @@ export default function StudentFormScreen({
   lookupOwnProfile,
   saveSuccessNotice = null,
   onDismissSaveNotice,
+  gridErrorNotice = null,
+  onDismissGridError,
+  onTriggerGridError,
   guestCourseWelcome = null,
   onDismissGuestWelcome,
   onNavigateToLogin,
@@ -103,6 +118,28 @@ export default function StudentFormScreen({
   const isGuestUser = userRole === 'anonymous' || Boolean(currentUser?.is_anonymous);
   const isSelfApplicantRole = isGuestUser || userRole === 'student';
   const isExistingRecord = Boolean(isEditing && formData.id);
+
+  // Auto-vanish timer (5 seconds) for floating green grid confirmation popups
+  useEffect(() => {
+    if (!saveSuccessNotice || saveSuccessNotice.source !== 'grid') return undefined;
+    const timer = setTimeout(() => {
+      if (typeof onDismissSaveNotice === 'function') {
+        onDismissSaveNotice();
+      }
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [saveSuccessNotice, onDismissSaveNotice]);
+
+  // Auto-vanish timer (5 seconds) for floating red grid error popups
+  useEffect(() => {
+    if (!gridErrorNotice) return undefined;
+    const timer = setTimeout(() => {
+      if (typeof onDismissGridError === 'function') {
+        onDismissGridError();
+      }
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [gridErrorNotice, onDismissGridError]);
 
   // Canonical admission lifecycle catalog fetched from backend
   const [admissionStatuses, setAdmissionStatuses] = useState(DEFAULT_ADMISSION_STATUSES);
@@ -875,6 +912,27 @@ export default function StudentFormScreen({
     handleEdit(row);
   };
 
+  // Forwards any grid-level validation or API error into the floating red toast popup
+  const handleGridActionError = useCallback(
+    (errorPayload) => {
+      if (typeof onTriggerGridError !== 'function') return;
+      if (typeof errorPayload === 'string') {
+        onTriggerGridError({
+          title: 'Grid Update Failed',
+          message: errorPayload,
+        });
+      } else if (errorPayload && typeof errorPayload === 'object') {
+        onTriggerGridError({
+          title: errorPayload.title || 'Grid Update Failed',
+          message:
+            errorPayload.message ||
+            'Something went wrong while updating the student record. Please try again.',
+        });
+      }
+    },
+    [onTriggerGridError]
+  );
+
   // Resolve photo preview URL with cache-busting for saved records
   const previewVersion = formData.updated_at || formData.id || '';
   const photoPreviewSrc = resolveMediaUrl(formData.photoUrl || formData.photo_url, {
@@ -897,8 +955,120 @@ export default function StudentFormScreen({
   const showProfileGrid = !isGuestUser || verifiedGridRows.length > 0;
   const displayedEmailValue = sanitizeEmailValue(formData.email);
 
+  const isTopSectionNotice = Boolean(
+    saveSuccessNotice && saveSuccessNotice.source !== 'grid'
+  );
+  const isGridToastNotice = Boolean(
+    saveSuccessNotice && saveSuccessNotice.source === 'grid'
+  );
+
   return (
     <div className="sfs-page-wrapper">
+      {/* Floating Green Auto-Dismiss Popup for Directory Grid Changes */}
+      {isGridToastNotice && (
+        <aside
+          className="sfs-grid-toast is-success"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="sfs-inline-notice-icon" aria-hidden="true">
+            ✅
+          </div>
+          <div className="sfs-inline-notice-body">
+            <div className="sfs-inline-notice-badges">
+              <span className="sfs-inline-pill is-success">
+                {saveSuccessNotice.type === 'rejected'
+                  ? 'APPLICATION REJECTED'
+                  : saveSuccessNotice.type === 'deleted'
+                    ? 'RECORD DELETED'
+                    : 'PROFILE UPDATED'}
+              </span>
+              {saveSuccessNotice.rollNo && (
+                <span className="sfs-inline-tag is-success">
+                  Roll No: {saveSuccessNotice.rollNo}
+                </span>
+              )}
+              {saveSuccessNotice.course && (
+                <span className="sfs-inline-tag is-success">
+                  Course: {saveSuccessNotice.course}
+                </span>
+              )}
+              {isBtcCourse(saveSuccessNotice.course) && saveSuccessNotice.batch && (
+                <span className="sfs-inline-tag is-success">
+                  Batch: {saveSuccessNotice.batch}
+                </span>
+              )}
+            </div>
+
+            <h3 className="sfs-inline-notice-title">
+              {saveSuccessNotice.type === 'rejected'
+                ? `${saveSuccessNotice.studentName}'s application has been marked as Rejected.`
+                : saveSuccessNotice.type === 'deleted'
+                  ? `${saveSuccessNotice.studentName}'s profile has been deleted.`
+                  : `Thank you! ${saveSuccessNotice.studentName}'s profile changes have been saved.`}
+            </h3>
+
+            <p className="sfs-inline-notice-text">
+              The student directory table below has been updated automatically.
+            </p>
+          </div>
+
+          {onDismissSaveNotice && (
+            <div className="sfs-inline-notice-actions">
+              <button
+                type="button"
+                className="sfs-inline-dismiss-btn"
+                onClick={onDismissSaveNotice}
+                aria-label="Dismiss popup message"
+                title="Dismiss"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+        </aside>
+      )}
+
+      {/* Floating Red Auto-Dismiss Popup for Directory Grid Errors */}
+      {gridErrorNotice && (
+        <aside
+          className="sfs-grid-toast is-error"
+          role="alert"
+          aria-live="assertive"
+        >
+          <div className="sfs-inline-notice-icon is-error" aria-hidden="true">
+            ⚠️
+          </div>
+          <div className="sfs-inline-notice-body">
+            <div className="sfs-inline-notice-badges">
+              <span className="sfs-inline-pill is-error">ACTION FAILED</span>
+            </div>
+
+            <h3 className="sfs-inline-notice-title is-error">
+              {gridErrorNotice.title || 'Unable to Save Changes'}
+            </h3>
+
+            <p className="sfs-inline-notice-text is-error">
+              {gridErrorNotice.message}
+            </p>
+          </div>
+
+          {onDismissGridError && (
+            <div className="sfs-inline-notice-actions">
+              <button
+                type="button"
+                className="sfs-inline-dismiss-btn is-error"
+                onClick={onDismissGridError}
+                aria-label="Dismiss error message"
+                title="Dismiss"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+        </aside>
+      )}
+
       <div className="sfs-unified-shell">
         <div className="sfs-unified-top">
           <div>
@@ -914,7 +1084,8 @@ export default function StudentFormScreen({
           </span>
         </div>
 
-        {saveSuccessNotice && (
+        {/* Inline Top-Section Confirmation Banner (only shown for Top Form submissions/updates) */}
+        {isTopSectionNotice && (
           <section
             className="sfs-inline-notice is-success"
             role="status"
@@ -1005,7 +1176,7 @@ export default function StudentFormScreen({
           </section>
         )}
 
-        {isGuestUser && guestCourseWelcome && !saveSuccessNotice && (
+        {isGuestUser && guestCourseWelcome && !isTopSectionNotice && (
           <section
             className="sfs-inline-notice is-guest"
             role="status"
@@ -2036,6 +2207,7 @@ export default function StudentFormScreen({
               handleEdit={handleEditRowAndResetTabs}
               handleDelete={handleDelete}
               handleAdmitStudentToBatch={handleAdmitStudentToBatch}
+              onGridError={handleGridActionError}
               lookupOwnProfile={lookupOwnProfile}
             />
           </div>
