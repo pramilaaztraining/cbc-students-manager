@@ -199,11 +199,10 @@ export default function PrayerRequestSection({ onSubmitRequest }) {
       if (typeof onSubmitRequest === 'function') {
         await onSubmitRequest(payload);
       } else {
-        const apiBase = (
-          process.env.REACT_APP_API_URL ||
-          process.env.VITE_API_URL ||
-          'http://localhost:5000'
-        ).replace(/\/+$/, '');
+        const apiBase = (process.env.REACT_APP_API_URL || '').replace(
+          /\/+$/,
+          ''
+        );
 
         const response = await fetch(`${apiBase}/api/prayer-requests`, {
           method: 'POST',
