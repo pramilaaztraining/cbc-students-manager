@@ -26,8 +26,8 @@ const OTHER_BRANCHES = [
   {
     id: 'eebs-hindupur',
     badge: 'Branch 2',
-    name: 'Eternity Evangelical Bible School (EEBS)',
-    location: 'Hindupur, Andhra Pradesh',
+    name: 'Jesus Christ Bible College (JCBC)',
+    location: 'Hyderabad, Telangana',
     worshipTime: 'Sunday Worship Gathering • 9:00 AM',
     contacts: [
       'Prof. Stephen Suresh Babu: +91 8074852725',
