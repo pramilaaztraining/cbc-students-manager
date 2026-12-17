@@ -1,7 +1,8 @@
 /**
  * ============================================================================
  * @file src/screens/StudentDetail/studentPayloadHelper.js
- * @description Helpers for sanitizing student contact fields and constructing
+ * @description Helpers for sanitizing student contact fields, safely serializing
+ *              qualifications without double-encoding, and constructing
  *              extended admission & office-use payloads.
  * ============================================================================
  */
@@ -11,13 +12,35 @@ import {
   calculateAgeFromDob,
 } from './StudentFormConstants';
 
+// Strips empty or synthetic guest session emails (e.g., "anon_...")
 export function sanitizeStudentEmail(rawEmail) {
   const val = String(rawEmail || '').trim();
   if (!val || /^anon_/i.test(val)) return '';
   return val;
 }
 
-export function buildExtendedFieldsPayload(targetData) {
+// Normalizes array or JSON-string qualifications into a single-encoded JSON array string
+function serializeQualifications(rawQualifications) {
+  if (Array.isArray(rawQualifications)) {
+    return JSON.stringify(rawQualifications);
+  }
+  if (typeof rawQualifications === 'string') {
+    const trimmed = rawQualifications.trim();
+    if (!trimmed) return '[]';
+    try {
+      const parsed = JSON.parse(trimmed);
+      return JSON.stringify(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      return '[]';
+    }
+  }
+  return '[]';
+}
+
+// Builds course-aware personal, family, address, and academic payload fields
+export function buildExtendedFieldsPayload(targetData = {}) {
+  const serializedQuals = serializeQualifications(targetData.qualifications);
+
   if (!isExtendedCourse(targetData.course)) {
     return {
       date_of_birth: '',
@@ -39,12 +62,12 @@ export function buildExtendedFieldsPayload(targetData) {
       spouse_occupation: '',
       children_count: '0',
       occupation: '',
-      qualifications: JSON.stringify(targetData.qualifications || []),
+      qualifications: serializedQuals,
       how_did_you_know_cbc: targetData.how_did_you_know_cbc || '',
     };
   }
 
-  const hasSpouse = ['Married', 'Engaged', 'Widowed'].includes(
+  const hasSpouse = ['Married', 'Widowed'].includes(
     String(targetData.marital_status || '').trim()
   );
   const derivedAge = calculateAgeFromDob(targetData.date_of_birth);
@@ -77,12 +100,13 @@ export function buildExtendedFieldsPayload(targetData) {
         ? String(targetData.children_count)
         : '0',
     occupation: targetData.occupation || '',
-    qualifications: JSON.stringify(targetData.qualifications || []),
+    qualifications: serializedQuals,
     how_did_you_know_cbc: targetData.how_did_you_know_cbc || '',
   };
 }
 
-export function buildOfficeUsePayload(targetData, userRole) {
+// Builds admin-only office review fields when the caller has the admin role
+export function buildOfficeUsePayload(targetData = {}, userRole) {
   if (userRole !== 'admin') {
     return {};
   }

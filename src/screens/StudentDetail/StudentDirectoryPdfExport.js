@@ -7,8 +7,9 @@
  *              (Student_Profile_<ROLL_NO>_<FULL_NAME>_<DATE>). Uses external
  *              stylesheet `/StudentDirectoryPrint.css` with zero inline CSS,
  *              formatted roll numbers (BTC_<BATCH>_<SEQ> for BTC;
- *              CBC_<COURSE>_<YEAR>_<SEQ> for other courses), Generated date &
- *              time, and diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark.
+ *              CBC_<COURSE>_<YEAR>_<SEQ> for other courses), masked synthetic
+ *              guest emails, Generated date & time, allow-listed CSS badges, and
+ *              diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark.
  * ============================================================================
  */
 
@@ -26,11 +27,30 @@ const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
 // Human-readable labels for active directory status filters
 const STATUS_FILTER_LABELS = {
   ALL: 'All Statuses',
-  ADMITTED: 'Admitted',
+  ADMITTED: 'All Admitted',
+  NOT_ADMITTED: 'All Pre-Admission',
+  DRAFT: 'Saved Draft',
   PENDING_ADMISSION: 'Pending Admission',
+  DOCS_REQUIRED: 'Corrections Needed',
+  ADMITTED_FEE_PENDING: 'Admitted (Fee Pending)',
+  ACTIVE_ENROLLED: 'Active / Enrolled',
+  EXAM_ELIGIBLE: 'Exam Eligible',
+  EXAM_COMPLETED: 'Exams Completed',
+  GRADUATION_CLEARED: 'Ready for Graduation',
+  PASSED_OUT: 'Passed Out / Alumni',
+  ON_HOLD: 'On Hold / Discontinued',
   APPROVED: 'Approved',
   PENDING_REVIEW: 'Pending Review',
   REJECTED: 'Rejected',
+};
+
+/**
+ * Hides synthetic guest session emails (e.g., "anon_36968a1a-...") from exported PDFs.
+ */
+const formatDisplayEmail = (rawEmail) => {
+  const clean = String(rawEmail || '').trim();
+  if (!clean || /^anon_/i.test(clean)) return '—';
+  return clean;
 };
 
 /**
@@ -55,6 +75,17 @@ const escapeHtml = (value) => {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+};
+
+/**
+ * Normalizes office review decisions to an allow-listed CSS modifier suffix.
+ */
+const getDecisionBadgeClass = (decision) => {
+  const normalized = String(decision || '').trim().toLowerCase();
+  if (normalized === 'approved' || normalized === 'rejected' || normalized === 'pending') {
+    return `badge-${normalized}`;
+  }
+  return 'badge-pending';
 };
 
 /**
@@ -232,6 +263,7 @@ export function downloadStudentDirectoryPdf({
                 : 'Admitted'
               : 'Pending Admission';
             const decision = resolveEffectiveOfficeDecision(row);
+            const decisionBadgeClass = getDecisionBadgeClass(decision);
 
             return `
               <tr>
@@ -250,7 +282,7 @@ export function downloadStudentDirectoryPdf({
                   }
                 </td>
                 <td>${escapeHtml(row.phone || '—')}</td>
-                <td>${escapeHtml(row.email || '—')}</td>
+                <td>${escapeHtml(formatDisplayEmail(row.email))}</td>
                 <td>${escapeHtml(formatCourseLabel(row))}</td>
                 <td>
                   <span class="badge ${row.is_batch_admitted ? 'badge-green' : 'badge-gray'}">
@@ -260,7 +292,7 @@ export function downloadStudentDirectoryPdf({
                 ${
                   isAdmin
                     ? `<td>
-                        <span class="badge badge-${decision.toLowerCase()}">
+                        <span class="badge ${decisionBadgeClass}">
                           ${escapeHtml(decision)}
                         </span>
                       </td>`
@@ -451,7 +483,7 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
             <td class="lbl">Phone</td>
             <td>${escapeHtml(row.phone || '—')}</td>
             <td class="lbl">Email</td>
-            <td>${escapeHtml(row.email || '—')}</td>
+            <td>${escapeHtml(formatDisplayEmail(row.email))}</td>
           </tr>
           <tr>
             <td class="lbl">Permanent Address</td>

@@ -1008,21 +1008,21 @@
   hyphens: none;
 }
 
-/* Proportional column widths for student no-scroll grid */
+/* Proportional 14-column widths (100% total) for student no-scroll grid */
 .stay-table-scroll--no-scroll .stay-table th:nth-child(1),
 .stay-table-scroll--no-scroll .stay-table td:nth-child(1) {
-  width: 11.5%;
+  width: 10%;
   overflow-wrap: anywhere;
 }
 
 .stay-table-scroll--no-scroll .stay-table th:nth-child(2),
 .stay-table-scroll--no-scroll .stay-table td:nth-child(2) {
-  width: 13%;
+  width: 12%;
 }
 
 .stay-table-scroll--no-scroll .stay-table th:nth-child(3),
 .stay-table-scroll--no-scroll .stay-table td:nth-child(3) {
-  width: 8.5%;
+  width: 7.5%;
 }
 
 .stay-table-scroll--no-scroll .stay-table th:nth-child(4),
@@ -1045,24 +1045,24 @@
 .stay-table-scroll--no-scroll .stay-table td:nth-child(9),
 .stay-table-scroll--no-scroll .stay-table th:nth-child(10),
 .stay-table-scroll--no-scroll .stay-table td:nth-child(10) {
-  width: 6.25%;
+  width: 5.25%;
 }
 
 .stay-table-scroll--no-scroll .stay-table th:nth-child(11),
 .stay-table-scroll--no-scroll .stay-table td:nth-child(11),
 .stay-table-scroll--no-scroll .stay-table th:nth-child(12),
 .stay-table-scroll--no-scroll .stay-table td:nth-child(12) {
-  width: 6.5%;
+  width: 5.5%;
 }
 
 .stay-table-scroll--no-scroll .stay-table th:nth-child(13),
 .stay-table-scroll--no-scroll .stay-table td:nth-child(13) {
-  width: 6.5%;
+  width: 7%;
 }
 
 .stay-table-scroll--no-scroll .stay-table th:nth-child(14),
 .stay-table-scroll--no-scroll .stay-table td:nth-child(14) {
-  width: 6.5%;
+  width: 6%;
 }
 
 .stay-table thead th.text-center {

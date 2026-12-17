@@ -11,8 +11,8 @@ import React from 'react';
 import { getCourseCodeFromRecord } from '../../../context/CurriculumContext';
 
 export default function ResourceFilterBar({
-  courses,
-  availableYearSemFilters,
+  courses = [],
+  availableYearSemFilters = [],
   filterScenario,
   onFilterScenarioChange,
   filterCourse,
@@ -29,7 +29,7 @@ export default function ResourceFilterBar({
     filterCourse !== 'ALL' ||
     filterYearSem !== 'ALL' ||
     filterUploadStatus !== 'ALL' ||
-    searchKeyword.trim() !== '';
+    String(searchKeyword || '').trim().length > 0;
 
   const handleResetFilters = () => {
     onFilterScenarioChange('ALL');
@@ -48,15 +48,15 @@ export default function ResourceFilterBar({
           manage uploaded files.
         </p>
 
-        {hasActiveFilters && (
-          <button
-            type="button"
-            className="fr-btn fr-btn-ghost fr-btn-xs"
-            onClick={handleResetFilters}
-          >
-            Reset Filters
-          </button>
-        )}
+        <button
+          type="button"
+          className="fr-btn fr-btn-ghost fr-btn-xs"
+          disabled={!hasActiveFilters}
+          onClick={handleResetFilters}
+          title="Reset all filters to default"
+        >
+          Reset Filters
+        </button>
       </div>
 
       {/* Single-Row Filters */}
@@ -80,10 +80,13 @@ export default function ResourceFilterBar({
         >
           <option value="ALL">All Courses ({courses.length})</option>
           {courses.map((c, idx) => {
-            const code = getCourseCodeFromRecord(c);
+            const code = String(
+              getCourseCodeFromRecord(c) || c.course_key || c.code || ''
+            ).trim();
+            if (!code) return null;
             return (
               <option key={`${code}_${idx}`} value={code}>
-                {code} — {c.title || `${code} Subjects`}
+                {code} — {c.title || c.course_name || `${code} Subjects`}
               </option>
             );
           })}
@@ -116,6 +119,7 @@ export default function ResourceFilterBar({
         <input
           type="search"
           aria-label="Search subject, title, or filename"
+          title="Search by subject name, document title, or filename"
           placeholder="Search subject, title, or filename..."
           value={searchKeyword}
           onChange={(e) => onSearchKeywordChange(e.target.value)}

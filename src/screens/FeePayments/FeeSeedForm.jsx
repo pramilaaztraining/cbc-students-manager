@@ -23,12 +23,19 @@ const MIN_YEAR = CURRENT_YEAR - 10;
 const MAX_YEAR = CURRENT_YEAR + 20;
 const formatAcademicYear = (startYear) => `${startYear}-${startYear + 1}`;
 
+const parseStartYearFromLabel = (label) => {
+  const match = String(label || '').match(/^(\d{4})/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
 export default function FeeSeedForm({
   student,
   activeCourseLabel,
   seedForm,
   setSeedForm,
-  seedSemesterPreview,
+  seedSemesterPreview = [],
   isPlanInitialized = false,
   onSubmit,
 }) {
@@ -38,10 +45,15 @@ export default function FeeSeedForm({
 
   const yearPickerRef = useRef(null);
   const feeInputRef = useRef(null);
+  const lastInitializedKeyRef = useRef('');
 
   const cbcRuleTotal = getDefaultTotalFeeForCourse(activeCourseLabel);
 
   useEffect(() => {
+    const contextKey = `${student?.id ?? 'none'}::${activeCourseLabel}`;
+    if (lastInitializedKeyRef.current === contextKey) return;
+    lastInitializedKeyRef.current = contextKey;
+
     setIsFeeEditable(false);
     setSeedForm((prev) => ({
       ...prev,
@@ -52,8 +64,17 @@ export default function FeeSeedForm({
   useEffect(() => {
     if (!showYearPicker) return undefined;
 
+    const parsedYear = parseStartYearFromLabel(seedForm?.academic_year);
+    if (parsedYear !== null) {
+      const clampedYear = Math.max(MIN_YEAR, Math.min(MAX_YEAR, parsedYear));
+      setYearPageStart(Math.max(MIN_YEAR, Math.min(MAX_YEAR - 9, clampedYear - 2)));
+    }
+
     const handleClickOutside = (event) => {
-      if (yearPickerRef.current && !yearPickerRef.current.contains(event.target)) {
+      if (
+        yearPickerRef.current &&
+        !yearPickerRef.current.contains(event.target)
+      ) {
         setShowYearPicker(false);
       }
     };
@@ -70,7 +91,7 @@ export default function FeeSeedForm({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [showYearPicker]);
+  }, [showYearPicker, seedForm?.academic_year]);
 
   const handleUnlockFeeInput = () => {
     if (!student || isFeeEditable) return;
@@ -84,11 +105,16 @@ export default function FeeSeedForm({
   };
 
   const studentFullName = student
-    ? [student.title_prefix, student.first_name, student.last_name].filter(Boolean).join(' ')
+    ? [student.title_prefix, student.first_name, student.last_name]
+        .filter(Boolean)
+        .join(' ')
     : '';
   const pageEndYear = Math.min(MAX_YEAR, yearPageStart + 9);
   const certFee = getGraduationCertFeeByCourse(activeCourseLabel);
   const tuitionTotal = MONTHLY_TUITION_FEE * COURSE_MONTHS;
+  const safePreviewList = Array.isArray(seedSemesterPreview)
+    ? seedSemesterPreview
+    : [];
 
   return (
     <form
@@ -122,25 +148,34 @@ export default function FeeSeedForm({
           </button>
 
           {showYearPicker && (
-            <div className="lms-year-popover" role="dialog" aria-label="Choose Academic Year">
+            <div
+              className="lms-year-popover"
+              role="dialog"
+              aria-label="Choose Academic Year"
+            >
               <div className="lms-year-popover-header">
                 <button
                   type="button"
                   className="lms-year-nav-btn"
                   disabled={yearPageStart <= MIN_YEAR}
-                  onClick={() => setYearPageStart((prev) => Math.max(MIN_YEAR, prev - 10))}
+                  onClick={() =>
+                    setYearPageStart((prev) => Math.max(MIN_YEAR, prev - 10))
+                  }
                   aria-label="Previous academic years"
                 >
                   ‹
                 </button>
                 <strong>
-                  {formatAcademicYear(yearPageStart)} to {formatAcademicYear(pageEndYear)}
+                  {formatAcademicYear(yearPageStart)} to{' '}
+                  {formatAcademicYear(pageEndYear)}
                 </strong>
                 <button
                   type="button"
                   className="lms-year-nav-btn"
                   disabled={yearPageStart + 10 > MAX_YEAR}
-                  onClick={() => setYearPageStart((prev) => Math.min(MAX_YEAR - 9, prev + 10))}
+                  onClick={() =>
+                    setYearPageStart((prev) => Math.min(MAX_YEAR - 9, prev + 10))
+                  }
                   aria-label="Next academic years"
                 >
                   ›
@@ -158,9 +193,9 @@ export default function FeeSeedForm({
                       <button
                         key={yr}
                         type="button"
-                        className={`lms-year-cell ${isSelected ? 'selected' : ''} ${
-                          isCurrent ? 'current' : ''
-                        }`}
+                        className={`lms-year-cell ${
+                          isSelected ? 'selected' : ''
+                        } ${isCurrent ? 'current' : ''}`}
                         onClick={() => {
                           setSeedForm({ ...seedForm, academic_year: acadLabel });
                           setShowYearPicker(false);
@@ -189,7 +224,9 @@ export default function FeeSeedForm({
             required
             disabled={!student}
             readOnly={!isFeeEditable}
-            className={isFeeEditable ? 'lms-fee-input--editable' : 'lms-fee-input--readonly'}
+            className={
+              isFeeEditable ? 'lms-fee-input--editable' : 'lms-fee-input--readonly'
+            }
             value={seedForm.total_course_fee}
             onClick={handleUnlockFeeInput}
             onChange={(e) => {
@@ -214,29 +251,34 @@ export default function FeeSeedForm({
             required
             disabled={!student}
             value={seedForm.installments_per_sem}
-            onChange={(e) => setSeedForm({ ...seedForm, installments_per_sem: e.target.value })}
+            onChange={(e) =>
+              setSeedForm({ ...seedForm, installments_per_sem: e.target.value })
+            }
           />
         </label>
 
         <button type="submit" className="lms-primary-btn" disabled={!student}>
-          {isPlanInitialized ? 'Update 4-Semester Plan' : 'Generate 4-Semester Plan'}
+          {isPlanInitialized
+            ? 'Update 4-Semester Plan'
+            : 'Generate 4-Semester Plan'}
         </button>
       </div>
 
       <div className="lms-seed-rule-line">
         CBC Rule ({activeCourseLabel}): App &amp; Admission Rs.{' '}
         {APPLICATION_ADMISSION_FEE.toLocaleString('en-IN')} + Tuition (Rs.{' '}
-        {MONTHLY_TUITION_FEE}/mo × {COURSE_MONTHS}m = Rs. {tuitionTotal.toLocaleString('en-IN')}
-        ) + Grad/Cert/Memo Rs. {certFee.toLocaleString('en-IN')} ={' '}
+        {MONTHLY_TUITION_FEE}/mo × {COURSE_MONTHS}m = Rs.{' '}
+        {tuitionTotal.toLocaleString('en-IN')}) + Grad/Cert/Memo Rs.{' '}
+        {certFee.toLocaleString('en-IN')} ={' '}
         <strong>Rs. {cbcRuleTotal.toLocaleString('en-IN')}/-</strong>
       </div>
 
       <div className="lms-seed-split-preview">
         <span>Semester-wise split:</span>
-        {seedSemesterPreview.map((item) => (
+        {safePreviewList.map((item) => (
           <span key={item.semester_number} className="lms-seed-split-chip">
             Sem {item.semester_number}:{' '}
-            <strong>Rs. {item.amount.toLocaleString('en-IN')}/-</strong>
+            <strong>Rs. {Number(item.amount || 0).toLocaleString('en-IN')}/-</strong>
           </span>
         ))}
       </div>

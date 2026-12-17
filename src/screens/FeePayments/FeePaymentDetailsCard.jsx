@@ -16,7 +16,7 @@
  * ============================================================================
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   DEFAULT_INSTALLMENTS_PER_SEMESTER,
   LEGACY_FEE_TOTALS,
@@ -57,6 +57,18 @@ export default function FeePaymentDetailsCard({
   const [showPayModal, setShowPayModal] = useState(false);
   const [activePayTab, setActivePayTab] = useState('upi');
   const [copiedField, setCopiedField] = useState('');
+  const copyTimerRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!showPayModal) return undefined;
@@ -94,10 +106,10 @@ export default function FeePaymentDetailsCard({
 
   const semesterTotals = useMemo(() => {
     if (feeBreakdown.isFree) return [0, 0, 0, 0];
-    const s1 = Number(feePlan?.sem1_fee);
-    const s2 = Number(feePlan?.sem2_fee);
-    const s3 = Number(feePlan?.sem3_fee);
-    const s4 = Number(feePlan?.sem4_fee);
+    const s1 = Number(feePlan?.sem1_fee) || 0;
+    const s2 = Number(feePlan?.sem2_fee) || 0;
+    const s3 = Number(feePlan?.sem3_fee) || 0;
+    const s4 = Number(feePlan?.sem4_fee) || 0;
     const sumSems = s1 + s2 + s3 + s4;
 
     if (
@@ -140,8 +152,10 @@ export default function FeePaymentDetailsCard({
     for (let i = 0; i < 4 && remainingPool > 0; i += 1) {
       const dueInSem = Math.max(0, semesterTotals[i] - paidBySem[i]);
       const applied = Math.min(dueInSem, remainingPool);
-      paidBySem[i] += applied;
-      remainingPool -= applied;
+      if (applied > 0) {
+        paidBySem[i] += applied;
+        remainingPool -= applied;
+      }
     }
     if (remainingPool > 0) {
       paidBySem[3] += remainingPool;
@@ -223,16 +237,21 @@ export default function FeePaymentDetailsCard({
   const handleCopyText = async (textValue, fieldKey) => {
     try {
       await navigator.clipboard.writeText(textValue);
+      if (!isMountedRef.current) return;
       setCopiedField(fieldKey);
-      setTimeout(() => setCopiedField(''), 2200);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        if (isMountedRef.current) setCopiedField('');
+      }, 2200);
     } catch {
-      setCopiedField('');
+      if (isMountedRef.current) setCopiedField('');
     }
   };
 
   const handleDownloadQrScanner = async () => {
     try {
       const response = await fetch(qrImageUrl);
+      if (!response.ok) throw new Error('QR fetch failed');
       const blob = await response.blob();
       const blobUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -240,8 +259,8 @@ export default function FeePaymentDetailsCard({
       link.download = 'CBC_PhonePe_UPI_QR_Scanner.png';
       document.body.appendChild(link);
       link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(blobUrl);
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
     } catch {
       window.open(qrImageUrl, '_blank', 'noopener,noreferrer');
     }

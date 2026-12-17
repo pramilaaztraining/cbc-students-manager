@@ -13,13 +13,7 @@ export const EXAM_WINDOW_START_HOUR = 7; // 7:00 AM IST (07:00)
 export const EXAM_WINDOW_END_HOUR = 6;   // 6:00 AM IST next day (06:00)
 export const COLLEGE_TIMEZONE = 'Asia/Kolkata';
 
-/**
- * Normalizes a course name or track key into a canonical comparison key
- * (collapsing whitespace and unifying M.Min / M.Div variants).
- *
- * @param {string} val - Raw course label or track key
- * @returns {string} Canonical uppercase key
- */
+// Normalizes course labels into canonical comparison keys
 export const normalizeCourseKey = (val) => {
   const compact = String(val || '')
     .trim()
@@ -32,13 +26,7 @@ export const normalizeCourseKey = (val) => {
   return compact;
 };
 
-/**
- * Returns true ONLY when the course or track key represents BTC.
- * Non-BTC courses (D.Th, B.Th, M.Min / M.Div, M.Th) do not use batches.
- *
- * @param {string} courseOrTrack - Course label or track key
- * @returns {boolean} True when BTC
- */
+// Checks whether a course or track identifier represents BTC
 export const isBtcCourse = (courseOrTrack) => {
   const compact = String(courseOrTrack || '')
     .trim()
@@ -47,13 +35,7 @@ export const isBtcCourse = (courseOrTrack) => {
   return compact === 'BTC';
 };
 
-/**
- * Returns true when a batch label is blank, a placeholder dash, or an
- * unassigned marker rather than a real database batch.
- *
- * @param {string} batchLabel - Raw batch string
- * @returns {boolean} True when unassigned/placeholder
- */
+// Identifies blank or placeholder batch values that are not real DB batches
 export const isUnassignedBatchValue = (batchLabel) => {
   const value = String(batchLabel ?? '')
     .trim()
@@ -67,12 +49,7 @@ export const isUnassignedBatchValue = (batchLabel) => {
   );
 };
 
-/**
- * Returns true for closed historical batches (Batch 1 through Batch 7).
- *
- * @param {string} batchLabel - Raw batch string
- * @returns {boolean} True when Batch 1–7
- */
+// Excludes historical closed batches (Batch 1 through Batch 7)
 export const isClosedHistoricalBatch = (batchLabel) => {
   const match = String(batchLabel || '').trim().match(/^batch\s*(\d+)$/i);
   if (!match) return false;
@@ -80,14 +57,7 @@ export const isClosedHistoricalBatch = (batchLabel) => {
   return num >= 1 && num <= 7;
 };
 
-/**
- * Formats course and batch together for BTC, or returns the course alone
- * for non-BTC programs.
- *
- * @param {string} course - Course name
- * @param {string} batch - Optional BTC batch label
- * @returns {string} Formatted display string
- */
+// Appends batch info only for active BTC batches
 export const formatCourseWithOptionalBatch = (course, batch) => {
   const cleanCourse = String(course || '').trim();
   const cleanBatch = String(batch || '').trim();
@@ -102,14 +72,7 @@ export const formatCourseWithOptionalBatch = (course, batch) => {
   return cleanCourse || '—';
 };
 
-/**
- * Extracts exact YYYY-MM-DD, 24-hour (0-23), and minute (0-59) in IST
- * (Asia/Kolkata) with fallback to local device clock if Intl timeZone is
- * unavailable.
- *
- * @param {Date} [now=new Date()] - Reference timestamp
- * @returns {{ isoDate: string, hour: number, minute: number }} IST parts
- */
+// Extracts current date and 24h time parts in IST (Asia/Kolkata)
 export const getIstDateTimeParts = (now = new Date()) => {
   try {
     const formatter = new Intl.DateTimeFormat('en-CA', {
@@ -149,23 +112,12 @@ export const getIstDateTimeParts = (now = new Date()) => {
   }
 };
 
-/**
- * Returns today's date string in YYYY-MM-DD format (IST).
- *
- * @returns {string} Current IST ISO date
- */
+// Returns today's YYYY-MM-DD date string in IST
 export const getTodayDateString = () => {
   return getIstDateTimeParts(new Date()).isoDate;
 };
 
-/**
- * Normalizes any scheduledDate input (YYYY-MM-DD string, ISO timestamp, or
- * Date instance) into a clean YYYY-MM-DD string in IST.
- *
- * @param {string|Date} scheduledDate - Raw date value
- * @param {string} fallbackIso - Fallback YYYY-MM-DD string
- * @returns {string} Normalized YYYY-MM-DD string
- */
+// Normalizes schedule dates into YYYY-MM-DD in IST
 export const normalizeScheduleDateIso = (scheduledDate, fallbackIso) => {
   if (!scheduledDate) return fallbackIso;
 
@@ -186,13 +138,21 @@ export const normalizeScheduleDateIso = (scheduledDate, fallbackIso) => {
   return fallbackIso;
 };
 
-/**
- * Compares a schedule row's date against a target YYYY-MM-DD date string.
- *
- * @param {string|Date} rowDate - Schedule row date
- * @param {string} targetDate - Target YYYY-MM-DD date
- * @returns {boolean} True when dates match
- */
+// Shifts a YYYY-MM-DD date string by whole UTC calendar days
+const shiftIsoDateDays = (isoDateStr, deltaDays) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDateStr || '').trim());
+  if (!match) return isoDateStr;
+  const utcDate = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + deltaDays)
+  );
+  if (Number.isNaN(utcDate.getTime())) return isoDateStr;
+  const y = utcDate.getUTCFullYear();
+  const m = String(utcDate.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(utcDate.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+// Compares two schedule date values on normalized YYYY-MM-DD keys
 export const matchesScheduleDate = (rowDate, targetDate) => {
   if (!targetDate) return true;
   const normTarget = normalizeScheduleDateIso(targetDate, targetDate);
@@ -200,14 +160,7 @@ export const matchesScheduleDate = (rowDate, targetDate) => {
   return Boolean(normRow && normRow === normTarget);
 };
 
-/**
- * Checks if current IST minute-of-day is inside the active window
- * (7:00 AM through 5:59 AM IST; locked only during 6:00 AM – 6:59 AM IST).
- *
- * @param {number} hour - 24-hour IST hour (0-23)
- * @param {number} minute - Minute (0-59)
- * @returns {boolean} True when inside active exam hours
- */
+// True between 07:00 AM and 05:59 AM IST; false during the 06:00–06:59 AM lock window
 const isWithinActiveIstHours = (hour, minute) => {
   const totalMinutes = hour * 60 + minute;
   const startTotalMinutes = EXAM_WINDOW_START_HOUR * 60; // 420 (07:00)
@@ -215,20 +168,22 @@ const isWithinActiveIstHours = (hour, minute) => {
   return totalMinutes >= startTotalMinutes || totalMinutes < lockEndTotalMinutes;
 };
 
-/**
- * Validates whether an examiner (Admin/Faculty) is allowed to ENABLE an exam
- * for `scheduledDate` at the current IST time (active 7:00 AM – 6:00 AM IST;
- * locked 6:00 AM – 6:59 AM IST).
- *
- * @param {string|Date} scheduledDate - Target exam date
- * @param {Date} [now=new Date()] - Current clock
- * @returns {{ allowed: boolean, reason: string, message: string }} Validation result
- */
+// Resolves the anchor date for the overnight 7:00 AM – 6:00 AM IST window
+export const getEffectiveExamAnchorDate = (now = new Date()) => {
+  const { isoDate: todayIso, hour } = getIstDateTimeParts(now);
+  if (hour < EXAM_WINDOW_END_HOUR) {
+    return shiftIsoDateDays(todayIso, -1);
+  }
+  return todayIso;
+};
+
+// Validates whether an examiner can enable an exam for a given scheduled date
 export const validateCanEnableExam = (scheduledDate, now = new Date()) => {
   const { isoDate: todayIso, hour, minute } = getIstDateTimeParts(now);
   const dateStr = normalizeScheduleDateIso(scheduledDate, todayIso);
+  const effectiveWindowDate = getEffectiveExamAnchorDate(now);
 
-  if (dateStr < todayIso) {
+  if (dateStr < effectiveWindowDate) {
     return {
       allowed: false,
       reason: 'PAST_DATE',
@@ -260,16 +215,7 @@ export const validateCanEnableExam = (scheduledDate, now = new Date()) => {
   };
 };
 
-/**
- * Evaluates whether an enabled exam schedule is currently open for students.
- * Active on `scheduledDate` from 7:00 AM through 5:59 AM IST (locked only
- * during 6:00 AM – 6:59 AM IST).
- *
- * @param {string|Date} scheduledDate - Target exam date
- * @param {boolean} isEnabled - Schedule toggle flag
- * @param {Date} [now=new Date()] - Current clock
- * @returns {{ isOpen: boolean, reason: string, badgeText: string, buttonText: string }}
- */
+// Computes student exam availability badge and button state
 export const getExamWindowStatus = (scheduledDate, isEnabled, now = new Date()) => {
   if (!isEnabled) {
     return {
@@ -282,8 +228,9 @@ export const getExamWindowStatus = (scheduledDate, isEnabled, now = new Date()) 
 
   const { isoDate: todayIso, hour, minute } = getIstDateTimeParts(now);
   const dateStr = normalizeScheduleDateIso(scheduledDate, todayIso);
+  const effectiveWindowDate = getEffectiveExamAnchorDate(now);
 
-  if (dateStr < todayIso) {
+  if (dateStr < effectiveWindowDate) {
     return {
       isOpen: false,
       reason: 'PAST_DATE',
@@ -318,14 +265,7 @@ export const getExamWindowStatus = (scheduledDate, isEnabled, now = new Date()) 
   };
 };
 
-/**
- * Checks all active questions against `answers` map and returns 1-based
- * unanswered question numbers and question keys/IDs.
- *
- * @param {Array<Object>} questions - Active exam questions
- * @param {Object} answers - Student's selected options keyed by question ID
- * @returns {Object} Completion summary
- */
+// Checks whether all questions in a paper have non-empty answers
 export const findUnansweredQuestions = (questions = [], answers = {}) => {
   const list = Array.isArray(questions) ? questions : [];
   const ansMap = answers && typeof answers === 'object' ? answers : {};
@@ -352,26 +292,12 @@ export const findUnansweredQuestions = (questions = [], answers = {}) => {
   };
 };
 
-/**
- * Normalizes a text string for case-insensitive comparison.
- *
- * @param {string} val - Input string
- * @returns {string} Trimmed lowercase single-spaced string
- */
 export const normalizeToken = (val) =>
   String(val || '')
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ');
 
-/**
- * Normalizes Year / Semester labels across separator variants (`—`, `–`, `-`,
- * `•`, `·`, `|`) and case differences so duplicate semester entries never
- * appear in dropdowns or filters.
- *
- * @param {string} rawLabel - Raw Year / Semester label
- * @returns {string} Canonical deduplication/lookup key
- */
 export const normalizeYearSemKey = (rawLabel) =>
   String(rawLabel || '')
     .toLowerCase()
@@ -379,27 +305,16 @@ export const normalizeYearSemKey = (rawLabel) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/**
- * Formats a Year / Semester label consistently using `' — '` between parts.
- *
- * @param {string} rawLabel - Raw Year / Semester label
- * @returns {string} Cleanly formatted label
- */
 export const formatCanonicalYearSemLabel = (rawLabel) =>
   String(rawLabel || '')
     .replace(/\s*[—–•·|-]\s*/g, ' — ')
     .replace(/\s+/g, ' ')
     .trim();
 
-/**
- * Resolves a subject's semester / section_key into a standardized Year &
- * Semester heading.
- *
- * @param {Object} sub - Subject record
- * @returns {string} Standardized heading
- */
 export const getYearSemesterHeading = (sub = {}) => {
-  const sem = normalizeToken(sub.semester || sub.semester_label || sub.assignedSemester);
+  const sem = normalizeToken(
+    sub.semester || sub.semester_label || sub.assignedSemester
+  );
   const sec = normalizeToken(sub.section_key || sub.sectionKey);
 
   if (
@@ -441,12 +356,6 @@ export const getYearSemesterHeading = (sub = {}) => {
   return sub.semester || sub.semester_label || 'Subjects';
 };
 
-/**
- * Groups an ordered list of subjects into contiguous Year & Semester groups.
- *
- * @param {Array<Object>} subjects - Ordered subject records
- * @returns {Array<{ title: string, subjects: Array<Object> }>} Grouped list
- */
 export const groupSubjectsByYearSemester = (subjects = []) => {
   const groups = [];
   subjects.forEach((sub) => {
@@ -461,23 +370,23 @@ export const groupSubjectsByYearSemester = (subjects = []) => {
   return groups;
 };
 
-/**
- * Normalizes raw `/api/curriculum` response into lookup maps and sorted arrays.
- *
- * @param {Object} rawData - API payload containing courses, sections, subjects
- * @returns {Object} Normalized curriculum index
- */
 export const buildCurriculumIndex = (rawData = {}) => {
   const courses = Array.isArray(rawData.courses)
-    ? [...rawData.courses].sort((a, b) => (a.display_order || 0) - (b.display_order || 0))
+    ? [...rawData.courses].sort(
+        (a, b) => (a.display_order || 0) - (b.display_order || 0)
+      )
     : [];
 
   const sections = Array.isArray(rawData.sections)
-    ? [...rawData.sections].sort((a, b) => (a.display_order || 0) - (b.display_order || 0))
+    ? [...rawData.sections].sort(
+        (a, b) => (a.display_order || 0) - (b.display_order || 0)
+      )
     : [];
 
   const subjects = Array.isArray(rawData.subjects)
-    ? [...rawData.subjects].sort((a, b) => (a.display_order || 0) - (b.display_order || 0))
+    ? [...rawData.subjects].sort(
+        (a, b) => (a.display_order || 0) - (b.display_order || 0)
+      )
     : [];
 
   const sectionsByTrack = {};
@@ -533,14 +442,6 @@ export const buildCurriculumIndex = (rawData = {}) => {
   };
 };
 
-/**
- * Resolves a student's enrolled `course` string to the matching `track_key`
- * in `courses`.
- *
- * @param {string} studentCourse - Student's course label
- * @param {Array<Object>} courses - Available curriculum tracks
- * @returns {string} Resolved track key
- */
 export const resolveCourseTrackKey = (studentCourse, courses = []) => {
   if (!courses.length) return '';
   const normCourse = normalizeToken(studentCourse);
@@ -559,19 +460,13 @@ export const resolveCourseTrackKey = (studentCourse, courses = []) => {
     (c) =>
       normCourse.includes(normalizeToken(c.course_name)) ||
       (Array.isArray(c.course_aliases) &&
-        c.course_aliases.some((alias) => normCourse.includes(normalizeToken(alias))))
+        c.course_aliases.some((alias) =>
+          normCourse.includes(normalizeToken(alias))
+        ))
   );
   return partial ? partial.track_key : courses[0].track_key;
 };
 
-/**
- * Matches an exam schedule or submission `subject` string to a subject record
- * (checking canonical `subject_name`, `subject_key`, and `aliases`).
- *
- * @param {string} rawSubjectName - Raw subject label
- * @param {Object} subjectRecord - Curriculum subject object
- * @returns {boolean} True when matched
- */
 export const matchesSubjectRecord = (rawSubjectName, subjectRecord) => {
   const target = normalizeToken(rawSubjectName);
   if (!target || !subjectRecord) return false;
@@ -587,24 +482,15 @@ export const matchesSubjectRecord = (rawSubjectName, subjectRecord) => {
   return false;
 };
 
-/**
- * Finds the schedule row for a subject, batch, and optional target date
- * (preferring exact batch match over `'ALL'`).
- *
- * @param {Array<Object>} schedules - All schedule rows
- * @param {Object} subjectRecord - Subject object
- * @param {string} [batch='ALL'] - Target BTC batch or 'ALL'
- * @param {string} [targetDate=''] - Target YYYY-MM-DD date
- * @returns {Object|null} Matching schedule row
- */
 export const findScheduleForSubject = (
   schedules = [],
   subjectRecord,
   batch = 'ALL',
   targetDate = ''
 ) => {
-  const normBatch =
-    isUnassignedBatchValue(batch) ? 'all' : normalizeToken(batch || 'ALL');
+  const normBatch = isUnassignedBatchValue(batch)
+    ? 'all'
+    : normalizeToken(batch || 'ALL');
   const matching = schedules.filter(
     (row) =>
       matchesSubjectRecord(row.subject, subjectRecord) &&
@@ -612,30 +498,20 @@ export const findScheduleForSubject = (
   );
   if (!matching.length) return null;
 
-  const exactBatch = matching.find((row) => normalizeToken(row.batch) === normBatch);
+  const exactBatch = matching.find(
+    (row) => normalizeToken(row.batch) === normBatch
+  );
   if (exactBatch) return exactBatch;
 
-  return matching.find((row) => normalizeToken(row.batch) === 'all') || matching[0];
+  return (
+    matching.find((row) => normalizeToken(row.batch) === 'all') || matching[0]
+  );
 };
 
-/**
- * Finds a student's submission for a given subject record (matching canonical
- * name or aliases).
- *
- * @param {Array<Object>} submissions - Student submission rows
- * @param {Object} subjectRecord - Curriculum subject object
- * @returns {Object|null} Matching submission row
- */
 export const findSubmissionForSubject = (submissions = [], subjectRecord) =>
-  submissions.find((sub) => matchesSubjectRecord(sub.subject, subjectRecord)) || null;
+  submissions.find((sub) => matchesSubjectRecord(sub.subject, subjectRecord)) ||
+  null;
 
-/**
- * Formats a student's full display name from title prefix, first name, and
- * last name.
- *
- * @param {Object} student - Student record
- * @returns {string} Full name
- */
 export const formatStudentFullName = (student) => {
   if (!student) return '';
   if (student.full_name) return student.full_name;
@@ -645,13 +521,6 @@ export const formatStudentFullName = (student) => {
     .trim();
 };
 
-/**
- * Calculates rounded percentage score.
- *
- * @param {number} score - Earned marks
- * @param {number} totalMarks - Maximum marks
- * @returns {number} Integer percentage (0–100)
- */
 export const calculatePercentage = (score, totalMarks) => {
   const s = Number(score) || 0;
   const t = Number(totalMarks) || 0;
@@ -672,6 +541,7 @@ const ExaminationHelpers = {
   getTodayDateString,
   normalizeScheduleDateIso,
   matchesScheduleDate,
+  getEffectiveExamAnchorDate,
   validateCanEnableExam,
   getExamWindowStatus,
   findUnansweredQuestions,

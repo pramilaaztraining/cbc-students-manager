@@ -55,6 +55,7 @@
   border: 1px solid #cbd5e1;
   background-color: #ffffff;
   color: #0f172a;
+  box-sizing: border-box;
 }
 
 .sfs-btn-download-pdf {
@@ -78,7 +79,7 @@
 /* Zero-Scroll Fixed-Proportion Table Container */
 .sfs-table-scroll {
   width: 100%;
-  overflow-x: visible;
+  overflow-x: auto;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
 }
@@ -111,24 +112,31 @@
 .sfs-table.has-review-col .sfs-th-student {
   width: 15.5%;
 }
+
 .sfs-table.has-review-col .sfs-th-contact {
   width: 9%;
 }
+
 .sfs-table.has-review-col .sfs-th-course {
   width: 8%;
 }
+
 .sfs-table.has-review-col .sfs-th-status {
   width: 12%;
 }
+
 .sfs-table.has-review-col .sfs-th-review {
   width: 7%;
 }
+
 .sfs-table.has-review-col .sfs-th-location {
   width: 9%;
 }
+
 .sfs-table.has-review-col .sfs-th-docs {
   width: 9%;
 }
+
 .sfs-table.has-review-col .sfs-th-actions {
   width: 30.5%;
 }
@@ -137,21 +145,27 @@
 .sfs-table.no-review-col .sfs-th-student {
   width: 20%;
 }
+
 .sfs-table.no-review-col .sfs-th-contact {
   width: 13%;
 }
+
 .sfs-table.no-review-col .sfs-th-course {
   width: 11%;
 }
+
 .sfs-table.no-review-col .sfs-th-status {
   width: 15%;
 }
+
 .sfs-table.no-review-col .sfs-th-location {
   width: 14%;
 }
+
 .sfs-table.no-review-col .sfs-th-docs {
   width: 13%;
 }
+
 .sfs-table.no-review-col .sfs-th-actions {
   width: 14%;
 }
@@ -252,6 +266,15 @@
 .sfs-student-text {
   min-width: 0;
   flex: 1;
+}
+
+.sfs-student-name,
+.sfs-phone-text {
+  font-weight: 600;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sfs-col-id {
@@ -538,6 +561,15 @@
   transform: translateY(0.5px);
 }
 
+.sfs-btn-download-pdf:focus-visible,
+.sfs-doc-link:focus-visible,
+.sfs-act-btn:focus-visible,
+.sfs-viewer-download-btn:focus-visible,
+.sfs-viewer-close-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 /* Admit / Update Primary Action */
 .sfs-btn-admit {
   background: #047857;
@@ -615,10 +647,6 @@
 
 /* Allow horizontal fallback only on narrow tablet/mobile viewports */
 @media (max-width: 1180px) {
-  .sfs-table-scroll {
-    overflow-x: auto;
-  }
-
   .sfs-table {
     min-width: 1140px;
   }

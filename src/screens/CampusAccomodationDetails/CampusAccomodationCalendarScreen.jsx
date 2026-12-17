@@ -34,6 +34,7 @@ import './CampusAccomodationCalendarScreen.css';
 
 const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
 
+// Accompanying family relationship options with bilingual labels
 const PARENT_OPTIONS = [
   { value: 'Mother / తల్లి', label: 'Mother', telugu: 'తల్లి' },
   { value: 'Father / తండ్రి', label: 'Father', telugu: 'తండ్రి' },
@@ -49,6 +50,7 @@ const MONTHS = [
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 
+// Minimum stay duration enforced between arrival and departure timestamps
 const MIN_STAY_HOURS = 2;
 const MIN_STAY_MS = MIN_STAY_HOURS * 60 * 60 * 1000;
 
@@ -98,9 +100,11 @@ const normalizeCourseKey = (val) => {
   return compact;
 };
 
+// Formats a student's roll number using year awareness for non-BTC tracks
 const resolveDisplayRollNo = (student = {}) =>
   formatStudentRollNo(student, { useYearForNonBtc: true }) || '—';
 
+// Resolves a student's full name with safe fallbacks across record shapes
 const formatStudentNameOnly = (student = {}) => {
   if (!student) return '—';
   const fullName = formatStudentFullName(student);
@@ -134,6 +138,7 @@ const parseLocalDateTime = (val) => {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
+// Formats a Date instance into `YYYY-MM-DDTHH:mm` for datetime-local inputs
 const formatDateToLocalInput = (date) => {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
   const year = date.getFullYear();
@@ -144,6 +149,7 @@ const formatDateToLocalInput = (date) => {
   return `${year}-${month}-${day}T${hours}:${minutes}`;
 };
 
+// Normalizes stored date-time values into `YYYY-MM-DDTHH:mm` form input format
 const toLocalDateTimeInput = (val) => {
   if (!val) return '';
   const str = String(val).trim();
@@ -164,6 +170,7 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
+// Resolves the external print stylesheet URL for A4 PDF export
 const getStayPrintStylesheetUrl = () => {
   const origin =
     typeof window !== 'undefined' && window.location?.origin
@@ -172,6 +179,7 @@ const getStayPrintStylesheetUrl = () => {
   return `${origin}/CampusAccommodationPrint.css`;
 };
 
+// Returns today's date in `YYYY-MM-DD` format for PDF filenames
 const getTodayDateSegment = () => {
   const now = new Date();
   const yyyy = now.getFullYear();
@@ -180,6 +188,7 @@ const getTodayDateSegment = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
+// Formats the report generation timestamp for the PDF header
 const getFormattedGeneratedTimestamp = () =>
   new Date().toLocaleString('en-IN', {
     dateStyle: 'medium',
@@ -202,6 +211,7 @@ export default function StayCalendarScreen({
     };
   }, []);
 
+  // Delegate requests to authorizedApiFetch when provided, falling back to apiFetch
   const fetchWithAuth = useCallback(
     (endpoint, options = {}) => {
       if (typeof authorizedApiFetch === 'function') {
@@ -226,6 +236,7 @@ export default function StayCalendarScreen({
         ? 'ACCESS: FACULTY'
         : 'ACCESS: STUDENT';
 
+  // Attach resolved roll numbers to incoming directory rows
   const enrichedRows = useMemo(
     () =>
       (Array.isArray(rows) ? rows : []).map((row) => ({
@@ -299,6 +310,7 @@ export default function StayCalendarScreen({
     }
   }, [showRosterBatchFilter, rosterBatchFilter]);
 
+  // Merge default courses with any distinct courses present in student records
   const buildCourseOptions = useCallback((studentRows) => {
     const map = new Map();
     DEFAULT_COURSES.forEach((course) => {
@@ -341,6 +353,7 @@ export default function StayCalendarScreen({
     return Array.from(set).sort();
   }, [enrichedRows, showPickerBatchFilter]);
 
+  // Filter student options for the top stay editor picker
   const pickerFilteredStudents = useMemo(() => {
     return enrichedRows.filter((s) => {
       if (!matchesCourseFilter(s.course, pickerCourseFilter)) {
@@ -373,6 +386,7 @@ export default function StayCalendarScreen({
     );
   }, [enrichedRows, rosterCourseFilter, matchesCourseFilter]);
 
+  // Extract valid active BTC batch options for the roster filter bar
   const rosterAvailableBatches = useMemo(() => {
     if (!showRosterBatchFilter) return [];
     const set = new Set();
@@ -421,6 +435,7 @@ export default function StayCalendarScreen({
     }
   }, [isStudentLocked, rosterPickerStudents, rosterSelectedStudentId]);
 
+  // Toggles full display of long stay notes inside the roster table
   const toggleNoteExpand = (id) => {
     setExpandedNotesIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
@@ -433,6 +448,7 @@ export default function StayCalendarScreen({
     return formatDateToLocalInput(minEnd);
   };
 
+  // Formats ISO/local date-time values as `Mmm/DD/YYYY, HH:MM AM/PM`
   const formatToDisplay = (isoString) => {
     const date = parseLocalDateTime(isoString);
     if (!date) return '—';
@@ -451,6 +467,7 @@ export default function StayCalendarScreen({
     return `${month}/${day}/${year}, ${formattedHours}:${minutes} ${ampm}`;
   };
 
+  // Strips bracket/parenthesis formatting from district strings
   const formatDistrict = (districtStr) => {
     if (!districtStr) return 'N/A';
     return String(districtStr).replace(/[[\]()]/g, '').trim() || 'N/A';
@@ -467,6 +484,7 @@ export default function StayCalendarScreen({
     return cleaned || '—';
   };
 
+  // Computes human-readable stay duration (`Xh`, `Xd`, or `Xd Yh`)
   const calculateDuration = (startIso, endIso) => {
     const start = parseLocalDateTime(startIso);
     const end = parseLocalDateTime(endIso);
@@ -484,6 +502,7 @@ export default function StayCalendarScreen({
     return `${days}d ${hours}h`;
   };
 
+  // Sums accompanying family headcount (parents/spouse + sons/daughters/siblings)
   const calculateRowTotal = (stay = {}) => {
     const parentCount = stay.family_parents
       ? String(stay.family_parents)
@@ -544,6 +563,7 @@ export default function StayCalendarScreen({
     };
   }, [enrichedRows, fetchWithAuth]);
 
+  // Hydrates stay form state from a backend or cached stay record
   const populateFormFromData = useCallback((data) => {
     if (!data) {
       setStayData(INITIAL_STAY_STATE);
@@ -655,6 +675,7 @@ export default function StayCalendarScreen({
     handleStudentSelect,
   ]);
 
+  // Opens a student row in the top editor and scrolls to the form
   const handleEvaluateClick = (row) => {
     if (isStudentLocked) {
       if (activeStudentRecord) {
@@ -712,17 +733,19 @@ export default function StayCalendarScreen({
     setStayData((prev) => ({ ...prev, [field]: value }));
   };
 
+  // Prevent mouse-wheel scrolling from adjusting departure below the 2-hour minimum
   const handleDepartureWheel = (e) => {
     if (
       minDepartureDateTime &&
       stayData.stay_end_date_time &&
       stayData.stay_end_date_time <= minDepartureDateTime &&
-      e.deltaY > 0
+      e.deltaY !== 0
     ) {
       e.preventDefault();
     }
   };
 
+  // Toggles selection of a parent, guardian, or spouse option
   const handleParentToggle = (parentValue) => {
     setStayData((prev) => {
       const exists = prev.family_parents.includes(parentValue);
@@ -932,9 +955,13 @@ export default function StayCalendarScreen({
     matchesCourseFilter,
   ]);
 
-  // Compute top summary KPIs
+  // Compute top summary KPIs (scoped to activeStudentRecord when student-locked)
   const stats = useMemo(() => {
-    const scopeRows = isStudentLocked ? searchedGridRows : enrichedRows;
+    const scopeRows = isStudentLocked
+      ? activeStudentRecord
+        ? [activeStudentRecord]
+        : []
+      : enrichedRows;
     let scheduledCount = 0;
     let totalFamily = 0;
 
@@ -954,7 +981,7 @@ export default function StayCalendarScreen({
       totalFamily,
       grandHeadcount: scheduledCount + totalFamily,
     };
-  }, [isStudentLocked, searchedGridRows, enrichedRows, allStaysMap]);
+  }, [isStudentLocked, activeStudentRecord, enrichedRows, allStaysMap]);
 
   // Compute grand total headcount for currently filtered roster rows
   const filteredTotals = useMemo(() => {

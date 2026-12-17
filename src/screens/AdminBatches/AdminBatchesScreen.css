@@ -97,3 +97,11 @@
   text-align: center;
   color: #991b1b;
 }
+
+.admin-batches-loading,
+.admin-batches-empty {
+  padding: 20px;
+  text-align: center;
+  color: #475569;
+  font-size: 14px;
+}

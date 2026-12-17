@@ -2,8 +2,14 @@
  * ============================================================================
  * @file src/screens/ExaminationScoreScreen/MasterScoreSheet.jsx
  * @description Student & Staff Examination Score Report & Master Roster.
- *              - Supports switching across all courses (or viewing all courses)
- *                with dynamic Year/Semester pills, Batch filter, and Search.
+ *              - Expands `D.Th & B.Th` into individual `D.Th` and `B.Th`
+ *                options, and separates `M.Min / M.Div` (`mdiv_mmin`) and
+ *                `M.Th` (`mth`) into individual selectable options (both
+ *                backed by the `mdiv_mth` track in curriculum data), plus
+ *                `BTC` and `ALL COURSES`.
+ *              - Enforces BTC-only batch display: hides the Batch column,
+ *                dropdown, table values, and PDF batch field for non-BTC
+ *                courses and when viewing `ALL` courses.
  *              - Resiliently matches exam submissions by student ID, email,
  *                roll number, or normalized name, and matches subjects by key
  *                or normalized title.
@@ -34,6 +40,7 @@ import './MasterScoreSheet.css';
 
 const BANNER_TONES = ['tone-blue', 'tone-teal', 'tone-amber', 'tone-indigo'];
 
+// Normalizes student or subject identifiers for resilient matching
 const normalizeIdentifier = (val) =>
   String(val || '')
     .trim()
@@ -41,14 +48,168 @@ const normalizeIdentifier = (val) =>
     .replace(/^(bro\.|sis\.|rev\.|pr\.|pastor)\s*/i, '')
     .replace(/\s+/g, ' ');
 
+// Expands combined degree tracks into individual selectable course options
+const expandCourseOptions = (
+  courses = [],
+  subjectsByTrack = {},
+  students = []
+) => {
+  const options = [];
+  const seenKeys = new Set();
+
+  const addOption = (rawKey, rawName, baseTrackKey = '') => {
+    const key = String(rawKey || rawName || '')
+      .trim()
+      .toLowerCase();
+    const label = String(rawName || rawKey || '').trim();
+    if (!key || !label || seenKeys.has(key)) return;
+    seenKeys.add(key);
+    options.push({
+      option_key: key,
+      track_key: String(baseTrackKey || key).toLowerCase(),
+      course_name: label,
+    });
+  };
+
+  (Array.isArray(courses) ? courses : []).forEach((c) => {
+    const tk = String(c?.track_key || c?.course_code || '').toLowerCase();
+    const name = String(
+      c?.course_name || c?.name || c?.course_code || ''
+    ).trim();
+    const upper = name.toUpperCase();
+
+    if (tk === 'dth_bth' || upper.includes('D.TH & B.TH')) {
+      addOption('dth', 'D.Th', 'dth_bth');
+      addOption('bth', 'B.Th', 'dth_bth');
+    } else if (
+      tk === 'mdiv_mth' ||
+      upper.includes('M.DIV & M.TH') ||
+      upper.includes('M.MIN & M.TH')
+    ) {
+      addOption('mdiv_mmin', 'M.Min / M.Div', 'mdiv_mth');
+      addOption('mth', 'M.Th', 'mdiv_mth');
+    } else if (tk === 'mth' || upper === 'M.TH' || upper === 'MTH') {
+      addOption('mth', 'M.Th', 'mdiv_mth');
+    } else if (
+      tk === 'mdiv' ||
+      tk === 'mmin' ||
+      upper.includes('M.MIN') ||
+      upper.includes('M.DIV')
+    ) {
+      addOption('mdiv_mmin', 'M.Min / M.Div', 'mdiv_mth');
+    } else {
+      addOption(tk || name, name || tk, tk || name);
+    }
+  });
+
+  if (!seenKeys.has('btc')) {
+    addOption('btc', 'BTC', 'btc');
+  }
+
+  Object.keys(subjectsByTrack || {}).forEach((rawKey) => {
+    const key = String(rawKey || '').trim().toLowerCase();
+    if (!key) return;
+    if (key === 'dth_bth') {
+      addOption('dth', 'D.Th', 'dth_bth');
+      addOption('bth', 'B.Th', 'dth_bth');
+    } else if (key === 'mdiv_mth') {
+      addOption('mdiv_mmin', 'M.Min / M.Div', 'mdiv_mth');
+      addOption('mth', 'M.Th', 'mdiv_mth');
+    } else if (key === 'mth') {
+      addOption('mth', 'M.Th', 'mdiv_mth');
+    } else if (key === 'mdiv' || key === 'mmin') {
+      addOption('mdiv_mmin', 'M.Min / M.Div', 'mdiv_mth');
+    } else {
+      addOption(key, key.toUpperCase().replace(/_/g, ' / '), key);
+    }
+  });
+
+  (Array.isArray(students) ? students : []).forEach((stu) => {
+    const rawCourse = String(stu?.course || '').trim();
+    if (!rawCourse) return;
+    const compact = rawCourse.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+    if (compact === 'btc' || compact.includes('bibletraining')) {
+      addOption('btc', 'BTC', 'btc');
+    } else if (compact === 'dth' || compact.includes('dth')) {
+      addOption('dth', 'D.Th', 'dth_bth');
+    } else if (compact === 'bth' || compact.includes('bth')) {
+      addOption('bth', 'B.Th', 'dth_bth');
+    } else if (
+      compact.includes('mdiv') ||
+      compact.includes('mmin') ||
+      compact.includes('mdivmmin')
+    ) {
+      addOption('mdiv_mmin', 'M.Min / M.Div', 'mdiv_mth');
+    } else if (compact === 'mth' || compact.includes('mth')) {
+      addOption('mth', 'M.Th', 'mdiv_mth');
+    } else {
+      addOption(rawCourse, rawCourse, rawCourse);
+    }
+  });
+
+  return options;
+};
+
+// Maps an arbitrary course or track string to its expanded option_key
+const matchCourseOptionForValue = (rawValue, courseOptions = []) => {
+  if (!rawValue) return '';
+  if (String(rawValue).toUpperCase() === 'ALL') return 'ALL';
+  const target = String(rawValue).trim().toLowerCase();
+  const compactTarget = target.replace(/[^a-z0-9]/g, '');
+
+  const direct = courseOptions.find(
+    (opt) =>
+      opt.option_key === target ||
+      opt.course_name.toLowerCase() === target ||
+      opt.course_name.toLowerCase().replace(/[^a-z0-9]/g, '') === compactTarget
+  );
+  if (direct) return direct.option_key;
+
+  if (compactTarget === 'btc' || compactTarget.includes('bibletraining')) {
+    return (
+      courseOptions.find((o) => o.option_key === 'btc')?.option_key || target
+    );
+  }
+  if (compactTarget === 'dth' || compactTarget.includes('dth')) {
+    return (
+      courseOptions.find((o) => o.option_key === 'dth')?.option_key || target
+    );
+  }
+  if (compactTarget === 'bth' || compactTarget.includes('bth')) {
+    return (
+      courseOptions.find((o) => o.option_key === 'bth')?.option_key || target
+    );
+  }
+  if (
+    compactTarget.includes('mdiv') ||
+    compactTarget.includes('mmin') ||
+    compactTarget.includes('mdivmmin')
+  ) {
+    return (
+      courseOptions.find((o) => o.option_key === 'mdiv_mmin')?.option_key ||
+      target
+    );
+  }
+  if (compactTarget === 'mth' || compactTarget.includes('mth')) {
+    return (
+      courseOptions.find((o) => o.option_key === 'mth')?.option_key || target
+    );
+  }
+
+  const byTrack = courseOptions.find((opt) => opt.track_key === target);
+  if (byTrack) return byTrack.option_key;
+
+  return target;
+};
+
+// Matches a student's submissions against a curriculum subject by key or title
 function matchSubjectSubmission(studentSubs, sub) {
   if (!Array.isArray(studentSubs) || studentSubs.length === 0) return null;
 
-  // 1. Primary helper match
   const direct = findSubmissionForSubject(studentSubs, sub);
   if (direct) return direct;
 
-  // 2. Fallback normalized key / title match (handles bilingual or slightly altered titles)
   const targetKey = normalizeIdentifier(sub.subject_key);
   const targetName = normalizeIdentifier(sub.subject_name);
 
@@ -88,8 +249,16 @@ export default function MasterScoreSheet({
   ).toLowerCase();
   const isStaff = ['admin', 'faculty'].includes(userRole);
 
+  const availableCourses = useMemo(
+    () => expandCourseOptions(courses, subjectsByTrack, students),
+    [courses, subjectsByTrack, students]
+  );
+
   const [activeTrack, setActiveTrack] = useState(() =>
-    String(selectedCourseTrack || courses[0]?.track_key || 'btc').toLowerCase()
+    matchCourseOptionForValue(
+      selectedCourseTrack || availableCourses[0]?.option_key || 'btc',
+      availableCourses
+    )
   );
   const [selectedSectionKey, setSelectedSectionKey] = useState('ALL');
   const [selectedBatchFilter, setSelectedBatchFilter] = useState('ALL');
@@ -97,51 +266,46 @@ export default function MasterScoreSheet({
 
   useEffect(() => {
     if (selectedCourseTrack) {
-      setActiveTrack(String(selectedCourseTrack).toLowerCase());
+      const mapped = matchCourseOptionForValue(
+        selectedCourseTrack,
+        availableCourses
+      );
+      if (mapped) {
+        setActiveTrack(mapped);
+        setSelectedSectionKey('ALL');
+        setSelectedBatchFilter('ALL');
+      }
     }
-  }, [selectedCourseTrack]);
-
-  // Build available course tracks from `courses` prop + keys in `subjectsByTrack`
-  const availableCourses = useMemo(() => {
-    const map = new Map();
-    courses.forEach((c) => {
-      const key = String(c.track_key || '').toLowerCase();
-      if (key) {
-        map.set(key, {
-          track_key: key,
-          course_name: c.course_name || key.toUpperCase(),
-        });
-      }
-    });
-    Object.keys(subjectsByTrack || {}).forEach((rawKey) => {
-      const key = String(rawKey || '').toLowerCase();
-      if (key && !map.has(key)) {
-        map.set(key, {
-          track_key: key,
-          course_name: key.toUpperCase().replace(/_/g, ' / '),
-        });
-      }
-    });
-    return Array.from(map.values());
-  }, [courses, subjectsByTrack]);
+  }, [selectedCourseTrack, availableCourses]);
 
   const effectiveTrackKey = useMemo(() => {
     if (!isStaff && studentProfile?.course && availableCourses.length > 0) {
+      const matchedOpt = matchCourseOptionForValue(
+        studentProfile.course,
+        availableCourses
+      );
+      if (matchedOpt) return matchedOpt;
       return resolveCourseTrackKey(studentProfile.course, availableCourses);
     }
     return activeTrack;
   }, [isStaff, studentProfile?.course, availableCourses, activeTrack]);
 
+  // Resolve exact matching option object without blindly substituting BTC when an option key is active
   const activeCourseObj = useMemo(() => {
     if (effectiveTrackKey === 'ALL') return null;
     return (
       availableCourses.find(
-        (c) => String(c.track_key || '').toLowerCase() === effectiveTrackKey
-      ) ||
-      availableCourses[0] ||
-      null
+        (c) => String(c.option_key || '').toLowerCase() === effectiveTrackKey
+      ) || null
     );
   }, [availableCourses, effectiveTrackKey]);
+
+  const activeBaseTrackKey = useMemo(() => {
+    if (effectiveTrackKey === 'ALL') return 'ALL';
+    return String(
+      activeCourseObj?.track_key || effectiveTrackKey
+    ).toLowerCase();
+  }, [effectiveTrackKey, activeCourseObj]);
 
   const courseDisplayName =
     effectiveTrackKey === 'ALL'
@@ -151,11 +315,9 @@ export default function MasterScoreSheet({
         effectiveTrackKey.toUpperCase();
 
   const showBatchColumn =
-    effectiveTrackKey === 'ALL' ||
-    isBtcCourse(courseDisplayName) ||
-    isBtcCourse(effectiveTrackKey);
+    effectiveTrackKey !== 'ALL' &&
+    (isBtcCourse(courseDisplayName) || isBtcCourse(effectiveTrackKey));
 
-  // Merge sections for selected track (or all tracks when 'ALL' is chosen)
   const trackSections = useMemo(() => {
     if (effectiveTrackKey === 'ALL') {
       return availableCourses.flatMap((c) => {
@@ -164,20 +326,26 @@ export default function MasterScoreSheet({
           : [];
         return secs.map((sec) => ({
           ...sec,
-          section_key: `${c.track_key}::${sec.section_key}`,
+          _optionKey: c.option_key,
+          _trackKey: c.track_key,
+          section_key: `${c.option_key}::${sec.section_key}`,
           label: `${c.course_name} — ${formatCanonicalYearSemLabel(
             sec.label || sec.section_key
           )}`,
-          badge_code: sec.badge_code || c.track_key.toUpperCase(),
+          badge_code: sec.badge_code || c.course_name,
         }));
       });
     }
-    return Array.isArray(sectionsByTrack[effectiveTrackKey])
-      ? sectionsByTrack[effectiveTrackKey]
+    return Array.isArray(sectionsByTrack[activeBaseTrackKey])
+      ? sectionsByTrack[activeBaseTrackKey]
       : [];
-  }, [sectionsByTrack, effectiveTrackKey, availableCourses]);
+  }, [
+    sectionsByTrack,
+    effectiveTrackKey,
+    activeBaseTrackKey,
+    availableCourses,
+  ]);
 
-  // Deduplicate Year / Sem filter options
   const uniqueScoreSemOptions = useMemo(() => {
     const map = new Map();
     trackSections.forEach((sec) => {
@@ -195,7 +363,6 @@ export default function MasterScoreSheet({
     return Array.from(map.values());
   }, [trackSections]);
 
-  // Merge subjects for selected track (or all tracks)
   const trackSubjects = useMemo(() => {
     if (effectiveTrackKey === 'ALL') {
       return availableCourses.flatMap((c) => {
@@ -204,18 +371,24 @@ export default function MasterScoreSheet({
           : [];
         return subs.map((sub) => ({
           ...sub,
+          _optionKey: c.option_key,
           _trackKey: c.track_key,
-          section_key: `${c.track_key}::${sub.section_key || 'general'}`,
+          section_key: `${c.option_key}::${sub.section_key || 'general'}`,
           section_label: `${c.course_name} — ${formatCanonicalYearSemLabel(
             sub.section_label || sub.semester || 'General'
           )}`,
         }));
       });
     }
-    return Array.isArray(subjectsByTrack[effectiveTrackKey])
-      ? subjectsByTrack[effectiveTrackKey]
+    return Array.isArray(subjectsByTrack[activeBaseTrackKey])
+      ? subjectsByTrack[activeBaseTrackKey]
       : [];
-  }, [subjectsByTrack, effectiveTrackKey, availableCourses]);
+  }, [
+    subjectsByTrack,
+    effectiveTrackKey,
+    activeBaseTrackKey,
+    availableCourses,
+  ]);
 
   const filteredSubjects = useMemo(() => {
     if (selectedSectionKey === 'ALL') return trackSubjects;
@@ -243,16 +416,18 @@ export default function MasterScoreSheet({
     return matched?.label || formatCanonicalYearSemLabel(selectedSectionKey);
   }, [selectedSectionKey, uniqueScoreSemOptions]);
 
-  const handleCourseSelect = (newTrack) => {
-    setActiveTrack(newTrack);
+  const handleCourseSelect = (newCourseOptionKey) => {
+    setActiveTrack(newCourseOptionKey);
     setSelectedSectionKey('ALL');
     setSelectedBatchFilter('ALL');
     if (onCourseChange) {
-      onCourseChange(newTrack);
+      const matchedOpt = availableCourses.find(
+        (c) => c.option_key === newCourseOptionKey
+      );
+      onCourseChange(matchedOpt?.track_key || newCourseOptionKey);
     }
   };
 
-  // Individual Student Grouped Score Breakdown
   const studentReportData = useMemo(() => {
     const targetEmail = (
       studentProfile?.email ||
@@ -302,7 +477,9 @@ export default function MasterScoreSheet({
 
     const sectionMap = new Map();
     trackSections.forEach((sec) => {
-      const cleanLabel = formatCanonicalYearSemLabel(sec.label || sec.section_key);
+      const cleanLabel = formatCanonicalYearSemLabel(
+        sec.label || sec.section_key
+      );
       sectionMap.set(sec.section_key, {
         semCode:
           sec.badge_code || String(sec.section_key || 'SEM').toUpperCase(),
@@ -372,7 +549,6 @@ export default function MasterScoreSheet({
     filteredSubjects,
   ]);
 
-  // Staff Master Roster Records (Flat for PDF + Grouped by Year/Sem Grid Cards + Unlinked Preview Attempts)
   const masterRosterData = useMemo(() => {
     if (!isStaff) {
       return {
@@ -401,12 +577,17 @@ export default function MasterScoreSheet({
 
     const courseStudents = students.filter((stu) => {
       if (effectiveTrackKey === 'ALL') return true;
-      const stuTrack = resolveCourseTrackKey(stu.course, availableCourses);
-      return stuTrack === effectiveTrackKey;
+      const stuOpt = matchCourseOptionForValue(stu.course, availableCourses);
+      if (stuOpt) return stuOpt === effectiveTrackKey;
+      return (
+        resolveCourseTrackKey(stu.course, availableCourses) ===
+        activeBaseTrackKey
+      );
     });
 
     const batchSet = new Set(['ALL']);
     courseStudents.forEach((stu) => {
+      if (!isBtcCourse(stu.course)) return;
       const rawBatch = String(stu.batch || '').trim();
       if (
         !isUnassignedBatchValue(rawBatch) &&
@@ -417,7 +598,6 @@ export default function MasterScoreSheet({
     });
 
     const availableBatchList = Array.from(batchSet);
-
     const query = searchTerm.trim().toLowerCase();
 
     const filteredStudents = courseStudents.filter((stu) => {
@@ -448,6 +628,8 @@ export default function MasterScoreSheet({
       return true;
     });
 
+    const matchedSubmissionRefs = new Set();
+
     const records = filteredStudents.map((stu) => {
       const stuEmail = String(stu.email || '').trim().toLowerCase();
       const stuRoll = String(stu.roll_number || stu.student_id || '')
@@ -475,7 +657,9 @@ export default function MasterScoreSheet({
         if (stuRoll && subRoll && subRoll === stuRoll) {
           return true;
         }
-        const subNormName = normalizeIdentifier(sub.student_name || sub.full_name);
+        const subNormName = normalizeIdentifier(
+          sub.student_name || sub.full_name
+        );
         if (stuNormName && subNormName && subNormName === stuNormName) {
           return true;
         }
@@ -491,6 +675,7 @@ export default function MasterScoreSheet({
         if (!matched) {
           return { attempted: false, scoreText: '—', submission: null };
         }
+        matchedSubmissionRefs.add(matched);
         const sVal = Number(matched.score) || 0;
         const tVal = Number(matched.total_marks) || 0;
         earned += sVal;
@@ -512,9 +697,10 @@ export default function MasterScoreSheet({
         .map((w) => w[0]?.toUpperCase() || '')
         .join('');
 
-      const cleanBatch = isUnassignedBatchValue(stu.batch)
-        ? '—'
-        : String(stu.batch).trim();
+      const cleanBatch =
+        isBtcCourse(stu.course) && !isUnassignedBatchValue(stu.batch)
+          ? String(stu.batch).trim()
+          : '—';
 
       return {
         id: stu.id || stuEmail || fullName,
@@ -532,20 +718,22 @@ export default function MasterScoreSheet({
       };
     });
 
-    // Identify any submissions not matched to an enrolled student (e.g., Faculty/Admin live portal preview attempts)
-    const matchedSubmissionRefs = new Set(
-      records.flatMap((rec) => rec.rawSubmissions)
-    );
     const unlinkedSubmissions = submissions.filter((sub) => {
       if (matchedSubmissionRefs.has(sub)) return false;
       if (effectiveTrackKey !== 'ALL' && sub.course) {
-        const subTrack = resolveCourseTrackKey(sub.course, availableCourses);
-        if (subTrack && subTrack !== effectiveTrackKey) return false;
+        const subOpt = matchCourseOptionForValue(sub.course, availableCourses);
+        if (subOpt && subOpt !== effectiveTrackKey) return false;
       }
       if (query) {
-        const name = String(sub.student_name || sub.full_name || '').toLowerCase();
-        const email = String(sub.email || sub.student_email || '').toLowerCase();
-        const subj = String(sub.subject_name || sub.subject || '').toLowerCase();
+        const name = String(
+          sub.student_name || sub.full_name || ''
+        ).toLowerCase();
+        const email = String(
+          sub.email || sub.student_email || ''
+        ).toLowerCase();
+        const subj = String(
+          sub.subject_name || sub.subject || ''
+        ).toLowerCase();
         if (
           !name.includes(query) &&
           !email.includes(query) &&
@@ -557,21 +745,27 @@ export default function MasterScoreSheet({
       return true;
     });
 
-    // Group subjects into Year & Semester Grid Cards
     const gridMap = new Map();
     subjectsWithMeta.forEach((sub, globalSubIdx) => {
       const key = sub.section_key || sub._semLabel;
+      const optKey =
+        sub._optionKey ||
+        matchCourseOptionForValue(
+          sub.course || courseDisplayName,
+          availableCourses
+        );
+      const trackKey =
+        sub._trackKey ||
+        availableCourses.find((c) => c.option_key === optKey)?.track_key ||
+        activeBaseTrackKey;
+
       if (!gridMap.has(key)) {
         gridMap.set(key, {
           key,
           semCode: sub._semCode,
           semLabel: sub._semLabel,
-          trackKey:
-            sub._trackKey ||
-            resolveCourseTrackKey(
-              sub.course || courseDisplayName,
-              availableCourses
-            ),
+          optionKey: optKey,
+          trackKey,
           subjects: [],
         });
       }
@@ -581,11 +775,17 @@ export default function MasterScoreSheet({
     const semesterGrids = Array.from(gridMap.values()).map((grid, gIdx) => {
       const gridStudents =
         effectiveTrackKey === 'ALL'
-          ? records.filter(
-              (r) =>
+          ? records.filter((r) => {
+              const rOpt = matchCourseOptionForValue(
+                r.courseName,
+                availableCourses
+              );
+              if (rOpt && grid.optionKey) return rOpt === grid.optionKey;
+              return (
                 resolveCourseTrackKey(r.courseName, availableCourses) ===
                 grid.trackKey
-            )
+              );
+            })
           : records;
 
       const rows = gridStudents.map((rec) => {
@@ -630,6 +830,7 @@ export default function MasterScoreSheet({
     students,
     availableCourses,
     effectiveTrackKey,
+    activeBaseTrackKey,
     courseDisplayName,
     searchTerm,
     showBatchColumn,
@@ -653,13 +854,20 @@ export default function MasterScoreSheet({
     'Student';
 
   const handleDownloadIndividualStudentPdf = (rec) => {
-    const stuTrack = resolveCourseTrackKey(rec.courseName, availableCourses);
+    const stuOptKey = matchCourseOptionForValue(
+      rec.courseName,
+      availableCourses
+    );
+    const stuCourseObj = availableCourses.find(
+      (c) => c.option_key === stuOptKey
+    );
+    const stuTrack = stuCourseObj?.track_key || activeBaseTrackKey;
     const stuSections = Array.isArray(sectionsByTrack[stuTrack])
       ? sectionsByTrack[stuTrack]
-      : trackSections;
+      : [];
     const stuSubjects = Array.isArray(subjectsByTrack[stuTrack])
       ? subjectsByTrack[stuTrack]
-      : trackSubjects;
+      : [];
 
     let earnedTotal = 0;
     let maxTotal = 0;
@@ -717,7 +925,9 @@ export default function MasterScoreSheet({
       studentName: rec.studentName,
       email: rec.email !== '—' ? rec.email : '',
       batch:
-        rec.batch !== '—' && !isUnassignedBatchValue(rec.batch)
+        isBtcCourse(rec.courseName) &&
+        rec.batch !== '—' &&
+        !isUnassignedBatchValue(rec.batch)
           ? rec.batch
           : '',
       courseName: rec.courseName || courseDisplayName,
@@ -732,7 +942,6 @@ export default function MasterScoreSheet({
 
   return (
     <div className="master-score-sheet-wrapper">
-      {/* Top Header & Filter Controls */}
       <div className="master-score-header-bar">
         <div className="master-score-heading-block">
           <div className="master-score-title-row">
@@ -752,7 +961,6 @@ export default function MasterScoreSheet({
         </div>
 
         <div className="master-score-controls">
-          {/* Course Filter Dropdown (Staff) */}
           {isStaff && availableCourses.length > 0 && (
             <select
               aria-label="Course Filter"
@@ -761,7 +969,7 @@ export default function MasterScoreSheet({
               onChange={(e) => handleCourseSelect(e.target.value)}
             >
               {availableCourses.map((c) => (
-                <option key={c.track_key} value={c.track_key}>
+                <option key={c.option_key} value={c.option_key}>
                   {c.course_name}
                 </option>
               ))}
@@ -769,7 +977,6 @@ export default function MasterScoreSheet({
             </select>
           )}
 
-          {/* Year / Semester Dropdown */}
           {uniqueScoreSemOptions.length > 0 && (
             <select
               aria-label="Year or Semester Filter"
@@ -786,7 +993,6 @@ export default function MasterScoreSheet({
             </select>
           )}
 
-          {/* Batch Dropdown */}
           {isStaff && showBatchColumn && (
             <select
               aria-label="Batch Filter"
@@ -802,7 +1008,6 @@ export default function MasterScoreSheet({
             </select>
           )}
 
-          {/* Student Search */}
           {isStaff && (
             <input
               type="search"
@@ -862,7 +1067,6 @@ export default function MasterScoreSheet({
         </div>
       </div>
 
-      {/* Semester Filter Pills */}
       {uniqueScoreSemOptions.length > 0 && (
         <div className="master-sem-pills-row">
           <button
@@ -889,7 +1093,6 @@ export default function MasterScoreSheet({
         </div>
       )}
 
-      {/* Individual Student View */}
       {!isStaff ? (
         <div className="master-year-sem-grids-stack">
           {studentReportData.groupedReport.length === 0 ? (
@@ -1016,7 +1219,6 @@ export default function MasterScoreSheet({
           )}
         </div>
       ) : (
-        /* Staff Stacked Year & Semester Grid Cards + Faculty Preview Card */
         <div className="master-year-sem-grids-stack">
           {masterRosterData.semesterGrids.length === 0 ? (
             <div className="grid-pending">
@@ -1055,7 +1257,9 @@ export default function MasterScoreSheet({
                         )}
                         {grid.subjects.map((sub) => (
                           <th
-                            key={sub.subject_key || sub.subject_name}
+                            key={`${grid.key}::${
+                              sub.subject_key || sub.subject_name
+                            }::${sub._globalSubIdx}`}
                             className="col-subject"
                           >
                             {sub.subject_name}
@@ -1155,7 +1359,6 @@ export default function MasterScoreSheet({
             ))
           )}
 
-          {/* Faculty / Admin Preview & Unlinked Attempts Card */}
           {masterRosterData.unlinkedSubmissions.length > 0 && (
             <div className="master-sem-grid-card">
               <div className="master-sem-grid-banner tone-amber">
@@ -1164,7 +1367,7 @@ export default function MasterScoreSheet({
                     PREVIEW / STAFF
                   </span>
                   <h4 className="master-sem-grid-title">
-                    Faculty / Admin Preview & Unlinked Attempts
+                    Faculty / Admin Preview &amp; Unlinked Attempts
                   </h4>
                 </div>
                 <span className="master-sem-grid-meta">

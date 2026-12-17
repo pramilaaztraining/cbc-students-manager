@@ -319,7 +319,7 @@ export default function StudentPhoneField({
   const handleDigitsInput = (e) => {
     setTouched(true);
     const cleaned = e.target.value.replace(/\D/g, '').slice(0, phoneMeta.maxDigits);
-    onPhoneChange(cleaned);
+    onPhoneChange?.(cleaned);
   };
 
   // Update dial code and clamp any existing digits to the new country's limit
@@ -328,6 +328,9 @@ export default function StudentPhoneField({
     const trimmedPhone = String(phone || '')
       .replace(/\D/g, '')
       .slice(0, nextMeta.maxDigits);
+    if (trimmedPhone) {
+      setTouched(true);
+    }
     if (onDialCodeChange) {
       onDialCodeChange(item.dialCode);
     }

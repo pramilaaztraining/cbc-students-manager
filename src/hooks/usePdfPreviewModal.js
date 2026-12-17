@@ -5,10 +5,15 @@
  *              state, busy-action locking, clean-filename downloads, and
  *              automatic `blob:` URL revocation on replacement, close, or
  *              component unmount.
+ *
+ * Updates in this revision:
+ *  - Tracked active `blobUrl` and busy state in refs so unmount cleanup only
+ *    revokes the active Blob URL once and `openOrDownloadWatermarkedPdf` stays
+ *    referentially stable.
  * ============================================================================
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   buildReadablePdfFileName,
   createWatermarkedPdfPreview,
@@ -32,14 +37,22 @@ export default function usePdfPreviewModal() {
   const [busyActionKey, setBusyActionKey] = useState('');
   const [noticeMessage, setNoticeMessage] = useState('');
 
-  // Revoke any active Blob URL if the host screen unmounts while previewing
+  const activeBlobUrlRef = useRef('');
+  const isBusyRef = useRef(false);
+
+  useEffect(() => {
+    activeBlobUrlRef.current = previewModalData?.blobUrl || '';
+  }, [previewModalData]);
+
+  // Revoke any active Blob URL only when the host component unmounts
   useEffect(() => {
     return () => {
-      if (previewModalData?.blobUrl) {
-        URL.revokeObjectURL(previewModalData.blobUrl);
+      if (activeBlobUrlRef.current) {
+        URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = '';
       }
     };
-  }, [previewModalData]);
+  }, []);
 
   /** Clears the active status notification banner. */
   const dismissNotice = useCallback(() => {
@@ -52,6 +65,7 @@ export default function usePdfPreviewModal() {
       if (current?.blobUrl) {
         URL.revokeObjectURL(current.blobUrl);
       }
+      activeBlobUrlRef.current = '';
       return null;
     });
   }, []);
@@ -81,8 +95,9 @@ export default function usePdfPreviewModal() {
       fileNameSeed = '',
       fallbackBase = 'CBC_Document',
     }) => {
-      if (!fileUrl || busyActionKey) return;
+      if (!fileUrl || isBusyRef.current) return;
 
+      isBusyRef.current = true;
       setBusyActionKey(actionKey);
       setNoticeMessage('');
 
@@ -112,9 +127,10 @@ export default function usePdfPreviewModal() {
         }
 
         setPreviewModalData((previous) => {
-          if (previous?.blobUrl) {
+          if (previous?.blobUrl && previous.blobUrl !== result.blobUrl) {
             URL.revokeObjectURL(previous.blobUrl);
           }
+          activeBlobUrlRef.current = result.blobUrl;
           return {
             badgeLabel,
             title: modalTitle,
@@ -124,10 +140,11 @@ export default function usePdfPreviewModal() {
           };
         });
       } finally {
+        isBusyRef.current = false;
         setBusyActionKey('');
       }
     },
-    [busyActionKey]
+    []
   );
 
   return {

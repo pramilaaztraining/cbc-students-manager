@@ -418,10 +418,13 @@ export default function StudentFormScreen({
 
   // Avoid pre-filling the logged-in admin/faculty email into a new student's email input
   useEffect(() => {
+    if (isExistingRecord) {
+      didSanitizeNewEmailRef.current = false;
+      return;
+    }
     if (didSanitizeNewEmailRef.current) return;
     if (
       canManageDirectory &&
-      !isExistingRecord &&
       currentUser?.email &&
       formData.email === currentUser.email
     ) {
@@ -726,7 +729,9 @@ export default function StudentFormScreen({
           data.aadhar_card instanceof File ||
           data.aadhar_card_url ||
           data.education_document instanceof File ||
-          data.education_doc_url
+          data.education_doc_url ||
+          data.document_url ||
+          data.supporting_doc_url
         );
         if (!hasDocument) {
           sectionErrs.document =
@@ -839,26 +844,27 @@ export default function StudentFormScreen({
         setSubmitAttempted(false);
         setErrors({});
         setValidatedTabs({});
+        didSanitizeNewEmailRef.current = false;
         const todayIso = getTodayIsoDate();
         setFormData((prev) =>
           !prev.id
             ? {
-              ...prev,
-              email: '',
-              batch:
-                isBtcCourse(prev.course) && isSelfApplicantRole
-                  ? PENDING_BATCH_VALUE
-                  : '',
-              country: 'India',
-              phone_country_code: '+91',
-              admission_status_id: 2,
-              admission_status_code: 'PENDING_ADMISSION',
-              admission_status_en: 'Pending Admission',
-              admission_status_te: 'అడ్మిషన్ పెండింగ్',
-              office_application_received: todayIso,
-              office_decision_date: todayIso,
-              office_photograph_received: '',
-            }
+                ...prev,
+                email: '',
+                batch:
+                  isBtcCourse(prev.course) && isSelfApplicantRole
+                    ? PENDING_BATCH_VALUE
+                    : '',
+                country: 'India',
+                phone_country_code: '+91',
+                admission_status_id: 2,
+                admission_status_code: 'PENDING_ADMISSION',
+                admission_status_en: 'Pending Admission',
+                admission_status_te: 'అడ్మిషన్ పెండింగ్',
+                office_application_received: todayIso,
+                office_decision_date: todayIso,
+                office_photograph_received: '',
+              }
             : prev
         );
         if (!isExistingRecord) {
@@ -890,6 +896,7 @@ export default function StudentFormScreen({
     setSubmitAttempted(false);
     setErrors({});
     setValidatedTabs({});
+    didSanitizeNewEmailRef.current = false;
     setActiveTabKey('course');
     const todayIso = getTodayIsoDate();
     setFormData({
@@ -1258,7 +1265,11 @@ export default function StudentFormScreen({
             </span>
           </div>
 
-          <div className="sfs-section-tabs" role="tablist" aria-label="Student Form Sections">
+          <div
+            className="sfs-section-tabs"
+            role="tablist"
+            aria-label="Student Form Sections"
+          >
             {sectionTabs.map((tab) => {
               const tabErrCount = Object.keys(perTabErrorMap[tab.key] || {}).length;
               const isTabActive = resolvedActiveTabKey === tab.key;
@@ -1900,6 +1911,7 @@ export default function StudentFormScreen({
               setFormData={setFormData}
               errors={errors}
               isExtendedCourse={showExtendedCourseFields}
+              onClearError={clearFieldError}
             />
           )}
 

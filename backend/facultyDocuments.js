@@ -2,8 +2,8 @@
  * ============================================================================
  * @file backend/facultyDocuments.js
  * @description Faculty-only document upload, PostgreSQL storage organized by
- *              Course & Year/Semester, direct binary download endpoint, and
- *              Nodemailer SMTP batch email distribution.
+ *              Course & Year/Semester, authenticated binary download endpoint,
+ *              and Nodemailer SMTP batch email distribution.
  * ============================================================================
  */
 
@@ -131,8 +131,8 @@ const matchesStudentCourse = (studentCourse, filterCourse) => {
   if (!filterCourse || filterCourse === 'ALL') return true;
   const s = normalizeCourseCompact(studentCourse);
   const f = normalizeCourseCompact(filterCourse);
-  if (f === 'M.MIN/M.DIV' || f === 'M.MIN' || f === 'M.DIV') {
-    return ['M.MIN', 'M.DIV', 'M.MIN/M.DIV'].includes(s);
+  if (f === 'M.MIN/M.DIV' || f === 'M.DIV/M.MIN' || f === 'M.MIN' || f === 'M.DIV') {
+    return ['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.DIV/M.MIN'].includes(s);
   }
   return s === f;
 };
@@ -167,7 +167,6 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
   try {
     await ensureFacultyDocsTable();
 
-    // 1. GET /api/faculty-documents
     if (pathname === '/api/faculty-documents' && req.method === 'GET') {
       const authorized = authorizeRoles(req, res, 'faculty', 'admin');
       if (!authorized) return true;
@@ -184,7 +183,6 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 2. POST /api/faculty-documents
     if (pathname === '/api/faculty-documents' && req.method === 'POST') {
       const authorized = authorizeRoles(req, res, 'faculty', 'admin');
       if (!authorized) return true;
@@ -214,7 +212,7 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
       const ext = path.extname(file.originalFilename);
       const storedFilename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
       const diskPath = path.join(UPLOAD_DIR, storedFilename);
-      fs.writeFileSync(diskPath, file.buffer);
+      await fs.promises.writeFile(diskPath, file.buffer);
 
       const uploaderName =
         authorized.fullName || authorized.name || authorized.email || 'Faculty';
@@ -248,9 +246,11 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 3. GET /api/faculty-documents/:id/download
     const downloadMatch = pathname.match(/^\/api\/faculty-documents\/(\d+)\/download$/);
     if (downloadMatch && req.method === 'GET') {
+      const authorized = authorizeRoles(req, res, 'faculty', 'admin', 'student');
+      if (!authorized) return true;
+
       const docId = Number(downloadMatch[1]);
       const docRes = await pool.query(
         `SELECT original_filename, stored_filename, mime_type
@@ -271,7 +271,7 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
         return true;
       }
 
-      const stat = fs.statSync(diskPath);
+      const stat = await fs.promises.stat(diskPath);
       const safeAsciiName = String(doc.original_filename || 'document').replace(
         /[^\x20-\x7E"]/g,
         '_'
@@ -288,7 +288,6 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 4. POST /api/faculty-documents/:id/send-email
     const emailMatch = pathname.match(/^\/api\/faculty-documents\/(\d+)\/send-email$/);
     if (emailMatch && req.method === 'POST') {
       const authorized = authorizeRoles(req, res, 'faculty', 'admin');
@@ -349,9 +348,8 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
           ? [{ filename: doc.original_filename, path: diskPath }]
           : [];
 
-      const subjectLine = `[CBC Study Material] ${doc.title}${
-        doc.subject ? ` — ${doc.subject}` : ''
-      }`;
+      const subjectLine = `[CBC Study Material] ${doc.title}${doc.subject ? ` — ${doc.subject}` : ''
+        }`;
 
       const textBody = [
         `Dear Students (${targetCourse} • ${doc.year_semester} • Batch: ${targetBatch}),`,
@@ -398,7 +396,6 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 5. DELETE /api/faculty-documents/:id
     const deleteMatch = pathname.match(/^\/api\/faculty-documents\/(\d+)$/);
     if (deleteMatch && req.method === 'DELETE') {
       const authorized = authorizeRoles(req, res, 'faculty', 'admin');
@@ -412,9 +409,7 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
 
       if (delRes.rows.length > 0) {
         const diskPath = path.join(UPLOAD_DIR, delRes.rows[0].stored_filename);
-        if (fs.existsSync(diskPath)) {
-          fs.unlinkSync(diskPath);
-        }
+        await fs.promises.unlink(diskPath).catch(() => { });
       }
 
       sendJson(res, 200, { success: true });

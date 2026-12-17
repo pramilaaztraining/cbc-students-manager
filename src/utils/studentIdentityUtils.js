@@ -5,6 +5,10 @@
  *              the application. Re-exports batch/course helpers (including
  *              `fetchDbBatches` backed by PostgreSQL `public.batches`) from
  *              `courseBatchUtils.js` to avoid duplicate logic.
+ *
+ * Updates in this revision:
+ *  - Passed `batchStatus` into `getDisplayBatch` inside `getStudentBasicDetails`
+ *    so closed/inactive batch metadata is evaluated consistently.
  * ============================================================================
  */
 
@@ -100,7 +104,8 @@ export const getStudentBasicDetails = (record = {}, options = {}) => {
 
   const fullName = getStudentFullName(record, fallbackName);
   const rollNumber = getStudentRollNumber(record, fallbackRoll);
-  const course = String(record?.course || fallbackCourse).trim() || fallbackCourse;
+  const course =
+    String(record?.course || fallbackCourse).trim() || fallbackCourse;
   const isBtc = isBtcCourse(course);
 
   const rawBatch =
@@ -117,7 +122,12 @@ export const getStudentBasicDetails = (record = {}, options = {}) => {
         : '')
   ).trim();
 
-  const batch = getDisplayBatch(course, rawBatch, nonBtcBatchFallback);
+  const batch = getDisplayBatch(
+    course,
+    rawBatch,
+    nonBtcBatchFallback,
+    batchStatus
+  );
   const courseAndBatch = formatCourseAndBatch(course, rawBatch);
 
   return {

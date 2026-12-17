@@ -5,9 +5,13 @@
  *              - Step-by-step guided workflow banner for Faculty/Admin & Students
  *              - Live IST Exam Window badge (7:00 AM – 6:00 AM IST active window;
  *                locked 6:00 AM – 6:59 AM IST)
+ *              - Reads courses, expandedCourseOptions (when provided by DB
+ *                CurriculumContext), sections, subjects, and btcBatches from
+ *                `useCurriculum()` and expands `D.Th & B.Th` -> `D.Th`, `B.Th`
+ *                and `mdiv_mth` -> `M.Min/M.Div`, `Mth` while keeping
+ *                `track_key` intact for subject/section lookups
  *              - Delegates cleanly to ExaminerBatchSchedule, ExamQuestionManager,
- *                LiveExamPortal, and MasterScoreSheet with deduplicated
- *                database-backed courses, BTC batches, and subjects.
+ *                LiveExamPortal, and MasterScoreSheet
  * ============================================================================
  */
 
@@ -16,6 +20,7 @@ import { useCurriculum } from '../../context/CurriculumContext';
 import {
   formatCanonicalYearSemLabel,
   getTodayDateString,
+  isBtcCourse,
   isClosedHistoricalBatch,
   isUnassignedBatchValue,
   normalizeYearSemKey,
@@ -77,6 +82,91 @@ function normalizeTrackKey(raw) {
   return String(raw).trim().toLowerCase();
 }
 
+/**
+ * Expands DB course rows into selectable course options while keeping
+ * `track_key` pointing to the underlying curriculum track (`btc`, `dth_bth`,
+ * `mdiv_mth`, or custom DB track).
+ */
+export function expandDbCoursesForPortal(rawCourses = [], expandedFromContext = []) {
+  if (Array.isArray(expandedFromContext) && expandedFromContext.length > 0) {
+    return expandedFromContext.map((item, idx) => {
+      const tk = normalizeTrackKey(item.track_key || item.course_code || item.course_name);
+      const optKey = String(item.option_key || item.track_key || idx)
+        .trim()
+        .toLowerCase();
+      return {
+        ...item,
+        id: item.id ?? `${optKey}-${idx}`,
+        option_key: optKey,
+        track_key: tk,
+        course_name: item.course_name || item.name || tk.toUpperCase(),
+      };
+    });
+  }
+
+  const options = [];
+  const seen = new Set();
+
+  const addOption = (baseCourse, optionKey, courseName, subtitle) => {
+    const key = String(optionKey || courseName || '').trim().toLowerCase();
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    const tk = normalizeTrackKey(
+      baseCourse?.track_key || baseCourse?.course_code || key
+    );
+    options.push({
+      ...baseCourse,
+      id: `${key}-${options.length}`,
+      option_key: key,
+      track_key: tk,
+      course_name: courseName,
+      subtitle: subtitle || baseCourse?.subtitle || '',
+    });
+  };
+
+  (Array.isArray(rawCourses) ? rawCourses : []).forEach((c) => {
+    const tk = normalizeTrackKey(c.track_key || c.course_code || c.course_name);
+    const name = String(c.course_name || c.name || c.course_code || '').trim();
+    const upper = name.toUpperCase();
+    const compact = upper.replace(/[^A-Z0-9]/g, '');
+
+    if (tk === 'dth_bth' || upper.includes('D.TH & B.TH')) {
+      addOption(c, 'dth', 'D.Th', c.subtitle || 'Diploma in Theology');
+      addOption(c, 'bth', 'B.Th', c.subtitle || 'Bachelor of Theology');
+    } else if (
+      tk === 'mdiv_mth' ||
+      upper.includes('M.DIV & M.TH') ||
+      upper.includes('M.MIN & M.TH')
+    ) {
+      addOption(
+        c,
+        'mdiv_mmin',
+        'M.Min/M.Div',
+        c.subtitle || 'Master of Ministry / Divinity'
+      );
+      addOption(c, 'mth', 'Mth', c.subtitle || 'Master of Theology');
+    } else if (tk === 'mth' || compact === 'MTH' || upper === 'M.TH') {
+      addOption(c, 'mth', 'Mth', c.subtitle || 'Master of Theology');
+    } else if (
+      tk === 'mdiv' ||
+      tk === 'mmin' ||
+      compact.includes('MMIN') ||
+      compact.includes('MDIV')
+    ) {
+      addOption(
+        c,
+        'mdiv_mmin',
+        'M.Min/M.Div',
+        c.subtitle || 'Master of Ministry / Divinity'
+      );
+    } else {
+      addOption(c, tk || name, name || tk.toUpperCase(), c.subtitle);
+    }
+  });
+
+  return options;
+}
+
 export default function ExaminationScoreScreen({
   rows = [],
   ownStudentRecord = null,
@@ -89,6 +179,13 @@ export default function ExaminationScoreScreen({
   const courses = useMemo(
     () => (Array.isArray(curriculum.courses) ? curriculum.courses : []),
     [curriculum.courses]
+  );
+  const expandedCoursesFromCtx = useMemo(
+    () =>
+      Array.isArray(curriculum.expandedCourses)
+        ? curriculum.expandedCourses
+        : [],
+    [curriculum.expandedCourses]
   );
   const subjects = useMemo(
     () => (Array.isArray(curriculum.subjects) ? curriculum.subjects : []),
@@ -125,39 +222,36 @@ export default function ExaminationScoreScreen({
 
   const [selectedDate, setSelectedDate] = useState(getTodayDateString);
   const [selectedBatch, setSelectedBatch] = useState('ALL');
-  const [selectedCourseTrack, setSelectedCourseTrack] = useState('btc');
+  const [selectedCourseOption, setSelectedCourseOption] = useState('btc');
 
   const [schedules, setSchedules] = useState([]);
   const [submissions, setSubmissions] = useState([]);
   const [loadingSchedules, setLoadingSchedules] = useState(false);
 
-  const { normalizedCourses, sectionsByTrack, subjectsByTrack } = useMemo(() => {
-    const courseList =
-      courses.length > 0
-        ? courses.map((c) => ({
-            ...c,
-            track_key: normalizeTrackKey(
-              c.track_key || c.course_code || c.course_name
-            ),
-            course_name: c.course_name || c.name || c.course_code || 'BTC',
-          }))
-        : [
-            {
-              track_key: 'btc',
-              course_name: 'BTC',
-              subtitle: 'Bible Training Course',
-            },
-            {
-              track_key: 'dth_bth',
-              course_name: 'D.Th & B.Th',
-              subtitle: '2-Year Theology Program',
-            },
-            {
-              track_key: 'mdiv_mth',
-              course_name: 'M.Div & M.Th',
-              subtitle: 'Postgraduate Theology Program',
-            },
-          ];
+  const {
+    normalizedCourses,
+    expandedCourseOptions,
+    sectionsByTrack,
+    subjectsByTrack,
+  } = useMemo(() => {
+    const seenTracks = new Map();
+    courses.forEach((c) => {
+      const tk = normalizeTrackKey(
+        c.track_key || c.course_code || c.course_name
+      );
+      if (!tk || seenTracks.has(tk)) return;
+      seenTracks.set(tk, {
+        ...c,
+        track_key: tk,
+        course_name: c.course_name || c.name || c.course_code || tk.toUpperCase(),
+      });
+    });
+    const courseList = Array.from(seenTracks.values());
+
+    const expandedList = expandDbCoursesForPortal(
+      courseList,
+      expandedCoursesFromCtx
+    );
 
     const secMap = {};
     const subMap = {};
@@ -197,15 +291,17 @@ export default function ExaminationScoreScreen({
       });
     });
 
-    secMap.btc = [
-      {
-        track_key: 'btc',
-        section_key: 'btc_all',
-        badge_code: 'BTC',
-        label: 'Bible Training Course — All Subjects',
-        telugu_label: 'బైబిల్ శిక్షణా కోర్సు • అన్ని సబ్జెక్టులు',
-      },
-    ];
+    if (secMap.btc) {
+      secMap.btc = [
+        {
+          track_key: 'btc',
+          section_key: 'btc_all',
+          badge_code: 'BTC',
+          label: 'Bible Training Course — All Subjects',
+          telugu_label: 'బైబిల్ శిక్షణా కోర్సు • అన్ని సబ్జెక్టులు',
+        },
+      ];
+    }
 
     const seenTrackSubjects = new Set();
     subjects.forEach((sub) => {
@@ -236,12 +332,12 @@ export default function ExaminationScoreScreen({
 
     return {
       normalizedCourses: courseList,
+      expandedCourseOptions: expandedList,
       sectionsByTrack: secMap,
       subjectsByTrack: subMap,
     };
-  }, [courses, sections, subjects]);
+  }, [courses, expandedCoursesFromCtx, sections, subjects]);
 
-  // Exclude unassigned/placeholder values and closed historical batches (Batch 1–7)
   const availableBatches = useMemo(() => {
     const batchSet = new Set(['ALL']);
     const registerBatch = (rawBatch) => {
@@ -252,7 +348,10 @@ export default function ExaminationScoreScreen({
     };
 
     dbBtcBatches.forEach(registerBatch);
-    (Array.isArray(rows) ? rows : []).forEach((r) => registerBatch(r?.batch));
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
+      if (!isBtcCourse(r?.course)) return;
+      registerBatch(r?.batch);
+    });
     return Array.from(batchSet);
   }, [dbBtcBatches, rows]);
 
@@ -270,7 +369,7 @@ export default function ExaminationScoreScreen({
           .toUpperCase()
       )
       .filter(Boolean);
-    return names.length > 0 ? Array.from(new Set(names)) : ['PENTATEUCH'];
+    return names.length > 0 ? Array.from(new Set(names)) : [];
   }, [subjects]);
 
   const fetchSchedules = useCallback(async () => {
@@ -475,10 +574,11 @@ export default function ExaminationScoreScreen({
               currentUser={currentUser}
               studentProfile={ownStudentRecord}
               courses={normalizedCourses}
+              courseOptions={expandedCourseOptions}
               sectionsByTrack={sectionsByTrack}
               subjectsByTrack={subjectsByTrack}
-              selectedCourseTrack={selectedCourseTrack}
-              onCourseTrackChange={setSelectedCourseTrack}
+              selectedCourseTrack={selectedCourseOption}
+              onCourseTrackChange={setSelectedCourseOption}
               schedules={schedules}
               submissions={submissions}
               authorizedApiFetch={authorizedApiFetch}
@@ -496,8 +596,8 @@ export default function ExaminationScoreScreen({
             subjectsByTrack={subjectsByTrack}
             submissions={submissions}
             students={rows}
-            selectedCourseTrack={selectedCourseTrack}
-            onCourseChange={setSelectedCourseTrack}
+            selectedCourseTrack={selectedCourseOption}
+            onCourseChange={setSelectedCourseOption}
             onRefresh={fetchSubmissions}
           />
         )}

@@ -66,7 +66,6 @@ export const COURSE_LIST = COURSES;
 export const ALL_COURSES = COURSES;
 
 export const FEE_APPLICABLE_COURSES = [
-  'BTC',
   'D.Th',
   'B.Th',
   'M.Div / M.Min',
@@ -330,6 +329,12 @@ export function calculateSemesterFees(totalAmount) {
 
 export function normalizeFeePlan(plan, courseName = '') {
   const breakdown = getCourseFeeBreakdown(plan?.course || courseName);
+  const rawInstPerSem = Number(plan?.installments_per_semester);
+  const installmentsPerSem =
+    Number.isFinite(rawInstPerSem) && rawInstPerSem > 0
+      ? Math.round(rawInstPerSem)
+      : DEFAULT_INSTALLMENTS_PER_SEMESTER;
+
   if (breakdown.isFree) {
     return {
       ...(plan || {}),
@@ -338,7 +343,7 @@ export function normalizeFeePlan(plan, courseName = '') {
       sem2_fee: 0,
       sem3_fee: 0,
       sem4_fee: 0,
-      installments_per_semester: DEFAULT_INSTALLMENTS_PER_SEMESTER,
+      installments_per_semester: installmentsPerSem,
     };
   }
 
@@ -358,9 +363,7 @@ export function normalizeFeePlan(plan, courseName = '') {
     sem2_fee: sem2,
     sem3_fee: sem3,
     sem4_fee: sem4,
-    installments_per_semester:
-      Math.max(1, Number(plan?.installments_per_semester)) ||
-      DEFAULT_INSTALLMENTS_PER_SEMESTER,
+    installments_per_semester: installmentsPerSem,
   };
 }
 
@@ -375,10 +378,10 @@ export function buildSemesterSplitRecords(totalAmount, installments = []) {
       if (status !== 'paid' && status !== 'success' && status !== 'completed') {
         return false;
       }
+      const rawSem = item?.semester_number ?? item?.semester;
       return (
-        Number(item?.semester) === sem.number ||
-        String(item?.semester || '').trim().toLowerCase() ===
-        sem.label.toLowerCase()
+        Number(rawSem) === sem.number ||
+        String(rawSem || '').trim().toLowerCase() === sem.label.toLowerCase()
       );
     });
     const paidAmount = semRows.reduce(
@@ -411,7 +414,9 @@ export function normalizeSemesterSplitRecords(
 ) {
   if (Array.isArray(recordsOrPlan) && recordsOrPlan.length > 0) {
     return recordsOrPlan.map((rec, idx) => {
-      const semNum = Number(rec?.semester ?? rec?.semesterNumber ?? idx + 1);
+      const semNum = Number(
+        rec?.semester ?? rec?.semester_number ?? rec?.semesterNumber ?? idx + 1
+      );
       const feeAmount = Math.max(
         0,
         Math.round(Number(rec?.fee_amount ?? rec?.amount ?? rec?.fee ?? 0))

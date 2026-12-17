@@ -2,15 +2,10 @@
  * ============================================================================
  * @file backend/feePayments.js
  * @description 4-Semester Course Fee, Installment History & Master Curriculum APIs.
- *              - Applies uniform CBC fee structure across all fee-applicable courses:
- *                * Application & Admission Fee: Rs. 1,000
- *                * Tuition Fee (Monthly): Rs. 500/mo x 20 months = Rs. 10,000
- *                * Graduation, Certificate & Marks Memo Fee: Rs. 5,000
- *                * Total Course Fee (D.Th, B.Th, M.Min / M.Div, M.Th): Rs. 16,000 (Rs. 4,000/sem)
- *                * BTC: Free (Rs. 0)
- *              - `getCourseCurriculum` reads directly from PostgreSQL master
- *                `public.course_subjects` & `public.course_sections` tables
- *                instead of a duplicate semester subjects table.
+ *              - Works cleanly with native Node `http` (`url` + `parseBody`) as
+ *                well as Express-style `req.query` / `req.body` callers.
+ *              - Keeps `M.Min / M.Div` grouped together (`mdiv`) and `M.Th`
+ *                on its own separate track (`mth`).
  * ============================================================================
  */
 
@@ -30,6 +25,7 @@ const GRADUATION_CERT_MEMO_FEE = {
   'B.Th': UNIFORM_GRAD_CERT_MEMO_FEE,
   'M.Min / M.Div': UNIFORM_GRAD_CERT_MEMO_FEE,
   'M.Min': UNIFORM_GRAD_CERT_MEMO_FEE,
+  'M.Div': UNIFORM_GRAD_CERT_MEMO_FEE,
   'M.Th': UNIFORM_GRAD_CERT_MEMO_FEE,
 };
 
@@ -42,6 +38,39 @@ const DEFAULT_4_SEM_FEES = {
   'M.Min': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 5 },
   'M.Th': { totalCourseFee: UNIFORM_TOTAL_COURSE_FEE, installmentsPerSem: 5 },
 };
+
+function extractQueryParams(req, url) {
+  if (req && req.query && typeof req.query === 'object') {
+    return req.query;
+  }
+  const obj = {};
+  if (url && url.searchParams) {
+    for (const [k, v] of url.searchParams.entries()) {
+      obj[k] = v;
+    }
+  }
+  return obj;
+}
+
+async function extractJsonBody(req, parseBody) {
+  if (req && req.body && typeof req.body === 'object') {
+    return req.body;
+  }
+  if (typeof parseBody === 'function') {
+    return parseBody(req);
+  }
+  return {};
+}
+
+function writeResponse(res, statusCode, payload) {
+  if (typeof res.status === 'function' && typeof res.json === 'function') {
+    return res.status(statusCode).json(payload);
+  }
+  if (!res.headersSent) {
+    res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+  }
+  res.end(JSON.stringify(payload));
+}
 
 function getCourseFeePreset(course) {
   const raw = String(course || '').trim();
@@ -109,12 +138,12 @@ async function recalculateSemesterFee(client, semesterFeeId) {
   return updated.rows[0];
 }
 
-async function getSemesterFees(req, res) {
+async function getSemesterFees(req, res, url) {
   const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student', 'anonymous');
   if (!authorized) return;
 
   try {
-    const { batch, semester, studentId, course } = req.query;
+    const { batch, semester, studentId, course } = extractQueryParams(req, url);
     const conditions = [];
     const params = [];
 
@@ -140,7 +169,7 @@ async function getSemesterFees(req, res) {
     if (semester) {
       const semNum = Number(semester);
       if (!Number.isInteger(semNum) || semNum < 1) {
-        return res.status(400).json({ success: false, message: 'Invalid semester filter.' });
+        return writeResponse(res, 400, { success: false, message: 'Invalid semester filter.' });
       }
       params.push(semNum);
       conditions.push(`f.semester_number = $${params.length}`);
@@ -148,7 +177,7 @@ async function getSemesterFees(req, res) {
     if (studentId) {
       const stuId = Number(studentId);
       if (!Number.isInteger(stuId) || stuId < 1) {
-        return res.status(400).json({ success: false, message: 'Invalid studentId filter.' });
+        return writeResponse(res, 400, { success: false, message: 'Invalid studentId filter.' });
       }
       params.push(stuId);
       conditions.push(`f.student_id = $${params.length}`);
@@ -195,20 +224,21 @@ async function getSemesterFees(req, res) {
       installments: installmentsByFeeId[row.id] || [],
     }));
 
-    return res.json({ success: true, records });
+    return writeResponse(res, 200, { success: true, records });
   } catch (err) {
     console.error('getSemesterFees error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to load semester fees.' });
+    return writeResponse(res, 500, { success: false, message: 'Failed to load semester fees.' });
   }
 }
 
-async function upsertSemesterFeePlan(req, res) {
+async function upsertSemesterFeePlan(req, res, _url, parseBody) {
   const authorized = authorizeRoles(req, res, 'admin', 'faculty');
   if (!authorized) return;
 
   const client = await pool.connect();
   try {
-    const { student_id, semester_number, academic_year, total_fee, total_installments } = req.body;
+    const body = await extractJsonBody(req, parseBody);
+    const { student_id, semester_number, academic_year, total_fee, total_installments } = body;
     const stuId = Number(student_id);
     const semNo = Number(semester_number);
     const feeTotal = Number(total_fee);
@@ -224,7 +254,7 @@ async function upsertSemesterFeePlan(req, res) {
       !Number.isInteger(instTotal) ||
       instTotal < 1
     ) {
-      return res.status(400).json({
+      return writeResponse(res, 400, {
         success: false,
         message: 'Student, semester (1-12), valid total fee, and total installments (>= 1) are required.',
       });
@@ -247,22 +277,23 @@ async function upsertSemesterFeePlan(req, res) {
 
     const updatedRecord = await recalculateSemesterFee(client, upsertRes.rows[0].id);
     await client.query('COMMIT');
-    return res.json({ success: true, record: updatedRecord });
+    return writeResponse(res, 200, { success: true, record: updatedRecord });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('upsertSemesterFeePlan error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to save semester fee plan.' });
+    return writeResponse(res, 500, { success: false, message: 'Failed to save semester fee plan.' });
   } finally {
     client.release();
   }
 }
 
-async function seedFourSemesterPlan(req, res) {
+async function seedFourSemesterPlan(req, res, _url, parseBody) {
   const authorized = authorizeRoles(req, res, 'admin', 'faculty');
   if (!authorized) return;
 
   const client = await pool.connect();
   try {
+    const body = await extractJsonBody(req, parseBody);
     const {
       student_id,
       academic_year = '2026-27',
@@ -270,23 +301,23 @@ async function seedFourSemesterPlan(req, res) {
       per_semester_fee,
       semester_fees,
       installments_per_sem,
-    } = req.body;
+    } = body;
 
     const stuId = Number(student_id);
     if (!Number.isInteger(stuId) || stuId < 1) {
-      return res.status(400).json({ success: false, message: 'Valid student_id is required.' });
+      return writeResponse(res, 400, { success: false, message: 'Valid student_id is required.' });
     }
 
     const stRes = await client.query(`SELECT id, course FROM students WHERE id = $1`, [stuId]);
     if (stRes.rows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Student not found.' });
+      return writeResponse(res, 404, { success: false, message: 'Student not found.' });
     }
 
     const courseKey = stRes.rows[0].course || 'D.Th';
     const preset = getCourseFeePreset(courseKey);
 
     if (preset.totalCourseFee === 0 && !(Number(total_course_fee) > 0)) {
-      return res.status(400).json({
+      return writeResponse(res, 400, {
         success: false,
         message: `${courseKey} is a tuition-free course and does not require a semester fee schedule.`,
       });
@@ -330,22 +361,23 @@ async function seedFourSemesterPlan(req, res) {
     }
     await client.query('COMMIT');
 
-    return res.json({ success: true, message: '4-Semester fee plan saved.' });
+    return writeResponse(res, 200, { success: true, message: '4-Semester fee plan saved.' });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('seedFourSemesterPlan error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to save 4-semester plan.' });
+    return writeResponse(res, 500, { success: false, message: 'Failed to save 4-semester plan.' });
   } finally {
     client.release();
   }
 }
 
-async function recordInstallmentPayment(req, res) {
+async function recordInstallmentPayment(req, res, _url, parseBody) {
   const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
   if (!authorized) return;
 
   const client = await pool.connect();
   try {
+    const body = await extractJsonBody(req, parseBody);
     const {
       semester_fee_id,
       amount,
@@ -356,19 +388,18 @@ async function recordInstallmentPayment(req, res) {
       recorded_by,
       fee_category = 'Course Fee',
       status = 'Paid',
-    } = req.body;
+    } = body;
 
     const feeId = Number(semester_fee_id);
     const payAmount = Number(amount);
 
     if (!Number.isInteger(feeId) || feeId < 1 || !(payAmount > 0)) {
-      return res.status(400).json({
+      return writeResponse(res, 400, {
         success: false,
         message: 'Semester fee record and valid payment amount (> 0) are required.',
       });
     }
 
-    // Students may submit payment proofs as 'Pending' verification; only staff can mark 'Paid' directly
     const effectiveStatus = authorized.role === 'student' ? 'Pending' : status;
 
     await client.query('BEGIN');
@@ -379,20 +410,26 @@ async function recordInstallmentPayment(req, res) {
     );
     if (feeRes.rows.length === 0) {
       await client.query('ROLLBACK');
-      return res.status(404).json({ success: false, message: 'Semester fee record not found.' });
+      return writeResponse(res, 404, { success: false, message: 'Semester fee record not found.' });
     }
 
     const fee = feeRes.rows[0];
 
     if (payAmount > Number(fee.pending_fee)) {
       await client.query('ROLLBACK');
-      return res.status(400).json({
+      return writeResponse(res, 400, {
         success: false,
         message: `Payment amount (Rs. ${payAmount}) exceeds pending fee (Rs. ${fee.pending_fee}).`,
       });
     }
 
-    const nextInstallmentNo = Number(fee.installments_paid) + 1;
+    const countRes = await client.query(
+      `SELECT COALESCE(MAX(installment_no), 0)::int AS max_no
+       FROM student_fee_installments
+       WHERE semester_fee_id = $1`,
+      [fee.id]
+    );
+    const nextInstallmentNo = Number(countRes.rows[0].max_no) + 1;
 
     await client.query(
       `INSERT INTO student_fee_installments
@@ -416,22 +453,20 @@ async function recordInstallmentPayment(req, res) {
 
     const updatedRecord = await recalculateSemesterFee(client, fee.id);
     await client.query('COMMIT');
-    return res.json({ success: true, record: updatedRecord });
+    return writeResponse(res, 200, {
+      success: true,
+      status: effectiveStatus,
+      record: updatedRecord,
+    });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('recordInstallmentPayment error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to record installment payment.' });
+    return writeResponse(res, 500, { success: false, message: 'Failed to record installment payment.' });
   } finally {
     client.release();
   }
 }
 
-/**
- * Resolves a human-readable course label to the matching PostgreSQL `track_key`.
- *
- * @param {string} courseName
- * @returns {string|null}
- */
 function resolveCourseTrackKey(courseName) {
   const compact = String(courseName || '')
     .trim()
@@ -439,20 +474,15 @@ function resolveCourseTrackKey(courseName) {
     .replace(/\s+/g, '');
   if (!compact) return null;
   if (compact === 'BTC') return 'btc';
-  if (['D.TH', 'DTH', 'B.TH', 'BTH', 'D.TH&B.TH', 'D.TH/B.TH'].includes(compact)) return 'dth_bth';
-  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.DIV&M.TH', 'M.DIV/M.TH', 'M.TH', 'MTH'].includes(compact)) {
-    return 'mdiv_mth';
+  if (['D.TH', 'DTH', 'D.TH&B.TH', 'D.TH/B.TH'].includes(compact)) return 'dth';
+  if (['B.TH', 'BTH'].includes(compact)) return 'bth';
+  if (compact === 'M.TH' || compact === 'MTH') return 'mth';
+  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.DIV/M.MIN', 'M.MIN&M.DIV'].includes(compact)) {
+    return 'mdiv';
   }
   return compact.toLowerCase();
 }
 
-/**
- * Maps a `section_key` or `semester` label from `public.course_subjects` to semester number (1–4).
- *
- * @param {string} sectionKey
- * @param {string} semesterLabel
- * @returns {number}
- */
 function deriveSemesterNumber(sectionKey, semesterLabel) {
   const sec = String(sectionKey || '').trim().toLowerCase();
   if (sec === 'y1_s1') return 1;
@@ -464,13 +494,9 @@ function deriveSemesterNumber(sectionKey, semesterLabel) {
   return semMatch ? Math.min(4, Math.max(1, Number(semMatch[1]))) : 1;
 }
 
-/**
- * Reads course curriculum subjects strictly from PostgreSQL master `public.course_subjects`
- * so fee/courseware views share the exact same single source of truth as exams and evaluations.
- */
-async function getCourseCurriculum(req, res) {
+async function getCourseCurriculum(req, res, url) {
   try {
-    const { course } = req.query;
+    const { course } = extractQueryParams(req, url);
     const params = [];
     let where = 'WHERE COALESCE(cs.is_active, TRUE) = TRUE';
 
@@ -508,10 +534,10 @@ async function getCourseCurriculum(req, res) {
       due_date: '2027-02-14',
     }));
 
-    return res.json({ success: true, subjects });
+    return writeResponse(res, 200, { success: true, subjects });
   } catch (err) {
     console.error('getCourseCurriculum error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to load curriculum.' });
+    return writeResponse(res, 500, { success: false, message: 'Failed to load curriculum.' });
   }
 }
 

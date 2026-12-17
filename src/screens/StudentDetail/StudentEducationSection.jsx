@@ -4,7 +4,8 @@
  * @description Student educational qualification table (Qualification dropdown
  *              and interactive Year Calendar picker) plus the referral source
  *              field ("How did you know about Christ Bible College?") for the
- *              student registration workflow.
+ *              student registration workflow. Clears qualification validation
+ *              errors immediately when edited.
  * ============================================================================
  */
 
@@ -269,11 +270,20 @@ export default function StudentEducationSection({
   setFormData,
   errors = {},
   isExtendedCourse = false,
+  onClearError,
 }) {
   const qualifications = normalizeQualifications(formData.qualifications);
 
+  // Clears any existing qualifications validation error when rows change
+  const clearQualificationsError = () => {
+    if (typeof onClearError === 'function') {
+      onClearError('qualifications');
+    }
+  };
+
   // Updates a single field (`degree` or `year`) on a qualification row
   const handleRowChange = (rowIndex, field, value) => {
+    clearQualificationsError();
     const updated = qualifications.map((row, idx) =>
       idx === rowIndex ? { ...row, [field]: value } : row
     );
@@ -286,6 +296,7 @@ export default function StudentEducationSection({
 
   // Appends a new blank qualification row
   const handleAddRow = () => {
+    clearQualificationsError();
     setFormData((prev) => ({
       ...prev,
       qualifications: [...qualifications, { degree: '', institution: '', year: '' }],
@@ -295,6 +306,7 @@ export default function StudentEducationSection({
   // Removes an extra qualification row beyond the initial 4 rows
   const handleRemoveRow = (rowIndex) => {
     if (qualifications.length <= 4) return;
+    clearQualificationsError();
     const updated = qualifications.filter((_, idx) => idx !== rowIndex);
     setFormData((prev) => ({
       ...prev,

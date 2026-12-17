@@ -1,14 +1,21 @@
 /**
  * ============================================================================
  * @file backend/db.js
- * @description PostgreSQL connection pool with fast connection/query timeouts,
- * upload directory resolution, idempotent schema creation (including `roles`
- * with `can_browse_all`, `app_users`, `user_profiles`, `password_reset_otps`
- * for serverless-safe password reset OTP persistence, `admission_statuses`,
- * `students` with educational qualifications & referral source columns,
- * `student_status_history`, and single-source-of-truth normalized curriculum
- * tables `courses`, `course_sections`, and `course_subjects`), automatic
- * duplicate cleanup for BTC/course subjects, and safe non-blocking initialization.
+ * @description PostgreSQL connection pool, upload directory resolution, and
+ * idempotent database schema & seed initialization for the CBC portal.
+ *
+ * Highlights:
+ *  - Creates and migrates `roles` (`can_browse_all`), `app_users`,
+ *    `user_profiles`, `password_reset_otps`, `admission_statuses`, `students`,
+ *    `student_status_history`, `student_devotions`, `student_stays`,
+ *    `examination_scores`, `announcements`, fee tables, and normalized
+ *    curriculum tables (`courses`, `course_sections`, `course_subjects`).
+ *  - Uses explicit individual track keys (`btc`, `dth`, `bth`, `mdiv_mmin`, `mth`)
+ *    and removes legacy `mdiv_mth` / `dth_bth` track entries.
+ *  - Handles conflicts on BOTH `(track_key, subject_key)` and
+ *    `(LOWER(TRIM(track_key)), LOWER(TRIM(subject_name)))` safely so existing
+ *    subject keys such as `(dth, dth_y1_s1_1)` never throw `23505` / `409`
+ *    during database initialization while preserving admin/faculty edits.
  * ============================================================================
  */
 
@@ -21,14 +28,14 @@ const isServerlessReadOnly = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
 );
 
-// Upload directory paths (used for local disk storage; Vercel uses in-memory Base64 data URLs)
+// Upload directory paths (local disk vs. serverless /tmp fallback)
 const UPLOADS_DIR = isServerlessReadOnly
   ? path.join('/tmp', 'uploads')
   : path.join(__dirname, '..', 'uploads');
 
 const STUDENTS_UPLOAD_DIR = path.join(UPLOADS_DIR, 'students');
 
-// Create upload folders safely without crashing on read-only serverless filesystems
+// Create upload folders safely without crashing on read-only filesystems
 try {
   fs.mkdirSync(STUDENTS_UPLOAD_DIR, { recursive: true });
 } catch (err) {
@@ -36,7 +43,6 @@ try {
 }
 
 // Configure PostgreSQL connection pool with explicit connection & query timeouts
-// (30000 ms query_timeout accommodates large JSONB evaluation payloads with 30–35 MB proofs)
 const isProductionDb = Boolean(
   process.env.DATABASE_URL &&
   !process.env.DATABASE_URL.includes('localhost') &&
@@ -68,78 +74,120 @@ pool.on('error', (err) => {
   console.error('Unexpected PostgreSQL idle client error:', err.message);
 });
 
-const SEED_SUBJECTS = [
-  // BTC — Old Testament
-  ['btc', 'OLD_TESTAMENT', 'PENTATEUCH', 'Pentateuch', 'Core', null, ['pentateuch'], 1],
-  ['btc', 'OLD_TESTAMENT', 'HISTORICAL BOOKS', 'Historical Books', 'Core', null, ['historical_books', 'historical books'], 2],
-  ['btc', 'OLD_TESTAMENT', 'MAJOR PROPHETS', 'Major Prophets', 'Core', null, ['major_prophets', 'major prophets'], 3],
-  ['btc', 'OLD_TESTAMENT', 'MINOR PROPHETS', 'Minor Prophets', 'Core', null, ['minor_prophets', 'minor prophets'], 4],
-  ['btc', 'OLD_TESTAMENT', 'POETIC BOOKS', 'Poetic Books', 'Core', null, ['poetic', 'poetic books'], 5],
+const SEM_1_1 = 'First Year — First Semester';
+const SEM_1_2 = 'First Year — Second Semester';
+const SEM_2_1 = 'Second Year — First Semester';
+const SEM_2_2 = 'Second Year — Second Semester';
 
-  // BTC — New Testament
-  ['btc', 'NEW_TESTAMENT', 'Synoptic Gospels & John', 'Synoptic Gospels & John', 'Core', null, ['synoptic', 'synoptic gospels', 'synoptic gospels & john'], 6],
-  ['btc', 'NEW_TESTAMENT', 'ACTS & 13 LETTERS OF PAUL', 'Acts & 13 Letters of Paul', 'Core', null, ['acts_letters', 'acts & letters', 'acts & 13 letters of paul'], 7],
-  ['btc', 'NEW_TESTAMENT', '8 GENERAL LETTERS & REVELATION', '8 General Letters & Revelation', 'Core', null, ['general_epistles', 'general epistles', 'revelation', '8 general letters & revelation'], 8],
-  ['btc', 'NEW_TESTAMENT', 'APOLOGETICS', 'Apologetics', 'Core', null, ['apologetics'], 9],
-  ['btc', 'NEW_TESTAMENT', 'HOMILETICS', 'Homiletics', 'Core', null, ['homiletics'], 10],
-
-  // BTC — Life of Christ
-  ['btc', 'LIFE_OF_CHRIST', 'LIFE OF CHRIST FROM HISTORY', 'Life of Christ from History', 'Core', null, ['loc', 'life of christ', 'life of christ from history'], 11],
-  ['btc', 'LIFE_OF_CHRIST', 'MISSIONS & DIGITAL EVANGELISM', 'Missions & Digital Evangelism', 'Core', null, ['evangelism', 'missions', 'missions & digital evangelism'], 12],
-
-  // D.Th & B.Th — Year 1 & Year 2 (20 Subjects)
-  ['dth_bth', 'y1_s1', 'dth_y1_s1_1', 'O.T Survey', 'First Year • First Semester', 3, ['o.t survey', 'ot survey'], 1],
-  ['dth_bth', 'y1_s1', 'dth_y1_s1_2', 'Basic Spirituality', 'First Year • First Semester', 2, ['basic spirituality'], 2],
-  ['dth_bth', 'y1_s1', 'dth_y1_s1_3', 'Church History – I', 'First Year • First Semester', 3, ['church history - i', 'church history i'], 3],
-  ['dth_bth', 'y1_s1', 'dth_y1_s1_4', 'Systematic Theology – I', 'First Year • First Semester', 3, ['systematic theology - i', 'systematic theology i'], 4],
-  ['dth_bth', 'y1_s1', 'dth_y1_s1_5', 'Outreach Program', 'First Year • First Semester', 2, ['outreach program'], 5],
-  ['dth_bth', 'y1_s2', 'dth_y1_s2_1', 'N.T Survey', 'First Year • Second Semester', 3, ['n.t survey', 'nt survey'], 6],
-  ['dth_bth', 'y1_s2', 'dth_y1_s2_2', 'Major Religions in India', 'First Year • Second Semester', 3, ['major religions in india'], 7],
-  ['dth_bth', 'y1_s2', 'dth_y1_s2_3', 'Church History – II (Indian)', 'First Year • Second Semester', 3, ['church history - ii (indian)', 'church history ii'], 8],
-  ['dth_bth', 'y1_s2', 'dth_y1_s2_4', 'Systematic Theology – II', 'First Year • Second Semester', 3, ['systematic theology - ii', 'systematic theology ii'], 9],
-  ['dth_bth', 'y1_s2', 'dth_y1_s2_5', 'Introduction to Mission', 'First Year • Second Semester', 2, ['introduction to mission'], 10],
-  ['dth_bth', 'y2_s1', 'dth_y2_s1_1', 'Life of Christ', 'Second Year • First Semester', 2, ['life of christ'], 11],
-  ['dth_bth', 'y2_s1', 'dth_y2_s1_2', 'Pastoral Care & Counseling', 'Second Year • First Semester', 3, ['pastoral care & counseling'], 12],
-  ['dth_bth', 'y2_s1', 'dth_y2_s1_3', 'Research Methodology', 'Second Year • First Semester', 3, ['research methodology'], 13],
-  ['dth_bth', 'y2_s1', 'dth_y2_s1_4', 'Christian Ethics', 'Second Year • First Semester', 3, ['christian ethics'], 14],
-  ['dth_bth', 'y2_s1', 'dth_y2_s1_5', 'Personal Evangelism', 'Second Year • First Semester', 2, ['personal evangelism'], 15],
-  ['dth_bth', 'y2_s2', 'dth_y2_s2_1', 'Praise & Worship', 'Second Year • Second Semester', 2, ['praise & worship'], 16],
-  ['dth_bth', 'y2_s2', 'dth_y2_s2_2', 'Christian Education', 'Second Year • Second Semester', 3, ['christian education'], 17],
-  ['dth_bth', 'y2_s2', 'dth_y2_s2_3', 'Hermeneutics & Homiletics', 'Second Year • Second Semester', 3, ['hermeneutics & homiletics'], 18],
-  ['dth_bth', 'y2_s2', 'dth_y2_s2_4', 'Church Administration & Leadership', 'Second Year • Second Semester', 3, ['church administration & leadership'], 19],
-  ['dth_bth', 'y2_s2', 'dth_y2_s2_5', 'Apologetics', 'Second Year • Second Semester', 2, ['apologetics'], 20],
-
-  // M.DIV & M.Th — Year 1 & Year 2 (20 Subjects)
-  ['mdiv_mth', 'y1_s1', 'mdiv_y1_s1_1', 'Advan. O.T Survey', 'First Year • First Semester', null, ['advan. o.t survey', 'advanced ot survey'], 1],
-  ['mdiv_mth', 'y1_s1', 'mdiv_y1_s1_2', 'Christian Leadership', 'First Year • First Semester', null, ['christian leadership'], 2],
-  ['mdiv_mth', 'y1_s1', 'mdiv_y1_s1_3', 'Indian Christian Theology', 'First Year • First Semester', null, ['indian christian theology'], 3],
-  ['mdiv_mth', 'y1_s1', 'mdiv_y1_s1_4', 'Personal Discipleship', 'First Year • First Semester', null, ['personal discipleship'], 4],
-  ['mdiv_mth', 'y1_s1', 'mdiv_y1_s1_5', 'Church Planting & Missions', 'First Year • First Semester', null, ['church planting & missions'], 5],
-  ['mdiv_mth', 'y1_s2', 'mdiv_y1_s2_1', 'Hermeneutics & Homiletics', 'First Year • Second Semester', null, ['hermeneutics & homiletics'], 6],
-  ['mdiv_mth', 'y1_s2', 'mdiv_y1_s2_2', 'Advanced N.T', 'First Year • Second Semester', null, ['advanced n.t', 'advanced nt'], 7],
-  ['mdiv_mth', 'y1_s2', 'mdiv_y1_s2_3', 'History of Israel & India', 'First Year • Second Semester', null, ['history of israel & india'], 8],
-  ['mdiv_mth', 'y1_s2', 'mdiv_y1_s2_4', 'Systematic Theology', 'First Year • Second Semester', null, ['systematic theology'], 9],
-  ['mdiv_mth', 'y1_s2', 'mdiv_y1_s2_5', 'Pastoral Theology', 'First Year • Second Semester', null, ['pastoral theology'], 10],
-  ['mdiv_mth', 'y2_s1', 'mdiv_y2_s1_1', 'Adv. Christian Education', 'Second Year • First Semester', null, ['adv. christian education', 'advanced christian education'], 11],
-  ['mdiv_mth', 'y2_s1', 'mdiv_y2_s1_2', 'World Religions', 'Second Year • First Semester', null, ['world religions'], 12],
-  ['mdiv_mth', 'y2_s1', 'mdiv_y2_s1_3', 'Christian Apologetics', 'Second Year • First Semester', null, ['christian apologetics'], 13],
-  ['mdiv_mth', 'y2_s1', 'mdiv_y2_s1_4', 'Research Methodology', 'Second Year • First Semester', null, ['research methodology'], 14],
-  ['mdiv_mth', 'y2_s1', 'mdiv_y2_s1_5', 'Christian Counseling', 'Second Year • First Semester', null, ['christian counseling'], 15],
-  ['mdiv_mth', 'y2_s2', 'mdiv_y2_s2_1', 'Modern Church History', 'Second Year • Second Semester', null, ['modern church history'], 16],
-  ['mdiv_mth', 'y2_s2', 'mdiv_y2_s2_2', 'Children & Youth Ministry', 'Second Year • Second Semester', null, ['children & youth ministry'], 17],
-  ['mdiv_mth', 'y2_s2', 'mdiv_y2_s2_3', 'Biblical Theology', 'Second Year • Second Semester', null, ['biblical theology'], 18],
-  ['mdiv_mth', 'y2_s2', 'mdiv_y2_s2_4', 'Practical Preaching', 'Second Year • Second Semester', null, ['practical preaching'], 19],
-  ['mdiv_mth', 'y2_s2', 'mdiv_y2_s2_5', 'Thesis Writing', 'Second Year • Second Semester', null, ['thesis writing'], 20],
+const THEOLOGY_20_SUBJECTS_TEMPLATE = [
+  ['y1_s1', '1', 'Advan. O.T Survey', SEM_1_1, null, ['advan. o.t survey', 'advanced ot survey'], 1],
+  ['y1_s1', '2', 'Christian Leadership', SEM_1_1, null, ['christian leadership'], 2],
+  ['y1_s1', '3', 'Indian Christian Theology', SEM_1_1, null, ['indian christian theology'], 3],
+  ['y1_s1', '4', 'Personal Discipleship', SEM_1_1, null, ['personal discipleship'], 4],
+  ['y1_s1', '5', 'Church Planting & Missions', SEM_1_1, null, ['church planting & missions'], 5],
+  ['y1_s2', '6', 'Hermeneutics & Homiletics', SEM_1_2, null, ['hermeneutics & homiletics'], 6],
+  ['y1_s2', '7', 'Advanced N.T', SEM_1_2, null, ['advanced n.t', 'advanced nt'], 7],
+  ['y1_s2', '8', 'History of Israel & India', SEM_1_2, null, ['history of israel & india'], 8],
+  ['y1_s2', '9', 'Systematic Theology', SEM_1_2, null, ['systematic theology'], 9],
+  ['y1_s2', '10', 'Pastoral Theology', SEM_1_2, null, ['pastoral theology'], 10],
+  ['y2_s1', '11', 'Adv. Christian Education', SEM_2_1, null, ['adv. christian education', 'advanced christian education'], 11],
+  ['y2_s1', '12', 'World Religions', SEM_2_1, null, ['world religions'], 12],
+  ['y2_s1', '13', 'Christian Apologetics', SEM_2_1, null, ['christian apologetics'], 13],
+  ['y2_s1', '14', 'Research Methodology', SEM_2_1, null, ['research methodology'], 14],
+  ['y2_s1', '15', 'Christian Counseling', SEM_2_1, null, ['christian counseling'], 15],
+  ['y2_s2', '16', 'Modern Church History', SEM_2_2, null, ['modern church history'], 16],
+  ['y2_s2', '17', 'Children & Youth Ministry', SEM_2_2, null, ['children & youth ministry'], 17],
+  ['y2_s2', '18', 'Biblical Theology', SEM_2_2, null, ['biblical theology'], 18],
+  ['y2_s2', '19', 'Practical Preaching', SEM_2_2, null, ['practical preaching'], 19],
+  ['y2_s2', '20', 'Thesis Writing', SEM_2_2, null, ['thesis writing'], 20],
 ];
 
+const buildTrackSubjects = (trackKey, prefix) =>
+  THEOLOGY_20_SUBJECTS_TEMPLATE.map(
+    ([sectionKey, suffix, subjectName, semester, creditHours, aliases, displayOrder]) => [
+      trackKey,
+      sectionKey,
+      `${prefix}_${sectionKey}_${suffix}`,
+      subjectName,
+      semester,
+      creditHours,
+      aliases,
+      displayOrder,
+    ]
+  );
+
+// Master seed subjects across btc, dth, bth, mdiv_mmin, and mth tracks
+const SEED_SUBJECTS = [
+  // BTC — Old Testament
+  ['btc', 'OLD_TESTAMENT', 'btc_ot_1', 'Pentateuch', 'Core', null, ['pentateuch'], 1],
+  ['btc', 'OLD_TESTAMENT', 'btc_ot_2', 'Historical Books', 'Core', null, ['historical_books', 'historical books'], 2],
+  ['btc', 'OLD_TESTAMENT', 'btc_ot_3', 'Major Prophets', 'Core', null, ['major_prophets', 'major prophets'], 3],
+  ['btc', 'OLD_TESTAMENT', 'btc_ot_4', 'Minor Prophets', 'Core', null, ['minor_prophets', 'minor prophets'], 4],
+  ['btc', 'OLD_TESTAMENT', 'btc_ot_5', 'Poetic Books', 'Core', null, ['poetic', 'poetic books'], 5],
+
+  // BTC — New Testament
+  ['btc', 'NEW_TESTAMENT', 'btc_nt_6', 'Synoptic Gospels & John', 'Core', null, ['synoptic', 'synoptic gospels', 'synoptic gospels & john'], 6],
+  ['btc', 'NEW_TESTAMENT', 'btc_nt_7', 'Acts & 13 Letters of Paul', 'Core', null, ['acts_letters', 'acts & letters', 'acts & 13 letters of paul'], 7],
+  ['btc', 'NEW_TESTAMENT', 'btc_nt_8', '8 General Letters & Revelation', 'Core', null, ['general_epistles', 'general epistles', 'revelation', '8 general letters & revelation'], 8],
+  ['btc', 'NEW_TESTAMENT', 'btc_nt_9', 'Apologetics', 'Core', null, ['apologetics'], 9],
+  ['btc', 'NEW_TESTAMENT', 'btc_nt_10', 'Homiletics', 'Core', null, ['homiletics'], 10],
+
+  // BTC — Life of Christ
+  ['btc', 'LIFE_OF_CHRIST', 'btc_loc_11', 'Life of Christ from History', 'Core', null, ['loc', 'life of christ', 'life of christ from history'], 11],
+  ['btc', 'LIFE_OF_CHRIST', 'btc_loc_12', 'Missions & Digital Evangelism', 'Core', null, ['evangelism', 'missions', 'missions & digital evangelism'], 12],
+
+  // D.Th (`dth`)
+  ...buildTrackSubjects('dth', 'dth'),
+
+  // B.Th (`bth`)
+  ...buildTrackSubjects('bth', 'bth'),
+
+  // M.Min / M.Div (`mdiv_mmin`)
+  ...buildTrackSubjects('mdiv_mmin', 'mdiv_mmin'),
+
+  // M.Th (`mth`)
+  ...buildTrackSubjects('mth', 'mth'),
+];
+
+const SEMESTER_TRACKS = ['dth', 'bth', 'mdiv_mmin', 'mth'];
+
 /**
- * Initializes all required tables (`roles`, `app_users`, `user_profiles`,
- * `password_reset_otps`, `admission_statuses`, `students`,
- * `student_status_history`, `student_devotions`, `student_stays`,
- * `examination_scores`, `announcements`, fee tables, and normalized master
- * curriculum tables), deduplicates master subjects by `(track_key, subject_name)`,
- * seeds default roles, admission lifecycle statuses, and curriculum mappings,
- * and applies column migrations idempotently inside a single transaction.
+ * Inserts a seed subject row safely without failing when either
+ * `(track_key, subject_key)` or `(LOWER(TRIM(track_key)), LOWER(TRIM(subject_name)))`
+ * already exists. Existing rows and admin/faculty edits are preserved.
+ *
+ * @param {object} client - Active PostgreSQL transaction client.
+ * @param {Array} subjectTuple - `[trackKey, sectionKey, subjectKey, subjectName, semester, creditHours, aliases, displayOrder]`.
+ */
+const upsertSeedSubjectSafely = async (
+  client,
+  [trackKey, sectionKey, subjectKey, subjectName, semester, creditHours, aliases, displayOrder]
+) => {
+  await client.query('SAVEPOINT sp_seed_subject');
+  try {
+    await client.query(
+      `
+        INSERT INTO public.course_subjects
+          (track_key, section_key, subject_key, subject_name, semester, credit_hours, aliases, display_order, is_active)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)
+        ON CONFLICT (track_key, subject_key) DO NOTHING;
+      `,
+      [trackKey, sectionKey, subjectKey, subjectName, semester, creditHours, aliases, displayOrder]
+    );
+    await client.query('RELEASE SAVEPOINT sp_seed_subject');
+  } catch (err) {
+    await client.query('ROLLBACK TO SAVEPOINT sp_seed_subject');
+    if (err?.code === '23505') {
+      // Another row in the same track already uses this `subject_name`
+      return;
+    }
+    throw err;
+  }
+};
+
+/**
+ * Initializes all database tables, indexes, and reference seed data idempotently
+ * inside a single PostgreSQL transaction.
  *
  * @returns {Promise<void>}
  */
@@ -149,7 +197,7 @@ const initDatabase = async () => {
   try {
     await client.query('BEGIN');
 
-    // 0. RBAC roles table (required by backend/auth.js JOIN roles and directory access flags)
+    // 0. RBAC roles table with directory-wide browse flags
     await client.query(`
       CREATE TABLE IF NOT EXISTS roles (
         id SERIAL PRIMARY KEY,
@@ -158,13 +206,11 @@ const initDatabase = async () => {
       );
     `);
 
-    // Ensure `can_browse_all` exists on pre-existing `roles` tables
     await client.query(`
       ALTER TABLE roles
       ADD COLUMN IF NOT EXISTS can_browse_all BOOLEAN NOT NULL DEFAULT FALSE;
     `);
 
-    // Seed default roles with explicit directory-wide browse permissions
     await client.query(`
       INSERT INTO roles (name, can_browse_all)
       VALUES
@@ -177,7 +223,7 @@ const initDatabase = async () => {
         can_browse_all = EXCLUDED.can_browse_all;
     `);
 
-    // 1. Application users table (Admin, Moderator, Faculty, Student, and Anonymous/Guest accounts)
+    // 1. Application users table
     await client.query(`
       CREATE TABLE IF NOT EXISTS app_users (
         id SERIAL PRIMARY KEY,
@@ -195,7 +241,6 @@ const initDatabase = async () => {
       );
     `);
 
-    // Ensure RBAC columns exist on pre-existing `app_users` tables and backfill `role_id`
     await client.query(`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS role VARCHAR(30) DEFAULT 'student';`);
     await client.query(`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS role_id INTEGER REFERENCES roles(id);`);
     await client.query(`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;`);
@@ -207,7 +252,7 @@ const initDatabase = async () => {
         AND LOWER(COALESCE(u.role, CASE WHEN u.is_anonymous THEN 'anonymous' ELSE 'student' END)) = r.name;
     `);
 
-    // Extended user profile table (used by GET /api/profile)
+    // Extended user profile table
     await client.query(`
       CREATE TABLE IF NOT EXISTS user_profiles (
         user_id INTEGER PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
@@ -217,13 +262,14 @@ const initDatabase = async () => {
       );
     `);
 
-    // Password reset OTP table (persists reset codes across server restarts & Vercel serverless cold starts)
+    // Password reset OTP table
     await client.query(`
       CREATE TABLE IF NOT EXISTS password_reset_otps (
         email TEXT PRIMARY KEY,
         otp TEXT NOT NULL,
         user_id INTEGER,
         role TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
         expires_at BIGINT NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
@@ -276,7 +322,7 @@ const initDatabase = async () => {
         is_terminal = EXCLUDED.is_terminal;
     `);
 
-    // 2. Core student profiles table (roll_no scoped uniquely per batch via composite index below)
+    // 2. Core student profiles table
     await client.query(`
       CREATE TABLE IF NOT EXISTS students (
         id SERIAL PRIMARY KEY,
@@ -332,7 +378,7 @@ const initDatabase = async () => {
       );
     `);
 
-    // Ensure newer columns exist on pre-existing databases
+    // Idempotent column migrations for pre-existing `students` tables
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS roll_no VARCHAR(50);`);
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS title_prefix VARCHAR(20);`);
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS date_of_birth DATE;`);
@@ -356,8 +402,6 @@ const initDatabase = async () => {
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS occupation VARCHAR(150);`);
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS qualifications JSONB DEFAULT '[]'::jsonb;`);
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS how_did_you_know_cbc VARCHAR(255);`);
-
-    // Admin-only "FOR OFFICE USE ONLY" & lifecycle status columns
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_application_received VARCHAR(150);`);
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_application_fee_received VARCHAR(150);`);
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_photograph_received VARCHAR(150);`);
@@ -371,7 +415,6 @@ const initDatabase = async () => {
         REFERENCES public.admission_statuses(id) ON UPDATE CASCADE ON DELETE RESTRICT;
     `);
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS status_remarks TEXT DEFAULT '';`);
-
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS interest JSONB DEFAULT '[]'::jsonb;`);
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS evaluations JSONB DEFAULT '[]'::jsonb;`);
     await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS photo_url TEXT;`);
@@ -385,7 +428,7 @@ const initDatabase = async () => {
       ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL;
     `);
 
-    // Backfill `admission_status_id` on any student rows where it is currently NULL
+    // Backfill `admission_status_id` for existing rows without a status reference
     await client.query(`
       UPDATE students s
       SET admission_status_id = st.id
@@ -404,7 +447,7 @@ const initDatabase = async () => {
       ON public.students(admission_status_id);
     `);
 
-    // Audit history table for student admission status transitions
+    // Status transition audit history table
     await client.query(`
       CREATE TABLE IF NOT EXISTS public.student_status_history (
         id SERIAL PRIMARY KEY,
@@ -417,7 +460,7 @@ const initDatabase = async () => {
       );
     `);
 
-    // Enforce per-batch roll_no uniqueness safely without blocking startup on duplicate legacy rows
+    // Unique index on (batch, roll_no) wrapped in a savepoint for legacy data safety
     try {
       await client.query('SAVEPOINT sp_roll_no_idx');
       await client.query(`
@@ -432,7 +475,7 @@ const initDatabase = async () => {
       console.warn('Non-blocking unique index warning on students:', idxErr.message);
     }
 
-    // 3. Student Morning Devotion practical tracking table
+    // 3. Morning devotion tracking table
     await client.query(`
       CREATE TABLE IF NOT EXISTS public.student_devotions (
         id SERIAL PRIMARY KEY,
@@ -445,7 +488,7 @@ const initDatabase = async () => {
       );
     `);
 
-    // 4. Campus Accommodation & stay schedule table
+    // 4. Campus stay table
     await client.query(`
       CREATE TABLE IF NOT EXISTS student_stays (
         id SERIAL PRIMARY KEY,
@@ -462,7 +505,7 @@ const initDatabase = async () => {
       );
     `);
 
-    // 5. Examination scores & live exam submissions table
+    // 5. Examination scores table
     await client.query(`
       CREATE TABLE IF NOT EXISTS examination_scores (
         id SERIAL PRIMARY KEY,
@@ -477,7 +520,7 @@ const initDatabase = async () => {
       );
     `);
 
-    // 6. Flash announcements banner table
+    // 6. Announcements table
     await client.query(`
       CREATE TABLE IF NOT EXISTS announcements (
         id SERIAL PRIMARY KEY,
@@ -487,7 +530,7 @@ const initDatabase = async () => {
       );
     `);
 
-    // 7. Semester Fees & Installments tables
+    // 7. Semester fees and installments tables
     await client.query(`
       CREATE TABLE IF NOT EXISTS student_semester_fees (
         id SERIAL PRIMARY KEY,
@@ -533,7 +576,7 @@ const initDatabase = async () => {
       ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'Paid';
     `);
 
-    // 8. Master Normalized Curriculum Hierarchy Tables (Single Source of Truth: Courses -> Sections -> Subjects)
+    // 8. Master curriculum hierarchy tables
     await client.query(`
       CREATE TABLE IF NOT EXISTS public.courses (
         id SERIAL PRIMARY KEY,
@@ -580,7 +623,6 @@ const initDatabase = async () => {
       );
     `);
 
-    // Ensure `track_key` exists if an older table was present without destructive `DROP TABLE`
     await client.query(`
       ALTER TABLE public.courses
       ADD COLUMN IF NOT EXISTS track_key VARCHAR(30);
@@ -591,7 +633,24 @@ const initDatabase = async () => {
       ON public.courses (track_key);
     `);
 
-    // Clean up any duplicate subject names within the same track
+    // Remove discontinued `mdiv_mth` and `dth_bth` curriculum rows so only
+    // `btc`, `dth`, `bth`, `mdiv_mmin`, and `mth` remain.
+    await client.query(`
+      DELETE FROM public.course_subjects
+      WHERE LOWER(TRIM(track_key)) IN ('mdiv_mth', 'dth_bth');
+    `);
+
+    await client.query(`
+      DELETE FROM public.course_sections
+      WHERE LOWER(TRIM(track_key)) IN ('mdiv_mth', 'dth_bth');
+    `);
+
+    await client.query(`
+      DELETE FROM public.courses
+      WHERE LOWER(TRIM(track_key)) IN ('mdiv_mth', 'dth_bth');
+    `);
+
+    // Deduplicate subjects within each track before creating the unique index
     await client.query(`
       DELETE FROM public.course_subjects a
       USING public.course_subjects b
@@ -600,12 +659,12 @@ const initDatabase = async () => {
         AND LOWER(TRIM(a.subject_name)) = LOWER(TRIM(b.subject_name));
     `);
 
-    // Enforce case-insensitive uniqueness of (track_key, subject_name) in `public.course_subjects`
     await client.query(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_course_subjects_track_name_unique
       ON public.course_subjects (LOWER(TRIM(track_key)), LOWER(TRIM(subject_name)));
     `);
 
+    // Seed courses for `btc`, `dth`, `bth`, `mdiv_mmin`, and `mth`
     await client.query(`
       INSERT INTO public.courses (track_key, course_name, title, subtitle, course_aliases, display_order, is_active)
       VALUES
@@ -619,21 +678,39 @@ const initDatabase = async () => {
           TRUE
         ),
         (
-          'dth_bth',
-          'D.Th & B.Th',
-          'D.Th & B.Th Subjects',
-          'First Year & Second Year (First & Second Semester) — 20 Subjects (53 Credits)',
-          ARRAY['d.th', 'dth', 'b.th', 'bth', 'd.th & b.th', 'd.th / b.th'],
+          'dth',
+          'D.Th',
+          'D.Th Subjects',
+          'First Year & Second Year (First & Second Semester) — 20 Subjects',
+          ARRAY['d.th', 'dth', 'diploma in theology'],
           2,
           TRUE
         ),
         (
-          'mdiv_mth',
-          'M.DIV & M.Th',
-          'M.DIV & M.Th SUBJECTS',
+          'bth',
+          'B.Th',
+          'B.Th Subjects',
           'First Year & Second Year (First & Second Semester) — 20 Subjects',
-          ARRAY['m.div', 'mdiv', 'm.th', 'mth', 'm.min', 'm.min / m.div', 'm.div & m.th', 'm.div / m.th'],
+          ARRAY['b.th', 'bth', 'bachelor of theology'],
           3,
+          TRUE
+        ),
+        (
+          'mdiv_mmin',
+          'M.Min / M.Div',
+          'M.Min / M.Div Subjects',
+          'First Year & Second Year (First & Second Semester) — 20 Subjects',
+          ARRAY['m.div', 'mdiv', 'm.min', 'm.min / m.div', 'm.div / m.min', 'mdiv_mmin', 'mmin_mdiv'],
+          4,
+          TRUE
+        ),
+        (
+          'mth',
+          'M.Th',
+          'M.Th Subjects',
+          'First Year & Second Year (First & Second Semester) — 20 Subjects',
+          ARRAY['m.th', 'mth', 'master of theology'],
+          5,
           TRUE
         )
       ON CONFLICT (track_key) DO UPDATE SET
@@ -645,20 +722,13 @@ const initDatabase = async () => {
         is_active = TRUE;
     `);
 
+    // Seed BTC sections
     await client.query(`
       INSERT INTO public.course_sections (track_key, section_key, badge_code, label, telugu_label, display_order)
       VALUES
         ('btc', 'OLD_TESTAMENT', 'OT', 'Old Testament', 'పాత నిబంధన', 1),
         ('btc', 'NEW_TESTAMENT', 'NT', 'New Testament', 'కొత్త నిబంధన', 2),
-        ('btc', 'LIFE_OF_CHRIST', 'LOC', 'Life of Christ', 'క్రీస్తు జీవిత చరిత్ర', 3),
-        ('dth_bth', 'y1_s1', 'Y1-S1', 'First Year — First Semester', 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్', 1),
-        ('dth_bth', 'y1_s2', 'Y1-S2', 'First Year — Second Semester', 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్', 2),
-        ('dth_bth', 'y2_s1', 'Y2-S1', 'Second Year — First Semester', 'రెండవ సంవత్సరం • మొదటి సెమిస్టర్', 3),
-        ('dth_bth', 'y2_s2', 'Y2-S2', 'Second Year — Second Semester', 'రెండవ సంవత్సరం • రెండవ సెమిస్టర్', 4),
-        ('mdiv_mth', 'y1_s1', 'Y1-S1', 'First Year — First Semester', 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్', 1),
-        ('mdiv_mth', 'y1_s2', 'Y1-S2', 'First Year — Second Semester', 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్', 2),
-        ('mdiv_mth', 'y2_s1', 'Y2-S1', 'Second Year — First Semester', 'రెండవ సంవత్సరం • మొదటి సెమిస్టర్', 3),
-        ('mdiv_mth', 'y2_s2', 'Y2-S2', 'Second Year — Second Semester', 'రెండవ సంవత్సరం • రెండవ సెమిస్టర్', 4)
+        ('btc', 'LIFE_OF_CHRIST', 'LOC', 'Life of Christ', 'క్రీస్తు జీవిత చరిత్ర', 3)
       ON CONFLICT (track_key, section_key) DO UPDATE SET
         badge_code = EXCLUDED.badge_code,
         label = EXCLUDED.label,
@@ -666,28 +736,32 @@ const initDatabase = async () => {
         display_order = EXCLUDED.display_order;
     `);
 
-    // Upsert subjects matching `(LOWER(TRIM(track_key)), LOWER(TRIM(subject_name)))`
-    for (const [trackKey, sectionKey, subjectKey, subjectName, semester, creditHours, aliases, displayOrder] of SEED_SUBJECTS) {
+    // Seed semester sections for `dth`, `bth`, `mdiv_mmin`, and `mth`
+    for (const trackKey of SEMESTER_TRACKS) {
       await client.query(
         `
-          INSERT INTO public.course_subjects
-            (track_key, section_key, subject_key, subject_name, semester, credit_hours, aliases, display_order, is_active)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)
-          ON CONFLICT (LOWER(TRIM(track_key)), LOWER(TRIM(subject_name))) DO UPDATE SET
-            section_key = EXCLUDED.section_key,
-            subject_key = EXCLUDED.subject_key,
-            subject_name = EXCLUDED.subject_name,
-            semester = EXCLUDED.semester,
-            credit_hours = EXCLUDED.credit_hours,
-            aliases = EXCLUDED.aliases,
-            display_order = EXCLUDED.display_order,
-            is_active = TRUE;
+          INSERT INTO public.course_sections (track_key, section_key, badge_code, label, telugu_label, display_order)
+          VALUES
+            ($1, 'y1_s1', 'Y1-S1', 'First Year — First Semester', 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్', 1),
+            ($1, 'y1_s2', 'Y1-S2', 'First Year — Second Semester', 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్', 2),
+            ($1, 'y2_s1', 'Y2-S1', 'Second Year — First Semester', 'రెండవ సంవత్సరం • మొదటి సెమిస్టర్', 3),
+            ($1, 'y2_s2', 'Y2-S2', 'Second Year — Second Semester', 'రెండవ సంవత్సరం • రెండవ సెమిస్టర్', 4)
+          ON CONFLICT (track_key, section_key) DO UPDATE SET
+            badge_code = EXCLUDED.badge_code,
+            label = EXCLUDED.label,
+            telugu_label = EXCLUDED.telugu_label,
+            display_order = EXCLUDED.display_order;
         `,
-        [trackKey, sectionKey, subjectKey, subjectName, semester, creditHours, aliases, displayOrder]
+        [trackKey]
       );
     }
 
-    // Remove orphaned legacy 'core' BTC section if no subjects still reference it
+    // Insert missing seed subjects safely against both unique constraints
+    for (const subjectTuple of SEED_SUBJECTS) {
+      await upsertSeedSubjectSafely(client, subjectTuple);
+    }
+
+    // Remove unused legacy `core` BTC section if no subjects reference it
     await client.query(`
       DELETE FROM public.course_sections
       WHERE track_key = 'btc'
@@ -703,7 +777,7 @@ const initDatabase = async () => {
     try {
       await client.query('ROLLBACK');
     } catch {
-      // Ignore rollback error if transaction already aborted
+      // Ignore rollback failure if transaction is already aborted
     }
     throw err;
   } finally {

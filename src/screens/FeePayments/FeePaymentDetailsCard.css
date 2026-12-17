@@ -42,6 +42,7 @@
 .fp-details-header-badges {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -75,6 +76,7 @@
   width: 100%;
   box-sizing: border-box;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .cbc-cat-pills-row {
@@ -348,6 +350,7 @@
   font-weight: 900;
   color: #0f172a;
   letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .fp-kpi-value.is-green {
@@ -483,6 +486,7 @@
   font-size: 1.15rem;
   font-weight: 900;
   color: #0f172a;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Native <progress> Mini Bar (Zero Inline CSS) */
@@ -517,6 +521,7 @@
   font-size: 0.78rem;
   font-weight: 600;
   color: #64748b;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ============================================================================
@@ -568,6 +573,7 @@
   padding: 18px 24px;
   background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
   color: #ffffff;
+  flex-shrink: 0;
 }
 
 .cbc-pay-window-kicker {
@@ -613,6 +619,7 @@
   font-size: 0.98rem;
   font-weight: 800;
   color: #fbbf24;
+  font-variant-numeric: tabular-nums;
 }
 
 .cbc-pay-window-close {
@@ -643,6 +650,7 @@
   padding: 14px 22px;
   background-color: #f1f5f9;
   border-bottom: 1px solid #e2e8f0;
+  flex-shrink: 0;
 }
 
 .cbc-pay-tab-btn {
@@ -714,6 +722,7 @@
 .cbc-pay-window-body {
   padding: 22px 24px;
   overflow-y: auto;
+  flex: 1 1 auto;
 }
 
 /* Window 01: PhonePe / UPI QR Layout */

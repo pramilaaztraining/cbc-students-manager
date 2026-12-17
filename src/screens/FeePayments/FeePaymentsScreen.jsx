@@ -3,17 +3,10 @@
  * @file src/screens/FeePayments/FeePaymentsScreen.jsx
  * @description Clean, unified Fee Payments screen for Tab 6 ("6. Fee Payments")
  *              with zero inline CSS.
- *
- * Role & API Alignment:
- *  - Uses `authorizedApiFetch`, `currentUser`, `userRole`, and `ownStudentRecord`
- *    passed from `src/App.js` (in-memory JWT session; zero `localStorage` reliance).
- *  - Displays BTC Batch badge via `courseBatchUtils` strictly for BTC students.
- *  - Auto-falls back to the first available student's course for staff roles
- *    if the default course filter has zero matching records.
  * ============================================================================
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   COURSES,
   DEFAULT_INSTALLMENTS_PER_SEMESTER,
@@ -176,6 +169,7 @@ export default function FeePaymentsScreen({
     if (isStaffRole) {
       if (hasParentStudents) {
         setDirectoryStudents(students);
+        setStatusNotice('');
         return undefined;
       }
 
@@ -271,6 +265,16 @@ export default function FeePaymentsScreen({
     suggestedAmount: 0,
   });
 
+  const feeFetchSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (effectiveOwnStudent) {
       if (effectiveOwnStudent.course) {
@@ -291,12 +295,17 @@ export default function FeePaymentsScreen({
     );
   }, [accessibleStudents, selectedCourse]);
 
-  // Auto-select first matching student or fall back to first available course for staff
   useEffect(() => {
     if (isSelfOnlyRole) return;
     if (filteredStudents.length === 0) {
-      if (accessibleStudents.length > 0 && accessibleStudents[0].course) {
-        setSelectedCourse(accessibleStudents[0].course);
+      const fallbackStudentWithCourse = accessibleStudents.find(
+        (s) =>
+          s?.course &&
+          String(s.course).trim().toLowerCase() !==
+            String(selectedCourse || '').trim().toLowerCase()
+      );
+      if (fallbackStudentWithCourse) {
+        setSelectedCourse(fallbackStudentWithCourse.course);
         return;
       }
       setSelectedStudentId('');
@@ -308,7 +317,13 @@ export default function FeePaymentsScreen({
     if (!stillValid) {
       setSelectedStudentId(String(filteredStudents[0].id));
     }
-  }, [isSelfOnlyRole, filteredStudents, accessibleStudents, selectedStudentId]);
+  }, [
+    isSelfOnlyRole,
+    filteredStudents,
+    accessibleStudents,
+    selectedCourse,
+    selectedStudentId,
+  ]);
 
   const activeStudent = useMemo(() => {
     if (isSelfOnlyRole) return effectiveOwnStudent;
@@ -334,7 +349,6 @@ export default function FeePaymentsScreen({
     [activeStudent, currentUser]
   );
 
-  // Batch label shown strictly for BTC students
   const activeBatchLabel = useMemo(() => {
     const course = activeStudent?.course || selectedCourse;
     return isBtcCourse(course)
@@ -343,13 +357,16 @@ export default function FeePaymentsScreen({
   }, [activeStudent, selectedCourse]);
 
   const loadStudentFeeData = useCallback(async () => {
+    const fetchSeq = ++feeFetchSeqRef.current;
     const targetId = activeStudent?.id || currentUser?.studentId;
     const activeCourseLabel = activeStudent?.course || selectedCourse;
 
     if (!targetId) {
+      if (!isMountedRef.current || fetchSeq !== feeFetchSeqRef.current) return;
       setFeePlan(normalizeFeePlan(null, activeCourseLabel));
       setInstallments([]);
       setSemesterFeeMap({});
+      setLoadingFees(false);
       return;
     }
 
@@ -358,6 +375,7 @@ export default function FeePaymentsScreen({
       const data = await runApiFetch(
         `/api/fees?studentId=${encodeURIComponent(targetId)}`
       );
+      if (!isMountedRef.current || fetchSeq !== feeFetchSeqRef.current) return;
       const records = Array.isArray(data?.records) ? data.records : [];
       const built = buildFeeStateFromSemesterRecords(records, activeCourseLabel);
 
@@ -365,17 +383,31 @@ export default function FeePaymentsScreen({
       setInstallments(built.installments);
       setSemesterFeeMap(built.semesterFeeMap);
     } catch {
+      if (!isMountedRef.current || fetchSeq !== feeFetchSeqRef.current) return;
       setFeePlan(normalizeFeePlan(null, activeCourseLabel));
       setInstallments([]);
       setSemesterFeeMap({});
     } finally {
-      setLoadingFees(false);
+      if (isMountedRef.current && fetchSeq === feeFetchSeqRef.current) {
+        setLoadingFees(false);
+      }
     }
   }, [activeStudent, currentUser, selectedCourse, runApiFetch]);
 
   useEffect(() => {
     loadStudentFeeData();
   }, [loadStudentFeeData]);
+
+  useEffect(() => {
+    if (!drawerOpen) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [drawerOpen]);
 
   const semesterSplitRecords = useMemo(
     () =>
@@ -445,8 +477,8 @@ export default function FeePaymentsScreen({
                     title="Assigned Student"
                   >
                     {activeStudentRoll
-                      ? `${activeStudentName} (${activeStudentRoll})`
-                      : activeStudentName}
+                      ? `${activeStudentName || 'Student'} (${activeStudentRoll})`
+                      : activeStudentName || 'Student'}
                   </div>
                 ) : (
                   <select
@@ -456,7 +488,8 @@ export default function FeePaymentsScreen({
                     onChange={(e) => setSelectedStudentId(e.target.value)}
                   >
                     {filteredStudents.map((stu) => {
-                      const nameOnly = formatStudentDisplayName(stu);
+                      const nameOnly =
+                        formatStudentDisplayName(stu) || `Student #${stu.id}`;
                       const rollNo = getStudentRollNumber(stu);
                       return (
                         <option key={stu.id} value={stu.id}>
@@ -599,7 +632,9 @@ export default function FeePaymentsScreen({
               authorizedApiFetch={runApiFetch}
               onSaved={async () => {
                 await loadStudentFeeData();
-                setDrawerOpen(false);
+                if (isMountedRef.current) {
+                  setDrawerOpen(false);
+                }
               }}
               onClose={() => setDrawerOpen(false)}
             />

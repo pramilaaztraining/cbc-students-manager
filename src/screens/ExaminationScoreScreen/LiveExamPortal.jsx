@@ -2,18 +2,19 @@
  * ============================================================================
  * @file src/screens/ExaminationScoreScreen/LiveExamPortal.jsx
  * @description Student & Staff Live Examination Portal.
+ *              - Builds course options from DB `courses` / `courseOptions`
+ *                (expanding `D.Th & B.Th` -> `D.Th`, `B.Th` and `mdiv_mth` ->
+ *                `M.Min/M.Div`, `Mth` while mapping both to `track_key: 'mdiv_mth'`)
+ *                with guaranteed-unique React keys.
+ *              - Enforces BTC-only batch display: omits `ALL BATCHES` pill
+ *                text and batch values for all non-BTC courses.
  *              - When BTC is selected: displays "BTC SECTION:" with
- *                `ALL SECTIONS`, `OT`, `NT`, and `Life of Christ`, placing
- *                Synoptic Gospels under NT and Life of Christ / Evangelism
- *                under Life of Christ.
+ *                `ALL SECTIONS`, `OT`, `Life of Christ`, and `NT`.
  *              - For all non-BTC courses: displays "YEAR / SEM:" with
- *                `ALL SEMESTERS` plus deduplicated Year/Semester options
- *                (normalizing `—`, `•`, `-`, and whitespace variants).
+ *                `ALL SEMESTERS` plus deduplicated Year/Semester options.
  *              - Enforces active exam window: 7:00 AM – 6:00 AM IST
  *                (locked only during 6:00 AM – 6:59 AM IST).
- *              - Supports inline expandable Live Question Paper accordion
- *                (`Start Exam` / `Hide Exam`, answered counter, 30:00 timer,
- *                bilingual question lines, and 4-column A/B/C/D options).
+ *              - Supports inline expandable Live Question Paper accordion.
  * ============================================================================
  */
 
@@ -27,10 +28,10 @@ import {
   formatStudentFullName,
   getExamWindowStatus,
   getTodayDateString,
+  isBtcCourse,
   normalizeYearSemKey,
   resolveCourseTrackKey,
 } from './ExaminationHelpers';
-import { isBtcCourse } from '../../utils/courseBatchUtils';
 import { exportStudentAnswerSheetPdf } from './ExamAnswerSheetPdf';
 import './LiveExamPortal.css';
 
@@ -75,10 +76,6 @@ const toCompactToken = (val) =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
 
-/**
- * Classifies a BTC subject into 'OT', 'LIFE_OF_CHRIST', or 'NT'.
- * Synoptic Gospels belongs to 'NT'.
- */
 const resolveBtcDivisionKey = (sub) => {
   const raw = `${sub?.subject_key || ''} ${sub?.subject_name || ''}`.toLowerCase();
   const compact = toCompactToken(raw);
@@ -144,10 +141,89 @@ async function parseApiFetchResponse(res) {
   return res || {};
 }
 
+function buildPortalCourseOptions(courses = [], providedOptions = []) {
+  if (Array.isArray(providedOptions) && providedOptions.length > 0) {
+    const seen = new Set();
+    return providedOptions
+      .map((opt, idx) => {
+        const optionKey = String(
+          opt.option_key || opt.track_key || opt.course_name || idx
+        )
+          .trim()
+          .toLowerCase();
+        const trackKey = String(opt.track_key || optionKey)
+          .trim()
+          .toLowerCase();
+        const label = String(opt.course_name || trackKey.toUpperCase()).trim();
+        return {
+          ...opt,
+          reactKey: `${optionKey}-${opt.id ?? idx}`,
+          option_key: optionKey,
+          track_key: trackKey,
+          course_name: label,
+        };
+      })
+      .filter((opt) => {
+        if (!opt.option_key || seen.has(opt.option_key)) return false;
+        seen.add(opt.option_key);
+        return true;
+      });
+  }
+
+  const list = [];
+  const seen = new Set();
+
+  const add = (baseCourse, optionKey, trackKey, label) => {
+    const key = String(optionKey || '').trim().toLowerCase();
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    list.push({
+      ...baseCourse,
+      reactKey: `${key}-${baseCourse?.id ?? list.length}`,
+      option_key: key,
+      track_key: String(trackKey || key).toLowerCase(),
+      course_name: label,
+    });
+  };
+
+  (Array.isArray(courses) ? courses : []).forEach((c) => {
+    const tk = String(c.track_key || c.course_code || '').toLowerCase();
+    const name = String(c.course_name || c.name || c.course_code || '').trim();
+    const upper = name.toUpperCase();
+    const compact = upper.replace(/[^A-Z0-9]/g, '');
+
+    if (tk === 'dth_bth' || upper.includes('D.TH & B.TH')) {
+      add(c, 'dth', 'dth_bth', 'D.Th');
+      add(c, 'bth', 'dth_bth', 'B.Th');
+    } else if (
+      tk === 'mdiv_mth' ||
+      upper.includes('M.DIV & M.TH') ||
+      upper.includes('M.MIN & M.TH')
+    ) {
+      add(c, 'mdiv_mmin', 'mdiv_mth', 'M.Min/M.Div');
+      add(c, 'mth', 'mdiv_mth', 'Mth');
+    } else if (tk === 'mth' || compact === 'MTH' || upper === 'M.TH') {
+      add(c, 'mth', 'mdiv_mth', 'Mth');
+    } else if (
+      tk === 'mdiv' ||
+      tk === 'mmin' ||
+      compact.includes('MMIN') ||
+      compact.includes('MDIV')
+    ) {
+      add(c, 'mdiv_mmin', 'mdiv_mth', 'M.Min/M.Div');
+    } else if (tk) {
+      add(c, tk, tk, name || tk.toUpperCase());
+    }
+  });
+
+  return list;
+}
+
 export default function LiveExamPortal({
   currentUser,
   studentProfile,
   courses = [],
+  courseOptions = [],
   sectionsByTrack = {},
   subjectsByTrack = {},
   selectedCourseTrack = 'ALL',
@@ -192,25 +268,58 @@ export default function LiveExamPortal({
 
   const todayDate = getTodayDateString();
 
-  const effectiveTrackKey = useMemo(() => {
-    if (!isStaff && studentProfile?.course && courses.length > 0) {
-      return resolveCourseTrackKey(studentProfile.course, courses);
+  const portalCourseOptions = useMemo(
+    () => buildPortalCourseOptions(courses, courseOptions),
+    [courses, courseOptions]
+  );
+
+  const activeCourseOptionObj = useMemo(() => {
+    if (portalCourseOptions.length === 0) return null;
+
+    if (!isStaff && studentProfile?.course) {
+      const resolvedTrack = resolveCourseTrackKey(studentProfile.course, courses);
+      const compactStu = toCompactToken(studentProfile.course);
+      const byStuLabel = portalCourseOptions.find(
+        (opt) => toCompactToken(opt.course_name) === compactStu
+      );
+      if (byStuLabel) return byStuLabel;
+      const byStuTrack = portalCourseOptions.find(
+        (opt) => opt.track_key === String(resolvedTrack || '').toLowerCase()
+      );
+      if (byStuTrack) return byStuTrack;
     }
+
     if (selectedCourseTrack && selectedCourseTrack !== 'ALL') {
-      return String(selectedCourseTrack).toLowerCase();
+      const target = String(selectedCourseTrack).trim().toLowerCase();
+      const exactOpt = portalCourseOptions.find(
+        (opt) => opt.option_key === target || opt.track_key === target
+      );
+      if (exactOpt) return exactOpt;
     }
-    return String(courses[0]?.track_key || 'btc').toLowerCase();
-  }, [isStaff, studentProfile?.course, courses, selectedCourseTrack]);
+
+    return portalCourseOptions[0];
+  }, [
+    portalCourseOptions,
+    isStaff,
+    studentProfile?.course,
+    courses,
+    selectedCourseTrack,
+  ]);
+
+  const selectedOptionKey = activeCourseOptionObj?.option_key || 'btc';
+  const effectiveTrackKey = String(
+    activeCourseOptionObj?.track_key || selectedOptionKey || 'btc'
+  ).toLowerCase();
 
   const activeCourseObj = useMemo(() => {
     return (
       courses.find(
         (c) => String(c.track_key || '').toLowerCase() === effectiveTrackKey
       ) ||
-      courses[0] ||
+      activeCourseOptionObj ||
       null
     );
-  }, [courses, effectiveTrackKey]);
+  }, [courses, effectiveTrackKey, activeCourseOptionObj]);
 
   const isBtcProgram = useMemo(() => {
     if (!isStaff && studentProfile?.course) {
@@ -218,19 +327,26 @@ export default function LiveExamPortal({
     }
     return (
       isBtcCourse(effectiveTrackKey) ||
+      isBtcCourse(activeCourseOptionObj?.course_name) ||
       isBtcCourse(activeCourseObj?.course_name)
     );
   }, [
     isStaff,
     studentProfile?.course,
     effectiveTrackKey,
+    activeCourseOptionObj?.course_name,
     activeCourseObj?.course_name,
   ]);
 
   useEffect(() => {
     setSelectedBtcDivision('ALL');
     setSelectedYearSemKey('ALL');
-  }, [effectiveTrackKey, isBtcProgram]);
+    setExpandedSubjectKey('');
+    setQuestions([]);
+    setAnswers({});
+    setExamError('');
+    setLatestResult(null);
+  }, [selectedOptionKey, effectiveTrackKey, isBtcProgram]);
 
   const studentBatch = useMemo(() => {
     if (!isBtcProgram) return 'ALL';
@@ -277,7 +393,6 @@ export default function LiveExamPortal({
       : [];
   }, [sectionsByTrack, effectiveTrackKey]);
 
-  // Deduplicate Year/Sem options by canonical label key (unifying `—`, `•`, `-`, spacing)
   const availableYearSemOptions = useMemo(() => {
     const optionsMap = new Map();
 
@@ -364,7 +479,9 @@ export default function LiveExamPortal({
     );
 
     const courseBadgeText =
-      activeCourseObj?.course_name || effectiveTrackKey.toUpperCase();
+      activeCourseOptionObj?.course_name ||
+      activeCourseObj?.course_name ||
+      effectiveTrackKey.toUpperCase();
 
     const courseBannerTitle = isBtcProgram
       ? `${filteredSubjects.length} Core Foundation ${
@@ -372,13 +489,15 @@ export default function LiveExamPortal({
         }`
       : totalCredits > 0
         ? `${
+            activeCourseOptionObj?.subtitle ||
             activeCourseObj?.subtitle ||
             activeCourseObj?.title ||
             `${courseBadgeText} Curriculum`
           } — ${filteredSubjects.length} ${
             filteredSubjects.length === 1 ? 'Subject' : 'Subjects'
           } (${totalCredits} Credits)`
-        : activeCourseObj?.subtitle ||
+        : activeCourseOptionObj?.subtitle ||
+          activeCourseObj?.subtitle ||
           activeCourseObj?.title ||
           `${courseBadgeText} Curriculum`;
 
@@ -386,7 +505,7 @@ export default function LiveExamPortal({
       ? studentBatch === 'ALL'
         ? 'ALL BATCHES'
         : studentBatch
-      : 'ALL BATCHES';
+      : '';
 
     let sectionCards = [];
 
@@ -483,6 +602,7 @@ export default function LiveExamPortal({
   }, [
     trackSubjects,
     trackSections,
+    activeCourseOptionObj,
     activeCourseObj,
     effectiveTrackKey,
     isBtcProgram,
@@ -583,7 +703,11 @@ export default function LiveExamPortal({
       student_id: studentProfile?.id || null,
       student_name: candidateName,
       email: studentProfile?.email || currentUser?.email || '',
-      course: studentProfile?.course || activeCourseObj?.course_name || '',
+      course:
+        studentProfile?.course ||
+        activeCourseOptionObj?.course_name ||
+        activeCourseObj?.course_name ||
+        '',
       batch: isBtcProgram ? studentBatch : '',
       subject: subjectObj.subject_name,
       exam_date: todayDate,
@@ -620,7 +744,9 @@ export default function LiveExamPortal({
     ? studentBatch === 'ALL'
       ? 'ALL BATCHES'
       : studentBatch
-    : activeCourseObj?.course_name || effectiveTrackKey.toUpperCase();
+    : activeCourseOptionObj?.course_name ||
+      activeCourseObj?.course_name ||
+      effectiveTrackKey.toUpperCase();
 
   return (
     <div className="live-exam-flat-wrap">
@@ -647,22 +773,19 @@ export default function LiveExamPortal({
             <span>ENABLED TODAY ONLY</span>
           </label>
 
-          {isStaff && courses.length > 0 && (
+          {isStaff && portalCourseOptions.length > 0 && (
             <div className="live-exam-select-pill">
               <label htmlFor="portal-course-filter">COURSE:</label>
               <select
                 id="portal-course-filter"
-                value={effectiveTrackKey}
+                value={selectedOptionKey}
                 onChange={(e) => onCourseTrackChange?.(e.target.value)}
               >
-                {courses.map((c) => {
-                  const tk = String(c.track_key || '').toLowerCase();
-                  return (
-                    <option key={tk || c.course_name} value={tk}>
-                      {c.course_name}
-                    </option>
-                  );
-                })}
+                {portalCourseOptions.map((opt) => (
+                  <option key={opt.reactKey} value={opt.option_key}>
+                    {opt.course_name}
+                  </option>
+                ))}
               </select>
             </div>
           )}
@@ -725,7 +848,10 @@ export default function LiveExamPortal({
                 email: latestResult.email || studentProfile?.email || '',
                 batch: isBtcProgram ? studentBatch : '',
                 course:
-                  studentProfile?.course || activeCourseObj?.course_name || '',
+                  studentProfile?.course ||
+                  activeCourseOptionObj?.course_name ||
+                  activeCourseObj?.course_name ||
+                  '',
                 subject: latestResult.subject,
                 examDate: latestResult.exam_date || todayDate,
                 score: latestResult.score,
@@ -789,8 +915,11 @@ export default function LiveExamPortal({
 
                   <span className="live-exam-section-count-pill">
                     {sec.items.length}{' '}
-                    {sec.items.length === 1 ? 'Exam' : 'Exams'} •{' '}
-                    {courseGroupLayout.batchPillText} • {todayDate}
+                    {sec.items.length === 1 ? 'Exam' : 'Exams'}
+                    {courseGroupLayout.batchPillText
+                      ? ` • ${courseGroupLayout.batchPillText}`
+                      : ''}{' '}
+                    • {todayDate}
                   </span>
                 </div>
 
@@ -884,6 +1013,7 @@ export default function LiveExamPortal({
                                       batch: isBtcProgram ? studentBatch : '',
                                       course:
                                         studentProfile?.course ||
+                                        activeCourseOptionObj?.course_name ||
                                         activeCourseObj?.course_name ||
                                         '',
                                       subject:

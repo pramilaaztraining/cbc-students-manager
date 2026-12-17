@@ -5,13 +5,12 @@
  *              Faculty; self-only profile card for Students/Guests) sorted
  *              deterministically by Course -> Roll No -> Name, with zero
  *              horizontal scroll, aligned fixed-column Actions across all
- *              courses, direct action confirmation dialogs (without blocking
- *              batch alerts), immediate optimistic + server-synced grid refresh
- *              upon Admit / Update / Reject, AdminStudentFilterBar, formatted
- *              roll numbers, synchronized 10-stage `public.admission_statuses`
- *              badges, masked synthetic guest emails, uploaded filenames beneath
- *              document buttons, watermarked in-app document viewer, and PDF
- *              export.
+ *              courses, direct action confirmation dialogs, immediate optimistic
+ *              + server-synced grid refresh upon Admit / Update / Reject,
+ *              AdminStudentFilterBar, formatted roll numbers, synchronized
+ *              10-stage `public.admission_statuses` badges, masked synthetic
+ *              guest emails, uploaded filenames beneath document buttons,
+ *              watermarked in-app document viewer, and PDF export.
  * ============================================================================
  */
 
@@ -341,7 +340,11 @@ export default function StudentDirectoryTable({
       });
 
       if (typeof onRefreshStudents === 'function') {
-        await onRefreshStudents();
+        try {
+          await onRefreshStudents();
+        } catch {
+          // Keep optimistic update visible if background sync fails
+        }
       }
     } catch (err) {
       onGridError?.({
@@ -408,7 +411,11 @@ export default function StudentDirectoryTable({
       });
 
       if (typeof onRefreshStudents === 'function') {
-        await onRefreshStudents();
+        try {
+          await onRefreshStudents();
+        } catch {
+          // Keep optimistic update visible if background sync fails
+        }
       }
     } catch (err) {
       onGridError?.({
@@ -444,6 +451,10 @@ export default function StudentDirectoryTable({
       ? 'is-admin-grid'
       : 'is-faculty-grid'
     : 'is-self-grid';
+
+  const safePdfIframeSrc = previewDoc?.url
+    ? `${previewDoc.url.split('#')[0]}#toolbar=0&navpanes=0`
+    : '';
 
   return (
     <div className="sfs-directory-card">
@@ -566,7 +577,9 @@ export default function StudentDirectoryTable({
       </div>
 
       <div className="sfs-table-scroll">
-        <table className={`sfs-table ${canReviewAdmissions ? 'has-review-col' : 'no-review-col'}`}>
+        <table
+          className={`sfs-table ${canReviewAdmissions ? 'has-review-col' : 'no-review-col'}`}
+        >
           <thead>
             <tr>
               <th className="sfs-th-student">Student</th>
@@ -898,7 +911,10 @@ export default function StudentDirectoryTable({
                                   Reject
                                 </button>
                               ) : (
-                                <span className="sfs-slot-placeholder" aria-hidden="true" />
+                                <span
+                                  className="sfs-slot-placeholder"
+                                  aria-hidden="true"
+                                />
                               )}
                             </div>
                           </>
@@ -1017,7 +1033,7 @@ export default function StudentDirectoryTable({
               {previewDoc.fileType === 'pdf' && (
                 <div className="sfs-viewer-pdf-stage">
                   <iframe
-                    src={`${previewDoc.url}#toolbar=0&navpanes=0`}
+                    src={safePdfIframeSrc}
                     title={previewDoc.fileName}
                     className="sfs-viewer-iframe"
                   />

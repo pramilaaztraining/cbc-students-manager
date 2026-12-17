@@ -118,10 +118,15 @@ export default function FilterableSelect({
 
         {selectedOption && !disabled && (
           <span
+            role="button"
+            tabIndex={0}
             title="Clear selection"
             aria-label="Clear selection"
             onMouseDown={(e) => e.stopPropagation()}
             onClick={handleClear}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') handleClear(e);
+            }}
             className="sfs-fselect-clear"
           >
             ×

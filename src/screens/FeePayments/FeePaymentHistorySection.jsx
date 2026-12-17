@@ -12,6 +12,28 @@ import React, { useState, useMemo } from 'react';
 import { formatCurrency } from './feeStructure';
 import './FeePaymentHistorySection.css';
 
+const DATE_ONLY_REGEX = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/;
+
+function formatPaymentDate(rawDate) {
+  if (!rawDate) return '—';
+  const str = String(rawDate).trim();
+  const dateOnlyMatch = str.match(DATE_ONLY_REGEX);
+  const parsed = dateOnlyMatch
+    ? new Date(
+        Number(dateOnlyMatch[1]),
+        Number(dateOnlyMatch[2]) - 1,
+        Number(dateOnlyMatch[3])
+      )
+    : new Date(rawDate);
+
+  if (Number.isNaN(parsed.getTime())) return str;
+  return parsed.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export default function FeePaymentHistorySection({
   selectedStudent = null,
   selectedCourse = '',
@@ -55,30 +77,23 @@ export default function FeePaymentHistorySection({
     });
   }, [safePaymentsList, activeCategoryTab, selectedSemester]);
 
-  /**
-   * Formats an ISO or SQL date string cleanly (`YYYY-MM-DD` -> `DD MMM YYYY`).
-   *
-   * @param {string|Date} rawDate - Raw payment date
-   * @returns {string} Formatted date label
-   */
-  const formatPaymentDate = (rawDate) => {
-    if (!rawDate) return '—';
-    const parsed = new Date(rawDate);
-    if (Number.isNaN(parsed.getTime())) return String(rawDate);
-    return parsed.toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-  };
+  const totalFilteredAmount = useMemo(
+    () =>
+      filteredRows.reduce(
+        (sum, row) => sum + (Number(row?.amount_paid ?? row?.amount ?? 0) || 0),
+        0
+      ),
+    [filteredRows]
+  );
 
   return (
     <section className="fp-history-card">
       <div className="fp-history-header">
         <div>
           <h3 className="fp-history-title">Payment history &amp; Schedule</h3>
-          <div className="fp-history-tabs" role="tablist">
+          <div className="fp-history-tabs" role="tablist" aria-label="Fee category">
             <button
+              id="fp-history-tab-course"
               type="button"
               role="tab"
               aria-selected={activeCategoryTab === 'course'}
@@ -90,6 +105,7 @@ export default function FeePaymentHistorySection({
               Course Fee
             </button>
             <button
+              id="fp-history-tab-other"
               type="button"
               role="tab"
               aria-selected={activeCategoryTab === 'other'}
@@ -120,57 +136,80 @@ export default function FeePaymentHistorySection({
         )}
       </div>
 
-      {loading ? (
-        <div className="fp-history-empty-box">
-          Loading payment records for {selectedCourse || 'course'}...
-        </div>
-      ) : filteredRows.length === 0 ? (
-        <div className="fp-history-empty-box">
-          No {activeCategoryTab === 'other' ? 'other fee' : 'course fee'}{' '}
-          installment entries recorded for this selection yet.
-        </div>
-      ) : (
-        <div className="fp-history-table-wrap">
-          <table className="fp-history-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Date</th>
-                <th>Semester</th>
-                <th>Category</th>
-                <th>Payment Mode</th>
-                <th>Transaction / Ref</th>
-                <th>Status</th>
-                <th className="is-right">Amount Paid</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRows.map((row, idx) => {
-                const semLabel = row.semester_number ?? row.semester;
-                return (
-                  <tr key={row.id || `${row.payment_date || idx}-${idx}`}>
-                    <td>{idx + 1}</td>
-                    <td>{formatPaymentDate(row.payment_date || row.created_at)}</td>
-                    <td>{semLabel ? `Semester ${semLabel}` : 'General'}</td>
-                    <td>{row.fee_category || 'Course Fee'}</td>
-                    <td>{row.payment_mode || 'PhonePe / UPI'}</td>
-                    <td>
-                      {row.transaction_ref ||
-                        row.transaction_id ||
-                        row.receipt_no ||
-                        '—'}
-                    </td>
-                    <td>{row.status || 'Paid'}</td>
-                    <td className="is-right fp-history-amount">
-                      {formatCurrency(row.amount_paid ?? row.amount ?? 0)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <div
+        role="tabpanel"
+        aria-labelledby={
+          activeCategoryTab === 'other'
+            ? 'fp-history-tab-other'
+            : 'fp-history-tab-course'
+        }
+      >
+        {loading ? (
+          <div className="fp-history-empty-box">
+            Loading payment records for {selectedCourse || 'course'}...
+          </div>
+        ) : filteredRows.length === 0 ? (
+          <div className="fp-history-empty-box">
+            No {activeCategoryTab === 'other' ? 'other fee' : 'course fee'}{' '}
+            installment entries recorded for this selection yet.
+          </div>
+        ) : (
+          <div className="fp-history-table-wrap">
+            <table className="fp-history-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Date</th>
+                  <th>Semester</th>
+                  <th>Category</th>
+                  <th>Payment Mode</th>
+                  <th>Transaction / Ref</th>
+                  <th>Status</th>
+                  <th className="is-right">Amount Paid</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredRows.map((row, idx) => {
+                  const semLabel = row.semester_number ?? row.semester;
+                  const amountValue = Number(row.amount_paid ?? row.amount ?? 0) || 0;
+                  return (
+                    <tr key={row.id || `${row.payment_date || idx}-${idx}`}>
+                      <td>{idx + 1}</td>
+                      <td>
+                        {formatPaymentDate(row.payment_date || row.created_at)}
+                      </td>
+                      <td>{semLabel ? `Semester ${semLabel}` : 'General'}</td>
+                      <td>{row.fee_category || 'Course Fee'}</td>
+                      <td>{row.payment_mode || 'PhonePe / UPI'}</td>
+                      <td>
+                        {row.transaction_ref ||
+                          row.transaction_id ||
+                          row.receipt_no ||
+                          '—'}
+                      </td>
+                      <td>{row.status || 'Paid'}</td>
+                      <td className="is-right fp-history-amount">
+                        {formatCurrency(amountValue)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan="7">
+                    Total ({filteredRows.length}{' '}
+                    {filteredRows.length === 1 ? 'entry' : 'entries'})
+                  </td>
+                  <td className="is-right fp-history-amount">
+                    {formatCurrency(totalFilteredAmount)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

@@ -7,6 +7,12 @@
  *              BTC-only batch display (supporting `batch`, `batch_name`, and
  *              `batch_code`), spreadsheet formula neutralization, and zero
  *              inline CSS.
+ *
+ * Updates in this revision:
+ *  - Escaped `row.first_name` in `exportToPDF` with `escapeHtml` to prevent
+ *    broken HTML on special characters.
+ *  - Widened `.col-course` from `75px` to `105px` so labels like
+ *    `M.Min / M.Div` fit cleanly on one line.
  * ============================================================================
  */
 
@@ -168,7 +174,7 @@ export const exportToPDF = (sortedRows) => {
             width: 55px;
           }
           .col-course {
-            width: 75px;
+            width: 105px;
           }
           .col-batch {
             width: 80px;
@@ -236,7 +242,7 @@ export const exportToPDF = (sortedRows) => {
               <tr>
                 <td><b>${escapeHtml(rollNo)}</b></td>
                 <td>${escapeHtml(row.title_prefix || '—')}</td>
-                <td><b>${escapeHtml(row.first_name)}</b></td>
+                <td><b>${escapeHtml(row.first_name || '')}</b></td>
                 <td>${escapeHtml(row.last_name || 'N/A')}</td>
                 <td>${escapeHtml(row.district || '—')}</td>
                 <td>${escapeHtml(row.course || '—')}</td>

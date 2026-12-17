@@ -1,11 +1,11 @@
 /**
  * ============================================================================
  * @file src/screens/ExaminationScoreScreen/ExamAnswerSheetPdf.js
- * @description Generates clean A4 Portrait Academic Score Reports and
- *              Evaluated Answer Sheets using the external public stylesheet
- *              `/ExamReportPrint.css` (zero inline CSS) with a centered
- *              diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark on every page.
- *              Batch details are displayed ONLY when the course is BTC.
+ * @description Generates A4 Portrait Academic Score Reports and Evaluated
+ *              Answer Sheets linked to `/ExamReportPrint.css` (zero inline CSS
+ *              styles) with a centered diagonal "CHRIST BIBLE COLLEGE (CBC)"
+ *              watermark on every page. Batch details are included only when
+ *              the course is BTC.
  * ============================================================================
  */
 
@@ -33,18 +33,37 @@ const getExamPrintStylesheetUrl = () => {
   return `${origin}/ExamReportPrint.css`;
 };
 
-const openPrintWindow = (htmlContent, documentTitle) => {
-  const printWindow = window.open('', '_blank', 'width=980,height=840');
+/**
+ * Opens a print window and triggers `window.print()`. Returns `{ ok: boolean, message?: string }`
+ * instead of blocking with `alert()`.
+ */
+const openPrintWindow = (htmlContent, documentTitle, onPopupBlocked) => {
+  const popupBlockedMsg =
+    'Please allow pop-ups in your browser to download/print the PDF.';
+  const printWindow =
+    typeof window !== 'undefined'
+      ? window.open('', '_blank', 'width=980,height=840')
+      : null;
+
   if (!printWindow) {
-    alert('Please allow pop-ups in your browser to download/print the PDF.');
-    return;
+    if (typeof onPopupBlocked === 'function') {
+      onPopupBlocked(popupBlockedMsg);
+    }
+    return { ok: false, message: popupBlockedMsg };
   }
 
   let triggered = false;
+  let fallbackTimer = null;
+
   const triggerPrint = () => {
     if (triggered) return;
     triggered = true;
+    if (fallbackTimer) {
+      clearTimeout(fallbackTimer);
+      fallbackTimer = null;
+    }
     try {
+      if (printWindow.closed) return;
       if (documentTitle) {
         printWindow.document.title = documentTitle;
       }
@@ -55,14 +74,21 @@ const openPrintWindow = (htmlContent, documentTitle) => {
     }
   };
 
-  printWindow.document.open();
-  printWindow.document.write(htmlContent);
-  printWindow.document.close();
-  if (documentTitle) {
-    printWindow.document.title = documentTitle;
+  try {
+    printWindow.document.open();
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
+    if (documentTitle) {
+      printWindow.document.title = documentTitle;
+    }
+    printWindow.onload = triggerPrint;
+    fallbackTimer = setTimeout(triggerPrint, 600);
+  } catch {
+    if (fallbackTimer) clearTimeout(fallbackTimer);
+    return { ok: false, message: 'Unable to render printable report window.' };
   }
-  printWindow.onload = triggerPrint;
-  setTimeout(triggerPrint, 500);
+
+  return { ok: true };
 };
 
 const renderSingleStudentReportBody = ({
@@ -183,9 +209,6 @@ const renderSingleStudentReportBody = ({
   `;
 };
 
-/**
- * 1. Individual Student Evaluated Answer Sheet PDF
- */
 export const exportStudentAnswerSheetPdf = ({
   studentName = 'Student',
   email = '',
@@ -196,6 +219,7 @@ export const exportStudentAnswerSheetPdf = ({
   score = 0,
   totalMarks = 0,
   breakdown = [],
+  onError,
 }) => {
   const safeBreakdown = Array.isArray(breakdown) ? breakdown : [];
   const numScore = Number(score) || 0;
@@ -312,12 +336,9 @@ export const exportStudentAnswerSheetPdf = ({
 </body>
 </html>`;
 
-  openPrintWindow(htmlContent, documentTitle);
+  return openPrintWindow(htmlContent, documentTitle, onError);
 };
 
-/**
- * 2. Individual Student Complete Score Report PDF
- */
 export const exportStudentScoreReportPdf = ({
   studentName = 'Student',
   email = '',
@@ -327,6 +348,7 @@ export const exportStudentScoreReportPdf = ({
   groupedReport = [],
   earnedTotal = 0,
   maxTotal = 0,
+  onError,
 }) => {
   const stylesheetHref = getExamPrintStylesheetUrl();
   const documentTitle = `${studentName} - Student Score Report`;
@@ -356,17 +378,15 @@ export const exportStudentScoreReportPdf = ({
 </body>
 </html>`;
 
-  openPrintWindow(htmlContent, documentTitle);
+  return openPrintWindow(htmlContent, documentTitle, onError);
 };
 
-/**
- * 3. Master Score Sheet Roster PDF
- */
 export const exportMasterScoreSheetPdf = ({
   courseName = 'Academic Program',
   semesterFilterLabel = 'All Semesters & Years',
   subjects = [],
   records = [],
+  onError,
 }) => {
   const showBatch = isBtcCourse(courseName);
   const stylesheetHref = getExamPrintStylesheetUrl();
@@ -450,5 +470,5 @@ export const exportMasterScoreSheetPdf = ({
 </body>
 </html>`;
 
-  openPrintWindow(htmlContent, documentTitle);
+  return openPrintWindow(htmlContent, documentTitle, onError);
 };

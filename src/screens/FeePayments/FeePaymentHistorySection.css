@@ -51,6 +51,16 @@
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
+.fp-history-tab:hover {
+  color: #0f172a;
+}
+
+.fp-history-tab:focus-visible,
+.fp-history-add-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 .fp-history-tab.is-active {
   background-color: #ffffff;
   color: #1d4ed8;
@@ -105,12 +115,27 @@
   color: #475569;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .fp-history-table td {
   padding: 11px 12px;
   border-bottom: 1px solid #f1f5f9;
   color: #1e293b;
+}
+
+.fp-history-table tbody tr:hover td {
+  background-color: #f8fafc;
+}
+
+.fp-history-table tfoot td {
+  padding: 12px;
+  border-top: 1.5px solid #cbd5e1;
+  border-bottom: none;
+  background-color: #f8fafc;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #0f172a;
 }
 
 .fp-history-table th.is-right,
@@ -121,4 +146,6 @@
 .fp-history-amount {
   font-weight: 800;
   color: #15803d;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

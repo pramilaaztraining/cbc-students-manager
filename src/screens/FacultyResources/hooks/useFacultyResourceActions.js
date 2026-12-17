@@ -27,12 +27,6 @@ import {
   createLabeledImageFile,
 } from '../utils/resourceShareUtils';
 
-/**
- * Normalizes responses from `authorizedApiFetch` / `apiFetch`, which may return:
- *   1. `null` / `undefined` (e.g., unauthenticated or expired session),
- *   2. A standard Fetch `Response` object (`typeof res.ok === 'boolean'`), or
- *   3. An already-parsed JSON object (e.g., `{ document: {...} }` or `{ error: '...' }`).
- */
 async function resolveApiResponse(res, fallbackError = 'Request failed.') {
   if (!res) {
     return { ok: false, data: null, error: fallbackError };
@@ -60,6 +54,31 @@ async function resolveApiResponse(res, fallbackError = 'Request failed.') {
   return { ok: false, data: null, error: fallbackError };
 }
 
+async function resolveBlobResponse(
+  res,
+  fallbackError = 'Failed to download file.'
+) {
+  if (!res) {
+    throw new Error(fallbackError);
+  }
+  if (res instanceof Blob) {
+    return res;
+  }
+  if (typeof res.ok === 'boolean') {
+    if (!res.ok) {
+      const errData = await parseJsonSafely(res).catch(() => ({}));
+      throw new Error(errData?.error || errData?.message || fallbackError);
+    }
+    if (typeof res.blob === 'function') {
+      return await res.blob();
+    }
+  }
+  if (res.blob instanceof Blob) {
+    return res.blob;
+  }
+  throw new Error(fallbackError);
+}
+
 export function useFacultyResourceActions({
   isFacultyAllowed,
   initialStudents = [],
@@ -71,6 +90,20 @@ export function useFacultyResourceActions({
         return authorizedApiFetch(endpoint, options);
       }
       return apiFetch(endpoint, options);
+    },
+    [authorizedApiFetch]
+  );
+
+  const fetchBinaryBlob = useCallback(
+    async (endpoint) => {
+      if (typeof authorizedApiFetch === 'function') {
+        const res = await authorizedApiFetch(endpoint, {
+          responseType: 'blob',
+        });
+        return resolveBlobResponse(res);
+      }
+      const blob = await apiFetchBlob(endpoint);
+      return resolveBlobResponse(blob);
     },
     [authorizedApiFetch]
   );
@@ -92,6 +125,7 @@ export function useFacultyResourceActions({
 
   const [whatsappSentCounts, setWhatsappSentCounts] = useState(() => {
     try {
+      if (typeof localStorage === 'undefined') return {};
       const raw = localStorage.getItem(WHATSAPP_SENT_STORAGE_KEY);
       return raw ? JSON.parse(raw) : {};
     } catch {
@@ -100,12 +134,38 @@ export function useFacultyResourceActions({
   });
 
   const shareFileCacheRef = useRef(new Map());
+  const deletingDocIdRef = useRef(null);
+  const bulkDeletingRef = useRef(false);
+  const mountedRef = useRef(true);
 
-  // Auto-dismiss success status banners after 5 seconds
   useEffect(() => {
-    if (!statusBanner.text || statusBanner.type !== 'success') return undefined;
+    deletingDocIdRef.current = deletingDocId;
+  }, [deletingDocId]);
+
+  useEffect(() => {
+    bulkDeletingRef.current = bulkDeleting;
+  }, [bulkDeleting]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!statusBanner.text || statusBanner.type !== 'success') {
+      return undefined;
+    }
+    const currentText = statusBanner.text;
     const timer = setTimeout(() => {
-      setStatusBanner({ type: '', text: '' });
+      if (mountedRef.current) {
+        setStatusBanner((prev) =>
+          prev.type === 'success' && prev.text === currentText
+            ? { type: '', text: '' }
+            : prev
+        );
+      }
     }, 5000);
     return () => clearTimeout(timer);
   }, [statusBanner]);
@@ -117,7 +177,9 @@ export function useFacultyResourceActions({
         next[id] = (Number(next[id]) || 0) + 1;
       });
       try {
-        localStorage.setItem(WHATSAPP_SENT_STORAGE_KEY, JSON.stringify(next));
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(WHATSAPP_SENT_STORAGE_KEY, JSON.stringify(next));
+        }
       } catch {
         // Ignore storage quota errors
       }
@@ -134,48 +196,44 @@ export function useFacultyResourceActions({
     return new File([blob], titledFilename, { type: mimeType });
   }, []);
 
-  /**
-   * Downloads and caches only the specific documents requested for sharing
-   * using binary `apiFetchBlob` when the user triggers WhatsApp / Web Share.
-   */
   const prefetchDocumentFiles = useCallback(
     async (docsList) => {
-      const uncachedDocs = docsList.filter(
-        (d) => !shareFileCacheRef.current.has(d.id)
+      const uncachedDocs = (Array.isArray(docsList) ? docsList : []).filter(
+        (d) => d?.id && !shareFileCacheRef.current.has(d.id)
       );
       if (uncachedDocs.length === 0) return;
 
-      setPreparingFiles(true);
+      if (mountedRef.current) setPreparingFiles(true);
       try {
         await Promise.all(
           uncachedDocs.map(async (doc) => {
             try {
-              const blob = await apiFetchBlob(
+              const blob = await fetchBinaryBlob(
                 `/api/faculty-documents/${doc.id}/download`
               );
               const readyFile = await prepareShareReadyFile(doc, blob);
               shareFileCacheRef.current.set(doc.id, readyFile);
             } catch {
-              // Ignore individual fetch failures
+              // Ignore individual fetch failures during prefetch
             }
           })
         );
       } finally {
-        setPreparingFiles(false);
+        if (mountedRef.current) setPreparingFiles(false);
       }
     },
-    [prepareShareReadyFile]
+    [fetchBinaryBlob, prepareShareReadyFile]
   );
 
   const loadDocuments = useCallback(async () => {
-    setLoadingDocs(true);
+    if (mountedRef.current) setLoadingDocs(true);
     try {
       const res = await fetchWithAuth('/api/faculty-documents');
       const { ok, data } = await resolveApiResponse(
         res,
         'Failed to load faculty documents.'
       );
-      if (ok) {
+      if (ok && mountedRef.current) {
         const list = Array.isArray(data?.documents)
           ? data.documents
           : Array.isArray(data)
@@ -186,30 +244,35 @@ export function useFacultyResourceActions({
     } catch (err) {
       console.error('Failed to load faculty documents:', err);
     } finally {
-      setLoadingDocs(false);
+      if (mountedRef.current) setLoadingDocs(false);
     }
   }, [fetchWithAuth]);
 
   useEffect(() => {
-    if (!isFacultyAllowed) return;
+    if (!isFacultyAllowed) {
+      if (mountedRef.current) setLoadingDocs(false);
+      return;
+    }
     loadDocuments();
 
     fetchWithAuth('/api/students')
       .then(async (res) => {
         const { ok, data } = await resolveApiResponse(res);
-        if (ok && Array.isArray(data)) {
+        if (ok && Array.isArray(data) && mountedRef.current) {
           setStudents(data);
         }
       })
-      .catch(() => { });
+      .catch(() => {});
   }, [isFacultyAllowed, loadDocuments, fetchWithAuth]);
 
-  /**
-   * Uploads one or multiple selected/dropped files to a subject or
-   * miscellaneous category card in sequence, validating each file's size.
-   */
   const uploadMultipleFilesForRow = useCallback(
-    async (filesInput, rowKey, targetMeta, onSuccessExpand, inputEl = null) => {
+    async (
+      filesInput,
+      rowKey,
+      targetMeta = {},
+      onSuccessExpand,
+      inputEl = null
+    ) => {
       const fileList = Array.isArray(filesInput)
         ? filesInput.filter(Boolean)
         : filesInput
@@ -217,7 +280,7 @@ export function useFacultyResourceActions({
           : [];
 
       if (fileList.length === 0) return;
-      setStatusBanner({ type: '', text: '' });
+      if (mountedRef.current) setStatusBanner({ type: '', text: '' });
 
       const validFiles = [];
       const oversizedNames = [];
@@ -230,16 +293,19 @@ export function useFacultyResourceActions({
         }
       });
 
-      if (oversizedNames.length > 0) {
-        const msg = `${oversizedNames.join(', ')} exceeded the ${MAX_FILE_SIZE_MB} MB limit and ${oversizedNames.length === 1 ? 'was' : 'were'
+      if (mountedRef.current) {
+        if (oversizedNames.length > 0) {
+          const msg = `${oversizedNames.join(', ')} exceeded the ${MAX_FILE_SIZE_MB} MB limit and ${
+            oversizedNames.length === 1 ? 'was' : 'were'
           } skipped.`;
-        setRowWarnings((prev) => ({ ...prev, [rowKey]: msg }));
-      } else {
-        setRowWarnings((prev) => {
-          const next = { ...prev };
-          delete next[rowKey];
-          return next;
-        });
+          setRowWarnings((prev) => ({ ...prev, [rowKey]: msg }));
+        } else {
+          setRowWarnings((prev) => {
+            const next = { ...prev };
+            delete next[rowKey];
+            return next;
+          });
+        }
       }
 
       if (validFiles.length === 0) {
@@ -247,7 +313,7 @@ export function useFacultyResourceActions({
         return;
       }
 
-      setUploadingRowKey(rowKey);
+      if (mountedRef.current) setUploadingRowKey(rowKey);
 
       const isCourseSub = targetMeta.scenario === 'COURSE_SUBJECT';
       const effectiveCourse = isCourseSub ? targetMeta.targetCourse : 'ALL';
@@ -264,7 +330,7 @@ export function useFacultyResourceActions({
 
       try {
         for (const file of validFiles) {
-          const autoTitle = file.name.replace(/\.[^.]+$/, '');
+          const autoTitle = file.name.replace(/\.[^.]+$/, '') || file.name;
           const formData = new FormData();
           formData.append('title', autoTitle);
           formData.append('course', effectiveCourse);
@@ -297,17 +363,22 @@ export function useFacultyResourceActions({
           }
         }
 
+        if (!mountedRef.current) return;
+
         if (uploadedCount > 0) {
           const destinationLabel = isCourseSub
             ? `${effectiveCourse} • ${effectiveSubject}`
             : targetMeta.targetMiscCat;
+          const failedCount = validFiles.length - uploadedCount;
 
           setStatusBanner({
             type: 'success',
             text:
-              uploadedCount === 1
+              uploadedCount === 1 && failedCount === 0
                 ? `Uploaded "${lastTitle}" under ${destinationLabel}.`
-                : `Uploaded ${uploadedCount} of ${validFiles.length} files under ${destinationLabel}.`,
+                : failedCount > 0
+                  ? `Uploaded ${uploadedCount} of ${validFiles.length} files under ${destinationLabel} (${failedCount} failed: ${lastError || 'error'}).`
+                  : `Uploaded ${uploadedCount} of ${validFiles.length} files under ${destinationLabel}.`,
           });
 
           if (typeof onSuccessExpand === 'function') {
@@ -321,19 +392,20 @@ export function useFacultyResourceActions({
           });
         }
       } catch (err) {
-        setStatusBanner({
-          type: 'error',
-          text: err.message || 'Network error uploading files.',
-        });
+        if (mountedRef.current) {
+          setStatusBanner({
+            type: 'error',
+            text: err.message || 'Network error uploading files.',
+          });
+        }
       } finally {
-        setUploadingRowKey(null);
+        if (mountedRef.current) setUploadingRowKey(null);
         if (inputEl) inputEl.value = '';
       }
     },
     [fetchWithAuth, loadDocuments, prepareShareReadyFile]
   );
 
-  // Backward-compatible single-file wrapper
   const uploadFileForRow = useCallback(
     (file, rowKey, targetMeta, onSuccessExpand, inputEl = null) =>
       uploadMultipleFilesForRow(
@@ -348,8 +420,10 @@ export function useFacultyResourceActions({
 
   const uploadFormDocument = useCallback(
     async ({ formData, file, locationLabel, onReset }) => {
-      setUploading(true);
-      setStatusBanner({ type: '', text: '' });
+      if (mountedRef.current) {
+        setUploading(true);
+        setStatusBanner({ type: '', text: '' });
+      }
 
       try {
         const res = await fetchWithAuth('/api/faculty-documents', {
@@ -360,6 +434,8 @@ export function useFacultyResourceActions({
           res,
           'Failed to upload document.'
         );
+
+        if (!mountedRef.current) return;
 
         if (!ok) {
           setStatusBanner({
@@ -384,12 +460,14 @@ export function useFacultyResourceActions({
         if (typeof onReset === 'function') onReset();
         await loadDocuments();
       } catch (err) {
-        setStatusBanner({
-          type: 'error',
-          text: err.message || 'Network error uploading document.',
-        });
+        if (mountedRef.current) {
+          setStatusBanner({
+            type: 'error',
+            text: err.message || 'Network error uploading document.',
+          });
+        }
       } finally {
-        setUploading(false);
+        if (mountedRef.current) setUploading(false);
       }
     },
     [fetchWithAuth, loadDocuments, prepareShareReadyFile]
@@ -397,14 +475,23 @@ export function useFacultyResourceActions({
 
   const deleteDocument = useCallback(
     async (doc) => {
-      if (!doc?.id || deletingDocId === doc.id || bulkDeleting) return;
+      if (
+        !doc?.id ||
+        deletingDocIdRef.current === doc.id ||
+        bulkDeletingRef.current
+      ) {
+        return;
+      }
       const confirmed = window.confirm(
         `Delete "${doc.title || doc.original_filename}"? This action cannot be undone.`
       );
       if (!confirmed) return;
 
-      setDeletingDocId(doc.id);
-      setStatusBanner({ type: '', text: '' });
+      deletingDocIdRef.current = doc.id;
+      if (mountedRef.current) {
+        setDeletingDocId(doc.id);
+        setStatusBanner({ type: '', text: '' });
+      }
 
       try {
         const res = await fetchWithAuth(`/api/faculty-documents/${doc.id}`, {
@@ -414,6 +501,8 @@ export function useFacultyResourceActions({
           res,
           'Failed to delete document.'
         );
+
+        if (!mountedRef.current) return;
 
         if (!ok) {
           setStatusBanner({ type: 'error', text: error });
@@ -427,27 +516,26 @@ export function useFacultyResourceActions({
         });
         await loadDocuments();
       } catch (err) {
-        setStatusBanner({
-          type: 'error',
-          text: err.message || 'Network error deleting document.',
-        });
+        if (mountedRef.current) {
+          setStatusBanner({
+            type: 'error',
+            text: err.message || 'Network error deleting document.',
+          });
+        }
       } finally {
-        setDeletingDocId(null);
+        deletingDocIdRef.current = null;
+        if (mountedRef.current) setDeletingDocId(null);
       }
     },
-    [deletingDocId, bulkDeleting, fetchWithAuth, loadDocuments]
+    [fetchWithAuth, loadDocuments]
   );
 
-  /**
-   * Deletes multiple selected documents (or all documents in a subject/category)
-   * with a single confirmation prompt and state refresh.
-   */
   const deleteMultipleDocuments = useCallback(
     async (docsToDelete, onSuccessClear) => {
       if (
         !Array.isArray(docsToDelete) ||
         docsToDelete.length === 0 ||
-        bulkDeleting
+        bulkDeletingRef.current
       ) {
         return;
       }
@@ -457,8 +545,11 @@ export function useFacultyResourceActions({
       );
       if (!confirmed) return;
 
-      setBulkDeleting(true);
-      setStatusBanner({ type: '', text: '' });
+      bulkDeletingRef.current = true;
+      if (mountedRef.current) {
+        setBulkDeleting(true);
+        setStatusBanner({ type: '', text: '' });
+      }
 
       let deletedCount = 0;
       let lastError = '';
@@ -481,13 +572,19 @@ export function useFacultyResourceActions({
           }
         }
 
+        if (!mountedRef.current) return;
+
         if (deletedCount > 0) {
           if (typeof onSuccessClear === 'function') {
             onSuccessClear(docsToDelete.map((d) => d.id));
           }
+          const failedCount = docsToDelete.length - deletedCount;
           setStatusBanner({
             type: 'success',
-            text: `Deleted ${deletedCount} of ${docsToDelete.length} file(s).`,
+            text:
+              failedCount > 0
+                ? `Deleted ${deletedCount} of ${docsToDelete.length} file(s) (${failedCount} failed: ${lastError || 'error'}).`
+                : `Deleted ${deletedCount} of ${docsToDelete.length} file(s).`,
           });
           await loadDocuments();
         } else {
@@ -497,22 +594,27 @@ export function useFacultyResourceActions({
           });
         }
       } catch (err) {
-        setStatusBanner({
-          type: 'error',
-          text: err.message || 'Network error deleting selected files.',
-        });
+        if (mountedRef.current) {
+          setStatusBanner({
+            type: 'error',
+            text: err.message || 'Network error deleting selected files.',
+          });
+        }
       } finally {
-        setBulkDeleting(false);
+        bulkDeletingRef.current = false;
+        if (mountedRef.current) setBulkDeleting(false);
       }
     },
-    [bulkDeleting, fetchWithAuth, loadDocuments]
+    [fetchWithAuth, loadDocuments]
   );
 
   const handleSendBatchSmtpEmail = useCallback(
     async (docsToEmail, batchKey = 'BULK', attachFileToEmail = true) => {
       if (!docsToEmail || docsToEmail.length === 0) return;
-      setSendingBatchKey(batchKey);
-      setStatusBanner({ type: '', text: '' });
+      if (mountedRef.current) {
+        setSendingBatchKey(batchKey);
+        setStatusBanner({ type: '', text: '' });
+      }
 
       let successDocs = 0;
       let totalRecipients = 0;
@@ -545,6 +647,8 @@ export function useFacultyResourceActions({
           }
         }
 
+        if (!mountedRef.current) return;
+
         if (successDocs > 0) {
           setStatusBanner({
             type: 'success',
@@ -558,12 +662,14 @@ export function useFacultyResourceActions({
           });
         }
       } catch (err) {
-        setStatusBanner({
-          type: 'error',
-          text: err.message || 'Error sending emails.',
-        });
+        if (mountedRef.current) {
+          setStatusBanner({
+            type: 'error',
+            text: err.message || 'Error sending emails.',
+          });
+        }
       } finally {
-        setSendingBatchKey('');
+        if (mountedRef.current) setSendingBatchKey('');
       }
     },
     [fetchWithAuth, loadDocuments]
@@ -572,23 +678,28 @@ export function useFacultyResourceActions({
   const handleShareSelectedToWhatsApp = useCallback(
     (docsToShare) => {
       if (!docsToShare || docsToShare.length === 0) return;
-      setStatusBanner({ type: '', text: '' });
+      if (mountedRef.current) setStatusBanner({ type: '', text: '' });
 
       const missingDocs = docsToShare.filter(
-        (d) => !shareFileCacheRef.current.has(d.id)
+        (d) => d?.id && !shareFileCacheRef.current.has(d.id)
       );
       if (missingDocs.length > 0) {
         prefetchDocumentFiles(missingDocs);
-        setStatusBanner({
-          type: 'error',
-          text: 'Preparing files with titles & descriptions. Please click WhatsApp again in a moment.',
-        });
+        if (mountedRef.current) {
+          setStatusBanner({
+            type: 'error',
+            text: 'Preparing files with titles & descriptions. Please click WhatsApp again in a moment.',
+          });
+        }
         return;
       }
 
-      const fileObjects = docsToShare.map((doc) =>
-        shareFileCacheRef.current.get(doc.id)
-      );
+      const fileObjects = docsToShare
+        .map((doc) => shareFileCacheRef.current.get(doc.id))
+        .filter(Boolean);
+
+      if (fileObjects.length === 0) return;
+
       const supportsFileShare =
         typeof navigator !== 'undefined' &&
         typeof navigator.share === 'function' &&
@@ -600,13 +711,15 @@ export function useFacultyResourceActions({
           .share({ files: fileObjects })
           .then(() => {
             recordWhatsAppSent(docsToShare.map((d) => d.id));
-            setStatusBanner({
-              type: 'success',
-              text: `✓ WhatsApp Sent: Shared ${fileObjects.length} file(s) with title & description.`,
-            });
+            if (mountedRef.current) {
+              setStatusBanner({
+                type: 'success',
+                text: `✓ WhatsApp Sent: Shared ${fileObjects.length} file(s) with title & description.`,
+              });
+            }
           })
           .catch((err) => {
-            if (err?.name !== 'AbortError') {
+            if (err?.name !== 'AbortError' && mountedRef.current) {
               setStatusBanner({
                 type: 'error',
                 text: `Share sheet error: ${err.message || err.name}`,
@@ -616,10 +729,12 @@ export function useFacultyResourceActions({
         return;
       }
 
-      setStatusBanner({
-        type: 'error',
-        text: 'This browser does not support OS file sharing on HTTP localhost.',
-      });
+      if (mountedRef.current) {
+        setStatusBanner({
+          type: 'error',
+          text: 'This browser does not support OS file sharing in this context.',
+        });
+      }
     },
     [prefetchDocumentFiles, recordWhatsAppSent]
   );
@@ -645,5 +760,6 @@ export function useFacultyResourceActions({
     deleteMultipleDocuments,
     handleSendBatchSmtpEmail,
     handleShareSelectedToWhatsApp,
+    fetchBinaryBlob,
   };
 }

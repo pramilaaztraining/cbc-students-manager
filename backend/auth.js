@@ -2,15 +2,15 @@
  * ============================================================================
  * @file backend/auth.js
  * @description Authentication, JWT signing/verification, RBAC middleware,
- * guest sessions, registration, login (with user-friendly guidance when no
- * accounts exist yet or an email is unregistered), PostgreSQL-persisted OTP
- * login verification, role-agnostic Forgot Password / Reset Password with
- * automatic local `.env` loading + Vercel environment variable support (`SMTP_*`
- * and `EMAIL_*` aliases), bounded serverless SMTP timeouts, PostgreSQL-backed
- * reset OTP persistence (`password_reset_otps`) so server restarts and Vercel
- * cold starts do not invalidate codes, direct user delivery + admin/support CC,
- * automatic fallback delivery to `pramilaaztraining@gmail.com` if direct
- * delivery fails, and admin user management.
+ * guest sessions, registration, login, PostgreSQL-persisted OTP login
+ * verification, and password reset OTP delivery & verification.
+ *
+ * Updates in this revision:
+ *  - Added failed-attempt tracking (`attempts` column and `MAX_OTP_ATTEMPTS = 5`)
+ *    to both `login_otps` and `password_reset_otps` so brute-force guesses
+ *    invalidate the code after 5 failed attempts.
+ *  - Preserved configurable `SMTP_CC` and `SMTP_FALLBACK_TO` overrides while
+ *    keeping default fallback/CC routing intact when unset.
  * ============================================================================
  */
 
@@ -22,12 +22,11 @@ const { pool } = require('./db');
 
 const DEFAULT_ADMIN_CC_EMAIL = 'pramilaaztraining@gmail.com';
 const DEFAULT_FALLBACK_EMAIL = 'pramilaaztraining@gmail.com';
+const MAX_OTP_ATTEMPTS = 5;
 
 /**
- * Loads `.env.local`, `.env.development`, or `.env` from the project root if
- * SMTP credentials are not already present in `process.env`. Ensures local
- * development picks up local SMTP credentials even when Node is started
- * without `--env-file=.env.local`, while respecting Vercel runtime env vars.
+ * Loads environment variables from local `.env` files if SMTP credentials
+ * are not already populated in `process.env`.
  */
 const ensureEnvLoaded = () => {
   const hasSmtpUser = Boolean(process.env.SMTP_USER || process.env.EMAIL_USER);
@@ -87,9 +86,9 @@ let resetOtpTableReady = false;
 let loginOtpTableReady = false;
 
 /**
- * Parses a positive safe integer ID from input.
+ * Parses a positive safe integer ID from user or route input.
  *
- * @param {any} rawValue
+ * @param {unknown} rawValue - Candidate ID value.
  * @returns {number|null}
  */
 const parsePositiveId = (rawValue) => {
@@ -101,10 +100,7 @@ const parsePositiveId = (rawValue) => {
 };
 
 /**
- * Ensures the `password_reset_otps` table exists so reset codes survive
- * backend server restarts and Vercel serverless cold starts.
- *
- * @returns {Promise<void>}
+ * Ensures `password_reset_otps` exists with attempt-tracking support.
  */
 const ensureResetOtpTable = async () => {
   if (resetOtpTableReady) return;
@@ -114,18 +110,20 @@ const ensureResetOtpTable = async () => {
       otp TEXT NOT NULL,
       user_id INTEGER,
       role TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
       expires_at BIGINT NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `);
+  await pool.query(`
+    ALTER TABLE password_reset_otps
+      ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
   `);
   resetOtpTableReady = true;
 };
 
 /**
- * Ensures the `login_otps` table exists so login OTPs persist across
- * server restarts and serverless cold starts.
- *
- * @returns {Promise<void>}
+ * Ensures `login_otps` exists with attempt-tracking support.
  */
 const ensureLoginOtpTable = async () => {
   if (loginOtpTableReady) return;
@@ -134,31 +132,30 @@ const ensureLoginOtpTable = async () => {
       email TEXT PRIMARY KEY,
       otp TEXT NOT NULL,
       user_payload JSONB NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
       expires_at BIGINT NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `);
+  await pool.query(`
+    ALTER TABLE login_otps
+      ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
   `);
   loginOtpTableReady = true;
 };
 
 /**
  * Persists a login OTP record in PostgreSQL.
- *
- * @param {Object} params
- * @param {string} params.email - Normalized lowercase email
- * @param {string} params.otp - 6-digit verification code
- * @param {Object} params.userPayload - Token claims to issue upon verification
- * @param {number} params.expiresAt - Expiration epoch in milliseconds
- * @returns {Promise<void>}
  */
 const saveLoginOtpRecord = async ({ email, otp, userPayload, expiresAt }) => {
   await ensureLoginOtpTable();
   await pool.query(
-    `INSERT INTO login_otps (email, otp, user_payload, expires_at, updated_at)
-     VALUES ($1, $2, $3::jsonb, $4, NOW())
+    `INSERT INTO login_otps (email, otp, user_payload, attempts, expires_at, updated_at)
+     VALUES ($1, $2, $3::jsonb, 0, $4, NOW())
      ON CONFLICT (email)
      DO UPDATE SET otp = EXCLUDED.otp,
                    user_payload = EXCLUDED.user_payload,
+                   attempts = 0,
                    expires_at = EXCLUDED.expires_at,
                    updated_at = NOW()`,
     [email, otp, JSON.stringify(userPayload), expiresAt]
@@ -166,15 +163,12 @@ const saveLoginOtpRecord = async ({ email, otp, userPayload, expiresAt }) => {
 };
 
 /**
- * Retrieves a persisted login OTP record from PostgreSQL.
- *
- * @param {string} email - Normalized lowercase email
- * @returns {Promise<{ email: string, otp: string, userPayload: Object, expiresAt: number }|null>}
+ * Fetches a login OTP record from PostgreSQL.
  */
 const getLoginOtpRecord = async (email) => {
   await ensureLoginOtpTable();
   const res = await pool.query(
-    `SELECT email, otp, user_payload, expires_at
+    `SELECT email, otp, user_payload, attempts, expires_at
      FROM login_otps
      WHERE email = $1
      LIMIT 1`,
@@ -189,15 +183,31 @@ const getLoginOtpRecord = async (email) => {
       typeof row.user_payload === 'string'
         ? JSON.parse(row.user_payload)
         : row.user_payload || {},
+    attempts: Number(row.attempts) || 0,
     expiresAt: Number(row.expires_at),
   };
 };
 
 /**
- * Deletes a login OTP record from PostgreSQL.
- *
- * @param {string} email - Normalized lowercase email
- * @returns {Promise<void>}
+ * Increments failed login OTP attempts and deletes the record once the limit is reached.
+ */
+const incrementLoginOtpAttempts = async (email) => {
+  await ensureLoginOtpTable();
+  const res = await pool.query(
+    `UPDATE login_otps
+     SET attempts = attempts + 1, updated_at = NOW()
+     WHERE email = $1
+     RETURNING attempts`,
+    [email]
+  );
+  const attempts = Number(res.rows[0]?.attempts) || MAX_OTP_ATTEMPTS;
+  if (attempts >= MAX_OTP_ATTEMPTS) {
+    await pool.query(`DELETE FROM login_otps WHERE email = $1`, [email]);
+  }
+};
+
+/**
+ * Deletes a login OTP record.
  */
 const deleteLoginOtpRecord = async (email) => {
   await ensureLoginOtpTable();
@@ -205,25 +215,18 @@ const deleteLoginOtpRecord = async (email) => {
 };
 
 /**
- * Persists a password reset OTP record in PostgreSQL.
- *
- * @param {Object} params
- * @param {string} params.email - Normalized lowercase email
- * @param {string} params.otp - 6-digit verification code
- * @param {number|null} params.userId - Matched user ID or null
- * @param {string|null} params.role - Matched user role or null
- * @param {number} params.expiresAt - Expiration epoch in milliseconds
- * @returns {Promise<void>}
+ * Persists a password-reset OTP record in PostgreSQL.
  */
 const saveResetOtpRecord = async ({ email, otp, userId, role, expiresAt }) => {
   await ensureResetOtpTable();
   await pool.query(
-    `INSERT INTO password_reset_otps (email, otp, user_id, role, expires_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, NOW())
+    `INSERT INTO password_reset_otps (email, otp, user_id, role, attempts, expires_at, updated_at)
+     VALUES ($1, $2, $3, $4, 0, $5, NOW())
      ON CONFLICT (email)
      DO UPDATE SET otp = EXCLUDED.otp,
                    user_id = EXCLUDED.user_id,
                    role = EXCLUDED.role,
+                   attempts = 0,
                    expires_at = EXCLUDED.expires_at,
                    updated_at = NOW()`,
     [email, otp, userId, role, expiresAt]
@@ -231,15 +234,12 @@ const saveResetOtpRecord = async ({ email, otp, userId, role, expiresAt }) => {
 };
 
 /**
- * Reads a persisted password reset OTP record from PostgreSQL.
- *
- * @param {string} email - Normalized lowercase email
- * @returns {Promise<{ email: string, otp: string, userId: number|null, role: string|null, expiresAt: number }|null>}
+ * Fetches a password-reset OTP record from PostgreSQL.
  */
 const getResetOtpRecord = async (email) => {
   await ensureResetOtpTable();
   const res = await pool.query(
-    `SELECT email, otp, user_id, role, expires_at
+    `SELECT email, otp, user_id, role, attempts, expires_at
      FROM password_reset_otps
      WHERE email = $1
      LIMIT 1`,
@@ -252,15 +252,31 @@ const getResetOtpRecord = async (email) => {
     otp: String(row.otp || '').trim(),
     userId: row.user_id ? Number(row.user_id) : null,
     role: row.role || null,
+    attempts: Number(row.attempts) || 0,
     expiresAt: Number(row.expires_at),
   };
 };
 
 /**
- * Deletes a password reset OTP record from PostgreSQL.
- *
- * @param {string} email - Normalized lowercase email
- * @returns {Promise<void>}
+ * Increments failed password-reset OTP attempts and deletes the record once the limit is reached.
+ */
+const incrementResetOtpAttempts = async (email) => {
+  await ensureResetOtpTable();
+  const res = await pool.query(
+    `UPDATE password_reset_otps
+     SET attempts = attempts + 1, updated_at = NOW()
+     WHERE email = $1
+     RETURNING attempts`,
+    [email]
+  );
+  const attempts = Number(res.rows[0]?.attempts) || MAX_OTP_ATTEMPTS;
+  if (attempts >= MAX_OTP_ATTEMPTS) {
+    await pool.query(`DELETE FROM password_reset_otps WHERE email = $1`, [email]);
+  }
+};
+
+/**
+ * Deletes a password-reset OTP record.
  */
 const deleteResetOtpRecord = async (email) => {
   await ensureResetOtpTable();
@@ -268,11 +284,7 @@ const deleteResetOtpRecord = async (email) => {
 };
 
 /**
- * Extracts optional bearer token claims without rejecting unauthenticated
- * forgot-password requests.
- *
- * @param {import('http').IncomingMessage} req
- * @returns {Object|null}
+ * Decodes an optional bearer JWT without emitting an error response.
  */
 const getOptionalBearerUser = (req) => {
   const authHeader = req.headers.authorization || '';
@@ -282,12 +294,7 @@ const getOptionalBearerUser = (req) => {
 };
 
 /**
- * Creates a configured Nodemailer transporter from environment variables.
- * Supports both `SMTP_*` and `EMAIL_*` aliases (with automatic Gmail SMTP
- * host inference when `SMTP_USER` ends with `@gmail.com`) and sets bounded
- * serverless timeouts so Vercel functions fail fast and fall back cleanly.
- *
- * @returns {import('nodemailer').Transporter}
+ * Builds a Nodemailer SMTP transport from environment variables.
  */
 const createMailTransporter = () => {
   ensureEnvLoaded();
@@ -328,46 +335,23 @@ const createMailTransporter = () => {
   });
 };
 
-/**
- * Resolves the admin/support CC recipient address for password reset OTPs,
- * avoiding duplicate delivery when `toEmail` already matches the CC address.
- *
- * @param {string} toEmail - Primary recipient email address
- * @returns {string|undefined} CC email address or undefined
- */
 const resolveResetCcAddress = (toEmail) => {
-  const ccEmail = String(
-    process.env.SMTP_CC || DEFAULT_ADMIN_CC_EMAIL
-  )
-    .trim()
-    .toLowerCase();
-
+  const rawCc = process.env.SMTP_CC !== undefined ? process.env.SMTP_CC : DEFAULT_ADMIN_CC_EMAIL;
+  const ccEmail = String(rawCc).trim().toLowerCase();
   if (!ccEmail || ccEmail === String(toEmail || '').trim().toLowerCase()) {
     return undefined;
   }
   return ccEmail;
 };
 
-/**
- * Resolves the fallback recipient address when sending directly to `toEmail` fails.
- *
- * @returns {string} Fallback recipient email address
- */
-const resolveResetFallbackAddress = () =>
-  String(process.env.SMTP_FALLBACK_TO || DEFAULT_FALLBACK_EMAIL)
-    .trim()
-    .toLowerCase();
+const resolveResetFallbackAddress = () => {
+  const rawFallback =
+    process.env.SMTP_FALLBACK_TO !== undefined
+      ? process.env.SMTP_FALLBACK_TO
+      : DEFAULT_FALLBACK_EMAIL;
+  return String(rawFallback).trim().toLowerCase();
+};
 
-/**
- * Builds the text and HTML email payload for a 6-digit password reset code.
- *
- * @param {Object} params
- * @param {string} params.targetAccountEmail - Account email being reset
- * @param {string} params.otp - 6-digit verification code
- * @param {string} params.greetingName - Recipient display name
- * @param {string} [params.fallbackReason] - Optional failure summary when sent via fallback
- * @returns {{ subject: string, text: string, html: string }}
- */
 const buildResetOtpContent = ({
   targetAccountEmail,
   otp,
@@ -427,17 +411,6 @@ const buildResetOtpContent = ({
   return { subject, text: textLines.join('\n'), html };
 };
 
-/**
- * Sends a 6-digit password reset OTP email directly to `toEmail` (with admin/support
- * `cc`), and if that fails, automatically falls back to sending the reset code
- * directly to `pramilaaztraining@gmail.com` (`SMTP_FALLBACK_TO`).
- *
- * @param {Object} params
- * @param {string} params.toEmail - Primary recipient email address
- * @param {string} params.otp - 6-digit verification code
- * @param {string} [params.fullName] - Optional recipient display name
- * @returns {Promise<{ deliveredTo: string, usedFallback: boolean }>}
- */
 const sendResetOtpEmail = async ({ toEmail, otp, fullName = '' }) => {
   const transporter = createMailTransporter();
   const fromAddress = String(
@@ -498,12 +471,6 @@ const sendResetOtpEmail = async ({ toEmail, otp, fullName = '' }) => {
   }
 };
 
-/**
- * Hashes a plaintext password using PBKDF2-SHA512 with a random 16-byte salt.
- *
- * @param {string} password - Plaintext password
- * @returns {string} `salt:hash` string
- */
 const hashPassword = (password) => {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto
@@ -512,13 +479,6 @@ const hashPassword = (password) => {
   return `${salt}:${hash}`;
 };
 
-/**
- * Verifies a plaintext password against a stored `salt:hash` string in constant time.
- *
- * @param {string} password - Plaintext password
- * @param {string} storedHash - Stored `salt:hash` value
- * @returns {boolean} True when password matches
- */
 const verifyPassword = (password, storedHash) => {
   if (!storedHash || typeof storedHash !== 'string' || !storedHash.includes(':')) {
     return false;
@@ -534,12 +494,6 @@ const verifyPassword = (password, storedHash) => {
   return crypto.timingSafeEqual(a, b);
 };
 
-/**
- * Encodes a JSON object as URL-safe Base64 without padding.
- *
- * @param {Object} obj - Data object to encode
- * @returns {string} Base64URL string
- */
 const base64UrlEncode = (obj) =>
   Buffer.from(JSON.stringify(obj))
     .toString('base64')
@@ -547,13 +501,6 @@ const base64UrlEncode = (obj) =>
     .replace(/\+/g, '-')
     .replace(/\//g, '_');
 
-/**
- * Signs an HS256 JWT token valid for `expiresInSeconds` (default 7 days).
- *
- * @param {Object} payload - Token claims
- * @param {number} [expiresInSeconds=604800] - Expiration duration in seconds
- * @returns {string} Signed JWT
- */
 const signJwt = (payload, expiresInSeconds = 7 * 24 * 60 * 60) => {
   const header = { alg: 'HS256', typ: 'JWT' };
   const now = Math.floor(Date.now() / 1000);
@@ -570,12 +517,6 @@ const signJwt = (payload, expiresInSeconds = 7 * 24 * 60 * 60) => {
   return `${encodedHeader}.${encodedPayload}.${signature}`;
 };
 
-/**
- * Verifies an HS256 JWT token signature and expiration timestamp.
- *
- * @param {string|null} token - Bearer JWT string
- * @returns {Object|null} Decoded claims or null if invalid/expired
- */
 const verifyJwt = (token) => {
   if (!token) return null;
   const parts = token.split('.');
@@ -605,13 +546,6 @@ const verifyJwt = (token) => {
   }
 };
 
-/**
- * Validates the `Authorization: Bearer <token>` header and attaches `req.user`.
- *
- * @param {import('http').IncomingMessage} req
- * @param {import('http').ServerResponse} res
- * @returns {Object|null} Authenticated user claims or null
- */
 const authenticateRequest = (req, res) => {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ')
@@ -632,14 +566,6 @@ const authenticateRequest = (req, res) => {
   return decoded;
 };
 
-/**
- * Enforces role-based access control for protected API endpoints.
- *
- * @param {import('http').IncomingMessage} req
- * @param {import('http').ServerResponse} res
- * @param {...string} allowedRoles - Permitted role names
- * @returns {Object|null} Authenticated user claims or null
- */
 const authorizeRoles = (req, res, ...allowedRoles) => {
   const user = authenticateRequest(req, res);
   if (!user) return null;
@@ -659,15 +585,6 @@ const authorizeRoles = (req, res, ...allowedRoles) => {
   return user;
 };
 
-/**
- * Looks up and safely links an existing `students` record strictly owned by
- * the authenticated `app_users` account (`created_by_user_id` or `email`).
- * Never matches by display name alone so students with similar names never
- * get linked to another student's profile.
- *
- * @param {Object} params - User identity parameters
- * @returns {Promise<Object|null>} Matching student record or null
- */
 const findAndLinkExistingStudent = async ({ userId, email }) => {
   const numericUserId = Number(userId) || 0;
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -710,15 +627,6 @@ const findAndLinkExistingStudent = async ({ userId, email }) => {
   }
 };
 
-/**
- * Handles all `/api/auth/*`, `/api/profile`, and `/api/admin/users*` routes.
- *
- * @param {import('http').IncomingMessage} req
- * @param {import('http').ServerResponse} res
- * @param {URL} url
- * @param {Function} parseBody
- * @returns {Promise<boolean>} True if the route was matched and handled
- */
 const handleAuthRoutes = async (req, res, url, parseBody) => {
   // 1. Anonymous / Guest Session
   if (url.pathname === '/api/auth/anonymous' && req.method === 'POST') {
@@ -883,7 +791,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 3. Login (Supports email or username; returns friendly non-technical guidance)
+  // 3. Login
   if (url.pathname === '/api/auth/login' && req.method === 'POST') {
     const { email, password } = await parseBody(req);
     const normalizedIdentifier = String(email || '').trim().toLowerCase();
@@ -1005,7 +913,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 4. Change Password (for authenticated sessions across roles)
+  // 4. Change Password
   if (url.pathname === '/api/auth/change-password' && req.method === 'POST') {
     const authUser = authenticateRequest(req, res);
     if (!authUser) return true;
@@ -1055,7 +963,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 4B. Forgot Password (Role-Agnostic: sends 6-digit reset OTP to user email + CC, with fallback to pramilaaztraining@gmail.com)
+  // 4B. Forgot Password
   if (url.pathname === '/api/auth/forgot-password' && req.method === 'POST') {
     const bearerUser = getOptionalBearerUser(req);
     const { email, anonymousUserId } = await parseBody(req);
@@ -1074,7 +982,6 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // Match any existing account with this email regardless of role
     const existingAccountRes = await pool.query(
       `SELECT u.id,
               u.email,
@@ -1169,7 +1076,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 4C. Reset Password (Role-Agnostic: verifies reset OTP and updates password_hash for any role)
+  // 4C. Reset Password
   if (url.pathname === '/api/auth/reset-password' && req.method === 'POST') {
     const { email, otp, newPassword, full_name, role } = await parseBody(req);
     const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -1197,7 +1104,20 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     }
 
     const record = await getResetOtpRecord(normalizedEmail);
-    if (!record || Date.now() > record.expiresAt || record.otp !== submittedOtp) {
+    if (!record || Date.now() > record.expiresAt) {
+      if (record) await deleteResetOtpRecord(normalizedEmail);
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error:
+            'That reset code is invalid or has expired. Please request a new code and try again.',
+        })
+      );
+      return true;
+    }
+
+    if (record.otp !== submittedOtp) {
+      await incrementResetOtpAttempts(normalizedEmail);
       res.writeHead(401, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
@@ -1294,7 +1214,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 5. Send & Verify Login OTP (persisted in PostgreSQL)
+  // 5. Send & Verify Login OTP
   if (url.pathname === '/api/auth/send-otp' && req.method === 'POST') {
     const { email } = await parseBody(req);
     const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -1416,7 +1336,20 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     const submittedOtp = String(otp || '').trim();
 
     const record = await getLoginOtpRecord(normalizedEmail);
-    if (!record || Date.now() > record.expiresAt || record.otp !== submittedOtp) {
+    if (!record || Date.now() > record.expiresAt) {
+      if (record) await deleteLoginOtpRecord(normalizedEmail);
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error:
+            'That verification code is invalid or has expired. Please request a new code and try again.',
+        })
+      );
+      return true;
+    }
+
+    if (record.otp !== submittedOtp) {
+      await incrementLoginOtpAttempts(normalizedEmail);
       res.writeHead(401, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({

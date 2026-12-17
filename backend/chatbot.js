@@ -5,15 +5,8 @@
  */
 
 const { pool } = require('./db');
-const { verifyJwt } = require('./auth'); // Ensure verifyJwt is exported from backend/auth.js
+const { verifyJwt } = require('./auth');
 
-/**
- * Extracts and verifies the JWT payload from the `Authorization` header.
- * Returns `null` for unauthenticated public visitors without throwing errors.
- *
- * @param {import('http').IncomingMessage} req - Incoming HTTP request
- * @returns {Object|null} Decoded JWT user payload or null
- */
 const getOptionalUser = (req) => {
   try {
     const authHeader = req.headers.authorization || '';
@@ -25,19 +18,10 @@ const getOptionalUser = (req) => {
   }
 };
 
-/**
- * Builds a structured chatbot response and follow-up suggestion chips
- * based on user intent and authenticated role (`public`, `anonymous`, `student`, `faculty`, `admin`).
- *
- * @param {string} message - Raw message text sent by the user
- * @param {Object|null} user - Decoded user token payload (if logged in)
- * @returns {Promise<{reply: string, suggestions: string[]}>} Bot reply and quick-reply chips
- */
 const buildBotReply = async (message, user) => {
   const q = String(message || '').trim().toLowerCase();
   const role = (user?.role || (user?.is_anonymous ? 'anonymous' : 'public')).toLowerCase();
 
-  // Empty prompt guard
   if (!q) {
     return {
       reply: 'Please type a question about courses, batches, admissions, exams, or your student status.',
@@ -45,9 +29,6 @@ const buildBotReply = async (message, user) => {
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // 1. GREETINGS & GENERAL HELP MENU
-  // ---------------------------------------------------------------------------
   if (/^(hi|hello|hey|namaste|greetings|help|menu)\b/.test(q)) {
     return {
       reply:
@@ -65,9 +46,6 @@ const buildBotReply = async (message, user) => {
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // 2. COURSES & CURRICULUM INFORMATION
-  // ---------------------------------------------------------------------------
   if (/(course|btc|d\.th|b\.th|m\.min|m\.div|m\.th|program|syllabus|study)/.test(q)) {
     return {
       reply:
@@ -75,18 +53,14 @@ const buildBotReply = async (message, user) => {
         '• **BTC** (Certificate in Bible Training Course)\n' +
         '• **D.Th** (Diploma in Theology)\n' +
         '• **B.Th** (Bachelor of Theology)\n' +
-        '• **M.Min** (Master of Ministry) / **M.Div** (Master of Divinity)\n' +
+        '• **M.Min / M.Div** (Master of Ministry / Divinity)\n' +
         '• **M.Th** (Master of Theology)\n\n' +
         'Core subjects cover Pentateuch, Synoptic Gospels, Historical Books, Life of Christ, Acts & Letters, Poetic Books, General Epistles & Revelation, Evangelism, Homiletics, and Major Prophets.',
       suggestions: ['Which batches are open?', 'How do I register?', 'Tell me about exams'],
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // 3. BATCH AVAILABILITY & ADMISSION WORKFLOW
-  // ---------------------------------------------------------------------------
   if (/(batch|closed|open|admission|admit|enroll)/.test(q)) {
-    // Personalized batch admission lookup for logged-in students
     if (role === 'student' && user?.email) {
       const stuRes = await pool.query(
         `SELECT id, first_name, last_name, batch, course, is_batch_admitted
@@ -109,7 +83,6 @@ const buildBotReply = async (message, user) => {
       }
     }
 
-    // General public batch rules
     return {
       reply:
         '• **Closed Batches:** Batches 1 to 7 are closed and cannot be selected for new registrations.\n' +
@@ -119,9 +92,6 @@ const buildBotReply = async (message, user) => {
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // 4. REGISTRATION & MANDATORY DOCUMENTS
-  // ---------------------------------------------------------------------------
   if (/(register|registration|document|aadhar|aadhaar|photo|upload|profile|mandatory)/.test(q)) {
     return {
       reply:
@@ -136,11 +106,7 @@ const buildBotReply = async (message, user) => {
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // 5. ROLE-AWARE LIVE DATABASE SNAPSHOT (STAFF STATS / STUDENT SCORES)
-  // ---------------------------------------------------------------------------
   if (/(my status|my score|my exam|evaluation|marks|devotion|progress|summary|stats|how many students)/.test(q)) {
-    // Admin & Faculty live portal metrics
     if (['admin', 'faculty'].includes(role)) {
       const countsRes = await pool.query(`
         SELECT
@@ -164,7 +130,6 @@ const buildBotReply = async (message, user) => {
       };
     }
 
-    // Student personal academic & exam snapshot
     if (role === 'student' && user?.email) {
       const stuRes = await pool.query(
         `SELECT id, first_name, last_name, batch, course, is_batch_admitted, evaluations
@@ -187,11 +152,12 @@ const buildBotReply = async (message, user) => {
       const notesSubmitted = evals.filter((e) => e.notes).length;
 
       const subRes = await pool.query(
-        `SELECT subject, score, total_marks, exam_date
+        `SELECT subject, score, total_marks, TO_CHAR(exam_date, 'YYYY-MM-DD') AS exam_date
          FROM exam_submissions
-         WHERE TRIM(student_id) = $1
+         WHERE student_id = $1::int
+            OR ($2 <> '' AND LOWER(TRIM(email)) = LOWER(TRIM($2)))
          ORDER BY submitted_at DESC`,
-        [String(stu.id)]
+        [stu.id, String(user.email || '').trim()]
       );
 
       const examLines =
@@ -209,16 +175,12 @@ const buildBotReply = async (message, user) => {
       };
     }
 
-    // Prompt unauthenticated users to sign in for personal records
     return {
       reply: 'Please click **CBC MANAGER** in the top navigation bar and sign in with your Student, Faculty, or Admin account to view personalized records and scores.',
       suggestions: ['Available Courses', 'Open Batches', 'Documents needed to register'],
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // 6. EXAMINATION PORTAL RULES
-  // ---------------------------------------------------------------------------
   if (/(exam|test|question|schedule|submit|score)/.test(q)) {
     return {
       reply:
@@ -230,9 +192,6 @@ const buildBotReply = async (message, user) => {
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // 7. CAMPUS ACCOMMODATION
-  // ---------------------------------------------------------------------------
   if (/(stay|accommodation|hostel|campus|family|departure|arrival|calendar)/.test(q)) {
     return {
       reply:
@@ -243,9 +202,6 @@ const buildBotReply = async (message, user) => {
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // 8. AUTHENTICATION, OTP & GUEST ACCESS
-  // ---------------------------------------------------------------------------
   if (/(login|sign in|otp|password|guest|anonymous)/.test(q)) {
     return {
       reply:
@@ -257,9 +213,6 @@ const buildBotReply = async (message, user) => {
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // 9. DEFAULT FALLBACK RESPONSE
-  // ---------------------------------------------------------------------------
   return {
     reply:
       'I can answer questions about **Courses**, **Open Batches (Batch 8+)**, **Registration Documents**, **Online Exams**, **Academic Evaluations**, and **Campus Accommodation**. Try one of the quick topics below!',
@@ -272,16 +225,6 @@ const buildBotReply = async (message, user) => {
   };
 };
 
-/**
- * HTTP route dispatcher for chatbot endpoints.
- * Matches `POST /api/chatbot` and writes a JSON response.
- *
- * @param {import('http').IncomingMessage} req - Incoming HTTP request
- * @param {import('http').ServerResponse} res - Outgoing HTTP response
- * @param {URL} url - Parsed request URL
- * @param {Function} parseBody - Async helper to parse JSON request body
- * @returns {Promise<boolean>} `true` if the route was handled, `false` otherwise
- */
 const handleChatbotRoutes = async (req, res, url, parseBody) => {
   if (url.pathname === '/api/chatbot' && req.method === 'POST') {
     const body = await parseBody(req);

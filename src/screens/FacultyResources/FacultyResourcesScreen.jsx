@@ -13,7 +13,7 @@
  * ============================================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   useCurriculum,
   normalizeCourseKey,
@@ -25,6 +25,7 @@ import {
   ACCENT_CYCLE,
   MISC_CATEGORIES,
   normalizeSectionFilterKey,
+  normalizeSubjectCompareKey,
   classifyDocumentScenario,
 } from './utils/resourceShareUtils';
 import { useFacultyResourceActions } from './hooks/useFacultyResourceActions';
@@ -41,11 +42,11 @@ export default function FacultyResourcesScreen({
   const isFacultyAllowed = ['faculty', 'admin'].includes(userRole);
 
   const {
-    courses,
-    sections,
+    courses = [],
+    sections = [],
     loading: loadingCurriculum,
     getStructuredSectionsForCourse,
-  } = useCurriculum();
+  } = useCurriculum() || {};
 
   const {
     documents,
@@ -58,27 +59,27 @@ export default function FacultyResourcesScreen({
     uploadMultipleFilesForRow,
     deleteDocument,
     deleteMultipleDocuments,
+    fetchBinaryBlob,
   } = useFacultyResourceActions({
     isFacultyAllowed,
     initialStudents: rows,
     authorizedApiFetch,
   });
 
-  // Track which subject or category card drawers are expanded
   const [expandedSubjectKeys, setExpandedSubjectKeys] = useState({});
 
-  // Filter toolbar state
   const [filterScenario, setFilterScenario] = useState('ALL');
   const [filterCourse, setFilterCourse] = useState('ALL');
   const [filterYearSem, setFilterYearSem] = useState('ALL');
   const [filterUploadStatus, setFilterUploadStatus] = useState('ALL');
   const [searchKeyword, setSearchKeyword] = useState('');
 
-  // Deduplicate courses by normalized course code
+  // Deduplicate curriculum courses by normalized course code
   const uniqueCourses = useMemo(() => {
     const seen = new Set();
-    return courses.filter((c) => {
-      const code = getCourseCodeFromRecord(c);
+    return (Array.isArray(courses) ? courses : []).filter((c) => {
+      const code =
+        getCourseCodeFromRecord(c) || c?.course_key || c?.code || '';
       const norm = normalizeCourseKey(code);
       if (!norm || seen.has(norm)) return false;
       seen.add(norm);
@@ -86,12 +87,16 @@ export default function FacultyResourcesScreen({
     });
   }, [courses]);
 
-  // Derive deduplicated year/semester filter options for the selected course
+  // Build deduplicated year/semester filter options scoped to the selected course
   const availableYearSemFilters = useMemo(() => {
     const targetSections =
       !filterCourse || filterCourse === 'ALL'
-        ? sections
-        : getStructuredSectionsForCourse(filterCourse);
+        ? Array.isArray(sections)
+          ? sections
+          : []
+        : typeof getStructuredSectionsForCourse === 'function'
+          ? getStructuredSectionsForCourse(filterCourse)
+          : [];
 
     const seen = new Map();
     targetSections.forEach((sec) => {
@@ -115,7 +120,7 @@ export default function FacultyResourcesScreen({
     return Array.from(seen.values());
   }, [sections, filterCourse, getStructuredSectionsForCourse]);
 
-  // Reset year/semester filter if it no longer applies after changing course
+  // Reset year/semester filter if no longer valid for the active course filter
   useEffect(() => {
     if (filterYearSem === 'ALL') return;
     const stillValid = availableYearSemFilters.some(
@@ -124,7 +129,7 @@ export default function FacultyResourcesScreen({
     if (!stillValid) setFilterYearSem('ALL');
   }, [availableYearSemFilters, filterYearSem]);
 
-  // Build grouped course sections and subject rows with matched documents
+  // Group curriculum sections and subjects per course and attach matching documents
   const courseGroupedSections = useMemo(() => {
     if (filterScenario === 'MISCELLANEOUS' || uniqueCourses.length === 0) {
       return [];
@@ -135,18 +140,27 @@ export default function FacultyResourcesScreen({
         ? uniqueCourses
         : uniqueCourses.filter(
             (c) =>
-              normalizeCourseKey(getCourseCodeFromRecord(c)) ===
-              normalizeCourseKey(filterCourse)
+              normalizeCourseKey(
+                getCourseCodeFromRecord(c) || c?.course_key || c?.code || ''
+              ) === normalizeCourseKey(filterCourse)
           );
 
     const q = searchKeyword.trim().toLowerCase();
 
     return targetCourses
       .map((courseObj, courseIdx) => {
-        const courseCode = getCourseCodeFromRecord(courseObj);
+        const courseCode = String(
+          getCourseCodeFromRecord(courseObj) ||
+            courseObj?.course_key ||
+            courseObj?.code ||
+            ''
+        ).trim();
         const courseKey = normalizeCourseKey(courseCode);
         const uniqueCourseId = `${courseKey || 'course'}_${courseIdx}`;
-        const allCourseSections = getStructuredSectionsForCourse(courseCode);
+        const allCourseSections =
+          typeof getStructuredSectionsForCourse === 'function'
+            ? getStructuredSectionsForCourse(courseCode)
+            : [];
 
         const filteredSections =
           !filterYearSem || filterYearSem === 'ALL'
@@ -158,7 +172,7 @@ export default function FacultyResourcesScreen({
                 return secKeyNorm === filterYearSem;
               });
 
-        // Merge duplicate section rows (e.g., two Y1-S1 rows) into a single group
+        // Merge duplicate section keys so subjects under the same section combine cleanly
         const mergedSectionMap = new Map();
         filteredSections.forEach((secRow, rawIdx) => {
           const normSecKey =
@@ -202,7 +216,7 @@ export default function FacultyResourcesScreen({
             const docsHay = row.docs
               .map(
                 (d) =>
-                  `${d.title} ${d.original_filename} ${d.description || ''}`
+                  `${d.title || ''} ${d.original_filename || ''} ${d.description || ''}`
               )
               .join(' ')
               .toLowerCase();
@@ -223,27 +237,41 @@ export default function FacultyResourcesScreen({
 
             const rowsList = (secRow.subjects || [])
               .filter((sub) => {
-                const norm = String(sub.subject_name || '')
-                  .trim()
-                  .toUpperCase();
+                const norm = normalizeSubjectCompareKey(sub.subject_name);
                 if (!norm || seenSubjectNames.has(norm)) return false;
                 seenSubjectNames.add(norm);
                 return true;
               })
               .map((sub) => {
                 const rawName = String(sub.subject_name || '').trim();
+                const normSubjectName = normalizeSubjectCompareKey(rawName);
                 const fullYearSem = formatYearSemesterLabel(sub);
+                const normRowSem = normalizeSectionFilterKey(fullYearSem);
+
                 const matchedDocs = courseDocs.filter((doc) => {
                   const info = classifyDocumentScenario(doc);
-                  return (
-                    String(info.subjectLabel || '')
-                      .trim()
-                      .toUpperCase() === rawName.toUpperCase()
+                  if (
+                    normalizeSubjectCompareKey(info.subjectLabel) !==
+                    normSubjectName
+                  ) {
+                    return false;
+                  }
+                  const docSemNorm = normalizeSectionFilterKey(
+                    doc.year_semester
                   );
+                  if (
+                    docSemNorm &&
+                    docSemNorm !== 'generalallsemesters' &&
+                    normRowSem &&
+                    docSemNorm !== normRowSem
+                  ) {
+                    return false;
+                  }
+                  return true;
                 });
 
                 return {
-                  key: `${subGroupKey}_${rawName.toUpperCase()}`,
+                  key: `${subGroupKey}_${normSubjectName.replace(/\s+/g, '_')}`,
                   subjectName: rawName,
                   semesterShort: sub.semester || secRow.label || fullYearSem,
                   fullYearSem,
@@ -272,7 +300,8 @@ export default function FacultyResourcesScreen({
         return {
           courseKey: uniqueCourseId,
           course: courseCode,
-          courseTitle: courseObj.title || `${courseCode} Subjects`,
+          courseTitle:
+            courseObj.title || courseObj.course_name || `${courseCode} Subjects`,
           courseSubtitle: courseObj.subtitle || '',
           subGroups,
           totalSubjects: allRows.length,
@@ -291,7 +320,7 @@ export default function FacultyResourcesScreen({
     getStructuredSectionsForCourse,
   ]);
 
-  // Build rows for miscellaneous and general administrative categories
+  // Build miscellaneous category rows when scenario/filters allow
   const miscCategoryRows = useMemo(() => {
     if (filterScenario === 'COURSE_SUBJECT' || filterYearSem !== 'ALL') {
       return [];
@@ -304,6 +333,7 @@ export default function FacultyResourcesScreen({
       if (
         filterCourse &&
         filterCourse !== 'ALL' &&
+        d.course &&
         d.course !== 'ALL' &&
         normalizeCourseKey(d.course) !== normalizeCourseKey(filterCourse)
       ) {
@@ -314,7 +344,8 @@ export default function FacultyResourcesScreen({
 
     const rowMap = new Map();
     MISC_CATEGORIES.forEach((cat) => {
-      rowMap.set(cat.key.toLowerCase(), {
+      const normalizedCatKey = normalizeSubjectCompareKey(cat.key);
+      rowMap.set(normalizedCatKey, {
         key: `MISC_${cat.code}`,
         categoryName: cat.key,
         code: cat.code,
@@ -326,17 +357,17 @@ export default function FacultyResourcesScreen({
     miscDocs.forEach((doc) => {
       const info = classifyDocumentScenario(doc);
       const catName = info.miscCategory || 'General / Uncategorized';
-      const k = catName.toLowerCase();
-      if (!rowMap.has(k)) {
-        rowMap.set(k, {
-          key: `MISC_${k}`,
+      const normalizedCatKey = normalizeSubjectCompareKey(catName);
+      if (!rowMap.has(normalizedCatKey)) {
+        rowMap.set(normalizedCatKey, {
+          key: `MISC_${normalizedCatKey.replace(/[^a-z0-9]+/g, '_')}`,
           categoryName: catName,
           code: 'MISC',
           tag: 'General',
           docs: [],
         });
       }
-      rowMap.get(k).docs.push(doc);
+      rowMap.get(normalizedCatKey).docs.push(doc);
     });
 
     let list = Array.from(rowMap.values());
@@ -353,7 +384,7 @@ export default function FacultyResourcesScreen({
         const docsHay = r.docs
           .map(
             (d) =>
-              `${d.title} ${d.original_filename} ${d.description || ''}`
+              `${d.title || ''} ${d.original_filename || ''} ${d.description || ''}`
           )
           .join(' ')
           .toLowerCase();
@@ -371,21 +402,22 @@ export default function FacultyResourcesScreen({
     searchKeyword,
   ]);
 
-  // Toggle expand/collapse drawer for a subject or category row
-  const toggleRowExpand = (rowKey) => {
+  const toggleRowExpand = useCallback((rowKey) => {
     setExpandedSubjectKeys((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }));
-  };
+  }, []);
 
-  // Upload one or more files for a subject/category card and auto-expand its file list
-  const handleCardFileUpload = (files, rowKey, targetMeta, inputEl) => {
-    uploadMultipleFilesForRow(
-      files,
-      rowKey,
-      targetMeta,
-      (key) => setExpandedSubjectKeys((prev) => ({ ...prev, [key]: true })),
-      inputEl
-    );
-  };
+  const handleCardFileUpload = useCallback(
+    (files, rowKey, targetMeta, inputEl) => {
+      uploadMultipleFilesForRow(
+        files,
+        rowKey,
+        targetMeta,
+        (key) => setExpandedSubjectKeys((prev) => ({ ...prev, [key]: true })),
+        inputEl
+      );
+    },
+    [uploadMultipleFilesForRow]
+  );
 
   if (!isFacultyAllowed) {
     return (
@@ -403,7 +435,6 @@ export default function FacultyResourcesScreen({
 
   return (
     <div className="screen-section fr-screen-container">
-      {/* Top-Accented Unified Card matching Tabs 1–4 & 6 */}
       <div className="fr-unified-card">
         <div className="fr-unified-card-header">
           <div className="fr-unified-header-left">
@@ -448,7 +479,6 @@ export default function FacultyResourcesScreen({
         </div>
       </div>
 
-      {/* Bottom Course Sections & Miscellaneous Categories Stack */}
       <div className="fr-courses-wrapper-card">
         {loadingDocs || loadingCurriculum ? (
           <div className="fr-empty-box">
@@ -555,6 +585,7 @@ export default function FacultyResourcesScreen({
                               onFileUpload={handleCardFileUpload}
                               onDeleteDoc={deleteDocument}
                               onDeleteMultipleDocs={deleteMultipleDocuments}
+                              onFetchBlob={fetchBinaryBlob}
                             />
                           ))}
                         </div>
@@ -633,6 +664,7 @@ export default function FacultyResourcesScreen({
                           onFileUpload={handleCardFileUpload}
                           onDeleteDoc={deleteDocument}
                           onDeleteMultipleDocs={deleteMultipleDocuments}
+                          onFetchBlob={fetchBinaryBlob}
                         />
                       ))}
                     </div>

@@ -7,7 +7,8 @@
  *                Year & Semester tracks).
  *              - 0–20 Permissions input clamping and multiple PDF/Video proof
  *                file uploads (up to 35 MB per file).
- *              - Practical - Morning Devotion checkboxes and attendance score.
+ *              - Practical - Morning Devotion checkboxes and attendance score
+ *                (clamped to 0–20).
  * ============================================================================
  */
 
@@ -43,6 +44,7 @@ export default function SubjectEvaluationsForm({
   // Track collapsed state per curriculum section card
   const [collapsedSections, setCollapsedSections] = useState({});
 
+  // Toggles visibility of the subject list inside a curriculum column card
   const toggleSectionCollapse = (sectionKey) => {
     setCollapsedSections((prev) => ({
       ...prev,
@@ -50,6 +52,7 @@ export default function SubjectEvaluationsForm({
     }));
   };
 
+  // Prefer formatted roll number on the submit button, falling back to student name
   const rollLabel =
     activeStudentDetails?.rollNumber && activeStudentDetails.rollNumber !== '—'
       ? activeStudentDetails.rollNumber
@@ -79,14 +82,14 @@ export default function SubjectEvaluationsForm({
         </div>
       ) : (
         <div
-          className={`ae-sections-columns-grid ${
-            isBtcActive ? 'cols-3-btc' : 'cols-2-sem'
-          }`}
+          className={`ae-sections-columns-grid ${isBtcActive ? 'cols-3-btc' : 'cols-2-sem'
+            }`}
         >
           {structuredSections.map((sec) => {
             const isCollapsed = Boolean(collapsedSections[sec.sectionKey]);
             return (
               <section key={sec.sectionKey} className="ae-column-card">
+                {/* Clickable section header to expand/collapse subjects */}
                 <header
                   className="ae-column-header"
                   onClick={() => toggleSectionCollapse(sec.sectionKey)}
@@ -113,6 +116,7 @@ export default function SubjectEvaluationsForm({
                   </div>
                 </header>
 
+                {/* Subject evaluation tiles for this curriculum section */}
                 {!isCollapsed && (
                   <div className="ae-column-subjects-list">
                     {sec.subjects.map((sub, idx) => {
@@ -131,9 +135,8 @@ export default function SubjectEvaluationsForm({
                       return (
                         <div
                           key={`${sec.sectionKey}-${subKey}-${idx}`}
-                          className={`ae-subject-tile ${
-                            isComplete ? 'is-complete' : ''
-                          }`}
+                          className={`ae-subject-tile ${isComplete ? 'is-complete' : ''
+                            }`}
                         >
                           <div className="ae-subject-tile-top">
                             <span className="ae-subject-num">{idx + 1}.</span>
@@ -349,6 +352,7 @@ export default function SubjectEvaluationsForm({
             </label>
           </div>
 
+          {/* Attendance score clamped to 0–20 using shared helper */}
           <div className="ae-devotion-marks">
             <label htmlFor="ae-attendance-marks">
               Attendance Score / Marks (0-20):
@@ -360,7 +364,16 @@ export default function SubjectEvaluationsForm({
               max="20"
               value={devotionState.attendance_score}
               onChange={(e) =>
-                onChangeDevotion('attendance_score', e.target.value)
+                onChangeDevotion(
+                  'attendance_score',
+                  clampPermissions(e.target.value)
+                )
+              }
+              onBlur={(e) =>
+                onChangeDevotion(
+                  'attendance_score',
+                  clampPermissions(e.target.value)
+                )
               }
             />
           </div>

@@ -1,11 +1,16 @@
 /**
  * ============================================================================
  * @file src/utils/courseBatchUtils.js
- * @description Single Source of Truth for Courses & Batches across the entire
- *              CBC Students Manager application. Delegates canonical course key
- *              and BTC checks to `curriculumHelper.js` to avoid duplication.
- *              Includes cached `fetchDbBatches()` + `clearBatchCache()` backed
- *              by PostgreSQL `public.batches`.
+ * @description Single source of truth on the frontend for course and batch
+ *              filtering, labels, and cached reads from `/api/curriculum`
+ *              (`public.courses` / `public.course_subjects`) and `/api/batches`
+ *              (`public.batches`). Delegates canonical course key and BTC
+ *              checks to `curriculumHelper.js`.
+ *
+ *              Batch Rule:
+ *              Only `BTC` uses batches. Non-BTC courses (`D.Th`, `B.Th`,
+ *              `M.Min / M.Div`, `M.Th`) ignore batch filters and exclude
+ *              unassigned placeholders and closed/inactive batches.
  * ============================================================================
  */
 
@@ -19,8 +24,8 @@ import {
 export { normalizeCourseKey, isBtcCourse };
 
 /**
- * Cold-start & offline fallback course list used immediately on initial render
- * before `/api/curriculum` responds or if the backend is unreachable.
+ * Fallback course list used only before `/api/curriculum` completes or if the
+ * backend catalog endpoint is unreachable.
  */
 export const STANDARD_COURSES = [
   'BTC',
@@ -39,8 +44,8 @@ let cachedBatchCatalog = null;
 let inFlightBatchRequest = null;
 
 /**
- * Returns true when a batch value is empty, a placeholder dash, or an
- * unassigned marker rather than a real database batch.
+ * Returns `true` when a batch value is empty, a placeholder dash, or an
+ * unassigned marker rather than a real batch from `public.batches`.
  *
  * @param {*} batchVal
  * @returns {boolean}
@@ -66,8 +71,8 @@ export const isUnassignedBatchValue = (batchVal) => {
 };
 
 /**
- * Returns true for closed historical batches (Batch 1 through Batch 7) or
- * explicit closed/inactive status metadata.
+ * Returns `true` for closed historical batches (Batch 1 through Batch 7) or
+ * records flagged as closed/inactive in `public.batches`.
  *
  * @param {string|object} batchOrObj
  * @param {string} [explicitStatus='']
@@ -105,8 +110,8 @@ export const isClosedHistoricalBatch = (batchOrObj, explicitStatus = '') => {
 };
 
 /**
- * Clears the cached DB batch list so the next `fetchDbBatches()` call fetches
- * fresh data (call after Admin updates or adds a batch).
+ * Clears the in-memory batch cache so the next `fetchDbBatches()` call queries
+ * `/api/batches` fresh (for example, after an admin creates or updates a batch).
  */
 export const clearBatchCache = () => {
   cachedBatchCatalog = null;
@@ -114,8 +119,8 @@ export const clearBatchCache = () => {
 };
 
 /**
- * Determines whether a course is tuition-free using DB metadata
- * (`is_tuition_free` or `tuition_fee === 0`), falling back to BTC check.
+ * Determines whether a course is tuition-free using catalog metadata
+ * (`is_tuition_free` or `tuition_fee === 0`), falling back to `isBtcCourse`.
  *
  * @param {string|object} courseOrObj
  * @returns {boolean}
@@ -136,7 +141,7 @@ export const isTuitionFreeCourse = (courseOrObj) => {
 };
 
 /**
- * Dynamically derives fee-applicable courses by excluding tuition-free courses.
+ * Filters a course list to courses that require tuition/semester fees.
  *
  * @param {Array<string|object>} [courses=STANDARD_COURSES]
  * @returns {Array<string|object>}
@@ -147,7 +152,11 @@ export const getFeeApplicableCourses = (courses = STANDARD_COURSES) =>
   );
 
 /**
- * Checks whether a student's or record's course matches a selected filter.
+ * Checks whether a record's course matches a selected course filter.
+ *
+ * @param {string} recordCourse
+ * @param {string} filterVal
+ * @returns {boolean}
  */
 export const matchesCourseFilter = (recordCourse, filterVal) => {
   if (!filterVal || String(filterVal).toUpperCase() === 'ALL') return true;
@@ -157,10 +166,21 @@ export const matchesCourseFilter = (recordCourse, filterVal) => {
 export const matchesSelectedCourse = matchesCourseFilter;
 
 /**
- * Checks whether a student's or record's batch matches a selected batch filter.
- * Always returns true for non-BTC courses since they do not have batches.
+ * Checks whether a record's batch matches a selected batch filter. Non-BTC
+ * records always match because non-BTC courses do not use batches.
+ *
+ * @param {string} recordCourse
+ * @param {string} recordBatch
+ * @param {string} batchFilterVal
+ * @param {string} [batchStatus='']
+ * @returns {boolean}
  */
-export const matchesBatchFilter = (recordCourse, recordBatch, batchFilterVal) => {
+export const matchesBatchFilter = (
+  recordCourse,
+  recordBatch,
+  batchFilterVal,
+  batchStatus = ''
+) => {
   if (!isBtcCourse(recordCourse)) return true;
   if (
     !batchFilterVal ||
@@ -171,7 +191,7 @@ export const matchesBatchFilter = (recordCourse, recordBatch, batchFilterVal) =>
   }
   if (
     isUnassignedBatchValue(recordBatch) ||
-    isClosedHistoricalBatch(recordBatch)
+    isClosedHistoricalBatch(recordBatch, batchStatus)
   ) {
     return false;
   }
@@ -182,8 +202,11 @@ export const matchesBatchFilter = (recordCourse, recordBatch, batchFilterVal) =>
 };
 
 /**
- * Builds a deduplicated list of course names starting with `extraCourses`
- * plus any custom/DB courses found in `records`.
+ * Builds a deduplicated list of course names from `extraCourses` and `records`.
+ *
+ * @param {Array<string|object>} [records=[]]
+ * @param {Array<string|object>} [extraCourses=STANDARD_COURSES]
+ * @returns {string[]}
  */
 export const buildCourseFilterOptions = (
   records = [],
@@ -213,8 +236,12 @@ export const buildCourseFilterOptions = (
 };
 
 /**
- * Builds course dropdown options from a base course list plus student records,
- * with optional exclusion of tuition-free courses (e.g., on Fee screens).
+ * Builds course dropdown options from `baseCourses` and `students`, optionally
+ * excluding tuition-free courses such as BTC on fee screens.
+ *
+ * @param {Array<object>} [students=[]]
+ * @param {{ includeBtc?: boolean, baseCourses?: Array<string|object> }} [options]
+ * @returns {string[]}
  */
 export const buildCourseOptions = (
   students = [],
@@ -251,8 +278,11 @@ export const buildCourseOptions = (
 };
 
 /**
- * Fetches courses from PostgreSQL (`/api/curriculum`) once and caches
- * the result across all screens, falling back to `STANDARD_COURSES`.
+ * Fetches and caches courses from `/api/curriculum` (`public.courses` and
+ * `public.course_subjects`), falling back to `STANDARD_COURSES` if needed.
+ *
+ * @param {{ forceRefresh?: boolean, includeBtc?: boolean }} [options]
+ * @returns {Promise<{ courseNames: string[], feeCourses: string[], courseObjects: Array<object> }>}
  */
 export const fetchDbCourses = async ({
   forceRefresh = false,
@@ -274,7 +304,8 @@ export const fetchDbCourses = async ({
             dbObjects.length > 0
               ? mergedNames.filter((name) => {
                   const matchedObj = dbObjects.find(
-                    (obj) => normalizeCourseKey(obj.code) === normalizeCourseKey(name)
+                    (obj) =>
+                      normalizeCourseKey(obj.code) === normalizeCourseKey(name)
                   );
                   return matchedObj
                     ? !isTuitionFreeCourse(matchedObj)
@@ -313,9 +344,8 @@ export const fetchDbCourses = async ({
 };
 
 /**
- * Fetches active batches from PostgreSQL (`GET /api/batches`), cached across
- * screens. Excludes unassigned placeholders and closed historical batches
- * (Batch 1–7). Pass `{ forceRefresh: true }` to bypass cache after admin edits.
+ * Fetches and caches active batches from `/api/batches` (`public.batches`),
+ * filtering out unassigned labels and closed/inactive batches.
  *
  * @param {{ forceRefresh?: boolean }} [options={}]
  * @returns {Promise<{ batches: Array<object>, batchNames: string[] }>}
@@ -359,8 +389,12 @@ export const fetchDbBatches = async ({ forceRefresh = false } = {}) => {
 };
 
 /**
- * Extracts sorted unique active batch labels from BTC records only,
- * excluding unassigned placeholders and closed historical batches (Batch 1–7).
+ * Extracts sorted unique active batch names from BTC records and defaults,
+ * excluding unassigned placeholders and closed historical batches.
+ *
+ * @param {Array<object>} [records=[]]
+ * @param {Array<string|object>} [defaultBatches=[]]
+ * @returns {string[]}
  */
 export const extractBtcBatches = (records = [], defaultBatches = []) => {
   const seen = new Map();
@@ -384,7 +418,8 @@ export const extractBtcBatches = (records = [], defaultBatches = []) => {
 
   (Array.isArray(defaultBatches) ? defaultBatches : []).forEach(registerBatch);
   (Array.isArray(records) ? records : []).forEach((item) => {
-    const courseVal = item?.course || item?.course_name || item?.track_key || '';
+    const courseVal =
+      item?.course || item?.course_name || item?.track_key || '';
     if (!isBtcCourse(courseVal)) return;
     const candidateBatch =
       item?.batch || item?.batch_name || item?.batch_code || '';
@@ -397,8 +432,13 @@ export const extractBtcBatches = (records = [], defaultBatches = []) => {
 };
 
 /**
- * Formats course and batch together for BTC (e.g., "BTC • Batch 10"),
- * or returns the course name alone for non-BTC courses (e.g., "B.Th").
+ * Formats course and batch for BTC records (e.g., `"BTC • Batch 10"`), or
+ * returns the course name alone when the course is non-BTC or unassigned.
+ *
+ * @param {string} course
+ * @param {string} batch
+ * @param {string} [separator=' • ']
+ * @returns {string}
  */
 export const formatCourseAndBatch = (course, batch, separator = ' • ') => {
   const cleanCourse = String(course || '').trim();
@@ -419,8 +459,14 @@ export const formatCourseAndBatch = (course, batch, separator = ' • ') => {
 export const formatCourseWithOptionalBatch = formatCourseAndBatch;
 
 /**
- * Returns the batch display value for BTC, or `nonBtcFallback` for non-BTC
- * or unassigned/closed batches.
+ * Returns the batch label for BTC records, or `nonBtcFallback` for non-BTC
+ * courses or unassigned/closed batches.
+ *
+ * @param {string} course
+ * @param {string} batch
+ * @param {string} [nonBtcFallback='—']
+ * @param {string} [batchStatus='']
+ * @returns {string}
  */
 export const getDisplayBatch = (
   course,

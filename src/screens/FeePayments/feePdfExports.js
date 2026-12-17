@@ -4,13 +4,6 @@
  * @description Printable PDF receipt and overview report generators for
  *              FeePaymentsScreen with centered diagonal "CHRIST BIBLE COLLEGE (CBC)"
  *              watermark on every printed page and zero inline CSS attributes.
- *
- *              - Uses studentIdentityUtils to display Roll Number instead of
- *                ID and keep Student Name separate from Roll Number.
- *              - Uses courseBatchUtils so Batch fields/columns appear ONLY for
- *                BTC.
- *              - Safely guards undefined/empty selectedBatch filters and
- *                falls back to row.student?.batch when exporting overview rows.
  * ============================================================================
  */
 
@@ -24,9 +17,6 @@ import {
 
 const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
 
-/**
- * Escapes HTML special characters before interpolating into printable templates.
- */
 const escapeHtml = (value) =>
   String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -35,9 +25,6 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-/**
- * Shared CSS for the diagonal "CHRIST BIBLE COLLEGE (CBC)" page watermark.
- */
 const CBC_WATERMARK_CSS = `
   .cbc-watermark {
     position: fixed;
@@ -65,15 +52,23 @@ const CBC_WATERMARK_CSS = `
   }
 `;
 
-/**
- * Writes printable HTML to a popup window and reliably triggers print once.
- */
 const writeAndPrintPopup = (printWin, html) => {
   let triggered = false;
+  let fallbackTimer = null;
+
+  const cleanupTimer = () => {
+    if (fallbackTimer) {
+      clearTimeout(fallbackTimer);
+      fallbackTimer = null;
+    }
+  };
+
   const triggerPrint = () => {
     if (triggered) return;
     triggered = true;
+    cleanupTimer();
     try {
+      if (!printWin || printWin.closed) return;
       printWin.focus();
       printWin.print();
     } catch {
@@ -81,21 +76,34 @@ const writeAndPrintPopup = (printWin, html) => {
     }
   };
 
-  printWin.document.open();
-  printWin.document.write(html);
-  printWin.document.close();
-  printWin.onload = triggerPrint;
-  setTimeout(triggerPrint, 500);
+  try {
+    printWin.document.open();
+    printWin.document.write(html);
+    printWin.document.close();
+    printWin.onload = triggerPrint;
+    fallbackTimer = setTimeout(triggerPrint, 500);
+  } catch {
+    cleanupTimer();
+  }
 };
 
-/**
- * Opens a printable payment receipt for a single paid installment.
- */
-export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId, selectedCourse }) {
-  const details = getStudentBasicDetails(studentObj || { id: selectedStudentId }, {
-    fallbackCourse: selectedCourse,
-    nonBtcBatchFallback: '—',
-  });
+export function openInstallmentReceiptPdf({
+  inst,
+  studentObj,
+  selectedStudentId,
+  selectedCourse,
+}) {
+  if (!inst) {
+    return { ok: false, message: 'No installment record selected for receipt.' };
+  }
+
+  const details = getStudentBasicDetails(
+    studentObj || { id: selectedStudentId },
+    {
+      fallbackCourse: selectedCourse,
+      nonBtcBatchFallback: '—',
+    }
+  );
 
   const printWin = window.open('', '_blank', 'width=820,height=680');
   if (!printWin) {
@@ -108,6 +116,9 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
   const courseRowHtml = details.isBtc
     ? `<tr><td class="label">Course &amp; Batch</td><td class="val">${escapeHtml(details.courseAndBatch)}</td></tr>`
     : `<tr><td class="label">Course</td><td class="val">${escapeHtml(details.course)}</td></tr>`;
+
+  const rawPaymentDate = inst.payment_date || inst.created_at || '';
+  const formattedPaymentDate = String(rawPaymentDate).slice(0, 10) || '—';
 
   const html = `<!doctype html>
 <html>
@@ -152,10 +163,10 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
       ${courseRowHtml}
       <tr><td class="label">Semester</td><td class="val">Semester ${escapeHtml(inst.semester_number)}</td></tr>
       <tr><td class="label">Installment</td><td class="val">Installment #${escapeHtml(inst.installment_no)} (${escapeHtml(inst.fee_category || 'Course Fee')})</td></tr>
-      <tr><td class="label">Payment Date</td><td class="val">${escapeHtml(String(inst.payment_date || '').slice(0, 10))}</td></tr>
+      <tr><td class="label">Payment Date</td><td class="val">${escapeHtml(formattedPaymentDate)}</td></tr>
       <tr><td class="label">Payment Mode</td><td class="val">${escapeHtml(inst.payment_mode || '—')}</td></tr>
       <tr><td class="label">Transaction / UTR Ref</td><td class="val">${escapeHtml(inst.transaction_ref || 'N/A')}</td></tr>
-      <tr class="amount-row"><td class="label">Amount Paid</td><td class="val">Rs. ${Number(inst.amount || 0).toLocaleString('en-IN')}/-</td></tr>
+      <tr class="amount-row"><td class="label">Amount Paid</td><td class="val">Rs. ${(Number(inst.amount) || 0).toLocaleString('en-IN')}/-</td></tr>
     </table>
     <div class="footer">
       <span>Generated on ${escapeHtml(new Date().toLocaleDateString('en-IN'))}</span>
@@ -169,10 +180,6 @@ export function openInstallmentReceiptPdf({ inst, studentObj, selectedStudentId,
   return { ok: true };
 }
 
-/**
- * Opens a printable multi-student fee status report with Roll No and Name
- * separated and Batch included only when BTC is present.
- */
 export function openFeeOverviewPdf({
   rows,
   activeSemester,
@@ -195,8 +202,10 @@ export function openFeeOverviewPdf({
   const showBatchColumn =
     isBtcCourse(selectedCourse) || rows.some((r) => isBtcCourse(r.course));
 
-  const scopeLabel = activeSemester === 0 ? 'All 4 Semesters' : `Semester ${activeSemester}`;
-  const courseLabel = selectedCourse === 'ALL' ? 'All Fee-Applicable Courses' : selectedCourse;
+  const scopeLabel =
+    activeSemester === 0 ? 'All 4 Semesters' : `Semester ${activeSemester}`;
+  const courseLabel =
+    selectedCourse === 'ALL' ? 'All Fee-Applicable Courses' : selectedCourse;
   const batchMetaPart =
     showBatchColumn && selectedBatch && selectedBatch !== 'ALL'
       ? ` | Batch: ${escapeHtml(selectedBatch)}`
@@ -316,9 +325,9 @@ export function openFeeOverviewPdf({
     <tfoot>
       <tr>
         <td colspan="${showBatchColumn ? 6 : 5}">GRAND TOTAL (${rows.length} Students)</td>
-        <td class="num">Rs. ${grandTotals.total.toLocaleString('en-IN')}</td>
-        <td class="num">Rs. ${grandTotals.paid.toLocaleString('en-IN')}</td>
-        <td class="num">Rs. ${grandTotals.balance.toLocaleString('en-IN')}</td>
+        <td class="num">Rs. ${grandTotals.total.toLocaleString('en-IN')}/-</td>
+        <td class="num">Rs. ${grandTotals.paid.toLocaleString('en-IN')}/-</td>
+        <td class="num">Rs. ${grandTotals.balance.toLocaleString('en-IN')}/-</td>
         <td>—</td>
       </tr>
     </tfoot>

@@ -1,14 +1,14 @@
 /**
  * ============================================================================
  * @file src/screens/StudentDetail/StudentFormConstants.js
- * @description Shared constants, batch/course helpers, age calculation,
+ * @description Shared constants, batch/course helpers, safe age calculation,
  *              normalized `public.admission_statuses` lookup metadata (rows
  *              1–10 with English/Telugu labels & descriptions), synchronized
  *              admission decision & lifecycle resolution, shared lifecycle &
- *              office-review filter helpers, dynamic spouse labels, roll
- *              number / ID formatting, deterministic Course -> Roll No -> Name
- *              sorting, and initial/reset state for student registration and
- *              directory management.
+ *              office-review filter helpers, dynamic spouse labels, media URL
+ *              sanitization, roll number formatting, deterministic
+ *              Course -> Roll No -> Name sorting, and initial/reset state for
+ *              student registration and directory management.
  * ============================================================================
  */
 
@@ -180,7 +180,11 @@ export const isBatchBlocked = (batchValue) => {
 // Returns true when batch is still awaiting office assignment
 export const isPendingBatchAssignment = (batchValue) => {
   const normalized = String(batchValue || '').trim().toLowerCase();
-  return !normalized || normalized === PENDING_BATCH_VALUE.toLowerCase() || normalized === 'tba';
+  return (
+    !normalized ||
+    normalized === PENDING_BATCH_VALUE.toLowerCase() ||
+    normalized === 'tba'
+  );
 };
 
 // Returns true when the selected course requires extended student admission fields
@@ -280,24 +284,84 @@ export const resolveEffectiveOfficeDecision = (record = {}) => {
 // Shared student status filter options aligned with `public.admission_statuses`
 export const STUDENT_STATUS_FILTER_OPTIONS = [
   // Quick Summary Filters
-  { value: 'ADMITTED', label: 'All Admitted (Stages 4–9)', group: 'Quick Summary', adminOnly: false },
-  { value: 'NOT_ADMITTED', label: 'All Pre-Admission (Stages 1–3)', group: 'Quick Summary', adminOnly: false },
+  {
+    value: 'ADMITTED',
+    label: 'All Admitted (Stages 4–9)',
+    group: 'Quick Summary',
+    adminOnly: false,
+  },
+  {
+    value: 'NOT_ADMITTED',
+    label: 'All Pre-Admission (Stages 1–3)',
+    group: 'Quick Summary',
+    adminOnly: false,
+  },
 
   // Exact `public.admission_statuses` Lifecycle Stages (1–10)
   { value: 'DRAFT', label: '1. Saved Draft', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'PENDING_ADMISSION', label: '2. Pending Admission', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'DOCS_REQUIRED', label: '3. Corrections Needed', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'ADMITTED_FEE_PENDING', label: '4. Admitted (Fee Pending)', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'ACTIVE_ENROLLED', label: '5. Active / Enrolled', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'EXAM_ELIGIBLE', label: '6. Exam Eligible', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'EXAM_COMPLETED', label: '7. Exams Completed', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'GRADUATION_CLEARED', label: '8. Ready for Graduation', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'PASSED_OUT', label: '9. Passed Out / Alumni', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'ON_HOLD', label: '10. On Hold / Discontinued', group: 'Lifecycle Stage', adminOnly: false },
+  {
+    value: 'PENDING_ADMISSION',
+    label: '2. Pending Admission',
+    group: 'Lifecycle Stage',
+    adminOnly: false,
+  },
+  {
+    value: 'DOCS_REQUIRED',
+    label: '3. Corrections Needed',
+    group: 'Lifecycle Stage',
+    adminOnly: false,
+  },
+  {
+    value: 'ADMITTED_FEE_PENDING',
+    label: '4. Admitted (Fee Pending)',
+    group: 'Lifecycle Stage',
+    adminOnly: false,
+  },
+  {
+    value: 'ACTIVE_ENROLLED',
+    label: '5. Active / Enrolled',
+    group: 'Lifecycle Stage',
+    adminOnly: false,
+  },
+  {
+    value: 'EXAM_ELIGIBLE',
+    label: '6. Exam Eligible',
+    group: 'Lifecycle Stage',
+    adminOnly: false,
+  },
+  {
+    value: 'EXAM_COMPLETED',
+    label: '7. Exams Completed',
+    group: 'Lifecycle Stage',
+    adminOnly: false,
+  },
+  {
+    value: 'GRADUATION_CLEARED',
+    label: '8. Ready for Graduation',
+    group: 'Lifecycle Stage',
+    adminOnly: false,
+  },
+  {
+    value: 'PASSED_OUT',
+    label: '9. Passed Out / Alumni',
+    group: 'Lifecycle Stage',
+    adminOnly: false,
+  },
+  {
+    value: 'ON_HOLD',
+    label: '10. On Hold / Discontinued',
+    group: 'Lifecycle Stage',
+    adminOnly: false,
+  },
 
   // Office Review Filters (Admin & Faculty)
   { value: 'APPROVED', label: 'Approved', group: 'Office Review', adminOnly: false },
-  { value: 'PENDING_REVIEW', label: 'Pending Review', group: 'Office Review', adminOnly: false },
+  {
+    value: 'PENDING_REVIEW',
+    label: 'Pending Review',
+    group: 'Office Review',
+    adminOnly: false,
+  },
   { value: 'REJECTED', label: 'Rejected', group: 'Office Review', adminOnly: false },
 ];
 
@@ -326,21 +390,31 @@ export const matchesStudentStatusFilter = (
     case 'REJECTED':
       return decision === 'rejected';
     default:
-      // Matches any exact `admission_statuses.code` ('DRAFT', 'DOCS_REQUIRED', 'EXAM_ELIGIBLE', etc.)
       return rowStatusCode === String(statusFilter).trim().toUpperCase();
   }
 };
 
-// Computes whole-year age from a YYYY-MM-DD date of birth string
+// Computes whole-year age from a strict YYYY-MM-DD date of birth string
 export const calculateAgeFromDob = (dobString) => {
   if (!dobString) return '';
-  const parts = String(dobString).trim().split('-');
-  if (parts.length !== 3) return '';
-  const year = Number(parts[0]);
-  const month = Number(parts[1]) - 1;
-  const day = Number(parts[2]);
+  const match = String(dobString)
+    .trim()
+    .match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return '';
+
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
   const dob = new Date(year, month, day);
-  if (Number.isNaN(dob.getTime())) return '';
+
+  if (
+    Number.isNaN(dob.getTime()) ||
+    dob.getFullYear() !== year ||
+    dob.getMonth() !== month ||
+    dob.getDate() !== day
+  ) {
+    return '';
+  }
 
   const today = new Date();
   let age = today.getFullYear() - dob.getFullYear();
@@ -351,14 +425,22 @@ export const calculateAgeFromDob = (dobString) => {
   return age >= 0 ? String(age) : '';
 };
 
-// Resolves relative uploaded asset paths against the current origin and optionally
-// appends a version query string to avoid stale cached images/documents
+// Resolves relative uploaded asset paths against the current origin, blocks unsafe
+// URL schemes, and optionally appends a version token to avoid stale caches
 export const resolveMediaUrl = (url, options = {}) => {
   const raw = String(url || '').trim();
   if (!raw) return '';
 
+  if (/^(javascript|vbscript|data:text\/html):/i.test(raw)) {
+    return '';
+  }
+
   let resolved = raw;
-  if (!raw.startsWith('data:') && !raw.startsWith('blob:') && !/^https?:\/\//i.test(raw)) {
+  if (
+    !raw.startsWith('data:') &&
+    !raw.startsWith('blob:') &&
+    !/^https?:\/\//i.test(raw)
+  ) {
     const cleanBase =
       typeof window !== 'undefined' && window.location?.origin
         ? window.location.origin.replace(/\/+$/, '')

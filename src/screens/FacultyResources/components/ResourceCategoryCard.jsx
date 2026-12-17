@@ -7,12 +7,12 @@
  *              - Expandable file drawer listing all uploaded documents
  *              - Select All / individual row checkboxes with Bulk Delete
  *                ("Delete Selected (N)" or "Delete All (N)")
- *              - Authenticated binary `Blob` download via `apiFetchBlob`
- *                with CBC watermark stamping for Images & PDFs
+ *              - Authenticated binary `Blob` download with CBC watermark
+ *                stamping for Images & PDFs
  * ============================================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { apiFetchBlob } from '../../../utils/api';
 import {
   buildReadablePdfFileName,
@@ -26,7 +26,6 @@ import {
   createLabeledImageFile,
 } from '../utils/resourceShareUtils';
 
-// Upload cloud icon for the file picker trigger
 const UploadCloudIcon = () => (
   <svg
     className="fr-upload-svg"
@@ -50,7 +49,7 @@ export default function ResourceCategoryCard({
   title,
   pillLabel,
   emptyStatusText = 'No files yet • Drop or upload',
-  docs,
+  docs = [],
   targetMeta,
   isExpanded,
   onToggleExpand,
@@ -61,16 +60,26 @@ export default function ResourceCategoryCard({
   onFileUpload,
   onDeleteDoc,
   onDeleteMultipleDocs,
+  onFetchBlob,
 }) {
   const [isDragOver, setIsDragOver] = useState(false);
   const [downloadingDocId, setDownloadingDocId] = useState(null);
+  const [downloadError, setDownloadError] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
+  const mountedRef = useRef(true);
 
-  const hasFiles = docs.length > 0;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const hasFiles = Array.isArray(docs) && docs.length > 0;
   const isUploadingThisRow = uploadingRowKey === rowKey;
   const inputId = `upfront-row-file-${rowKey}`;
 
-  // Prune any stale selected IDs when documents are deleted or refreshed
+  // Prune selections for documents removed externally
   useEffect(() => {
     setSelectedIds((prev) =>
       prev.filter((id) => docs.some((doc) => doc.id === id))
@@ -101,38 +110,33 @@ export default function ResourceCategoryCard({
     );
   };
 
-  // Handle single or multiple file selection via the hidden native file input
   const handleFileChange = (e) => {
     const inputEl = e.target;
     const files = Array.from(inputEl.files || []);
     if (files.length === 0) return;
-    onFileUpload(files, rowKey, targetMeta, inputEl);
+    onFileUpload(files, rowKey, targetMeta, null, inputEl);
   };
 
-  // Handle single or multiple drag-and-drop files onto the subject/category strip
   const handleDrop = (e) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragOver(false);
     const files = Array.from(e.dataTransfer?.files || []);
     if (files.length === 0) return;
-    onFileUpload(files, rowKey, targetMeta, null);
+    onFileUpload(files, rowKey, targetMeta, null, null);
   };
 
-  /**
-   * Downloads a document via an authenticated binary `Blob` request, applies
-   * the CHRIST BIBLE COLLEGE (CBC) watermark for Images and PDFs, and saves
-   * it directly in the current tab without corrupting binary bytes.
-   */
   const handleDownloadDoc = async (doc) => {
     if (!doc?.id || downloadingDocId === doc.id) return;
     setDownloadingDocId(doc.id);
+    setDownloadError('');
 
     let tempPdfUrl = '';
     try {
-      const rawBlob = await apiFetchBlob(
-        `/api/faculty-documents/${doc.id}/download`
-      );
+      const rawBlob =
+        typeof onFetchBlob === 'function'
+          ? await onFetchBlob(`/api/faculty-documents/${doc.id}/download`)
+          : await apiFetchBlob(`/api/faculty-documents/${doc.id}/download`);
 
       if (!(rawBlob instanceof Blob)) {
         throw new Error('Invalid binary file received from server.');
@@ -143,7 +147,6 @@ export default function ResourceCategoryCard({
         rawBlob.type
       );
 
-      // 1. Stamp CBC watermark on PDFs using pdfWatermark.js
       if (mimeType === 'application/pdf') {
         const readablePdfName = buildReadablePdfFileName(
           doc.original_filename || doc.title,
@@ -160,7 +163,6 @@ export default function ResourceCategoryCard({
         return;
       }
 
-      // 2. Stamp CBC title/course/subject watermark banner on Images
       let finalBlob = rawBlob;
       let downloadName = doc.original_filename || `${doc.title || 'document'}`;
 
@@ -170,7 +172,6 @@ export default function ResourceCategoryCard({
         downloadName = stampedImageFile.name;
       }
 
-      // 3. Save Images or Office/Text files directly in current tab
       const blobUrl = window.URL.createObjectURL(finalBlob);
       const link = document.createElement('a');
       link.href = blobUrl;
@@ -181,12 +182,16 @@ export default function ResourceCategoryCard({
 
       setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1500);
     } catch (err) {
-      alert(err.message || 'Failed to download document.');
+      if (mountedRef.current) {
+        setDownloadError(err?.message || 'Failed to download document.');
+      }
     } finally {
       if (tempPdfUrl) {
         setTimeout(() => window.URL.revokeObjectURL(tempPdfUrl), 1500);
       }
-      setDownloadingDocId(null);
+      if (mountedRef.current) {
+        setDownloadingDocId(null);
+      }
     }
   };
 
@@ -195,8 +200,9 @@ export default function ResourceCategoryCard({
 
   return (
     <div
-      className={`fr-cat-strip ${hasFiles ? 'is-uploaded' : 'is-empty'} ${isDragOver ? 'is-drag-over' : ''
-        } ${isExpanded ? 'is-panel-open' : ''}`}
+      className={`fr-cat-strip ${hasFiles ? 'is-uploaded' : 'is-empty'} ${
+        isDragOver ? 'is-drag-over' : ''
+      } ${isExpanded ? 'is-panel-open' : ''}`}
       onDragOver={(e) => {
         e.preventDefault();
         if (!isDragOver) setIsDragOver(true);
@@ -232,8 +238,9 @@ export default function ResourceCategoryCard({
           {hasFiles && (
             <button
               type="button"
-              className={`fr-btn fr-btn-toggle-files fr-btn-xs ${isExpanded ? 'is-open' : ''
-                }`}
+              className={`fr-btn fr-btn-toggle-files fr-btn-xs ${
+                isExpanded ? 'is-open' : ''
+              }`}
               aria-expanded={isExpanded}
               onClick={() => onToggleExpand(rowKey)}
               title={isExpanded ? 'Hide attached files' : 'View attached files'}
@@ -248,8 +255,9 @@ export default function ResourceCategoryCard({
           <div className="fr-upfront-picker-wrap">
             <label
               htmlFor={inputId}
-              className={`fr-custom-file-trigger ${isUploadingThisRow ? 'is-uploading' : ''
-                }`}
+              className={`fr-custom-file-trigger ${
+                isUploadingThisRow ? 'is-uploading' : ''
+              }`}
               title={`Click or drop one or more files up to ${MAX_FILE_SIZE_MB} MB each`}
             >
               <UploadCloudIcon />
@@ -268,19 +276,16 @@ export default function ResourceCategoryCard({
         </div>
       </div>
 
-      {/* File size or validation warning for this row */}
-      {rowWarning && (
+      {(rowWarning || downloadError) && (
         <div className="fr-strip-warning-wrap">
           <span className="fr-field-warning" role="alert">
-            ⚠ {rowWarning}
+            ⚠ {rowWarning || downloadError}
           </span>
         </div>
       )}
 
-      {/* Expandable file drawer showing uploaded files for this subject/category */}
       {hasFiles && isExpanded && (
         <div className="fr-strip-docs-drawer">
-          {/* Subject / Category Select All & Bulk Delete Bar */}
           <div className="fr-drawer-bulk-bar">
             <label className="fr-drawer-select-all">
               <input
@@ -329,8 +334,9 @@ export default function ResourceCategoryCard({
             return (
               <div
                 key={doc.id}
-                className={`fr-drawer-doc-row ${isChecked ? 'is-selected' : ''
-                  }`}
+                className={`fr-drawer-doc-row ${
+                  isChecked ? 'is-selected' : ''
+                }`}
               >
                 <div className="fr-drawer-doc-left">
                   <input
@@ -345,7 +351,7 @@ export default function ResourceCategoryCard({
                     <div className="fr-drawer-doc-title-row">
                       <span className="fr-drawer-doc-title">{doc.title}</span>
                       <span className="fr-badge fr-badge-batch">
-                        Batch: {doc.batch}
+                        Batch: {doc.batch || 'ALL'}
                       </span>
                     </div>
                     <div className="fr-drawer-doc-sub">

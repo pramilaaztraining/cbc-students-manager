@@ -13,17 +13,9 @@
 const { pool } = require('./db');
 const { authorizeRoles } = require('./auth');
 
-const START_MINUTE = 7 * 60; // 07:00 AM IST (420 minutes from midnight)
-const END_MINUTE = 6 * 60;   // 06:00 AM IST (360 minutes from midnight)
+const START_MINUTE = 7 * 60;
+const END_MINUTE = 6 * 60;
 
-/**
- * Checks whether the current IST timestamp falls inside the allowed overnight
- * exam enabling window: 7:00 AM through 6:00 AM next morning.
- * Locked only between 6:00 AM and 6:59 AM IST.
- *
- * @param {Date} [now=new Date()]
- * @returns {{ isOpen: boolean, hour: number, minute: number }}
- */
 const getIstExamWindowStatus = (now = new Date()) => {
   const formatter = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Kolkata',
@@ -47,6 +39,7 @@ const sendJson = (res, statusCode, payload) => {
   res.end(JSON.stringify(payload));
 };
 
+// M.Div & M.Min share track 'mdiv'; M.Th has its own standalone track 'mth'
 const normalizeCourseToTrackKey = (courseName) => {
   const compact = String(courseName || '')
     .trim()
@@ -54,17 +47,15 @@ const normalizeCourseToTrackKey = (courseName) => {
     .replace(/\s+/g, '');
   if (!compact) return null;
   if (compact === 'BTC') return 'btc';
-  if (['D.TH', 'DTH', 'B.TH', 'BTH', 'D.TH&B.TH', 'D.TH/B.TH'].includes(compact)) return 'dth_bth';
-  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.DIV&M.TH', 'M.DIV/M.TH', 'M.TH', 'MTH'].includes(compact)) {
-    return 'mdiv_mth';
+  if (['D.TH', 'DTH', 'D.TH&B.TH', 'D.TH/B.TH'].includes(compact)) return 'dth';
+  if (['B.TH', 'BTH'].includes(compact)) return 'bth';
+  if (compact === 'M.TH' || compact === 'MTH') return 'mth';
+  if (['M.MIN', 'M.DIV', 'M.MIN/M.DIV', 'M.DIV/M.MIN', 'M.MIN&M.DIV'].includes(compact)) {
+    return 'mdiv';
   }
-  return null;
+  return compact.toLowerCase();
 };
 
-/**
- * Syncs `students.evaluations` so that `exam: true` (or `false` on reset)
- * is persisted in PostgreSQL for the matching `course_subjects` row.
- */
 const syncStudentExamWrittenEvaluation = async ({ studentId, email, subjectName, isWritten }) => {
   if (!subjectName) return;
 
@@ -125,7 +116,7 @@ const syncStudentExamWrittenEvaluation = async ({ studentId, email, subjectName,
     (item) =>
       Number(item?.subject_id) === Number(matchedSub.id) ||
       String(item?.subject_key || '').trim().toLowerCase() ===
-        String(matchedSub.subject_key || '').trim().toLowerCase()
+      String(matchedSub.subject_key || '').trim().toLowerCase()
   );
 
   if (existingIdx >= 0) {
@@ -367,7 +358,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
   try {
     await ensureExamTables();
 
-    // 1. GET /api/exams/questions (Strip correct_option for non-staff roles)
     if (pathname === '/api/exams/questions' && req.method === 'GET') {
       const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
       if (!authorized) return true;
@@ -399,7 +389,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 2. POST /api/exams/questions (Admin/Faculty only)
     if (pathname === '/api/exams/questions' && req.method === 'POST') {
       const authorized = authorizeRoles(req, res, 'admin', 'faculty');
       if (!authorized) return true;
@@ -451,7 +440,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 3. PUT /api/exams/questions/:id (Admin/Faculty only)
     const questionIdMatch = pathname.match(/^\/api\/exams\/questions\/(\d+)$/);
     if (questionIdMatch && req.method === 'PUT') {
       const authorized = authorizeRoles(req, res, 'admin', 'faculty');
@@ -510,7 +498,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 4. DELETE /api/exams/questions/:id (Admin/Faculty only)
     if (questionIdMatch && req.method === 'DELETE') {
       const authorized = authorizeRoles(req, res, 'admin', 'faculty');
       if (!authorized) return true;
@@ -521,7 +508,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 5. POST /api/exams/submit (Enforces `admission_statuses.can_take_exam = TRUE` for students)
     if (pathname === '/api/exams/submit' && req.method === 'POST') {
       const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
       if (!authorized) return true;
@@ -634,17 +620,17 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       if (resolvedStudentId || cleanEmail) {
         const existingSub = resolvedStudentId
           ? await pool.query(
-              `SELECT id FROM exam_submissions
+            `SELECT id FROM exam_submissions
                WHERE UPPER(TRIM(subject)) = $1 AND student_id = $2::int
                LIMIT 1`,
-              [cleanSubject, resolvedStudentId]
-            )
+            [cleanSubject, resolvedStudentId]
+          )
           : await pool.query(
-              `SELECT id FROM exam_submissions
+            `SELECT id FROM exam_submissions
                WHERE UPPER(TRIM(subject)) = $1 AND LOWER(TRIM(email)) = LOWER(TRIM($2))
                LIMIT 1`,
-              [cleanSubject, cleanEmail]
-            );
+            [cleanSubject, cleanEmail]
+          );
 
         if (existingSub.rows.length > 0) {
           sendJson(res, 409, {
@@ -734,7 +720,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 6. DELETE /api/exams/submissions/reset (Admin/Faculty only)
     if (pathname === '/api/exams/submissions/reset' && req.method === 'DELETE') {
       const authorized = authorizeRoles(req, res, 'admin', 'faculty');
       if (!authorized) return true;
@@ -790,7 +775,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 7. GET /api/exams/submissions (Students see only their own submissions)
     if (pathname === '/api/exams/submissions' && req.method === 'GET') {
       const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
       if (!authorized) return true;
@@ -825,7 +809,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 8. GET /api/exams/schedule
     if (
       (pathname === '/api/exams/schedule' || pathname === '/api/exams/schedules') &&
       req.method === 'GET'
@@ -865,7 +848,6 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 9. POST / PUT /api/exams/schedule (Admin/Faculty only; 7:00 AM – 6:00 AM IST window)
     if (
       (pathname === '/api/exams/schedule' ||
         pathname === '/api/exams/schedules' ||

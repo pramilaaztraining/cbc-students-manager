@@ -22,8 +22,8 @@ export default function FeeStatusOverviewTable({
   setOverviewSearch,
   overviewStatusFilter,
   setOverviewStatusFilter,
-  overviewCounts,
-  filteredOverviewRows,
+  overviewCounts = {},
+  filteredOverviewRows = [],
   selectedStudentId,
   onSelectStudent,
   onExportOverviewPdf,
@@ -32,15 +32,30 @@ export default function FeeStatusOverviewTable({
     isBtcCourse(selectedCourse) ||
     filteredOverviewRows.some((row) => isBtcCourse(row.course));
 
+  const counts = {
+    all: overviewCounts.all ?? filteredOverviewRows.length,
+    pending: overviewCounts.pending ?? 0,
+    paid: overviewCounts.paid ?? 0,
+    uninitialized: overviewCounts.uninitialized ?? 0,
+  };
+
   return (
     <div className="lms-overview-card lms-overview-card--bottom">
       <div className="lms-overview-header">
         <div>
           <h3>Student Fee Payment Status Overview</h3>
           <p className="lms-overview-subtitle">
-            Showing {activeSemester === 0 ? 'all 4 semesters combined' : `Semester ${activeSemester}`}{' '}
-            for {selectedCourse === 'ALL' ? 'all fee-applicable courses' : selectedCourse}
-            {isBtcCourse(selectedCourse) && selectedBatch && selectedBatch !== 'ALL'
+            Showing{' '}
+            {activeSemester === 0
+              ? 'all 4 semesters combined'
+              : `Semester ${activeSemester}`}{' '}
+            for{' '}
+            {selectedCourse === 'ALL'
+              ? 'all fee-applicable courses'
+              : selectedCourse}
+            {isBtcCourse(selectedCourse) &&
+            selectedBatch &&
+            selectedBatch !== 'ALL'
               ? ` (${selectedBatch})`
               : ''}
             . Click any student row to view or record payments.
@@ -68,13 +83,19 @@ export default function FeeStatusOverviewTable({
         </div>
       </div>
 
-      <div className="lms-status-filter-pills" role="group" aria-label="Filter by payment status">
+      <div
+        className="lms-status-filter-pills"
+        role="group"
+        aria-label="Filter by payment status"
+      >
         <button
           type="button"
-          className={`lms-filter-pill ${overviewStatusFilter === 'all' ? 'active' : ''}`}
+          className={`lms-filter-pill ${
+            overviewStatusFilter === 'all' ? 'active' : ''
+          }`}
           onClick={() => setOverviewStatusFilter('all')}
         >
-          All Students ({overviewCounts.all})
+          All Students ({counts.all})
         </button>
         <button
           type="button"
@@ -83,7 +104,7 @@ export default function FeeStatusOverviewTable({
           }`}
           onClick={() => setOverviewStatusFilter('pending')}
         >
-          Pending ({overviewCounts.pending})
+          Pending ({counts.pending})
         </button>
         <button
           type="button"
@@ -92,7 +113,7 @@ export default function FeeStatusOverviewTable({
           }`}
           onClick={() => setOverviewStatusFilter('paid')}
         >
-          Fully Paid ({overviewCounts.paid})
+          Fully Paid ({counts.paid})
         </button>
         <button
           type="button"
@@ -101,7 +122,7 @@ export default function FeeStatusOverviewTable({
           }`}
           onClick={() => setOverviewStatusFilter('uninitialized')}
         >
-          Plan Not Set ({overviewCounts.uninitialized})
+          Plan Not Set ({counts.uninitialized})
         </button>
       </div>
 
@@ -125,7 +146,8 @@ export default function FeeStatusOverviewTable({
               </tr>
             </thead>
             <tbody>
-              {filteredOverviewRows.map((row) => {
+              {filteredOverviewRows.map((row, idx) => {
+                const rowKey = row.id ?? row.rollNumber ?? idx;
                 const isSelected = String(row.id) === String(selectedStudentId);
                 const rowBatch = getDisplayBatch(
                   row.course,
@@ -134,9 +156,18 @@ export default function FeeStatusOverviewTable({
                 );
                 return (
                   <tr
-                    key={row.id}
-                    className={`lms-overview-row ${isSelected ? 'selected' : ''}`}
-                    onClick={() => onSelectStudent(row.student)}
+                    key={rowKey}
+                    tabIndex={0}
+                    className={`lms-overview-row ${
+                      isSelected ? 'selected' : ''
+                    }`}
+                    onClick={() => onSelectStudent(row.student || row)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectStudent(row.student || row);
+                      }
+                    }}
                   >
                     <td className="lms-td-roll">{row.rollNumber}</td>
                     <td className="lms-td-name">
@@ -181,7 +212,7 @@ export default function FeeStatusOverviewTable({
                         className="lms-row-select-btn"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onSelectStudent(row.student);
+                          onSelectStudent(row.student || row);
                         }}
                       >
                         {isSelected ? 'Selected' : 'Manage'}

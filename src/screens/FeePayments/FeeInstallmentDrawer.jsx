@@ -12,7 +12,7 @@
  * ============================================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ProfStefenSureshPhonepeQr } from '../../assets/images';
 import {
   DEFAULT_INSTALLMENTS_PER_SEMESTER,
@@ -22,11 +22,6 @@ import {
 import { apiFetch } from '../../utils/api';
 import './FeeInstallmentDrawer.css';
 
-/**
- * Returns today's local date formatted as `YYYY-MM-DD`.
- *
- * @returns {string} Local ISO calendar date string
- */
 const getTodayIsoDate = () => {
   const now = new Date();
   const year = now.getFullYear();
@@ -52,24 +47,41 @@ export default function FeeInstallmentDrawer({
   onSaved,
   onClose,
 }) {
-  const runApiFetch = (url, options = {}) => {
-    if (typeof authorizedApiFetch === 'function') {
-      return authorizedApiFetch(url, options);
-    }
-    return apiFetch(url, options);
-  };
+  const isMountedRef = useRef(true);
 
-  const computeDefaultAmount = (semNum) => {
-    if (typeof getSuggestedInstallmentAmount === 'function') {
-      return getSuggestedInstallmentAmount(semNum);
-    }
-    if (Number(suggestedAmount) > 0) {
-      return Number(suggestedAmount);
-    }
-    const idx = Math.max(0, Math.min(3, Number(semNum) - 1));
-    const splits = splitTotalAcrossFourSemesters(Number(feePlan?.total_fee) || 0);
-    return splits[idx] || '';
-  };
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const runApiFetch = useCallback(
+    (url, options = {}) => {
+      if (typeof authorizedApiFetch === 'function') {
+        return authorizedApiFetch(url, options);
+      }
+      return apiFetch(url, options);
+    },
+    [authorizedApiFetch]
+  );
+
+  const computeDefaultAmount = useCallback(
+    (semNum) => {
+      if (typeof getSuggestedInstallmentAmount === 'function') {
+        return getSuggestedInstallmentAmount(semNum);
+      }
+      if (Number(suggestedAmount) > 0) {
+        return Number(suggestedAmount);
+      }
+      const idx = Math.max(0, Math.min(3, Number(semNum) - 1));
+      const splits = splitTotalAcrossFourSemesters(
+        Number(feePlan?.total_fee) || 0
+      );
+      return splits[idx] || '';
+    },
+    [getSuggestedInstallmentAmount, suggestedAmount, feePlan?.total_fee]
+  );
 
   const [localForm, setLocalForm] = useState(() => ({
     semester_number: String(defaultSemester || 1),
@@ -85,14 +97,14 @@ export default function FeeInstallmentDrawer({
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
+    setFormError('');
     if (externalForm) return;
     setLocalForm((prev) => ({
       ...prev,
       semester_number: String(defaultSemester || 1),
       amount: computeDefaultAmount(defaultSemester || 1),
     }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultSemester, suggestedAmount]);
+  }, [externalForm, defaultSemester, computeDefaultAmount]);
 
   const formState = externalForm || localForm;
   const updateFormState = externalSetForm || setLocalForm;
@@ -103,16 +115,22 @@ export default function FeeInstallmentDrawer({
       return Number(existingRow.id);
     }
 
+    const parsedTotalFee = Number(feePlan?.total_fee);
+    const seedPayload = {
+      student_id: studentId,
+      academic_year: feePlan?.academic_year || '2026-27',
+      installments_per_sem:
+        Number(feePlan?.installments_per_semester) ||
+        DEFAULT_INSTALLMENTS_PER_SEMESTER,
+    };
+
+    if (Number.isFinite(parsedTotalFee) && parsedTotalFee > 0) {
+      seedPayload.total_course_fee = parsedTotalFee;
+    }
+
     await runApiFetch('/api/fees/seed-4-semesters', {
       method: 'POST',
-      body: JSON.stringify({
-        student_id: studentId,
-        academic_year: feePlan?.academic_year || '2026-27',
-        total_course_fee: Number(feePlan?.total_fee) || undefined,
-        installments_per_sem:
-          Number(feePlan?.installments_per_semester) ||
-          DEFAULT_INSTALLMENTS_PER_SEMESTER,
-      }),
+      body: JSON.stringify(seedPayload),
     });
 
     const refreshed = await runApiFetch(
@@ -177,9 +195,13 @@ export default function FeeInstallmentDrawer({
 
       await onSaved?.();
     } catch (err) {
-      setFormError(err.message || 'Error while saving installment entry.');
+      if (isMountedRef.current) {
+        setFormError(err.message || 'Error while saving installment entry.');
+      }
     } finally {
-      setSubmitting(false);
+      if (isMountedRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 

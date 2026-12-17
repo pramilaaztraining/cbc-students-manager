@@ -61,6 +61,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
+  min-width: 0;
 }
 
 .fp-simple-main-title {
@@ -94,16 +95,19 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .fp-simple-control-label {
   font-size: 0.78rem;
   font-weight: 700;
   color: #64748b;
+  white-space: nowrap;
 }
 
 .fp-simple-select {
   height: 36px;
+  max-width: 100%;
   padding: 0 12px;
   border: 1.5px solid #cbd5e1;
   border-radius: 9px;
@@ -236,9 +240,15 @@
 .fp-drawer-modal-shell {
   width: 100%;
   max-width: 780px;
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
 }
 
 @media (max-width: 768px) {
+  .fp-screen-container {
+    padding: 12px 12px 28px;
+  }
+
   .fp-simple-header-band,
   .fp-group-semester-band,
   .fp-group-section-band {

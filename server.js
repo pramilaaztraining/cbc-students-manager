@@ -1,19 +1,17 @@
 /**
  * ============================================================================
  * @file server.js
- * @description CBC Student Manager & Exam Portal — Main Server Entry Point
+ * @description CBC Student Manager & Exam Portal — Main HTTP & Serverless Entry
  *
- * Responsibilities:
- *  - Runs standalone locally (`node server.js`) and as a Serverless Function
- *    on Vercel via `api/index.js`.
- *  - Configures CORS (including PATCH for batch status toggles), request
- *    timeouts, JSON body parsing (up to 120 MB to support single/multiple
- *    30–35 MB Base64 PDF/video proofs), and secure static file serving for
- *    `/uploads/*`.
- *  - Performs lazy, timeout-guarded PostgreSQL schema & seed initialization
- *    (`initDatabase`, `ensurePrayerRequestsTable`, and
- *    `ensureBatchesSchemaAndSeed`).
- *  - Delegates domain-specific API endpoints to modular `./backend/*` handlers.
+ *              Responsibilities:
+ *              - Runs locally (`node server.js`) and as a Vercel Serverless
+ *                Function via `api/index.js`.
+ *              - Applies CORS headers, JSON payload size enforcement, route
+ *                timeout guards, and static `/uploads/*` file serving.
+ *              - Initializes PostgreSQL schema & seed data once per warm
+ *                instance via `ensureDbInitialized()`.
+ *              - Routes requests to domain modules under `./backend/*` and
+ *                queries `public.announcements` safely for active notices.
  * ============================================================================
  */
 
@@ -50,43 +48,44 @@ const {
   getCourseCurriculum,
 } = require('./backend/feePayments');
 
-// ============================================================================
-// Server Configuration & Constants
-// ============================================================================
-
-// Load local .env / .env.local automatically when running outside Vercel
+// Load local `.env.local` / `.env` when running outside Vercel
 if (!process.env.VERCEL) {
   try {
     require('dotenv').config({ path: '.env.local' });
     require('dotenv').config();
   } catch {
-    // Fallback if dotenv is not installed; use `node --env-file=.env server.js`
+    // Fallback if dotenv is not installed; pass env vars directly to Node
   }
 }
 
 const PORT = Number(process.env.API_PORT || 5000);
 const IS_VERCEL = Boolean(process.env.VERCEL);
-// Vercel enforces a 4.5 MB payload cap and 10s default Hobby timeout
+// Vercel enforces a 4.5 MB payload cap and short serverless execution window
 const MAX_BODY_BYTES = Number(
   process.env.MAX_BODY_BYTES || (IS_VERCEL ? 4.5 * 1024 * 1024 : 120 * 1024 * 1024)
 );
 const ROUTE_TIMEOUT_MS = Number(
   process.env.ROUTE_TIMEOUT_MS || (IS_VERCEL ? 9000 : 60000)
 );
-const DB_INIT_TIMEOUT_MS = Number(process.env.DB_INIT_TIMEOUT_MS || 4500);
+const DB_INIT_TIMEOUT_MS = Number(
+  process.env.DB_INIT_TIMEOUT_MS || (IS_VERCEL ? 8000 : 10000)
+);
 
 const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((o) => o.trim())
   .filter(Boolean);
 
-// ============================================================================
-// Database Initialization (Singleton Promise with Cold-Start Timeout Guard)
-// ============================================================================
-
+// Singleton database initialization state across requests on a warm process
 let dbInitPromise = null;
 let isDbInitialized = false;
 
+/**
+ * Ensures database schema and seed routines have completed with a timeout
+ * guard so slow or locked connections fail fast with a 504 error.
+ *
+ * @returns {Promise<void>}
+ */
 const ensureDbInitialized = () => {
   if (isDbInitialized) return Promise.resolve();
 
@@ -119,20 +118,31 @@ const ensureDbInitialized = () => {
   return dbInitPromise;
 };
 
-// ============================================================================
-// Request & Response Utilities
-// ============================================================================
+/**
+ * Returns `true` when the incoming request uses `multipart/form-data`.
+ *
+ * @param {object} req
+ * @returns {boolean}
+ */
+const isMultipartRequest = (req) => {
+  const contentType = String(req.headers['content-type'] || '').toLowerCase();
+  return contentType.includes('multipart/form-data');
+};
 
 /**
- * Reads and parses a JSON request body up to `MAX_BODY_BYTES` without abruptly
- * resetting the TCP socket (`req.destroy()`), allowing a clean HTTP 413 JSON
- * response with CORS headers if the limit is ever exceeded.
+ * Reads and parses the incoming JSON request body while enforcing `MAX_BODY_BYTES`.
+ * Multipart bodies are returned as an empty object so stream/multer handlers
+ * can consume `req` directly without JSON parse errors.
  *
- * @param {import('http').IncomingMessage} req
- * @returns {Promise<Object>}
+ * @param {object} req - Node HTTP IncomingMessage.
+ * @returns {Promise<object>}
  */
 const parseBody = (req) =>
   new Promise((resolve, reject) => {
+    if (isMultipartRequest(req)) {
+      return resolve({});
+    }
+
     const chunks = [];
     let totalBytes = 0;
     let limitExceeded = false;
@@ -143,7 +153,7 @@ const parseBody = (req) =>
 
       if (totalBytes > MAX_BODY_BYTES) {
         limitExceeded = true;
-        chunks.length = 0; // Free buffered memory immediately while draining stream
+        chunks.length = 0;
         return;
       }
 
@@ -180,12 +190,20 @@ const parseBody = (req) =>
     req.on('error', reject);
   });
 
-const attachResponseHelpers = (res) => {
+/**
+ * Attaches Express-like `res.status()` and `res.json()` helpers for modular
+ * handlers such as `feePayments.js`, guarding against post-timeout writes.
+ *
+ * @param {object} res - Node HTTP ServerResponse.
+ * @param {Function} isTimedOutRef - Callback returning whether route timed out.
+ */
+const attachResponseHelpers = (res, isTimedOutRef) => {
   res.status = (code) => {
     res.statusCode = code;
     return res;
   };
   res.json = (data) => {
+    if (isTimedOutRef?.() || res.writableEnded) return;
     if (!res.headersSent) {
       res.writeHead(res.statusCode || 200, {
         'Content-Type': 'application/json',
@@ -196,6 +214,12 @@ const attachResponseHelpers = (res) => {
   };
 };
 
+/**
+ * Applies CORS headers for incoming requests and preflight OPTIONS calls.
+ *
+ * @param {object} req
+ * @param {object} res
+ */
 const applyCorsHeaders = (req, res) => {
   const origin = req.headers.origin;
 
@@ -203,16 +227,23 @@ const applyCorsHeaders = (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
   } else if (origin && ALLOWED_ORIGINS.includes(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
-  } else if (!origin) {
+  } else if (!origin && ALLOWED_ORIGINS[0]) {
     res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGINS[0]);
   }
 
-  // PATCH included for admin batch active/closed toggles
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 };
 
+/**
+ * Safely serves files under `/uploads/*` while preventing path traversal.
+ *
+ * @param {object} res
+ * @param {string} pathname
+ * @returns {boolean} True when the pathname matched `/uploads/`.
+ */
 const serveStaticUpload = (res, pathname) => {
   if (!pathname.startsWith('/uploads/')) return false;
 
@@ -220,11 +251,13 @@ const serveStaticUpload = (res, pathname) => {
   try {
     decodedRelative = decodeURIComponent(pathname.replace(/^\/uploads\//, ''));
   } catch {
-    res.writeHead(400, {
-      'Content-Type': 'application/json',
-      'X-Content-Type-Options': 'nosniff',
-    });
-    res.end(JSON.stringify({ error: 'Invalid upload path encoding' }));
+    if (!res.headersSent && !res.writableEnded) {
+      res.writeHead(400, {
+        'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(JSON.stringify({ error: 'Invalid upload path encoding' }));
+    }
     return true;
   }
 
@@ -235,20 +268,24 @@ const serveStaticUpload = (res, pathname) => {
     candidatePath !== normalizedRoot &&
     !candidatePath.startsWith(`${normalizedRoot}${path.sep}`)
   ) {
-    res.writeHead(403, {
-      'Content-Type': 'application/json',
-      'X-Content-Type-Options': 'nosniff',
-    });
-    res.end(JSON.stringify({ error: 'Invalid upload file path' }));
+    if (!res.headersSent && !res.writableEnded) {
+      res.writeHead(403, {
+        'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(JSON.stringify({ error: 'Invalid upload file path' }));
+    }
     return true;
   }
 
   if (!fs.existsSync(candidatePath) || !fs.statSync(candidatePath).isFile()) {
-    res.writeHead(404, {
-      'Content-Type': 'application/json',
-      'X-Content-Type-Options': 'nosniff',
-    });
-    res.end(JSON.stringify({ error: 'Uploaded file not found' }));
+    if (!res.headersSent && !res.writableEnded) {
+      res.writeHead(404, {
+        'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(JSON.stringify({ error: 'Uploaded file not found' }));
+    }
     return true;
   }
 
@@ -266,15 +303,25 @@ const serveStaticUpload = (res, pathname) => {
     '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   };
 
-  res.writeHead(200, {
-    'Content-Type': mimeMap[ext] || 'application/octet-stream',
-    'X-Content-Type-Options': 'nosniff',
-  });
-  fs.createReadStream(candidatePath).pipe(res);
+  if (!res.headersSent && !res.writableEnded) {
+    res.writeHead(200, {
+      'Content-Type': mimeMap[ext] || 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    fs.createReadStream(candidatePath).pipe(res);
+  }
   return true;
 };
 
+/**
+ * Formats upload, database, and runtime errors into consistent JSON responses.
+ *
+ * @param {object} res
+ * @param {Error} err
+ */
 const sendFormattedError = (res, err) => {
+  if (res.writableEnded) return;
+
   if (err?.code === 'LIMIT_FILE_SIZE') {
     const limitLabel =
       err.field === 'aadhar_card'
@@ -339,10 +386,14 @@ const sendFormattedError = (res, err) => {
   res.end(JSON.stringify({ error: message }));
 };
 
-// ============================================================================
-// Main HTTP Request Router
-// ============================================================================
-
+/**
+ * Top-level HTTP request handler dispatching health checks, announcements from
+ * `public.announcements`, static uploads, fee payment endpoints, and domain
+ * routers.
+ *
+ * @param {object} req
+ * @param {object} res
+ */
 const requestHandler = async (req, res) => {
   applyCorsHeaders(req, res);
 
@@ -379,71 +430,75 @@ const requestHandler = async (req, res) => {
     const url = new URL(req.url || '/', `${protocol}://${host}`);
 
     if (url.pathname === '/api/health' && req.method === 'GET') {
-      res.writeHead(200, {
-        'Content-Type': 'application/json',
-        'X-Content-Type-Options': 'nosniff',
-      });
-      res.end(JSON.stringify({ ok: true, status: 'healthy' }));
+      if (!res.headersSent && !res.writableEnded) {
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(JSON.stringify({ ok: true, status: 'healthy' }));
+      }
       return;
     }
 
     await ensureDbInitialized();
-    if (isTimedOut) return;
+    if (isTimedOut || res.writableEnded) return;
 
     if (url.pathname === '/api/announcements' && req.method === 'GET') {
       const annRes = await pool.query(`
         SELECT id, message, is_active, created_at
-        FROM announcements
-        WHERE is_active = TRUE
+        FROM public.announcements
+        WHERE COALESCE(is_active, TRUE) = TRUE
         ORDER BY created_at DESC
         LIMIT 20;
       `);
-      if (isTimedOut) return;
-      res.writeHead(200, {
-        'Content-Type': 'application/json',
-        'X-Content-Type-Options': 'nosniff',
-      });
-      res.end(JSON.stringify(annRes.rows));
+      if (isTimedOut || res.writableEnded) return;
+      if (!res.headersSent) {
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'X-Content-Type-Options': 'nosniff',
+        });
+      }
+      res.end(JSON.stringify(annRes.rows || []));
       return;
     }
 
     if (serveStaticUpload(res, url.pathname)) return;
 
     if (await handlePrayerRequestRoutes(req, res, url, parseBody)) return;
-    if (isTimedOut) return;
+    if (isTimedOut || res.writableEnded) return;
 
-    // Fee Payments & Semester Fee Plan Routes
+    // Fee payments and semester fee plan routes
     if (url.pathname === '/api/fees' && req.method === 'GET') {
       req.query = Object.fromEntries(url.searchParams.entries());
-      attachResponseHelpers(res);
+      attachResponseHelpers(res, () => isTimedOut);
       return await Promise.resolve(getSemesterFees(req, res));
     }
 
     if (url.pathname === '/api/fees/plan' && req.method === 'POST') {
       req.body = await parseBody(req);
-      attachResponseHelpers(res);
+      attachResponseHelpers(res, () => isTimedOut);
       return await Promise.resolve(upsertSemesterFeePlan(req, res));
     }
 
     if (url.pathname === '/api/fees/seed-4-semesters' && req.method === 'POST') {
       req.body = await parseBody(req);
-      attachResponseHelpers(res);
+      attachResponseHelpers(res, () => isTimedOut);
       return await Promise.resolve(seedFourSemesterPlan(req, res));
     }
 
     if (url.pathname === '/api/fees/installment' && req.method === 'POST') {
       req.body = await parseBody(req);
-      attachResponseHelpers(res);
+      attachResponseHelpers(res, () => isTimedOut);
       return await Promise.resolve(recordInstallmentPayment(req, res));
     }
 
     if (url.pathname === '/api/course-curriculum' && req.method === 'GET') {
       req.query = Object.fromEntries(url.searchParams.entries());
-      attachResponseHelpers(res);
+      attachResponseHelpers(res, () => isTimedOut);
       return await Promise.resolve(getCourseCurriculum(req, res));
     }
 
-    // Domain Module Routers
+    // Domain route modules
     if (await handleBatchRoutes(req, res, url, parseBody)) return;
     if (await handleCurriculumRoutes(req, res, url)) return;
     if (await handleAuthRoutes(req, res, url, parseBody)) return;
@@ -454,7 +509,7 @@ const requestHandler = async (req, res) => {
     if (await handleFacultyDocumentRoutes(req, res, url, parseBody)) return;
     if (await handleChatbotRoutes(req, res, url, parseBody)) return;
 
-    if (!res.headersSent) {
+    if (!res.headersSent && !res.writableEnded) {
       res.writeHead(404, {
         'Content-Type': 'application/json',
         'X-Content-Type-Options': 'nosniff',
@@ -465,17 +520,13 @@ const requestHandler = async (req, res) => {
     }
   } catch (err) {
     console.error('Server request error:', err);
-    if (!isTimedOut) {
+    if (!isTimedOut && !res.writableEnded) {
       sendFormattedError(res, err);
     }
   } finally {
     clearRouteTimer();
   }
 };
-
-// ============================================================================
-// Process-Level Error Guards & Local Server Startup
-// ============================================================================
 
 process.on('uncaughtException', (err) => {
   console.error('Uncaught exception in server:', err);
@@ -489,6 +540,9 @@ if (require.main === module) {
   const server = http.createServer(requestHandler);
   server.headersTimeout = 65000;
   server.requestTimeout = 65000;
+  server.on('error', (err) => {
+    console.error('HTTP server error:', err);
+  });
   server.listen(PORT, () => {
     console.log(`CBC Manager API server running on http://localhost:${PORT}`);
     ensureDbInitialized()

@@ -4,7 +4,14 @@
  * @description Reusable Course -> Batch (BTC-only) -> Student filter hook.
  *              Fetches individual courses from PostgreSQL (`/api/curriculum`)
  *              and live active/open BTC batches from PostgreSQL (`/api/batches`),
- *              dynamically excluding any batch marked `is_closed` in the DB.
+ *              dynamically excluding any batch marked closed/inactive in the DB
+ *              and hiding/clearing batch selection for non-BTC courses.
+ *
+ * Updates in this revision:
+ *  - Reset `selectedBatch` to `'ALL'` whenever `!showBatchDropdown` so
+ *    non-BTC course selections never retain a stale batch filter.
+ *  - Passed `stu?.batch_status` into `matchesBatchFilter` so closed/inactive
+ *    batch statuses are respected during student filtering.
  * ============================================================================
  */
 
@@ -77,19 +84,26 @@ export function useCourseBatchStudentFilter({
   }, [selectedCourse]);
 
   useEffect(() => {
+    if (!showBatchDropdown) {
+      setSelectedBatch((prev) => (prev !== 'ALL' ? 'ALL' : prev));
+    }
+  }, [showBatchDropdown]);
+
+  useEffect(() => {
     setSelectedStudentId('');
   }, [selectedBatch]);
 
   const batchOptions = useMemo(() => {
     if (!showBatchDropdown) return [];
 
-    // Build lookup map of DB batch statuses so closed/inactive batches are excluded dynamically
     const hasDbRows = dbBatches.length > 0;
     const closedSet = new Set();
     const openDbNames = [];
 
     dbBatches.forEach((b) => {
-      const name = String(b?.batch_name || b?.batch || b?.batch_code || '').trim();
+      const name = String(
+        b?.batch_name || b?.batch || b?.batch_code || ''
+      ).trim();
       if (!name || isUnassignedBatchValue(name)) return;
       if (isClosedHistoricalBatch(b, name)) {
         closedSet.add(name.toLowerCase());
@@ -127,9 +141,15 @@ export function useCourseBatchStudentFilter({
       .filter((stu) => {
         const stuBatch =
           stu?.batch || stu?.batch_name || stu?.batch_code || '';
+        const batchStatus = stu?.batch_status || '';
         return (
           matchesCourseFilter(stu?.course, selectedCourse) &&
-          matchesBatchFilter(stu?.course, stuBatch, selectedBatch)
+          matchesBatchFilter(
+            stu?.course,
+            stuBatch,
+            selectedBatch,
+            batchStatus
+          )
         );
       })
       .map((stu) => ({

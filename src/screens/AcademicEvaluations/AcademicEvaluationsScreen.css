@@ -1,7 +1,9 @@
 /* ============================================================================
  * @file src/screens/AcademicEvaluations/AcademicEvaluationsScreen.css
  * @description Multi-column column-wise layout for BTC (OT / NT / Life of Christ)
- *              and Year/Semester courses, plus Devotions & Student Directory.
+ *              and Year/Semester courses, plus Devotions card & filter bar.
+ *              Proof-badge styles live in SubjectEvaluationsForm.css and
+ *              student directory grid styles live in StudentsDirectoryGrid.css.
  * ============================================================================ */
 
 .ae-hub-card {
@@ -215,7 +217,7 @@
   color: #0f172a;
 }
 
-/* Banners */
+/* Status & Error Banners */
 .ae-error-banner {
   padding: 14px 18px;
   margin-bottom: 16px;
@@ -250,7 +252,7 @@
 }
 
 /* ============================================================================
-   ELEGANT MULTI-COLUMN GRID FOR BTC (OT / NT / LOC) & YEAR/SEMESTER SECTIONS
+   MULTI-COLUMN GRID FOR BTC (OT / NT / LOC) & YEAR/SEMESTER SECTIONS
    ============================================================================ */
 .ae-eval-form {
   display: flex;
@@ -507,41 +509,6 @@
   background: #dbeafe;
 }
 
-.ae-proof-file-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  width: 100%;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  color: #065f46;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.ae-proof-link,
-.ae-proof-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #065f46;
-  text-decoration: underline;
-}
-
-.ae-proof-remove-btn {
-  border: none;
-  background: transparent;
-  color: #991b1b;
-  font-size: 0.95rem;
-  font-weight: 800;
-  cursor: pointer;
-  padding: 0 2px;
-  line-height: 1;
-}
-
 /* Practical - Morning Devotion Card */
 .ae-devotion-card {
   border: 1px solid #cbd5e1;
@@ -642,141 +609,7 @@
   cursor: not-allowed;
 }
 
-/* Students Directory Grid */
-.ae-student-grid-card {
-  margin-top: 24px;
-  border: 1px solid #cbd5e1;
-  border-radius: 12px;
-  background: #ffffff;
-  overflow: hidden;
-}
-
-.ae-grid-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 14px 18px;
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
-  flex-wrap: wrap;
-}
-
-.ae-grid-header h4 {
-  margin: 0 0 3px;
-  font-size: 1rem;
-  font-weight: 800;
-  color: #0f172a;
-}
-
-.ae-grid-header p {
-  margin: 0;
-  font-size: 0.82rem;
-  color: #64748b;
-}
-
-.ae-grid-search-input {
-  width: 280px;
-  max-width: 100%;
-  height: 38px;
-  padding: 0 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  background: #ffffff;
-  font-size: 0.88rem;
-}
-
-.ae-grid-table-wrap {
-  overflow-x: auto;
-  max-height: 420px;
-  overflow-y: auto;
-}
-
-.ae-grid-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.ae-grid-table th,
-.ae-grid-table td {
-  padding: 10px 14px;
-  text-align: left;
-  border-bottom: 1px solid #f1f5f9;
-  font-size: 0.88rem;
-}
-
-.ae-grid-table th {
-  position: sticky;
-  top: 0;
-  background: #f1f5f9;
-  color: #334155;
-  font-weight: 700;
-  z-index: 1;
-}
-
-.ae-grid-table tbody tr {
-  cursor: pointer;
-  transition: background 0.12s ease;
-}
-
-.ae-grid-table tbody tr:hover {
-  background: #f8fafc;
-}
-
-.ae-grid-table tbody tr.is-selected-row {
-  background: #eff6ff;
-}
-
-.ae-grid-roll-badge {
-  display: inline-block;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: #e2e8f0;
-  color: #0f172a;
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
-.ae-grid-stat-pill {
-  display: inline-block;
-  min-width: 28px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #e0f2fe;
-  color: #0369a1;
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-align: center;
-}
-
-.ae-grid-stat-pill.is-done {
-  background: #dcfce7;
-  color: #15803d;
-}
-
-.ae-grid-select-btn {
-  padding: 5px 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #1e293b;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.ae-grid-select-btn.is-active {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-  color: #ffffff;
-}
-
-.ae-grid-empty-row {
-  text-align: center;
-  padding: 24px 16px;
-  color: #64748b;
-}
-
+/* Responsive Breakpoints */
 @media (max-width: 1120px) {
   .ae-sections-columns-grid.cols-3-btc {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -793,11 +626,4 @@
   .ae-devotion-grid {
     grid-template-columns: 1fr;
   }
-}
-
-.ae-proof-files-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  width: 100%;
 }

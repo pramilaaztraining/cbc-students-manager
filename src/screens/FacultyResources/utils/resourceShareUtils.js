@@ -8,6 +8,11 @@
  *                classification (`COURSE_SUBJECT` vs `MISCELLANEOUS`)
  *              - Safe ASCII filename sanitization and canvas image banner
  *                watermarking (`createLabeledImageFile`)
+ *
+ * Updates in this revision:
+ *  - Added null checks on 2D canvas contexts (`mCtx` and `ctx`) in
+ *    `createLabeledImageFile` to avoid runtime errors on headless/restricted
+ *    canvas environments.
  * ============================================================================
  */
 
@@ -50,6 +55,13 @@ const MIME_BY_EXT = {
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
+/**
+ * Resolves a MIME type from a server blob type or file extension fallback.
+ *
+ * @param {string} filename - Original file name.
+ * @param {string} blobType - Blob MIME type.
+ * @returns {string}
+ */
 export const resolveShareMimeType = (filename, blobType) => {
   const cleanBlobType = String(blobType || '').split(';')[0].trim().toLowerCase();
   if (cleanBlobType && cleanBlobType !== 'application/octet-stream') {
@@ -59,21 +71,46 @@ export const resolveShareMimeType = (filename, blobType) => {
   return MIME_BY_EXT[ext] || 'application/octet-stream';
 };
 
+/**
+ * Checks whether a MIME type represents an image.
+ *
+ * @param {string} mimeType - MIME type string.
+ * @returns {boolean}
+ */
 export const isImageMimeType = (mimeType) =>
-  String(mimeType || '').startsWith('image/');
+  String(mimeType || '').toLowerCase().startsWith('image/');
 
+/**
+ * Checks whether an image MIME type can be re-encoded safely via HTML5 Canvas.
+ *
+ * @param {string} mimeType - MIME type string.
+ * @returns {boolean}
+ */
 export const isStampableImageMimeType = (mimeType) => {
   const clean = String(mimeType || '').toLowerCase();
   return clean === 'image/jpeg' || clean === 'image/png' || clean === 'image/webp';
 };
 
+/**
+ * Formats byte counts into human-readable `B`, `KB`, or `MB` strings.
+ *
+ * @param {number} bytes - File size in bytes.
+ * @returns {string}
+ */
 export const formatBytes = (bytes) => {
-  const n = Number(bytes) || 0;
-  if (n < 1024) return `${n} B`;
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return '0 B';
+  if (n < 1024) return `${Math.round(n)} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / (1024 * 1024)).toFixed(2)} MB`;
 };
 
+/**
+ * Normalizes section/semester filter keys by lowercasing and stripping separators.
+ *
+ * @param {string} val - Raw section key or label.
+ * @returns {string}
+ */
 export const normalizeSectionFilterKey = (val) =>
   String(val || '')
     .trim()
@@ -81,35 +118,56 @@ export const normalizeSectionFilterKey = (val) =>
     .replace(/[\s_-]+/g, '');
 
 /**
+ * Normalizes subject names for case-insensitive comparison.
+ *
+ * @param {string} val - Raw subject name.
+ * @returns {string}
+ */
+export const normalizeSubjectCompareKey = (val) =>
+  String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+
+/**
  * Returns ONLY the documents in `groupDocs` that are currently checked in
  * `selectedDocIds`. Returns an empty array `[]` if none are selected.
+ *
+ * @param {Array<object>} groupDocs - Candidate documents.
+ * @param {Array<number|string>} selectedDocIds - Selected document IDs.
+ * @returns {Array<object>}
  */
 export const resolveScopedDocsToSend = (groupDocs, selectedDocIds = []) => {
   if (!Array.isArray(groupDocs) || groupDocs.length === 0) return [];
-  return groupDocs.filter((doc) => selectedDocIds.includes(doc.id));
+  const selectedSet = new Set(Array.isArray(selectedDocIds) ? selectedDocIds : []);
+  return groupDocs.filter((doc) => selectedSet.has(doc.id));
 };
 
 /**
  * Classifies an uploaded document into either `COURSE_SUBJECT` or `MISCELLANEOUS`.
+ *
+ * @param {object} doc - Document metadata object.
+ * @returns {{ scenario: 'COURSE_SUBJECT'|'MISCELLANEOUS', miscCategory: string, subjectLabel: string }}
  */
-export const classifyDocumentScenario = (doc) => {
+export const classifyDocumentScenario = (doc = {}) => {
   const rawSub = String(doc.subject || '').trim();
   const rawCourse = String(doc.course || '').trim().toUpperCase();
+  const lowerSub = rawSub.toLowerCase();
+  const lowerPrefix = MISC_SUBJECT_PREFIX.toLowerCase();
 
-  if (rawSub.startsWith(MISC_SUBJECT_PREFIX)) {
+  if (lowerSub.startsWith(lowerPrefix)) {
+    const categoryPart = rawSub.slice(MISC_SUBJECT_PREFIX.length).trim();
     return {
       scenario: 'MISCELLANEOUS',
-      miscCategory:
-        rawSub.slice(MISC_SUBJECT_PREFIX.length).trim() ||
-        'General / Uncategorized',
+      miscCategory: categoryPart || 'General / Uncategorized',
       subjectLabel: '',
     };
   }
 
-  if (!rawSub || rawCourse === 'ALL') {
+  if (!rawSub || rawCourse === 'ALL' || rawCourse === 'NONE') {
     return {
       scenario: 'MISCELLANEOUS',
-      miscCategory: 'General / Uncategorized',
+      miscCategory: rawSub || 'General / Uncategorized',
       subjectLabel: rawSub,
     };
   }
@@ -121,6 +179,12 @@ export const classifyDocumentScenario = (doc) => {
   };
 };
 
+/**
+ * Sanitizes text into a safe printable ASCII filename segment.
+ *
+ * @param {string} text - Input string.
+ * @returns {string}
+ */
 export const sanitizeFilenameSegment = (text) =>
   Array.from(String(text || '').replace(/[\u2013\u2014]/g, '-'))
     .filter((ch) => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) <= 126)
@@ -129,7 +193,13 @@ export const sanitizeFilenameSegment = (text) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-export const buildTitleAndDescriptionFilename = (doc) => {
+/**
+ * Builds a descriptive filename incorporating document title, notes, and metadata.
+ *
+ * @param {object} doc - Document metadata object.
+ * @returns {string}
+ */
+export const buildTitleAndDescriptionFilename = (doc = {}) => {
   const origName = String(doc.original_filename || 'document').trim();
   const dotIdx = origName.lastIndexOf('.');
   const ext = dotIdx > 0 ? origName.slice(dotIdx) : '';
@@ -152,6 +222,12 @@ export const buildTitleAndDescriptionFilename = (doc) => {
   return `${finalBase}${ext}`;
 };
 
+/**
+ * Formats a WhatsApp/text share summary for one or more documents.
+ *
+ * @param {Array<object>} docsList - Documents to summarize.
+ * @returns {string}
+ */
 export const buildShareSummaryText = (docsList) => {
   if (!Array.isArray(docsList) || docsList.length === 0) return '';
 
@@ -209,11 +285,21 @@ const wrapCanvasLines = (ctx, text, maxWidth) => {
 /**
  * Stamps a footer banner containing the document title, course/subject metadata,
  * and instructions onto an image `Blob` and returns a JPEG `File`.
+ *
+ * @param {Blob} blob - Source image blob.
+ * @param {object} doc - Document metadata object.
+ * @returns {Promise<File>}
  */
-export const createLabeledImageFile = (blob, doc) =>
+export const createLabeledImageFile = (blob, doc = {}) =>
   new Promise((resolve) => {
     const titledFilename = buildTitleAndDescriptionFilename(doc);
     const baseName = titledFilename.replace(/\.[^.]+$/, '') || 'Image';
+
+    if (typeof document === 'undefined' || typeof Image === 'undefined') {
+      resolve(new File([blob], titledFilename, { type: blob.type || 'image/jpeg' }));
+      return;
+    }
+
     const objectUrl = URL.createObjectURL(blob);
     const img = new Image();
 
@@ -232,6 +318,12 @@ export const createLabeledImageFile = (blob, doc) =>
         const measureCanvas = document.createElement('canvas');
         const mCtx = measureCanvas.getContext('2d');
         const maxTextWidth = width - padX * 2;
+
+        if (!mCtx) {
+          URL.revokeObjectURL(objectUrl);
+          resolve(new File([blob], titledFilename, { type: blob.type || 'image/jpeg' }));
+          return;
+        }
 
         const metaLineText = [
           doc.course && doc.course !== 'ALL' ? `Course: ${doc.course}` : 'All Courses',
@@ -270,6 +362,12 @@ export const createLabeledImageFile = (blob, doc) =>
         canvas.width = width;
         canvas.height = imgHeight + bannerHeight;
         const ctx = canvas.getContext('2d');
+
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          resolve(new File([blob], titledFilename, { type: blob.type || 'image/jpeg' }));
+          return;
+        }
 
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -317,7 +415,7 @@ export const createLabeledImageFile = (blob, doc) =>
             if (labeledBlob) {
               resolve(new File([labeledBlob], `${baseName}.jpg`, { type: 'image/jpeg' }));
             } else {
-              resolve(new File([blob], titledFilename, { type: 'image/jpeg' }));
+              resolve(new File([blob], titledFilename, { type: blob.type || 'image/jpeg' }));
             }
           },
           'image/jpeg',
@@ -325,13 +423,13 @@ export const createLabeledImageFile = (blob, doc) =>
         );
       } catch {
         URL.revokeObjectURL(objectUrl);
-        resolve(new File([blob], titledFilename, { type: 'image/jpeg' }));
+        resolve(new File([blob], titledFilename, { type: blob.type || 'image/jpeg' }));
       }
     };
 
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      resolve(new File([blob], titledFilename, { type: 'image/jpeg' }));
+      resolve(new File([blob], titledFilename, { type: blob.type || 'image/jpeg' }));
     };
 
     img.src = objectUrl;

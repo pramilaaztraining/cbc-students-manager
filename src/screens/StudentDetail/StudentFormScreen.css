@@ -452,12 +452,12 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.sfs-category-card > .sfs-grid-2 + .sfs-grid-2,
-.sfs-category-card > .sfs-grid-2 + .sfs-grid-3,
-.sfs-category-card > .sfs-grid-3 + .sfs-grid-3,
-.sfs-category-card > .sfs-grid-3 + .sfs-grid-4,
-.sfs-category-card > .sfs-grid-4 + .sfs-grid-3,
-.sfs-category-card > .sfs-grid-4 + .sfs-grid-2,
+.sfs-category-card>.sfs-grid-2+.sfs-grid-2,
+.sfs-category-card>.sfs-grid-2+.sfs-grid-3,
+.sfs-category-card>.sfs-grid-3+.sfs-grid-3,
+.sfs-category-card>.sfs-grid-3+.sfs-grid-4,
+.sfs-category-card>.sfs-grid-4+.sfs-grid-3,
+.sfs-category-card>.sfs-grid-4+.sfs-grid-2,
 .sfs-row-gap {
   margin-top: 18px;
   padding-top: 18px;
@@ -497,6 +497,7 @@
   font-family: inherit;
   font-size: 14px;
   font-weight: 500;
+  box-sizing: border-box;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
@@ -510,7 +511,8 @@
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
 }
 
-.sfs-input-readonly {
+.sfs-input-readonly,
+.sfs-input:disabled {
   background-color: #f1f5f9;
   color: #475569;
   border-color: #cbd5e1;
@@ -553,6 +555,7 @@
   border: 1.5px solid #cbd5e1;
   border-radius: 9px;
   background-color: #f8fafc;
+  box-sizing: border-box;
 }
 
 .sfs-radio-option {
@@ -787,6 +790,18 @@
   background-color: #fee2e2;
   border-color: #fca5a5;
   color: #991b1b;
+}
+
+.sfs-section-tab-btn:focus-visible,
+.sfs-step-btn:focus-visible,
+.sfs-submit-btn:focus-visible,
+.sfs-cancel-btn:focus-visible,
+.sfs-inline-cta-btn:focus-visible,
+.sfs-inline-dismiss-btn:focus-visible,
+.sfs-upload-btn:focus-visible,
+.sfs-checkbox-pill:focus-within {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 
 /* ============================================================================
@@ -1237,10 +1252,16 @@
   background: #b91c1c;
 }
 
+.sdt-confirm-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 @keyframes sfsToastFadeIn {
   from {
     opacity: 0;
   }
+
   to {
     opacity: 1;
   }
@@ -1251,6 +1272,7 @@
     opacity: 0;
     transform: translate(-50%, -54%) scale(0.96);
   }
+
   to {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1);
@@ -1262,6 +1284,7 @@
     opacity: 0;
     transform: scale(0.96) translateY(-6px);
   }
+
   to {
     opacity: 1;
     transform: scale(1) translateY(0);

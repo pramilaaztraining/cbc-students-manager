@@ -1,22 +1,25 @@
 /**
  * ============================================================================
  * @file backend/curriculum.js
- * @description Master Curriculum API (`GET /api/curriculum` & `/api/curriculum/catalog`)
- *              - Reads strictly from PostgreSQL master curriculum tables:
- *                  1. `public.courses`
- *                  2. `public.course_sections`
- *                  3. `public.course_subjects`
- *              - Eliminates hardcoded course fallbacks so active rows in
- *                PostgreSQL are the single source of truth.
- *              - Expands shared tracks (`dth_bth`, `mdiv_mth`) into individual
- *                UI tracks (`dth`, `bth`, `mdiv`, `mth`) when present in Postgres
- *                and deduplicates subjects by `(track_key, subject_name)` so
- *                duplicate subject names never appear in the portal.
+ * @description Master Curriculum API (`GET /api/curriculum` and
+ *              `GET /api/curriculum/catalog`).
+ *
+ *              Reads active courses, year/semester sections, subjects, and
+ *              BTC batches from PostgreSQL (`public.courses`,
+ *              `public.course_sections`, `public.course_subjects`,
+ *              `public.batches`, and `public.students`) without writing to
+ *              the database during `GET` reads.
+ *
+ *              Batch Rule:
+ *              Only `btc` uses batches (`has_batches: true`). Non-BTC courses
+ *              (`dth`, `bth`, `mdiv_mmin`, `mth`) have `has_batches: false`
+ *              and do not use batches.
  * ============================================================================
  */
 
 const { pool } = require('./db');
 
+// Canonical metadata for individual course tracks in `public.courses`
 const INDIVIDUAL_TRACK_METADATA = [
   {
     track_key: 'btc',
@@ -24,37 +27,58 @@ const INDIVIDUAL_TRACK_METADATA = [
     title: 'BTC (Bible Training Course)',
     aliases: ['btc', 'bible training course'],
     display_order: 1,
+    has_batches: true,
   },
   {
     track_key: 'dth',
     course_name: 'D.Th',
-    title: 'D.Th (Diploma in Theology)',
+    title: 'D.Th Subjects',
     aliases: ['d.th', 'dth', 'diploma in theology'],
     display_order: 2,
+    has_batches: false,
   },
   {
     track_key: 'bth',
     course_name: 'B.Th',
-    title: 'B.Th (Bachelor of Theology)',
+    title: 'B.Th Subjects',
     aliases: ['b.th', 'bth', 'bachelor of theology'],
     display_order: 3,
+    has_batches: false,
   },
   {
-    track_key: 'mdiv',
+    track_key: 'mdiv_mmin',
     course_name: 'M.Min / M.Div',
-    title: 'M.Min / M.Div (Master of Ministry / Divinity)',
-    aliases: ['m.min / m.div', 'm.min', 'm.div', 'mdiv', 'mmin'],
+    title: 'M.Min / M.Div Subjects',
+    aliases: [
+      'm.min / m.div',
+      'm.div / m.min',
+      'm.min',
+      'm.div',
+      'mdiv',
+      'mmin',
+      'mdiv_mmin',
+      'mmin_mdiv',
+    ],
     display_order: 4,
+    has_batches: false,
   },
   {
     track_key: 'mth',
     course_name: 'M.Th',
-    title: 'M.Th (Master of Theology)',
+    title: 'M.Th Subjects',
     aliases: ['m.th', 'mth', 'master of theology'],
     display_order: 5,
+    has_batches: false,
   },
 ];
 
+/**
+ * Sends a JSON response safely if HTTP headers have not already been sent.
+ *
+ * @param {object} res - Node HTTP ServerResponse.
+ * @param {number} statusCode - HTTP status code.
+ * @param {object} payload - JSON-serializable response body.
+ */
 const sendJson = (res, statusCode, payload) => {
   if (!res.headersSent) {
     res.writeHead(statusCode, { 'Content-Type': 'application/json' });
@@ -63,7 +87,8 @@ const sendJson = (res, statusCode, payload) => {
 };
 
 /**
- * Normalizes array-like values (arrays or JSON-encoded strings) into a string array.
+ * Normalizes array, JSON array string, or comma-separated string values into
+ * trimmed non-empty strings.
  *
  * @param {unknown} rawValue
  * @returns {string[]}
@@ -89,32 +114,20 @@ function normalizeStringArray(rawValue) {
 }
 
 /**
- * Identifies combined curriculum track keys stored in `public.courses`.
- *
- * @param {string} trackKey
- * @returns {boolean}
- */
-function isCombinedTrackKey(trackKey) {
-  const key = String(trackKey || '').trim().toLowerCase();
-  return key === 'dth_bth' || key === 'mdiv_mth' || key.includes('&');
-}
-
-/**
- * Resolves all candidate PostgreSQL `track_key` values that apply to an individual UI course,
- * ordered from most specific track key to shared combined track key.
+ * Resolves legacy or alias `track_key` values stored in `public.course_sections`
+ * and `public.course_subjects` to a canonical track key.
  *
  * @param {string} trackKey
  * @returns {string[]}
  */
-function resolveEquivalentTrackKeys(trackKey) {
+function resolveCandidateTrackKeys(trackKey) {
   const key = String(trackKey || '').trim().toLowerCase();
-  if (key === 'dth' || key === 'bth') return [key, 'dth_bth'];
-  if (key === 'mdiv' || key === 'mth') return [key, 'mdiv_mth'];
+  if (key === 'mdiv_mmin') return ['mdiv_mmin', 'mmin_mdiv', 'mdiv', 'mmin'];
   return [key];
 }
 
 /**
- * Extracts numeric batch index for natural sorting (returns Infinity if non-numeric).
+ * Extracts a numeric batch identifier for natural ascending sort order.
  *
  * @param {string} batchLabel
  * @returns {number}
@@ -125,12 +138,74 @@ function extractBatchNumber(batchLabel) {
 }
 
 /**
- * Handles `GET /api/curriculum` and `GET /api/curriculum/catalog` strictly from PostgreSQL.
+ * Deduplicates and sorts batch labels in ascending numeric order.
  *
- * @param {import('http').IncomingMessage} req
- * @param {import('http').ServerResponse} res
+ * @param {string[]} batchLabels
+ * @returns {string[]}
+ */
+function sortBatchesAscending(batchLabels) {
+  return Array.from(
+    new Set(
+      (batchLabels || [])
+        .map((b) => String(b || '').trim())
+        .filter(Boolean)
+    )
+  ).sort(
+    (a, b) =>
+      extractBatchNumber(a) - extractBatchNumber(b) ||
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+  );
+}
+
+/**
+ * Fetches active BTC batches from `public.batches` and distinct batch values on
+ * `BTC` records in `public.students`. Non-BTC courses do not use batches.
+ *
+ * @returns {Promise<string[]>}
+ */
+async function fetchOrderedBatches() {
+  const labels = [];
+
+  try {
+    const tableBatches = await pool.query(`
+      SELECT batch_name, batch_code
+      FROM public.batches
+      WHERE COALESCE(is_active, TRUE) = TRUE
+      ORDER BY
+        COALESCE(NULLIF(regexp_replace(batch_code, '\\D', '', 'g'), '')::INT, id) ASC,
+        id ASC;
+    `);
+    for (const row of tableBatches.rows || []) {
+      if (row.batch_name) labels.push(row.batch_name);
+    }
+  } catch {
+    // Allow curriculum load to succeed if `public.batches` is not yet created
+  }
+
+  const studentBatches = await pool.query(`
+    SELECT DISTINCT TRIM(batch) AS batch
+    FROM public.students
+    WHERE UPPER(TRIM(COALESCE(course, ''))) = 'BTC'
+      AND batch IS NOT NULL
+      AND TRIM(batch) <> '';
+  `);
+  for (const row of studentBatches.rows || []) {
+    if (row.batch) labels.push(row.batch);
+  }
+
+  return sortBatchesAscending(labels);
+}
+
+/**
+ * Handles `GET /api/curriculum` and `GET /api/curriculum/catalog` by reading
+ * `public.courses`, `public.course_sections`, and `public.course_subjects` and
+ * deduplicating subjects per track/key so duplicate `subject_key` rows (such as
+ * `dth_y1_s1_1` on `dth`) do not break catalog responses.
+ *
+ * @param {object} req
+ * @param {object} res
  * @param {URL} url
- * @returns {Promise<boolean>}
+ * @returns {Promise<boolean>} True when the route was matched and handled.
  */
 const handleCurriculumRoutes = async (req, res, url) => {
   if (
@@ -146,17 +221,18 @@ const handleCurriculumRoutes = async (req, res, url) => {
   }
 
   try {
-    // Query strictly from the 3 master curriculum tables + active BTC batches in PostgreSQL
-    const [coursesRes, sectionsRes, subjectsRes, batchesRes] = await Promise.all([
+    const [coursesRes, sectionsRes, subjectsRes, orderedBatches] = await Promise.all([
       pool.query(`
         SELECT id, track_key, course_name, title, subtitle, course_aliases, display_order, is_active
         FROM public.courses
         WHERE COALESCE(is_active, TRUE) = TRUE
+          AND LOWER(TRIM(track_key)) NOT IN ('mdiv_mth', 'dth_bth')
         ORDER BY display_order ASC, id ASC;
       `),
       pool.query(`
         SELECT id, track_key, section_key, badge_code, label, telugu_label, display_order
         FROM public.course_sections
+        WHERE LOWER(TRIM(track_key)) NOT IN ('mdiv_mth', 'dth_bth')
         ORDER BY display_order ASC, id ASC;
       `),
       pool.query(`
@@ -164,91 +240,94 @@ const handleCurriculumRoutes = async (req, res, url) => {
                credit_hours, aliases, display_order, is_active
         FROM public.course_subjects
         WHERE COALESCE(is_active, TRUE) = TRUE
+          AND LOWER(TRIM(track_key)) NOT IN ('mdiv_mth', 'dth_bth')
         ORDER BY display_order ASC, id ASC;
       `),
-      pool.query(`
-        SELECT DISTINCT TRIM(batch) AS batch
-        FROM public.students
-        WHERE UPPER(TRIM(course)) = 'BTC'
-          AND batch IS NOT NULL
-          AND TRIM(batch) <> '';
-      `),
+      fetchOrderedBatches(),
     ]);
 
     const dbCourses = coursesRes.rows || [];
     const dbSections = sectionsRes.rows || [];
     const dbSubjects = subjectsRes.rows || [];
 
-    // 1. Build segregated individual courses strictly from active PostgreSQL `public.courses` rows
     const courses = [];
     const includedTrackKeys = new Set();
 
+    // Merge canonical track metadata with matching rows in `public.courses`,
+    // `public.course_sections`, and `public.course_subjects`
     INDIVIDUAL_TRACK_METADATA.forEach((meta) => {
-      const candidateKeys = resolveEquivalentTrackKeys(meta.track_key);
+      const candidateKeys = resolveCandidateTrackKeys(meta.track_key);
       const dbMatch =
         dbCourses.find(
           (row) => String(row.track_key || '').trim().toLowerCase() === meta.track_key
         ) ||
-        dbCourses.find(
-          (row) =>
-            candidateKeys.includes(String(row.track_key || '').trim().toLowerCase()) ||
-            String(row.course_name || '').trim().toLowerCase() === meta.course_name.toLowerCase()
+        dbCourses.find((row) =>
+          candidateKeys.includes(String(row.track_key || '').trim().toLowerCase())
         );
 
-      if (dbMatch) {
+      const hasTrackRows =
+        Boolean(dbMatch) ||
+        dbSections.some((sec) =>
+          candidateKeys.includes(String(sec.track_key || '').trim().toLowerCase())
+        ) ||
+        dbSubjects.some((sub) =>
+          candidateKeys.includes(String(sub.track_key || '').trim().toLowerCase())
+        );
+
+      if (hasTrackRows) {
         includedTrackKeys.add(meta.track_key);
         const mergedAliases = Array.from(
           new Set([
-            ...normalizeStringArray(dbMatch.course_aliases),
+            ...normalizeStringArray(dbMatch?.course_aliases),
             ...meta.aliases,
           ])
         );
 
         courses.push({
-          id: dbMatch.id,
+          id: dbMatch?.id ?? meta.display_order,
           track_key: meta.track_key,
           course_name: meta.course_name,
-          title: dbMatch.title || meta.title,
-          subtitle: dbMatch.subtitle || '',
+          title: dbMatch?.title || meta.title,
+          subtitle: dbMatch?.subtitle || '',
           course_aliases: mergedAliases,
-          display_order: Number.isFinite(Number(dbMatch.display_order))
+          display_order: Number.isFinite(Number(dbMatch?.display_order))
             ? Number(dbMatch.display_order)
             : meta.display_order,
+          has_batches: meta.track_key === 'btc',
           is_active: true,
         });
       }
     });
 
-    // Include any additional custom individual courses added directly in `public.courses`
-    dbCourses
-      .filter((row) => !isCombinedTrackKey(row.track_key))
-      .forEach((row) => {
-        const tk = String(row.track_key || '').trim().toLowerCase();
-        if (tk && !includedTrackKeys.has(tk)) {
-          includedTrackKeys.add(tk);
-          courses.push({
-            ...row,
-            track_key: tk,
-            course_aliases: normalizeStringArray(row.course_aliases),
-            display_order: Number.isFinite(Number(row.display_order))
-              ? Number(row.display_order)
-              : 99,
-            is_active: true,
-          });
-        }
-      });
+    // Include any additional active courses defined in `public.courses`
+    dbCourses.forEach((row) => {
+      const tk = String(row.track_key || '').trim().toLowerCase();
+      if (tk && !includedTrackKeys.has(tk)) {
+        includedTrackKeys.add(tk);
+        courses.push({
+          ...row,
+          track_key: tk,
+          course_aliases: normalizeStringArray(row.course_aliases),
+          display_order: Number.isFinite(Number(row.display_order))
+            ? Number(row.display_order)
+            : 99,
+          has_batches: tk === 'btc',
+          is_active: true,
+        });
+      }
+    });
 
     courses.sort(
       (a, b) => (a.display_order || 99) - (b.display_order || 99) || Number(a.id) - Number(b.id)
     );
 
-    // 2. Map sections from `public.course_sections` to each individual course `track_key`
+    // Normalize section rows to canonical `track_key` and deduplicate `(track_key, section_key)`
     const sections = [];
     const seenSectionPairs = new Set();
 
     courses.forEach((course) => {
-      const candidateKeys = resolveEquivalentTrackKeys(course.track_key);
-      candidateKeys.forEach((candKey) => {
+      const keysToCheck = resolveCandidateTrackKeys(course.track_key);
+      keysToCheck.forEach((candKey) => {
         dbSections
           .filter(
             (sec) => String(sec.track_key || '').trim().toLowerCase() === candKey
@@ -266,23 +345,40 @@ const handleCurriculumRoutes = async (req, res, url) => {
       });
     });
 
-    // 3. Map & deduplicate subjects from `public.course_subjects` by (track_key + subject_name)
+    // Normalize subject rows to canonical `track_key` and deduplicate by both
+    // `subject_key` and `subject_name` within each track
     const subjects = [];
     const seenSubjectKeys = new Set();
 
     courses.forEach((course) => {
-      const candidateKeys = resolveEquivalentTrackKeys(course.track_key);
-      candidateKeys.forEach((candKey) => {
+      const keysToCheck = resolveCandidateTrackKeys(course.track_key);
+      keysToCheck.forEach((candKey) => {
         dbSubjects
           .filter(
             (sub) => String(sub.track_key || '').trim().toLowerCase() === candKey
           )
           .forEach((sub) => {
+            const rawSubjectKey = String(sub.subject_key || '').trim().toLowerCase();
             const normalizedSubjectName = String(sub.subject_name || '').trim().toLowerCase();
-            if (!normalizedSubjectName) return;
-            const dedupeKey = `${course.track_key}:${normalizedSubjectName}`;
-            if (seenSubjectKeys.has(dedupeKey)) return;
-            seenSubjectKeys.add(dedupeKey);
+            if (!normalizedSubjectName && !rawSubjectKey) return;
+
+            const nameDedupeKey = normalizedSubjectName
+              ? `${course.track_key}:name:${normalizedSubjectName}`
+              : null;
+            const codeDedupeKey = rawSubjectKey
+              ? `${course.track_key}:key:${rawSubjectKey}`
+              : null;
+
+            if (
+              (nameDedupeKey && seenSubjectKeys.has(nameDedupeKey)) ||
+              (codeDedupeKey && seenSubjectKeys.has(codeDedupeKey))
+            ) {
+              return;
+            }
+
+            if (nameDedupeKey) seenSubjectKeys.add(nameDedupeKey);
+            if (codeDedupeKey) seenSubjectKeys.add(codeDedupeKey);
+
             subjects.push({
               ...sub,
               track_key: course.track_key,
@@ -293,20 +389,13 @@ const handleCurriculumRoutes = async (req, res, url) => {
       });
     });
 
-    const btcBatches = (batchesRes.rows || [])
-      .map((r) => r.batch)
-      .sort(
-        (a, b) =>
-          extractBatchNumber(a) - extractBatchNumber(b) ||
-          String(a).localeCompare(String(b))
-      );
-
     sendJson(res, 200, {
       success: true,
       courses,
       sections,
       subjects,
-      btcBatches,
+      batches: orderedBatches,
+      btcBatches: orderedBatches,
     });
     return true;
   } catch (err) {
