@@ -4,8 +4,9 @@
  * @description PDF and Excel/CSV export helpers with a centered diagonal
  *              "CHRIST BIBLE COLLEGE (CBC)" watermark on printed PDFs,
  *              UTF-8 BOM encoding for Excel exports, Roll Number identity,
- *              BTC-only batch display, spreadsheet formula neutralization,
- *              and zero inline CSS.
+ *              BTC-only batch display (supporting `batch`, `batch_name`, and
+ *              `batch_code`), spreadsheet formula neutralization, and zero
+ *              inline CSS.
  * ============================================================================
  */
 
@@ -224,7 +225,8 @@ export const exportToPDF = (sortedRows) => {
             ${sortedRows
               .map((row) => {
                 const rollNo = getStudentRollNumber(row, '—');
-                const batchDisplay = getDisplayBatch(row.course, row.batch, '—');
+                const rawBatch = row.batch || row.batch_name || row.batch_code || '';
+                const batchDisplay = getDisplayBatch(row.course, rawBatch, '—');
                 return `
               <tr>
                 <td><b>${escapeHtml(rollNo)}</b></td>
@@ -271,7 +273,8 @@ export const exportToExcel = (sortedRows) => {
 
   sortedRows.forEach((row) => {
     const rollNo = getStudentRollNumber(row, '');
-    const batchDisplay = getDisplayBatch(row.course, row.batch, '');
+    const rawBatch = row.batch || row.batch_name || row.batch_code || '';
+    const batchDisplay = getDisplayBatch(row.course, rawBatch, '');
 
     const values = [
       sanitizeCsvCell(rollNo),

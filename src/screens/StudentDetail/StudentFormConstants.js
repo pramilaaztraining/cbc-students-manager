@@ -13,7 +13,6 @@
  */
 
 import { Country } from 'country-state-city';
-import { API_BASE_URL } from '../../utils/api';
 
 // Student honorific prefixes, courses, demographics, and ministry interest options
 export const TITLE_OPTIONS = ['Bro.', 'Sis.'];
@@ -352,7 +351,7 @@ export const calculateAgeFromDob = (dobString) => {
   return age >= 0 ? String(age) : '';
 };
 
-// Resolves relative uploaded asset paths against API_BASE_URL and optionally
+// Resolves relative uploaded asset paths against the current origin and optionally
 // appends a version query string to avoid stale cached images/documents
 export const resolveMediaUrl = (url, options = {}) => {
   const raw = String(url || '').trim();
@@ -360,7 +359,10 @@ export const resolveMediaUrl = (url, options = {}) => {
 
   let resolved = raw;
   if (!raw.startsWith('data:') && !raw.startsWith('blob:') && !/^https?:\/\//i.test(raw)) {
-    const cleanBase = String(API_BASE_URL || '').replace(/\/+$/, '');
+    const cleanBase =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
     resolved = `${cleanBase}${raw.startsWith('/') ? raw : `/${raw}`}`;
   }
 

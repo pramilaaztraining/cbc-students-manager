@@ -54,6 +54,7 @@ import {
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CurriculumProvider } from './context/CurriculumContext';
 import { apiFetch } from './utils/api';
+import { clearBatchCache } from './utils/courseBatchUtils';
 
 const PUBLIC_SCREENS = [
   'home',
@@ -511,6 +512,8 @@ function AppContent() {
         office_decision: isRejectAction ? 'Rejected' : 'Approved',
       };
 
+      clearBatchCache();
+
       setRows((prev) =>
         prev.map((item) =>
           Number(item.id) === Number(studentId)
@@ -726,6 +729,7 @@ function AppContent() {
 
   const handleLogout = () => {
     authLogout();
+    clearBatchCache();
     setOwnStudentRecord(null);
     setRows([]);
     setIsEditing(false);

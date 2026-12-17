@@ -55,6 +55,39 @@ const INDIVIDUAL_TRACK_METADATA = [
   },
 ];
 
+const sendJson = (res, statusCode, payload) => {
+  if (!res.headersSent) {
+    res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+  }
+  res.end(JSON.stringify(payload));
+};
+
+/**
+ * Normalizes array-like values (arrays or JSON-encoded strings) into a string array.
+ *
+ * @param {unknown} rawValue
+ * @returns {string[]}
+ */
+function normalizeStringArray(rawValue) {
+  if (Array.isArray(rawValue)) {
+    return rawValue.map((v) => String(v || '').trim()).filter(Boolean);
+  }
+  if (typeof rawValue === 'string' && rawValue.trim()) {
+    try {
+      const parsed = JSON.parse(rawValue);
+      if (Array.isArray(parsed)) {
+        return parsed.map((v) => String(v || '').trim()).filter(Boolean);
+      }
+    } catch {
+      return rawValue
+        .split(',')
+        .map((v) => v.trim())
+        .filter(Boolean);
+    }
+  }
+  return [];
+}
+
 /**
  * Identifies combined curriculum track keys stored in `public.courses`.
  *
@@ -67,7 +100,8 @@ function isCombinedTrackKey(trackKey) {
 }
 
 /**
- * Resolves all candidate PostgreSQL `track_key` values that apply to an individual UI course.
+ * Resolves all candidate PostgreSQL `track_key` values that apply to an individual UI course,
+ * ordered from most specific track key to shared combined track key.
  *
  * @param {string} trackKey
  * @returns {string[]}
@@ -77,6 +111,17 @@ function resolveEquivalentTrackKeys(trackKey) {
   if (key === 'dth' || key === 'bth') return [key, 'dth_bth'];
   if (key === 'mdiv' || key === 'mth') return [key, 'mdiv_mth'];
   return [key];
+}
+
+/**
+ * Extracts numeric batch index for natural sorting (returns Infinity if non-numeric).
+ *
+ * @param {string} batchLabel
+ * @returns {number}
+ */
+function extractBatchNumber(batchLabel) {
+  const match = String(batchLabel || '').match(/(\d+)/);
+  return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
 }
 
 /**
@@ -96,8 +141,7 @@ const handleCurriculumRoutes = async (req, res, url) => {
   }
 
   if (req.method !== 'GET') {
-    res.writeHead(405, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Method not allowed. Use GET.' }));
+    sendJson(res, 405, { error: 'Method not allowed. Use GET.' });
     return true;
   }
 
@@ -127,8 +171,7 @@ const handleCurriculumRoutes = async (req, res, url) => {
         FROM public.students
         WHERE UPPER(TRIM(course)) = 'BTC'
           AND batch IS NOT NULL
-          AND TRIM(batch) <> ''
-        ORDER BY batch ASC;
+          AND TRIM(batch) <> '';
       `),
     ]);
 
@@ -142,24 +185,35 @@ const handleCurriculumRoutes = async (req, res, url) => {
 
     INDIVIDUAL_TRACK_METADATA.forEach((meta) => {
       const candidateKeys = resolveEquivalentTrackKeys(meta.track_key);
-      const dbMatch = dbCourses.find(
-        (row) =>
-          candidateKeys.includes(String(row.track_key || '').trim().toLowerCase()) ||
-          String(row.course_name || '').trim().toLowerCase() === meta.course_name.toLowerCase()
-      );
+      const dbMatch =
+        dbCourses.find(
+          (row) => String(row.track_key || '').trim().toLowerCase() === meta.track_key
+        ) ||
+        dbCourses.find(
+          (row) =>
+            candidateKeys.includes(String(row.track_key || '').trim().toLowerCase()) ||
+            String(row.course_name || '').trim().toLowerCase() === meta.course_name.toLowerCase()
+        );
 
       if (dbMatch) {
         includedTrackKeys.add(meta.track_key);
+        const mergedAliases = Array.from(
+          new Set([
+            ...normalizeStringArray(dbMatch.course_aliases),
+            ...meta.aliases,
+          ])
+        );
+
         courses.push({
           id: dbMatch.id,
           track_key: meta.track_key,
           course_name: meta.course_name,
-          title: meta.title,
+          title: dbMatch.title || meta.title,
           subtitle: dbMatch.subtitle || '',
-          course_aliases: Array.isArray(dbMatch.course_aliases)
-            ? dbMatch.course_aliases
-            : meta.aliases,
-          display_order: meta.display_order,
+          course_aliases: mergedAliases,
+          display_order: Number.isFinite(Number(dbMatch.display_order))
+            ? Number(dbMatch.display_order)
+            : meta.display_order,
           is_active: true,
         });
       }
@@ -172,11 +226,21 @@ const handleCurriculumRoutes = async (req, res, url) => {
         const tk = String(row.track_key || '').trim().toLowerCase();
         if (tk && !includedTrackKeys.has(tk)) {
           includedTrackKeys.add(tk);
-          courses.push(row);
+          courses.push({
+            ...row,
+            track_key: tk,
+            course_aliases: normalizeStringArray(row.course_aliases),
+            display_order: Number.isFinite(Number(row.display_order))
+              ? Number(row.display_order)
+              : 99,
+            is_active: true,
+          });
         }
       });
 
-    courses.sort((a, b) => (a.display_order || 99) - (b.display_order || 99));
+    courses.sort(
+      (a, b) => (a.display_order || 99) - (b.display_order || 99) || Number(a.id) - Number(b.id)
+    );
 
     // 2. Map sections from `public.course_sections` to each individual course `track_key`
     const sections = [];
@@ -190,8 +254,8 @@ const handleCurriculumRoutes = async (req, res, url) => {
             (sec) => String(sec.track_key || '').trim().toLowerCase() === candKey
           )
           .forEach((sec) => {
-            const pairKey = `${course.track_key}:${sec.section_key}`;
-            if (seenSectionPairs.has(pairKey)) return;
+            const pairKey = `${course.track_key}:${String(sec.section_key || '').trim().toLowerCase()}`;
+            if (!String(sec.section_key || '').trim() || seenSectionPairs.has(pairKey)) return;
             seenSectionPairs.add(pairKey);
             sections.push({
               ...sec,
@@ -215,6 +279,7 @@ const handleCurriculumRoutes = async (req, res, url) => {
           )
           .forEach((sub) => {
             const normalizedSubjectName = String(sub.subject_name || '').trim().toLowerCase();
+            if (!normalizedSubjectName) return;
             const dedupeKey = `${course.track_key}:${normalizedSubjectName}`;
             if (seenSubjectKeys.has(dedupeKey)) return;
             seenSubjectKeys.add(dedupeKey);
@@ -222,32 +287,33 @@ const handleCurriculumRoutes = async (req, res, url) => {
               ...sub,
               track_key: course.track_key,
               course: course.course_name,
+              aliases: normalizeStringArray(sub.aliases),
             });
           });
       });
     });
 
-    const btcBatches = batchesRes.rows.map((r) => r.batch);
+    const btcBatches = (batchesRes.rows || [])
+      .map((r) => r.batch)
+      .sort(
+        (a, b) =>
+          extractBatchNumber(a) - extractBatchNumber(b) ||
+          String(a).localeCompare(String(b))
+      );
 
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(
-      JSON.stringify({
-        success: true,
-        courses,
-        sections,
-        subjects,
-        btcBatches,
-      })
-    );
+    sendJson(res, 200, {
+      success: true,
+      courses,
+      sections,
+      subjects,
+      btcBatches,
+    });
     return true;
   } catch (err) {
     console.error('Error loading curriculum from PostgreSQL:', err);
-    res.writeHead(500, { 'Content-Type': 'application/json' });
-    res.end(
-      JSON.stringify({
-        error: err.message || 'Failed to load curriculum from database.',
-      })
-    );
+    sendJson(res, 500, {
+      error: err.message || 'Failed to load curriculum from database.',
+    });
     return true;
   }
 };

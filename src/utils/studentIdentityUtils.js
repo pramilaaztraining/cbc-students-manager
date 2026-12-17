@@ -2,7 +2,8 @@
  * ============================================================================
  * @file src/utils/studentIdentityUtils.js
  * @description Centralized student basic-details & identity helpers across
- *              the application. Re-exports batch/course helpers from
+ *              the application. Re-exports batch/course helpers (including
+ *              `fetchDbBatches` backed by PostgreSQL `public.batches`) from
  *              `courseBatchUtils.js` to avoid duplicate logic.
  * ============================================================================
  */
@@ -15,9 +16,10 @@ import {
   isBtcCourse,
   getDisplayBatch,
   formatCourseAndBatch,
+  fetchDbBatches,
 } from './courseBatchUtils';
 
-export { isBtcCourse, getDisplayBatch, formatCourseAndBatch };
+export { isBtcCourse, getDisplayBatch, formatCourseAndBatch, fetchDbBatches };
 
 /**
  * Resolves a student's formatted roll number from common record field names.
@@ -82,6 +84,7 @@ export const getStudentFullName = (record, fallback = 'Student') => {
  * Builds a normalized basic-details object with separate identity fields so
  * tables, cards, dropdowns, and PDFs can display Roll Number and Name
  * side-by-side or in separate columns without concatenating them.
+ * Supports DB-backed batch fields (`batch`, `batch_name`, `batch_code`).
  *
  * @param {object} [record={}]
  * @param {object} [options={}]
@@ -99,8 +102,23 @@ export const getStudentBasicDetails = (record = {}, options = {}) => {
   const rollNumber = getStudentRollNumber(record, fallbackRoll);
   const course = String(record?.course || fallbackCourse).trim() || fallbackCourse;
   const isBtc = isBtcCourse(course);
-  const batch = getDisplayBatch(course, record?.batch, nonBtcBatchFallback);
-  const courseAndBatch = formatCourseAndBatch(course, record?.batch);
+
+  const rawBatch =
+    record?.batch || record?.batch_name || record?.batchName || '';
+  const batchCode = String(
+    record?.batch_code || record?.batchCode || ''
+  ).trim();
+  const batchStatus = String(
+    record?.batch_status ||
+      (typeof record?.is_closed === 'boolean'
+        ? record.is_closed
+          ? 'closed'
+          : 'open'
+        : '')
+  ).trim();
+
+  const batch = getDisplayBatch(course, rawBatch, nonBtcBatchFallback);
+  const courseAndBatch = formatCourseAndBatch(course, rawBatch);
 
   return {
     id: record?.id ?? record?.student_id ?? null,
@@ -109,6 +127,8 @@ export const getStudentBasicDetails = (record = {}, options = {}) => {
     course,
     isBtc,
     batch,
+    batchCode,
+    batchStatus,
     courseAndBatch,
     phone: String(record?.phone || record?.mobile || '—').trim() || '—',
     email: String(record?.email || '').trim(),

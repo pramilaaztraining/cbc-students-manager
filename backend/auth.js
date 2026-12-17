@@ -3,16 +3,14 @@
  * @file backend/auth.js
  * @description Authentication, JWT signing/verification, RBAC middleware,
  * guest sessions, registration, login (with user-friendly guidance when no
- * accounts exist yet or an email is unregistered), OTP verification,
- * role-agnostic Forgot Password / Reset Password with automatic local `.env`
- * loading + Vercel environment variable support (`SMTP_*` and `EMAIL_*`
- * aliases), bounded serverless SMTP timeouts, PostgreSQL-backed reset OTP
- * persistence (`password_reset_otps`) so server restarts and Vercel cold
- * starts do not invalidate codes, direct user delivery + admin/support CC,
+ * accounts exist yet or an email is unregistered), PostgreSQL-persisted OTP
+ * login verification, role-agnostic Forgot Password / Reset Password with
+ * automatic local `.env` loading + Vercel environment variable support (`SMTP_*`
+ * and `EMAIL_*` aliases), bounded serverless SMTP timeouts, PostgreSQL-backed
+ * reset OTP persistence (`password_reset_otps`) so server restarts and Vercel
+ * cold starts do not invalidate codes, direct user delivery + admin/support CC,
  * automatic fallback delivery to `pramilaaztraining@gmail.com` if direct
- * delivery fails (no console OTP fallback), and admin user management.
- * Enforces strict ownership matching (`created_by_user_id` or `email`) so
- * students never get linked to another student's profile.
+ * delivery fails, and admin user management.
  * ============================================================================
  */
 
@@ -76,11 +74,31 @@ const ensureEnvLoaded = () => {
 
 ensureEnvLoaded();
 
+if (!process.env.JWT_SECRET) {
+  console.warn(
+    'JWT_SECRET is not set in environment; using fallback development secret. Set JWT_SECRET in production.'
+  );
+}
+
 const JWT_SECRET =
   process.env.JWT_SECRET || 'cbc_portal_super_secret_key_change_in_prod';
-const otpStore = new Map();
 
 let resetOtpTableReady = false;
+let loginOtpTableReady = false;
+
+/**
+ * Parses a positive safe integer ID from input.
+ *
+ * @param {any} rawValue
+ * @returns {number|null}
+ */
+const parsePositiveId = (rawValue) => {
+  if (rawValue === null || rawValue === undefined) return null;
+  const str = String(rawValue).trim();
+  if (!/^\d+$/.test(str)) return null;
+  const num = Number(str);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+};
 
 /**
  * Ensures the `password_reset_otps` table exists so reset codes survive
@@ -101,6 +119,89 @@ const ensureResetOtpTable = async () => {
     )
   `);
   resetOtpTableReady = true;
+};
+
+/**
+ * Ensures the `login_otps` table exists so login OTPs persist across
+ * server restarts and serverless cold starts.
+ *
+ * @returns {Promise<void>}
+ */
+const ensureLoginOtpTable = async () => {
+  if (loginOtpTableReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS login_otps (
+      email TEXT PRIMARY KEY,
+      otp TEXT NOT NULL,
+      user_payload JSONB NOT NULL,
+      expires_at BIGINT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  loginOtpTableReady = true;
+};
+
+/**
+ * Persists a login OTP record in PostgreSQL.
+ *
+ * @param {Object} params
+ * @param {string} params.email - Normalized lowercase email
+ * @param {string} params.otp - 6-digit verification code
+ * @param {Object} params.userPayload - Token claims to issue upon verification
+ * @param {number} params.expiresAt - Expiration epoch in milliseconds
+ * @returns {Promise<void>}
+ */
+const saveLoginOtpRecord = async ({ email, otp, userPayload, expiresAt }) => {
+  await ensureLoginOtpTable();
+  await pool.query(
+    `INSERT INTO login_otps (email, otp, user_payload, expires_at, updated_at)
+     VALUES ($1, $2, $3::jsonb, $4, NOW())
+     ON CONFLICT (email)
+     DO UPDATE SET otp = EXCLUDED.otp,
+                   user_payload = EXCLUDED.user_payload,
+                   expires_at = EXCLUDED.expires_at,
+                   updated_at = NOW()`,
+    [email, otp, JSON.stringify(userPayload), expiresAt]
+  );
+};
+
+/**
+ * Retrieves a persisted login OTP record from PostgreSQL.
+ *
+ * @param {string} email - Normalized lowercase email
+ * @returns {Promise<{ email: string, otp: string, userPayload: Object, expiresAt: number }|null>}
+ */
+const getLoginOtpRecord = async (email) => {
+  await ensureLoginOtpTable();
+  const res = await pool.query(
+    `SELECT email, otp, user_payload, expires_at
+     FROM login_otps
+     WHERE email = $1
+     LIMIT 1`,
+    [email]
+  );
+  if (res.rows.length === 0) return null;
+  const row = res.rows[0];
+  return {
+    email: row.email,
+    otp: String(row.otp || '').trim(),
+    userPayload:
+      typeof row.user_payload === 'string'
+        ? JSON.parse(row.user_payload)
+        : row.user_payload || {},
+    expiresAt: Number(row.expires_at),
+  };
+};
+
+/**
+ * Deletes a login OTP record from PostgreSQL.
+ *
+ * @param {string} email - Normalized lowercase email
+ * @returns {Promise<void>}
+ */
+const deleteLoginOtpRecord = async (email) => {
+  await ensureLoginOtpTable();
+  await pool.query(`DELETE FROM login_otps WHERE email = $1`, [email]);
 };
 
 /**
@@ -412,19 +513,25 @@ const hashPassword = (password) => {
 };
 
 /**
- * Verifies a plaintext password against a stored `salt:hash` string.
+ * Verifies a plaintext password against a stored `salt:hash` string in constant time.
  *
  * @param {string} password - Plaintext password
  * @param {string} storedHash - Stored `salt:hash` value
  * @returns {boolean} True when password matches
  */
 const verifyPassword = (password, storedHash) => {
-  if (!storedHash || !storedHash.includes(':')) return false;
+  if (!storedHash || typeof storedHash !== 'string' || !storedHash.includes(':')) {
+    return false;
+  }
   const [salt, originalHash] = storedHash.split(':');
-  const hash = crypto
+  if (!salt || !originalHash) return false;
+  const computedHex = crypto
     .pbkdf2Sync(password, salt, 10000, 64, 'sha512')
     .toString('hex');
-  return hash === originalHash;
+  const a = Buffer.from(computedHex, 'hex');
+  const b = Buffer.from(originalHash, 'hex');
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
 };
 
 /**
@@ -481,7 +588,12 @@ const verifyJwt = (token) => {
     .replace(/=/g, '')
     .replace(/\+/g, '-')
     .replace(/\//g, '_');
-  if (signature !== expectedSig) return null;
+
+  const sigBuf = Buffer.from(signature);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
 
   try {
     const padded = encodedPayload.replace(/-/g, '+').replace(/_/g, '/');
@@ -686,7 +798,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       (full_name && String(full_name).trim()) || normalizedEmail.split('@')[0];
     let userRow;
 
-    if (anonymousUserId && Number.isInteger(Number(anonymousUserId))) {
+    const cleanAnonId = parsePositiveId(anonymousUserId);
+    if (cleanAnonId) {
       const upgradeRes = await pool.query(
         `UPDATE app_users
          SET email = $1,
@@ -698,7 +811,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
          WHERE id = $4 AND is_anonymous = TRUE
          RETURNING id, email, full_name, is_anonymous,
                    COALESCE((SELECT name FROM roles WHERE id = role_id), role, 'student') AS role`,
-        [normalizedEmail, hashedPassword, displayName, Number(anonymousUserId)]
+        [normalizedEmail, hashedPassword, displayName, cleanAnonId]
       );
       if (upgradeRes.rows.length > 0) {
         userRow = upgradeRes.rows[0];
@@ -979,10 +1092,9 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
 
     let targetUser = existingAccountRes.rows[0] || null;
 
+    const cleanAnonId = parsePositiveId(anonymousUserId);
     const sessionUserId =
-      (anonymousUserId && Number.isInteger(Number(anonymousUserId))
-        ? Number(anonymousUserId)
-        : null) || (bearerUser?.userId ? Number(bearerUser.userId) : null);
+      cleanAnonId || (bearerUser?.userId ? parsePositiveId(bearerUser.userId) : null);
 
     if (!targetUser && sessionUserId) {
       const anonRes = await pool.query(
@@ -1182,7 +1294,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 5. Send & Verify OTP
+  // 5. Send & Verify Login OTP (persisted in PostgreSQL)
   if (url.pathname === '/api/auth/send-otp' && req.method === 'POST') {
     const { email } = await parseBody(req);
     const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -1279,10 +1391,11 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     }
 
     const otp = String(crypto.randomInt(100000, 1000000));
-    otpStore.set(normalizedEmail, {
+    await saveLoginOtpRecord({
+      email: normalizedEmail,
       otp,
+      userPayload: matchedUser,
       expiresAt: Date.now() + 10 * 60 * 1000,
-      user: matchedUser,
     });
 
     console.log(`[CBC OTP] Email: ${normalizedEmail} | Code: ${otp}`);
@@ -1302,7 +1415,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     const normalizedEmail = String(email || '').trim().toLowerCase();
     const submittedOtp = String(otp || '').trim();
 
-    const record = otpStore.get(normalizedEmail);
+    const record = await getLoginOtpRecord(normalizedEmail);
     if (!record || Date.now() > record.expiresAt || record.otp !== submittedOtp) {
       res.writeHead(401, { 'Content-Type': 'application/json' });
       res.end(
@@ -1314,8 +1427,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    otpStore.delete(normalizedEmail);
-    const token = signJwt(record.user);
+    await deleteLoginOtpRecord(normalizedEmail);
+    const token = signJwt(record.userPayload);
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
@@ -1323,7 +1436,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
         success: true,
         message: 'Email verified! Signing you in now.',
         token,
-        user: record.user,
+        user: record.userPayload,
       })
     );
     return true;
@@ -1370,10 +1483,11 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     if (!adminUser) return true;
 
     const { userId, role } = await parseBody(req);
+    const targetUserId = parsePositiveId(userId);
     const allowedRoleNames = ['admin', 'faculty', 'student', 'anonymous'];
-    if (!allowedRoleNames.includes(role)) {
+    if (!targetUserId || !allowedRoleNames.includes(role)) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Please select a valid user role.' }));
+      res.end(JSON.stringify({ error: 'Please select a valid user and role.' }));
       return true;
     }
 
@@ -1384,8 +1498,15 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
        WHERE id = $2
        RETURNING id, email, full_name, is_active,
                  COALESCE((SELECT name FROM roles WHERE id = role_id), role) AS role`,
-      [role, Number(userId)]
+      [role, targetUserId]
     );
+
+    if (updateRes.rows.length === 0) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'User not found.' }));
+      return true;
+    }
+
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true, user: updateRes.rows[0] }));
     return true;
@@ -1396,11 +1517,12 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
     if (!adminUser) return true;
 
     const { userId, isActive } = await parseBody(req);
-    if (typeof isActive !== 'boolean') {
+    const targetUserId = parsePositiveId(userId);
+    if (!targetUserId || typeof isActive !== 'boolean') {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          error: 'A valid active status (true or false) is required.',
+          error: 'A valid user ID and active status (true or false) are required.',
         })
       );
       return true;
@@ -1412,8 +1534,15 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
        WHERE id = $2
        RETURNING id, email, full_name, is_active,
                  COALESCE((SELECT name FROM roles WHERE id = role_id), role) AS role`,
-      [isActive, Number(userId)]
+      [isActive, targetUserId]
     );
+
+    if (updateRes.rows.length === 0) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'User not found.' }));
+      return true;
+    }
+
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true, user: updateRes.rows[0] }));
     return true;

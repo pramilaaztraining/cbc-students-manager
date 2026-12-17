@@ -4,7 +4,8 @@
  * @description Single application-wide context for Courses, Sections,
  *              Subjects, and Active BTC Batches backed by `/api/curriculum`
  *              and `curriculumHelper.js`. Deduplicates subjects per track
- *              and preserves `btcBatches` from the backend response.
+ *              and derives active/open `btcBatches` dynamically from DB flags
+ *              (`is_active`, `is_closed`, `status`) with fallback support.
  * ============================================================================
  */
 
@@ -32,7 +33,7 @@ import {
 
 const CurriculumContext = createContext(null);
 
-const isClosedBatch = (batchName) => {
+const isClosedBatchFallback = (batchName) => {
   const match = String(batchName || '').trim().match(/^batch\s*(\d+)$/i);
   if (!match) return false;
   const num = Number(match[1]);
@@ -48,9 +49,10 @@ const extractActiveBtcBatches = (catalog) => {
   const unique = new Set();
   candidates.forEach((item) => {
     if (!item) return;
+
     if (typeof item === 'string') {
       const label = item.trim();
-      if (label && !isClosedBatch(label)) unique.add(label);
+      if (label && !isClosedBatchFallback(label)) unique.add(label);
       return;
     }
 
@@ -60,15 +62,23 @@ const extractActiveBtcBatches = (catalog) => {
       .trim()
       .toUpperCase();
     const isBtc = !courseTag || courseTag === 'BTC' || courseTag === 'ALL';
-    const isInactive =
-      item.is_active === false ||
-      item.is_blocked === true ||
-      String(item.status || '').toUpperCase() === 'CLOSED';
+
+    const hasExplicitClosedFlag = typeof item.is_closed === 'boolean';
+    const statusText = String(item.status || '').trim().toUpperCase();
     const label = String(
       item.batch_name || item.batch_code || item.batch || item.name || item.label || ''
     ).trim();
 
-    if (isBtc && !isInactive && label && !isClosedBatch(label)) {
+    const isInactive = item.is_active === false || item.is_blocked === true;
+    const isClosed = hasExplicitClosedFlag
+      ? item.is_closed
+      : statusText === 'CLOSED'
+        ? true
+        : statusText === 'OPEN'
+          ? false
+          : isClosedBatchFallback(label);
+
+    if (isBtc && !isInactive && !isClosed && label) {
       unique.add(label);
     }
   });

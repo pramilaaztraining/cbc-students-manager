@@ -20,7 +20,7 @@
  * ============================================================================
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import StudentSearchSelect from '../../components/common/StudentSearchSelect';
 import { apiFetch, parseJsonSafely } from '../../utils/api';
 import {
@@ -88,20 +88,48 @@ const formatStudentNameOnly = (student = {}) => {
   return fallbackName || '—';
 };
 
+/**
+ * Parses `YYYY-MM-DDTHH:mm` (or ISO string) into a local Date instance safely.
+ */
+const parseLocalDateTime = (val) => {
+  if (!val) return null;
+  const str = String(val).trim();
+  const localMatch = str.match(
+    /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/
+  );
+  if (localMatch) {
+    const year = Number(localMatch[1]);
+    const month = Number(localMatch[2]) - 1;
+    const day = Number(localMatch[3]);
+    const hours = Number(localMatch[4]);
+    const minutes = Number(localMatch[5]);
+    const seconds = Number(localMatch[6] || 0);
+    const dt = new Date(year, month, day, hours, minutes, seconds);
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const formatDateToLocalInput = (date) => {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+};
+
 const toLocalDateTimeInput = (val) => {
   if (!val) return '';
   const str = String(val).trim();
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(str)) {
     return str.slice(0, 16);
   }
-  const parsed = new Date(str);
-  if (Number.isNaN(parsed.getTime())) return str.slice(0, 16);
-  const year = parsed.getFullYear();
-  const month = String(parsed.getMonth() + 1).padStart(2, '0');
-  const day = String(parsed.getDate()).padStart(2, '0');
-  const hours = String(parsed.getHours()).padStart(2, '0');
-  const minutes = String(parsed.getMinutes()).padStart(2, '0');
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
+  const parsed = parseLocalDateTime(str);
+  if (!parsed) return str.slice(0, 16);
+  return formatDateToLocalInput(parsed);
 };
 
 // Escapes HTML entities before injecting dynamic values into the print popup
@@ -142,6 +170,14 @@ export default function StayCalendarScreen({
   authorizedApiFetch,
   currentUser,
 }) {
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const fetchWithAuth = useCallback(
     (endpoint, options = {}) => {
       if (typeof authorizedApiFetch === 'function') {
@@ -351,24 +387,15 @@ export default function StayCalendarScreen({
   };
 
   const getMinDepartureDateTime = (startIso) => {
-    if (!startIso) return '';
-    const start = new Date(startIso);
-    if (Number.isNaN(start.getTime())) return '';
-
+    const start = parseLocalDateTime(startIso);
+    if (!start) return '';
     const minEnd = new Date(start.getTime() + MIN_STAY_MS);
-    const year = minEnd.getFullYear();
-    const month = String(minEnd.getMonth() + 1).padStart(2, '0');
-    const day = String(minEnd.getDate()).padStart(2, '0');
-    const hours = String(minEnd.getHours()).padStart(2, '0');
-    const minutes = String(minEnd.getMinutes()).padStart(2, '0');
-
-    return `${year}-${month}-${day}T${hours}:${minutes}`;
+    return formatDateToLocalInput(minEnd);
   };
 
   const formatToDisplay = (isoString) => {
-    if (!isoString) return '—';
-    const date = new Date(isoString);
-    if (Number.isNaN(date.getTime())) return '—';
+    const date = parseLocalDateTime(isoString);
+    if (!date) return '—';
 
     const month = MONTHS[date.getMonth()];
     const day = String(date.getDate()).padStart(2, '0');
@@ -400,10 +427,9 @@ export default function StayCalendarScreen({
   };
 
   const calculateDuration = (startIso, endIso) => {
-    if (!startIso || !endIso) return null;
-    const start = new Date(startIso);
-    const end = new Date(endIso);
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+    const start = parseLocalDateTime(startIso);
+    const end = parseLocalDateTime(endIso);
+    if (!start || !end || end <= start) {
       return null;
     }
 
@@ -423,15 +449,15 @@ export default function StayCalendarScreen({
           .split(',')
           .filter((s) => s.trim().length > 0).length
       : 0;
-    const sons = Number(stay.sons_count ?? stay.children_count) || 0;
-    const daughters = Number(stay.daughters_count) || 0;
-    const brothers = Number(stay.brothers_count) || 0;
-    const sisters = Number(stay.sisters_count) || 0;
+    const sons = Math.max(0, Number(stay.sons_count ?? stay.children_count) || 0);
+    const daughters = Math.max(0, Number(stay.daughters_count) || 0);
+    const brothers = Math.max(0, Number(stay.brothers_count) || 0);
+    const sisters = Math.max(0, Number(stay.sisters_count) || 0);
     return parentCount + sons + daughters + brothers + sisters;
   };
 
   useEffect(() => {
-    let isMounted = true;
+    let active = true;
     if (!enrichedRows || enrichedRows.length === 0) {
       setAllStaysMap({});
       return;
@@ -457,7 +483,7 @@ export default function StayCalendarScreen({
           })
         );
 
-        if (!isMounted) return;
+        if (!active || !isMountedRef.current) return;
         const nextMap = {};
         results.forEach((entry) => {
           if (entry && entry[1]) {
@@ -466,13 +492,13 @@ export default function StayCalendarScreen({
         });
         setAllStaysMap(nextMap);
       } finally {
-        if (isMounted) setIsLoadingStays(false);
+        if (active && isMountedRef.current) setIsLoadingStays(false);
       }
     };
 
     loadAllStays();
     return () => {
-      isMounted = false;
+      active = false;
     };
   }, [enrichedRows, fetchWithAuth]);
 
@@ -492,10 +518,10 @@ export default function StayCalendarScreen({
       stay_start_date_time: toLocalDateTimeInput(data.stay_start_date_time),
       stay_end_date_time: toLocalDateTimeInput(data.stay_end_date_time),
       family_parents: parentsArr,
-      sons_count: Number(data.sons_count ?? data.children_count) || 0,
-      daughters_count: Number(data.daughters_count) || 0,
-      brothers_count: Number(data.brothers_count) || 0,
-      sisters_count: Number(data.sisters_count) || 0,
+      sons_count: Math.max(0, Number(data.sons_count ?? data.children_count) || 0),
+      daughters_count: Math.max(0, Number(data.daughters_count) || 0),
+      brothers_count: Math.max(0, Number(data.brothers_count) || 0),
+      sisters_count: Math.max(0, Number(data.sisters_count) || 0),
       stay_notes: data.stay_notes || '',
     });
   }, []);
@@ -516,15 +542,18 @@ export default function StayCalendarScreen({
       setSelectedStudentId(studentId);
       if (cachedStaysMap[studentId]) {
         populateFormFromData(cachedStaysMap[studentId]);
+      } else {
+        setStayData(INITIAL_STAY_STATE);
       }
 
       try {
         const res = await fetchWithAuth(`/api/student-stays/${studentId}`);
-        if (!res) return;
+        if (!res || !isMountedRef.current) return;
 
         if (typeof res.ok === 'boolean') {
           if (res.ok) {
             const data = await parseJsonSafely(res);
+            if (!isMountedRef.current) return;
             populateFormFromData(data);
             setAllStaysMap((prev) => ({ ...prev, [studentId]: data }));
           }
@@ -681,9 +710,11 @@ export default function StayCalendarScreen({
     const targetId = selectedStudentId || activeStudentRecord?.id;
     if (!targetId) return;
 
-    if (stayData.stay_start_date_time && stayData.stay_end_date_time) {
-      const diffMs =
-        new Date(stayData.stay_end_date_time) - new Date(stayData.stay_start_date_time);
+    const startDt = parseLocalDateTime(stayData.stay_start_date_time);
+    const endDt = parseLocalDateTime(stayData.stay_end_date_time);
+
+    if (startDt && endDt) {
+      const diffMs = endDt.getTime() - startDt.getTime();
       if (diffMs < MIN_STAY_MS) {
         setStatusBanner({
           type: 'error',
@@ -698,6 +729,10 @@ export default function StayCalendarScreen({
 
     const payload = {
       ...stayData,
+      sons_count: Math.max(0, Number(stayData.sons_count) || 0),
+      daughters_count: Math.max(0, Number(stayData.daughters_count) || 0),
+      brothers_count: Math.max(0, Number(stayData.brothers_count) || 0),
+      sisters_count: Math.max(0, Number(stayData.sisters_count) || 0),
       family_parents: stayData.family_parents.join(', '),
     };
 
@@ -707,6 +742,8 @@ export default function StayCalendarScreen({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+
+      if (!isMountedRef.current) return;
 
       if (!res) {
         setStatusBanner({
@@ -719,18 +756,25 @@ export default function StayCalendarScreen({
       const isSuccess = typeof res.ok === 'boolean' ? res.ok : true;
 
       if (isSuccess) {
+        let freshData = null;
         const refreshedRes = await fetchWithAuth(`/api/student-stays/${targetId}`);
-        if (refreshedRes) {
-          const freshData =
+        if (refreshedRes && isMountedRef.current) {
+          freshData =
             typeof refreshedRes.ok === 'boolean'
               ? refreshedRes.ok
                 ? await parseJsonSafely(refreshedRes)
                 : null
               : refreshedRes;
-          if (freshData) {
-            setAllStaysMap((prev) => ({ ...prev, [targetId]: freshData }));
-          }
         }
+
+        if (!isMountedRef.current) return;
+
+        const mergedEntry = freshData || {
+          ...(allStaysMap[targetId] || {}),
+          ...payload,
+        };
+
+        setAllStaysMap((prev) => ({ ...prev, [targetId]: mergedEntry }));
 
         const savedRollNo = selectedStudentObj?.roll_no || 'Student';
         setStatusBanner({
@@ -750,12 +794,14 @@ export default function StayCalendarScreen({
       }
     } catch (err) {
       console.error('Error saving student stays:', err);
-      setStatusBanner({
-        type: 'error',
-        text: err?.message || 'Network error while saving stay details.',
-      });
+      if (isMountedRef.current) {
+        setStatusBanner({
+          type: 'error',
+          text: err?.message || 'Network error while saving stay details.',
+        });
+      }
     } finally {
-      setIsSaving(false);
+      if (isMountedRef.current) setIsSaving(false);
     }
   };
 
@@ -766,10 +812,10 @@ export default function StayCalendarScreen({
 
   const formFamilyCount =
     stayData.family_parents.length +
-    Number(stayData.sons_count || 0) +
-    Number(stayData.daughters_count || 0) +
-    Number(stayData.brothers_count || 0) +
-    Number(stayData.sisters_count || 0);
+    (Math.max(0, Number(stayData.sons_count) || 0)) +
+    (Math.max(0, Number(stayData.daughters_count) || 0)) +
+    (Math.max(0, Number(stayData.brothers_count) || 0)) +
+    (Math.max(0, Number(stayData.sisters_count) || 0));
 
   const searchedGridRows = useMemo(() => {
     return enrichedRows
@@ -931,11 +977,17 @@ export default function StayCalendarScreen({
                   <td>${escapeHtml(formatToDisplay(stay.stay_end_date_time))}</td>
                   <td>${escapeHtml(cleanTeluguText(stay.family_parents))}</td>
                   <td class="text-center">${escapeHtml(
-                    stay.sons_count ?? stay.children_count ?? 0
+                    Math.max(0, Number(stay.sons_count ?? stay.children_count) || 0)
                   )}</td>
-                  <td class="text-center">${escapeHtml(stay.daughters_count ?? 0)}</td>
-                  <td class="text-center">${escapeHtml(stay.brothers_count ?? 0)}</td>
-                  <td class="text-center">${escapeHtml(stay.sisters_count ?? 0)}</td>
+                  <td class="text-center">${escapeHtml(
+                    Math.max(0, Number(stay.daughters_count) || 0)
+                  )}</td>
+                  <td class="text-center">${escapeHtml(
+                    Math.max(0, Number(stay.brothers_count) || 0)
+                  )}</td>
+                  <td class="text-center">${escapeHtml(
+                    Math.max(0, Number(stay.sisters_count) || 0)
+                  )}</td>
                   <td class="text-center"><strong>${calculateRowTotal(stay)}</strong></td>
                   <td class="text-center">${escapeHtml(duration)}</td>
                   <td>${escapeHtml(stay.stay_notes || '—')}</td>
@@ -1424,7 +1476,7 @@ export default function StayCalendarScreen({
                               onChange={(e) =>
                                 handleInputChange(
                                   item.key,
-                                  Math.max(0, Number(e.target.value))
+                                  Math.max(0, Number(e.target.value) || 0)
                                 )
                               }
                               className="stay-count-input"
@@ -1669,11 +1721,17 @@ export default function StayCalendarScreen({
                           {cleanTeluguText(stay.family_parents)}
                         </td>
                         <td className="text-center">
-                          {stay.sons_count ?? stay.children_count ?? 0}
+                          {Math.max(0, Number(stay.sons_count ?? stay.children_count) || 0)}
                         </td>
-                        <td className="text-center">{stay.daughters_count ?? 0}</td>
-                        <td className="text-center">{stay.brothers_count ?? 0}</td>
-                        <td className="text-center">{stay.sisters_count ?? 0}</td>
+                        <td className="text-center">
+                          {Math.max(0, Number(stay.daughters_count) || 0)}
+                        </td>
+                        <td className="text-center">
+                          {Math.max(0, Number(stay.brothers_count) || 0)}
+                        </td>
+                        <td className="text-center">
+                          {Math.max(0, Number(stay.sisters_count) || 0)}
+                        </td>
                         <td className="text-center">
                           <span
                             className={`stay-total-badge ${rowTotal > 0 ? 'has-members' : ''}`}

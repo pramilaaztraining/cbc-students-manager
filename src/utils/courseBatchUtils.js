@@ -4,6 +4,8 @@
  * @description Single Source of Truth for Courses & Batches across the entire
  *              CBC Students Manager application. Delegates canonical course key
  *              and BTC checks to `curriculumHelper.js` to avoid duplication.
+ *              Includes cached `fetchDbBatches()` + `clearBatchCache()` backed
+ *              by PostgreSQL `public.batches`.
  * ============================================================================
  */
 
@@ -32,6 +34,18 @@ export const ALL_STANDARD_COURSES = STANDARD_COURSES;
 
 let cachedCourseCatalog = null;
 let inFlightCourseRequest = null;
+
+let cachedBatchCatalog = null;
+let inFlightBatchRequest = null;
+
+/**
+ * Clears the cached DB batch list so the next `fetchDbBatches()` call fetches
+ * fresh data (call after Admin updates or adds a batch).
+ */
+export const clearBatchCache = () => {
+  cachedBatchCatalog = null;
+  inFlightBatchRequest = null;
+};
 
 /**
  * Determines whether a course is tuition-free using DB metadata
@@ -218,6 +232,37 @@ export const fetchDbCourses = async ({
       ? cachedCourseCatalog.courseNames
       : cachedCourseCatalog.feeCourses,
   };
+};
+
+/**
+ * Fetches active batches from PostgreSQL (`GET /api/batches`), cached across
+ * screens. Pass `{ forceRefresh: true }` to bypass cache after admin edits.
+ *
+ * @param {{ forceRefresh?: boolean }} [options={}]
+ * @returns {Promise<{ batches: Array<object>, batchNames: string[] }>}
+ */
+export const fetchDbBatches = async ({ forceRefresh = false } = {}) => {
+  if (!cachedBatchCatalog || forceRefresh) {
+    if (!inFlightBatchRequest || forceRefresh) {
+      inFlightBatchRequest = apiFetch('/api/batches')
+        .then((data) => {
+          const batches = Array.isArray(data?.batches) ? data.batches : [];
+          const batchNames = batches.map((b) => b.batch_name).filter(Boolean);
+          cachedBatchCatalog = { batches, batchNames };
+          return cachedBatchCatalog;
+        })
+        .catch(() => {
+          cachedBatchCatalog = { batches: [], batchNames: [] };
+          return cachedBatchCatalog;
+        })
+        .finally(() => {
+          inFlightBatchRequest = null;
+        });
+    }
+    await inFlightBatchRequest;
+  }
+
+  return cachedBatchCatalog;
 };
 
 /**

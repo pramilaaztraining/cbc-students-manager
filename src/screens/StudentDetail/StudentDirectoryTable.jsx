@@ -89,6 +89,7 @@ export default function StudentDirectoryTable({
   handleDelete,
   handleAdmitStudentToBatch,
   onRefreshStudents,
+  onGridError,
   lookupOwnProfile,
 }) {
   // Per-row inline admission draft state, optimistic updates, busy IDs, and filters
@@ -308,6 +309,13 @@ export default function StudentDirectoryTable({
     setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
     try {
       const updatedRecord = await handleAdmitStudentToBatch(row.id, payload);
+      if (updatedRecord === false) {
+        onGridError?.({
+          title: `${actionLabel} Failed`,
+          message: `Could not ${actionLabel.toLowerCase()} ${fullName}. Please try again.`,
+        });
+        return;
+      }
 
       const nextPatch =
         updatedRecord && typeof updatedRecord === 'object' && updatedRecord.id
@@ -335,6 +343,11 @@ export default function StudentDirectoryTable({
       if (typeof onRefreshStudents === 'function') {
         await onRefreshStudents();
       }
+    } catch (err) {
+      onGridError?.({
+        title: `${actionLabel} Failed`,
+        message: err?.message || `Unable to ${actionLabel.toLowerCase()} ${fullName}.`,
+      });
     } finally {
       setBusyRowIds((prev) => {
         const next = { ...prev };
@@ -370,6 +383,13 @@ export default function StudentDirectoryTable({
     setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
     try {
       const updatedRecord = await handleAdmitStudentToBatch(row.id, payload);
+      if (updatedRecord === false) {
+        onGridError?.({
+          title: 'Reject Failed',
+          message: `Could not reject ${fullName}'s application. Please try again.`,
+        });
+        return;
+      }
 
       const nextPatch =
         updatedRecord && typeof updatedRecord === 'object' && updatedRecord.id
@@ -390,6 +410,11 @@ export default function StudentDirectoryTable({
       if (typeof onRefreshStudents === 'function') {
         await onRefreshStudents();
       }
+    } catch (err) {
+      onGridError?.({
+        title: 'Reject Failed',
+        message: err?.message || `Unable to reject ${fullName}'s application.`,
+      });
     } finally {
       setBusyRowIds((prev) => {
         const next = { ...prev };

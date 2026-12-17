@@ -6,16 +6,16 @@
  * Responsibilities:
  *  - Runs standalone locally (`node server.js`) and as a Serverless Function
  *    on Vercel via `api/index.js`.
- *  - Configures CORS, request timeouts, JSON body parsing (up to 120 MB to
- *    support single/multiple 30–35 MB Base64 PDF/video proofs), and secure
- *    static file serving for `/uploads/*`.
+ *  - Configures CORS (including PATCH for batch status toggles), request
+ *    timeouts, JSON body parsing (up to 120 MB to support single/multiple
+ *    30–35 MB Base64 PDF/video proofs), and secure static file serving for
+ *    `/uploads/*`.
  *  - Performs lazy, timeout-guarded PostgreSQL schema & seed initialization
- *    (`initDatabase` and `ensurePrayerRequestsTable`).
+ *    (`initDatabase`, `ensurePrayerRequestsTable`, and
+ *    `ensureBatchesSchemaAndSeed`).
  *  - Delegates domain-specific API endpoints to modular `./backend/*` handlers.
  * ============================================================================
  */
-
-
 
 const http = require('http');
 const fs = require('fs');
@@ -30,6 +30,10 @@ const {
   ensurePrayerRequestsTable,
   handlePrayerRequestRoutes,
 } = require('./backend/prayerRequests');
+const {
+  ensureBatchesSchemaAndSeed,
+  handleBatchRoutes,
+} = require('./backend/batches');
 const { handleAuthRoutes } = require('./backend/auth');
 const { handleStudentRoutes } = require('./backend/studentDetails');
 const { handleAcademicEvaluationRoutes } = require('./backend/academicEvaluations');
@@ -80,8 +84,6 @@ const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
 // Database Initialization (Singleton Promise with Cold-Start Timeout Guard)
 // ============================================================================
 
-
-
 let dbInitPromise = null;
 let isDbInitialized = false;
 
@@ -93,6 +95,7 @@ const ensureDbInitialized = () => {
       (async () => {
         await initDatabase();
         await ensurePrayerRequestsTable();
+        await ensureBatchesSchemaAndSeed();
       })(),
       new Promise((_, reject) =>
         setTimeout(() => {
@@ -184,7 +187,10 @@ const attachResponseHelpers = (res) => {
   };
   res.json = (data) => {
     if (!res.headersSent) {
-      res.writeHead(res.statusCode || 200, { 'Content-Type': 'application/json' });
+      res.writeHead(res.statusCode || 200, {
+        'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+      });
     }
     res.end(JSON.stringify(data));
   };
@@ -202,7 +208,8 @@ const applyCorsHeaders = (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGINS[0]);
   }
 
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  // PATCH included for admin batch active/closed toggles
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 };
 
@@ -213,7 +220,10 @@ const serveStaticUpload = (res, pathname) => {
   try {
     decodedRelative = decodeURIComponent(pathname.replace(/^\/uploads\//, ''));
   } catch {
-    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.writeHead(400, {
+      'Content-Type': 'application/json',
+      'X-Content-Type-Options': 'nosniff',
+    });
     res.end(JSON.stringify({ error: 'Invalid upload path encoding' }));
     return true;
   }
@@ -225,13 +235,19 @@ const serveStaticUpload = (res, pathname) => {
     candidatePath !== normalizedRoot &&
     !candidatePath.startsWith(`${normalizedRoot}${path.sep}`)
   ) {
-    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.writeHead(403, {
+      'Content-Type': 'application/json',
+      'X-Content-Type-Options': 'nosniff',
+    });
     res.end(JSON.stringify({ error: 'Invalid upload file path' }));
     return true;
   }
 
   if (!fs.existsSync(candidatePath) || !fs.statSync(candidatePath).isFile()) {
-    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.writeHead(404, {
+      'Content-Type': 'application/json',
+      'X-Content-Type-Options': 'nosniff',
+    });
     res.end(JSON.stringify({ error: 'Uploaded file not found' }));
     return true;
   }
@@ -250,7 +266,10 @@ const serveStaticUpload = (res, pathname) => {
     '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   };
 
-  res.writeHead(200, { 'Content-Type': mimeMap[ext] || 'application/octet-stream' });
+  res.writeHead(200, {
+    'Content-Type': mimeMap[ext] || 'application/octet-stream',
+    'X-Content-Type-Options': 'nosniff',
+  });
   fs.createReadStream(candidatePath).pipe(res);
   return true;
 };
@@ -262,7 +281,10 @@ const sendFormattedError = (res, err) => {
         ? '5 MB'
         : `${Math.round(MAX_BODY_BYTES / (1024 * 1024))} MB`;
     if (!res.headersSent) {
-      res.writeHead(413, { 'Content-Type': 'application/json' });
+      res.writeHead(413, {
+        'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+      });
     }
     res.end(
       JSON.stringify({
@@ -275,7 +297,10 @@ const sendFormattedError = (res, err) => {
 
   if (err?.name === 'MulterError') {
     if (!res.headersSent) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.writeHead(400, {
+        'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+      });
     }
     res.end(
       JSON.stringify({
@@ -306,7 +331,10 @@ const sendFormattedError = (res, err) => {
   }
 
   if (!res.headersSent) {
-    res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+    res.writeHead(statusCode, {
+      'Content-Type': 'application/json',
+      'X-Content-Type-Options': 'nosniff',
+    });
   }
   res.end(JSON.stringify({ error: message }));
 };
@@ -324,9 +352,14 @@ const requestHandler = async (req, res) => {
     return;
   }
 
+  let isTimedOut = false;
   const timeoutTimer = setTimeout(() => {
+    isTimedOut = true;
     if (!res.headersSent && !res.writableEnded) {
-      res.writeHead(504, { 'Content-Type': 'application/json' });
+      res.writeHead(504, {
+        'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+      });
       res.end(
         JSON.stringify({
           error:
@@ -346,12 +379,16 @@ const requestHandler = async (req, res) => {
     const url = new URL(req.url || '/', `${protocol}://${host}`);
 
     if (url.pathname === '/api/health' && req.method === 'GET') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+      });
       res.end(JSON.stringify({ ok: true, status: 'healthy' }));
       return;
     }
 
     await ensureDbInitialized();
+    if (isTimedOut) return;
 
     if (url.pathname === '/api/announcements' && req.method === 'GET') {
       const annRes = await pool.query(`
@@ -361,7 +398,11 @@ const requestHandler = async (req, res) => {
         ORDER BY created_at DESC
         LIMIT 20;
       `);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (isTimedOut) return;
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+      });
       res.end(JSON.stringify(annRes.rows));
       return;
     }
@@ -369,39 +410,41 @@ const requestHandler = async (req, res) => {
     if (serveStaticUpload(res, url.pathname)) return;
 
     if (await handlePrayerRequestRoutes(req, res, url, parseBody)) return;
+    if (isTimedOut) return;
 
     // Fee Payments & Semester Fee Plan Routes
     if (url.pathname === '/api/fees' && req.method === 'GET') {
       req.query = Object.fromEntries(url.searchParams.entries());
       attachResponseHelpers(res);
-      return getSemesterFees(req, res);
+      return await Promise.resolve(getSemesterFees(req, res));
     }
 
     if (url.pathname === '/api/fees/plan' && req.method === 'POST') {
       req.body = await parseBody(req);
       attachResponseHelpers(res);
-      return upsertSemesterFeePlan(req, res);
+      return await Promise.resolve(upsertSemesterFeePlan(req, res));
     }
 
     if (url.pathname === '/api/fees/seed-4-semesters' && req.method === 'POST') {
       req.body = await parseBody(req);
       attachResponseHelpers(res);
-      return seedFourSemesterPlan(req, res);
+      return await Promise.resolve(seedFourSemesterPlan(req, res));
     }
 
     if (url.pathname === '/api/fees/installment' && req.method === 'POST') {
       req.body = await parseBody(req);
       attachResponseHelpers(res);
-      return recordInstallmentPayment(req, res);
+      return await Promise.resolve(recordInstallmentPayment(req, res));
     }
 
     if (url.pathname === '/api/course-curriculum' && req.method === 'GET') {
       req.query = Object.fromEntries(url.searchParams.entries());
       attachResponseHelpers(res);
-      return getCourseCurriculum(req, res);
+      return await Promise.resolve(getCourseCurriculum(req, res));
     }
 
     // Domain Module Routers
+    if (await handleBatchRoutes(req, res, url, parseBody)) return;
     if (await handleCurriculumRoutes(req, res, url)) return;
     if (await handleAuthRoutes(req, res, url, parseBody)) return;
     if (await handleStudentRoutes(req, res, url, parseBody)) return;
@@ -412,14 +455,19 @@ const requestHandler = async (req, res) => {
     if (await handleChatbotRoutes(req, res, url, parseBody)) return;
 
     if (!res.headersSent) {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.writeHead(404, {
+        'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+      });
       res.end(
         JSON.stringify({ error: `API route not found: ${req.method} ${url.pathname}` })
       );
     }
   } catch (err) {
     console.error('Server request error:', err);
-    sendFormattedError(res, err);
+    if (!isTimedOut) {
+      sendFormattedError(res, err);
+    }
   } finally {
     clearRouteTimer();
   }
