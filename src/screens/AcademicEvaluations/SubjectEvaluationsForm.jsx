@@ -40,6 +40,7 @@ export default function SubjectEvaluationsForm({
   onChangeDevotion,
   onSubmitForm,
 }) {
+  // Track collapsed state per curriculum section card
   const [collapsedSections, setCollapsedSections] = useState({});
 
   const toggleSectionCollapse = (sectionKey) => {
@@ -49,8 +50,14 @@ export default function SubjectEvaluationsForm({
     }));
   };
 
+  const rollLabel =
+    activeStudentDetails?.rollNumber && activeStudentDetails.rollNumber !== '—'
+      ? activeStudentDetails.rollNumber
+      : activeStudentDetails?.fullName || 'Student';
+
   return (
     <form onSubmit={onSubmitForm} className="ae-eval-form">
+      {/* Subject Section Columns */}
       {structuredSections.length === 0 || totalDisplayedSubjects === 0 ? (
         <div className="ae-semester-card">
           <div className="ae-semester-header">
@@ -115,14 +122,15 @@ export default function SubjectEvaluationsForm({
                       const entry = evalBySubjectKey[subKey] || {};
                       const proofFiles = normalizeProofFiles(entry);
                       const examLocked = Boolean(entry.exam_locked);
-                      const inputId = `proof-upload-${subKey}`;
+                      const safeKeySlug = subKey.replace(/[^a-zA-Z0-9_-]/g, '_');
+                      const inputId = `proof-upload-${sec.sectionKey}-${safeKeySlug}-${idx}`;
                       const isComplete = Boolean(
                         entry.notes && entry.classes && entry.exam
                       );
 
                       return (
                         <div
-                          key={subKey}
+                          key={`${sec.sectionKey}-${subKey}-${idx}`}
                           className={`ae-subject-tile ${
                             isComplete ? 'is-complete' : ''
                           }`}
@@ -139,6 +147,7 @@ export default function SubjectEvaluationsForm({
                             )}
                           </div>
 
+                          {/* Notes, Classes, and Exam Checkboxes */}
                           <div className="ae-subject-checks-row">
                             <label className="ae-mini-check">
                               <input
@@ -191,6 +200,7 @@ export default function SubjectEvaluationsForm({
                             </label>
                           </div>
 
+                          {/* Permissions Input & PDF/Video Proof Attachment */}
                           <div className="ae-subject-bottom-row">
                             <label className="ae-perm-inline">
                               <span>Permissions (0–20):</span>
@@ -242,6 +252,7 @@ export default function SubjectEvaluationsForm({
                             </div>
                           </div>
 
+                          {/* Attached Proof File Badges */}
                           {proofFiles.length > 0 && (
                             <div className="ae-proof-files-stack">
                               {proofFiles.map((pf, fileIdx) => (
@@ -356,7 +367,7 @@ export default function SubjectEvaluationsForm({
         </div>
       </div>
 
-      {/* Save Button */}
+      {/* Submit Evaluations & Devotions */}
       <button
         type="submit"
         disabled={savingEval}
@@ -365,7 +376,7 @@ export default function SubjectEvaluationsForm({
         ✓{' '}
         {savingEval
           ? 'Saving Academic Evaluations & Devotions...'
-          : `Save Academic Evaluations & Devotions (${activeStudentDetails.rollNumber})`}
+          : `Save Academic Evaluations & Devotions (${rollLabel})`}
       </button>
     </form>
   );

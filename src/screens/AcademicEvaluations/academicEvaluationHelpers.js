@@ -7,13 +7,17 @@
  *              - Keeps BTC first in course filters; BTC has no Year or
  *                Semester (`—`), while Non-BTC courses always show Year and
  *                Semester options even before student data is saved.
+ *              - Guards against blank or "To Be Assigned" batch placeholders
+ *                while keeping database-provided batches as the source of truth.
  * ============================================================================
  */
 
+// File upload & permissions limits shared across evaluation components
 export const MAX_PROOF_FILE_MB = 35;
 export const MAX_PROOF_FILE_BYTES = MAX_PROOF_FILE_MB * 1024 * 1024;
 export const MAX_PERMISSIONS = 20;
 
+// Default course ordering with BTC listed first before degree/diploma tracks
 export const CANONICAL_COURSES_BTC_FIRST = [
   'BTC',
   'B.Th',
@@ -22,6 +26,7 @@ export const CANONICAL_COURSES_BTC_FIRST = [
   'M.Th',
 ];
 
+// Default academic year and semester options for non-BTC tracks
 export const CANONICAL_YEARS_ASC = ['Year 1', 'Year 2'];
 
 export const CANONICAL_SEMESTERS_ASC = [
@@ -31,6 +36,49 @@ export const CANONICAL_SEMESTERS_ASC = [
   'Semester 4',
 ];
 
+/**
+ * Checks whether a batch label represents an unassigned or placeholder value
+ * (e.g., blank string, dash, "To Be Assigned", or "Unassigned") rather
+ * than an active batch from the database.
+ */
+export function isUnassignedBatchValue(batchLabel) {
+  const value = String(batchLabel ?? '')
+    .trim()
+    .toLowerCase();
+  return (
+    !value ||
+    value === '—' ||
+    value === '-' ||
+    value === 'to be assigned' ||
+    value === 'unassigned'
+  );
+}
+
+/**
+ * Deduplicates and sorts active batch labels from the database/records while
+ * excluding unassigned placeholders and closed historical batches (Batches 1–7).
+ */
+export function filterAssignedBatches(batches = []) {
+  const seen = new Set();
+  const result = [];
+  (Array.isArray(batches) ? batches : []).forEach((b) => {
+    const clean = String(b ?? '').trim();
+    if (
+      isUnassignedBatchValue(clean) ||
+      isClosedHistoricalBatch(clean)
+    ) {
+      return;
+    }
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(clean);
+    }
+  });
+  return result.sort(compareAscending);
+}
+
+// Natural ascending string comparison for roll numbers, batches, and labels
 export function compareAscending(a, b) {
   return String(a ?? '').localeCompare(String(b ?? ''), undefined, {
     numeric: true,
@@ -38,6 +86,7 @@ export function compareAscending(a, b) {
   });
 }
 
+// Sorts courses so BTC always appears first, followed by remaining tracks
 export function compareCoursesBtcFirst(a, b) {
   const isBtcA = /^btc$/i.test(String(a ?? '').trim());
   const isBtcB = /^btc$/i.test(String(b ?? '').trim());
@@ -46,6 +95,7 @@ export function compareCoursesBtcFirst(a, b) {
   return compareAscending(a, b);
 }
 
+// Clamps subject permission counts to the allowed [0, MAX_PERMISSIONS] range
 export function clampPermissions(rawVal) {
   if (rawVal === '' || rawVal === null || rawVal === undefined) return '0';
   const parsed = parseInt(String(rawVal), 10);
@@ -54,6 +104,7 @@ export function clampPermissions(rawVal) {
   return String(parsed);
 }
 
+// Normalizes single legacy proof fields and multi-file arrays into { name, url } items
 export function normalizeProofFiles(item) {
   if (Array.isArray(item?.proof_files) && item.proof_files.length > 0) {
     return item.proof_files
@@ -74,6 +125,7 @@ export function normalizeProofFiles(item) {
   return [];
 }
 
+// Identifies closed historical batches (Batch 1 through Batch 7)
 export function isClosedHistoricalBatch(batchLabel) {
   const match = String(batchLabel || '').trim().match(/^batch\s*(\d+)$/i);
   if (!match) return false;
@@ -81,6 +133,7 @@ export function isClosedHistoricalBatch(batchLabel) {
   return num >= 1 && num <= 7;
 }
 
+// Normalizes varied course names into canonical curriculum track keys
 export function normalizeCourseTrackKey(courseName) {
   const compact = String(courseName || '')
     .trim()
@@ -125,6 +178,7 @@ export function normalizeCourseTrackKey(courseName) {
   return compact.toLowerCase().replace(/[^a-z0-9]+/g, '_');
 }
 
+// Matches a database section/subject track_key against the active target track
 function matchesTrackAlias(rawTrack, targetTrackKey) {
   const norm = normalizeCourseTrackKey(rawTrack);
   if (!norm) return false;
@@ -154,6 +208,7 @@ function matchesTrackAlias(rawTrack, targetTrackKey) {
   return false;
 }
 
+// Builds course filter options by combining canonical tracks with active DB courses
 export function buildAscendingCourseOptions(catalogCourses = []) {
   const set = new Set(CANONICAL_COURSES_BTC_FIRST);
 
@@ -182,6 +237,7 @@ export function buildAscendingCourseOptions(catalogCourses = []) {
   return Array.from(set).sort(compareCoursesBtcFirst);
 }
 
+// Builds ascending Year options for non-BTC students
 export function buildAscendingYearOptions(enrichedStudents = []) {
   const set = new Set(CANONICAL_YEARS_ASC);
   (enrichedStudents || []).forEach((s) => {
@@ -194,6 +250,7 @@ export function buildAscendingYearOptions(enrichedStudents = []) {
   return Array.from(set).sort(compareAscending);
 }
 
+// Builds ascending Semester options for non-BTC students
 export function buildAscendingSemesterOptions(enrichedStudents = []) {
   const set = new Set(CANONICAL_SEMESTERS_ASC);
   (enrichedStudents || []).forEach((s) => {
@@ -206,6 +263,7 @@ export function buildAscendingSemesterOptions(enrichedStudents = []) {
   return Array.from(set).sort(compareAscending);
 }
 
+// Resolves whether a student belongs to BTC (`—` for year/sem) or a multi-year track
 export function resolveStudentYearAndSem(student) {
   const course = String(student?.course || '').trim();
   const batch = String(student?.batch || '').trim();
@@ -278,6 +336,7 @@ export function resolveStudentYearAndSem(student) {
   };
 }
 
+// Groups active PostgreSQL sections and subjects into ordered columns for a course
 export function buildCourseSectionsFromDb(catalog, targetCourseName) {
   const trackKey = normalizeCourseTrackKey(targetCourseName);
   const isBtc = trackKey === 'btc';
@@ -291,6 +350,7 @@ export function buildCourseSectionsFromDb(catalog, targetCourseName) {
       sub?.is_active !== false && matchesTrackAlias(sub?.track_key, trackKey)
   );
 
+  // Keep BTC limited to the three core sections when structured keys exist in DB
   if (isBtc) {
     const structuredBtcKeys = new Set([
       'OLD_TESTAMENT',

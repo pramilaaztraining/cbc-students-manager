@@ -9,6 +9,8 @@
  *                ID and keep Student Name separate from Roll Number.
  *              - Uses courseBatchUtils so Batch fields/columns appear ONLY for
  *                BTC.
+ *              - Safely guards undefined/empty selectedBatch filters and
+ *                falls back to row.student?.batch when exporting overview rows.
  * ============================================================================
  */
 
@@ -196,7 +198,9 @@ export function openFeeOverviewPdf({
   const scopeLabel = activeSemester === 0 ? 'All 4 Semesters' : `Semester ${activeSemester}`;
   const courseLabel = selectedCourse === 'ALL' ? 'All Fee-Applicable Courses' : selectedCourse;
   const batchMetaPart =
-    showBatchColumn && selectedBatch !== 'ALL' ? ` | Batch: ${escapeHtml(selectedBatch)}` : '';
+    showBatchColumn && selectedBatch && selectedBatch !== 'ALL'
+      ? ` | Batch: ${escapeHtml(selectedBatch)}`
+      : '';
   const filterLabel =
     overviewStatusFilter === 'all'
       ? 'All Statuses'
@@ -208,9 +212,9 @@ export function openFeeOverviewPdf({
 
   const grandTotals = rows.reduce(
     (acc, r) => {
-      acc.total += r.total;
-      acc.paid += r.paid;
-      acc.balance += r.balance;
+      acc.total += Number(r.total) || 0;
+      acc.paid += Number(r.paid) || 0;
+      acc.balance += Number(r.balance) || 0;
       return acc;
     },
     { total: 0, paid: 0, balance: 0 }
@@ -231,7 +235,7 @@ export function openFeeOverviewPdf({
             ? 'Pending'
             : 'Plan Not Set';
       const batchCellHtml = showBatchColumn
-        ? `<td>${escapeHtml(getDisplayBatch(details.course, row.batch))}</td>`
+        ? `<td>${escapeHtml(getDisplayBatch(details.course, row.batch || row.student?.batch))}</td>`
         : '';
 
       return `<tr>
@@ -241,9 +245,9 @@ export function openFeeOverviewPdf({
         <td>${escapeHtml(details.course)}</td>
         ${batchCellHtml}
         <td>${escapeHtml(details.phone)}</td>
-        <td class="num">Rs. ${row.total.toLocaleString('en-IN')}</td>
-        <td class="num">Rs. ${row.paid.toLocaleString('en-IN')}</td>
-        <td class="num">Rs. ${row.balance.toLocaleString('en-IN')}</td>
+        <td class="num">Rs. ${(Number(row.total) || 0).toLocaleString('en-IN')}</td>
+        <td class="num">Rs. ${(Number(row.paid) || 0).toLocaleString('en-IN')}</td>
+        <td class="num">Rs. ${(Number(row.balance) || 0).toLocaleString('en-IN')}</td>
         <td>${statusText}</td>
       </tr>`;
     })

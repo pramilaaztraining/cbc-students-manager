@@ -8,7 +8,9 @@
  *                fallback) while keeping full filters for staff/admin users.
  *              - Locks the roster to the student's own record and removes
  *                roster scrollbars when logged in as a student.
- *              - Shows Batch filters ONLY when BTC is selected.
+ *              - Shows Batch filters ONLY when BTC is selected, excludes
+ *                closed historical batches (Batch 1–7), and ignores blank or
+ *                "To Be Assigned" batch placeholders.
  *              - Uses shared Roll Number (`BTC_<BATCH>_<SEQ>` or
  *                `CBC_<COURSE>_<YEAR>_<SEQ>`) and name formatters from
  *                `StudentFormConstants.js`.
@@ -61,6 +63,29 @@ const INITIAL_STAY_STATE = {
   stay_notes: '',
 };
 
+// Identifies unassigned or placeholder batch labels instead of real DB batches
+const isUnassignedBatchValue = (batchLabel) => {
+  const value = String(batchLabel ?? '')
+    .trim()
+    .toLowerCase();
+  return (
+    !value ||
+    value === '—' ||
+    value === '-' ||
+    value === 'to be assigned' ||
+    value === 'unassigned'
+  );
+};
+
+// Identifies closed historical batches (Batch 1 through Batch 7)
+const isClosedHistoricalBatch = (batchLabel) => {
+  const match = String(batchLabel || '').trim().match(/^batch\s*(\d+)$/i);
+  if (!match) return false;
+  const num = Number(match[1]);
+  return num >= 1 && num <= 7;
+};
+
+// Normalizes course names for consistent filtering across pickers and roster
 const normalizeCourseKey = (val) => {
   const compact = String(val || '')
     .trim()
@@ -88,9 +113,7 @@ const formatStudentNameOnly = (student = {}) => {
   return fallbackName || '—';
 };
 
-/**
- * Parses `YYYY-MM-DDTHH:mm` (or ISO string) into a local Date instance safely.
- */
+// Parses local date-time strings without unintended UTC timezone shifting
 const parseLocalDateTime = (val) => {
   if (!val) return null;
   const str = String(val).trim();
@@ -132,7 +155,7 @@ const toLocalDateTimeInput = (val) => {
   return formatDateToLocalInput(parsed);
 };
 
-// Escapes HTML entities before injecting dynamic values into the print popup
+// Escapes dynamic strings before interpolating into the printable HTML report
 const escapeHtml = (value) =>
   String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -170,6 +193,7 @@ export default function StayCalendarScreen({
   authorizedApiFetch,
   currentUser,
 }) {
+  // Guard asynchronous state updates after component unmount
   const isMountedRef = useRef(true);
   useEffect(() => {
     isMountedRef.current = true;
@@ -188,6 +212,7 @@ export default function StayCalendarScreen({
     [authorizedApiFetch]
   );
 
+  // Determine role access and whether student-locked mode applies
   const userRole = (
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
   ).toLowerCase();
@@ -210,6 +235,7 @@ export default function StayCalendarScreen({
     [rows]
   );
 
+  // Match the logged-in student to their corresponding directory record
   const activeStudentRecord = useMemo(() => {
     if (!isStudentLocked || enrichedRows.length === 0) return null;
 
@@ -238,6 +264,7 @@ export default function StayCalendarScreen({
     return enrichedRows[0];
   }, [isStudentLocked, enrichedRows, formData?.id, currentUser]);
 
+  // Stay form filters, selected student, and backend stay records map
   const [pickerCourseFilter, setPickerCourseFilter] = useState('ALL');
   const [pickerBatchFilter, setPickerBatchFilter] = useState('ALL');
 
@@ -247,11 +274,11 @@ export default function StayCalendarScreen({
   const [isSaving, setIsSaving] = useState(false);
   const [statusBanner, setStatusBanner] = useState(null);
 
-  // Roster Filters (Course -> [BTC Batch] -> Student Name + Status & Sort)
+  // Roster filters, sorting, and active stay form values
   const [rosterCourseFilter, setRosterCourseFilter] = useState('ALL');
   const [rosterBatchFilter, setRosterBatchFilter] = useState('ALL');
   const [rosterSelectedStudentId, setRosterSelectedStudentId] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'scheduled' | 'pending'
+  const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('roll_no');
   const [expandedNotesIds, setExpandedNotesIds] = useState({});
   const [stayData, setStayData] = useState(INITIAL_STAY_STATE);
@@ -259,6 +286,7 @@ export default function StayCalendarScreen({
   const showPickerBatchFilter = !isStudentLocked && isBtcCourse(pickerCourseFilter);
   const showRosterBatchFilter = !isStudentLocked && isBtcCourse(rosterCourseFilter);
 
+  // Clear batch filter whenever the selected course is not BTC
   useEffect(() => {
     if (!showPickerBatchFilter && pickerBatchFilter !== 'ALL') {
       setPickerBatchFilter('ALL');
@@ -296,12 +324,18 @@ export default function StayCalendarScreen({
     [enrichedRows, buildCourseOptions]
   );
 
+  // Extract valid active BTC batch options while excluding unassigned and closed batches
   const pickerAvailableBatches = useMemo(() => {
     if (!showPickerBatchFilter) return [];
     const set = new Set();
     enrichedRows.forEach((s) => {
-      if (isBtcCourse(s.course) && s.batch && String(s.batch).trim()) {
-        set.add(String(s.batch).trim());
+      const rawBatch = String(s.batch || '').trim();
+      if (
+        isBtcCourse(s.course) &&
+        !isUnassignedBatchValue(rawBatch) &&
+        !isClosedHistoricalBatch(rawBatch)
+      ) {
+        set.add(rawBatch);
       }
     });
     return Array.from(set).sort();
@@ -312,12 +346,11 @@ export default function StayCalendarScreen({
       if (!matchesCourseFilter(s.course, pickerCourseFilter)) {
         return false;
       }
-      if (
-        showPickerBatchFilter &&
-        pickerBatchFilter !== 'ALL' &&
-        String(s.batch || '').trim() !== pickerBatchFilter
-      ) {
-        return false;
+      if (showPickerBatchFilter && pickerBatchFilter !== 'ALL') {
+        const stuBatch = String(s.batch || '').trim();
+        if (isUnassignedBatchValue(stuBatch) || stuBatch !== pickerBatchFilter) {
+          return false;
+        }
       }
       return true;
     });
@@ -344,13 +377,19 @@ export default function StayCalendarScreen({
     if (!showRosterBatchFilter) return [];
     const set = new Set();
     rosterCourseMatchedRows.forEach((s) => {
-      if (isBtcCourse(s.course) && s.batch && String(s.batch).trim()) {
-        set.add(String(s.batch).trim());
+      const rawBatch = String(s.batch || '').trim();
+      if (
+        isBtcCourse(s.course) &&
+        !isUnassignedBatchValue(rawBatch) &&
+        !isClosedHistoricalBatch(rawBatch)
+      ) {
+        set.add(rawBatch);
       }
     });
     return Array.from(set).sort();
   }, [rosterCourseMatchedRows, showRosterBatchFilter]);
 
+  // Reset roster batch filter if the active batch is no longer available
   useEffect(() => {
     if (isStudentLocked) return;
     if (rosterBatchFilter === 'ALL') return;
@@ -361,17 +400,17 @@ export default function StayCalendarScreen({
 
   const rosterPickerStudents = useMemo(() => {
     return rosterCourseMatchedRows.filter((s) => {
-      if (
-        showRosterBatchFilter &&
-        rosterBatchFilter !== 'ALL' &&
-        String(s.batch || '').trim() !== rosterBatchFilter
-      ) {
-        return false;
+      if (showRosterBatchFilter && rosterBatchFilter !== 'ALL') {
+        const stuBatch = String(s.batch || '').trim();
+        if (isUnassignedBatchValue(stuBatch) || stuBatch !== rosterBatchFilter) {
+          return false;
+        }
       }
       return true;
     });
   }, [rosterCourseMatchedRows, showRosterBatchFilter, rosterBatchFilter]);
 
+  // Clear selected roster student if filter changes remove that student from view
   useEffect(() => {
     if (isStudentLocked || !rosterSelectedStudentId) return;
     const stillInRosterList = rosterPickerStudents.some(
@@ -386,6 +425,7 @@ export default function StayCalendarScreen({
     setExpandedNotesIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  // Enforce a minimum 2-hour stay between arrival and departure
   const getMinDepartureDateTime = (startIso) => {
     const start = parseLocalDateTime(startIso);
     if (!start) return '';
@@ -416,6 +456,7 @@ export default function StayCalendarScreen({
     return String(districtStr).replace(/[[\]()]/g, '').trim() || 'N/A';
   };
 
+  // Strip Telugu parenthetical/slash suffixes for compact table and PDF cells
   const cleanTeluguText = (text) => {
     if (!text || text === 'N/A') return '—';
     const cleaned = String(text)
@@ -456,6 +497,7 @@ export default function StayCalendarScreen({
     return parentCount + sons + daughters + brothers + sisters;
   };
 
+  // Load saved accommodation records for all students in the roster
   useEffect(() => {
     let active = true;
     if (!enrichedRows || enrichedRows.length === 0) {
@@ -526,6 +568,7 @@ export default function StayCalendarScreen({
     });
   }, []);
 
+  // Load and populate stay details when selecting a student
   const handleStudentSelect = useCallback(
     async (studentId, cachedStaysMap = {}) => {
       setStatusBanner(null);
@@ -568,7 +611,7 @@ export default function StayCalendarScreen({
     [isStudentLocked, activeStudentRecord, populateFormFromData, fetchWithAuth]
   );
 
-  // Auto-populate and lock course + student name for logged-in students
+  // Lock student view to their own record and course
   useEffect(() => {
     if (!isStudentLocked || !activeStudentRecord) return;
     if (activeStudentRecord.course) {
@@ -628,6 +671,7 @@ export default function StayCalendarScreen({
 
   const minDepartureDateTime = getMinDepartureDateTime(stayData.stay_start_date_time);
 
+  // Validate arrival/departure window rules and update form fields
   const handleInputChange = (field, value) => {
     if (field === 'stay_end_date_time') {
       const minAllowed = getMinDepartureDateTime(stayData.stay_start_date_time);
@@ -705,6 +749,7 @@ export default function StayCalendarScreen({
     selectedStudentObj || activeStudentRecord || formData || currentUser || {}
   );
 
+  // Persist campus stay dates, accompanying headcount, and notes to PostgreSQL
   const handleSubmit = async (e) => {
     e.preventDefault();
     const targetId = selectedStudentId || activeStudentRecord?.id;
@@ -817,6 +862,7 @@ export default function StayCalendarScreen({
     (Math.max(0, Number(stayData.brothers_count) || 0)) +
     (Math.max(0, Number(stayData.sisters_count) || 0));
 
+  // Filter and sort roster rows by role, course, batch, student, and stay status
   const searchedGridRows = useMemo(() => {
     return enrichedRows
       .filter((row) => {
@@ -835,12 +881,11 @@ export default function StayCalendarScreen({
         if (!isStudentLocked && !matchesCourseFilter(row.course, rosterCourseFilter)) {
           return false;
         }
-        if (
-          showRosterBatchFilter &&
-          rosterBatchFilter !== 'ALL' &&
-          String(row.batch || '').trim() !== rosterBatchFilter
-        ) {
-          return false;
+        if (showRosterBatchFilter && rosterBatchFilter !== 'ALL') {
+          const stuBatch = String(row.batch || '').trim();
+          if (isUnassignedBatchValue(stuBatch) || stuBatch !== rosterBatchFilter) {
+            return false;
+          }
         }
         if (
           !isStudentLocked &&
@@ -887,7 +932,7 @@ export default function StayCalendarScreen({
     matchesCourseFilter,
   ]);
 
-  // Scope KPI strip to the student's own record when logged in as a student
+  // Compute top summary KPIs
   const stats = useMemo(() => {
     const scopeRows = isStudentLocked ? searchedGridRows : enrichedRows;
     let scheduledCount = 0;
@@ -911,6 +956,7 @@ export default function StayCalendarScreen({
     };
   }, [isStudentLocked, searchedGridRows, enrichedRows, allStaysMap]);
 
+  // Compute grand total headcount for currently filtered roster rows
   const filteredTotals = useMemo(() => {
     let campusStudents = 0;
     let familyMembers = 0;
@@ -933,11 +979,7 @@ export default function StayCalendarScreen({
     };
   }, [searchedGridRows, allStaysMap]);
 
-  /**
-   * Opens a dedicated landscape A4 print window backed by the external public
-   * stylesheet `/CampusAccommodationPrint.css` (zero inline CSS) with the
-   * diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark.
-   */
+  // Open a printable A4 summary window using external print stylesheet and watermark
   const exportSectionToPDF = () => {
     const documentTitle = `CBC_Campus_Accommodation_Summary_${getTodayDateSegment()}`;
     const generatedOn = getFormattedGeneratedTimestamp();
@@ -949,7 +991,9 @@ export default function StayCalendarScreen({
           ? `Course: ${rosterCourseFilter}`
           : 'Course: All Courses'
         : `Course: ${displayedStudentCourse}`,
-      !isStudentLocked && isBtcCourse(rosterCourseFilter)
+      !isStudentLocked &&
+      isBtcCourse(rosterCourseFilter) &&
+      !isUnassignedBatchValue(rosterBatchFilter)
         ? rosterBatchFilter !== 'ALL'
           ? `Batch: ${rosterBatchFilter}`
           : 'Batch: All Batches'
@@ -1109,6 +1153,7 @@ export default function StayCalendarScreen({
   return (
     <div className="stay-centered-page">
       <div className="stay-main-shell-card">
+        {/* Hero Header & Role Pill */}
         <div className="stay-hero-header">
           <div>
             <h2 className="stay-hero-title">Campus Accommodation &amp; Stay Schedule</h2>
@@ -1119,6 +1164,7 @@ export default function StayCalendarScreen({
           <span className="stay-access-badge">{roleBadgeLabel}</span>
         </div>
 
+        {/* Summary KPI Strip */}
         <div className="stay-kpi-strip">
           <div className="stay-kpi-card">
             <span className="stay-kpi-label">
@@ -1140,6 +1186,7 @@ export default function StayCalendarScreen({
           </div>
         </div>
 
+        {/* Status / Validation Alert Banner */}
         {statusBanner && (
           <div className={`stay-toast stay-toast--${statusBanner.type}`} role="status">
             <span>
@@ -1155,6 +1202,7 @@ export default function StayCalendarScreen({
           </div>
         )}
 
+        {/* Campus Stay Configuration Form */}
         <form onSubmit={handleSubmit} className="stay-inner-section">
           <div className="stay-selector-header">
             {isStudentLocked ? (
@@ -1318,6 +1366,7 @@ export default function StayCalendarScreen({
             </div>
           ) : (
             <div className="stay-editor-body">
+              {/* Section 1: Arrival & Departure Window */}
               <div className="stay-panel">
                 <div className="stay-panel-head">
                   <div>
@@ -1383,6 +1432,7 @@ export default function StayCalendarScreen({
                 </div>
               </div>
 
+              {/* Section 2: Accompanying Family Members */}
               <div className="stay-panel">
                 <div className="stay-panel-head">
                   <h3 className="stay-panel-title">
@@ -1489,6 +1539,7 @@ export default function StayCalendarScreen({
                 </div>
               </div>
 
+              {/* Section 3: Stay Notes & Room Requirements */}
               <div className="stay-panel">
                 <label htmlFor="stay-notes-textarea" className="stay-label">
                   3. Stay Notes &amp; Special Room Requirements
@@ -1503,6 +1554,7 @@ export default function StayCalendarScreen({
                 />
               </div>
 
+              {/* Form Actions */}
               <div className="stay-form-footer">
                 {!isStudentLocked && (
                   <button
@@ -1523,6 +1575,7 @@ export default function StayCalendarScreen({
           )}
         </form>
 
+        {/* Campus Accommodation & Guest Roster Section */}
         <div className="stay-roster-section">
           <div className="stay-table-header-row">
             <div className="stay-table-title-group">

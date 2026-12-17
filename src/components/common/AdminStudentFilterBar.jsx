@@ -8,13 +8,19 @@
  * ============================================================================
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import {
   useCurriculum,
   getCourseCodeFromRecord,
   getCourseLabel,
   doesCourseMatch,
 } from '../../context/CurriculumContext';
+import {
+  isBtcCourse,
+  isUnassignedBatchValue,
+  isClosedHistoricalBatch,
+  matchesBatchFilter,
+} from '../../utils/courseBatchUtils';
 import StudentSearchSelect from './StudentSearchSelect';
 import './AdminStudentFilterBar.css';
 
@@ -55,6 +61,11 @@ export default function AdminStudentFilterBar({
     return list;
   }, [courses]);
 
+  const showBatchDropdown = useMemo(
+    () => isBtcCourse(selectedCourse),
+    [selectedCourse]
+  );
+
   // Scope students to the selected course first so batch and student lists stay aligned
   const courseFilteredStudents = useMemo(() => {
     if (!selectedCourse || normalize(selectedCourse) === 'ALL') {
@@ -69,28 +80,84 @@ export default function AdminStudentFilterBar({
     });
   }, [students, selectedCourse]);
 
-  // Use explicit `batches` when supplied; otherwise extract unique batches from course-filtered students
+  // Use active non-closed batches when supplied; otherwise extract unique active batches from BTC students
   const batchOptions = useMemo(() => {
+    if (!showBatchDropdown) return [];
+
+    const seen = new Map();
+    const registerBatch = (val, labelOverride = '', statusOverride = '') => {
+      const cleanVal = String(val ?? '').trim();
+      if (
+        !cleanVal ||
+        normalize(cleanVal) === 'ALL' ||
+        isUnassignedBatchValue(cleanVal) ||
+        isClosedHistoricalBatch(cleanVal, statusOverride)
+      ) {
+        return;
+      }
+      const key = cleanVal.toLowerCase();
+      if (!seen.has(key)) {
+        seen.set(key, {
+          value: cleanVal,
+          label: String(labelOverride || cleanVal).trim() || cleanVal,
+        });
+      }
+    };
+
     if (Array.isArray(batches) && batches.length > 0) {
-      return batches;
+      batches.forEach((b) => {
+        if (typeof b === 'object' && b !== null) {
+          const val = b.batch_name || b.name || b.batch || b.id;
+          const label = b.label || b.batch_name || b.name || b.id;
+          const status =
+            b.status ||
+            b.batch_status ||
+            (b.is_closed === true || b.is_active === false ? 'closed' : '');
+          registerBatch(val, label, status);
+        } else {
+          registerBatch(b);
+        }
+      });
+    } else {
+      courseFilteredStudents.forEach((s) => {
+        const courseVal = s.course || s.course_code || s.program || '';
+        if (!isBtcCourse(courseVal)) return;
+        const b = String(
+          s.batch || s.batch_name || s.batch_code || s.batch_year || ''
+        ).trim();
+        registerBatch(b, b, s.batch_status || '');
+      });
     }
-    const uniqueBatches = new Set();
-    courseFilteredStudents.forEach((s) => {
-      const b = String(s.batch || s.batch_name || s.batch_year || '').trim();
-      if (b) uniqueBatches.add(b);
-    });
-    return Array.from(uniqueBatches).sort();
-  }, [batches, courseFilteredStudents]);
+
+    return Array.from(seen.values()).sort((a, b) =>
+      a.label.localeCompare(b.label, undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      })
+    );
+  }, [showBatchDropdown, batches, courseFilteredStudents]);
+
+  useEffect(() => {
+    if (!showBatchDropdown) return;
+    if (
+      selectedBatch &&
+      normalize(selectedBatch) !== 'ALL' &&
+      !batchOptions.some(
+        (opt) => opt.value.toLowerCase() === String(selectedBatch).trim().toLowerCase()
+      )
+    ) {
+      if (onBatchChange) onBatchChange('ALL');
+    }
+  }, [showBatchDropdown, batchOptions, selectedBatch, onBatchChange]);
 
   // Apply selected batch filter on top of course-filtered students
   const filteredStudents = useMemo(() => {
-    if (!selectedBatch || normalize(selectedBatch) === 'ALL') {
-      return courseFilteredStudents;
-    }
-    const targetBatch = normalize(selectedBatch);
-    return courseFilteredStudents.filter(
-      (s) => normalize(s.batch || s.batch_name || s.batch_year) === targetBatch
-    );
+    return courseFilteredStudents.filter((s) => {
+      const courseVal = s.course || s.course_code || s.program || '';
+      const batchVal =
+        s.batch || s.batch_name || s.batch_code || s.batch_year || '';
+      return matchesBatchFilter(courseVal, batchVal, selectedBatch);
+    });
   }, [courseFilteredStudents, selectedBatch]);
 
   // Reset downstream batch and student selections whenever the course changes
@@ -129,30 +196,28 @@ export default function AdminStudentFilterBar({
         </select>
       </div>
 
-      {/* Batch selector scoped to the active course */}
-      <div className="asfb-field asfb-field--batch">
-        <label htmlFor={`${inputId}-batch`} className="asfb-label">
-          Batch
-        </label>
-        <select
-          id={`${inputId}-batch`}
-          className="asfb-select"
-          value={selectedBatch}
-          disabled={loading}
-          onChange={(e) => handleBatchSelect(e.target.value)}
-        >
-          {includeAllBatches && <option value="ALL">All Batches</option>}
-          {batchOptions.map((b, idx) => {
-            const value = typeof b === 'object' ? b.name || b.id : b;
-            const label = typeof b === 'object' ? b.label || b.name : b;
-            return (
-              <option key={`batch-${String(value)}-${idx}`} value={value}>
-                {label}
+      {/* Batch selector scoped to active BTC batches */}
+      {showBatchDropdown && (
+        <div className="asfb-field asfb-field--batch">
+          <label htmlFor={`${inputId}-batch`} className="asfb-label">
+            Batch
+          </label>
+          <select
+            id={`${inputId}-batch`}
+            className="asfb-select"
+            value={selectedBatch}
+            disabled={loading}
+            onChange={(e) => handleBatchSelect(e.target.value)}
+          >
+            {includeAllBatches && <option value="ALL">All Batches</option>}
+            {batchOptions.map((opt, idx) => (
+              <option key={`batch-${opt.value}-${idx}`} value={opt.value}>
+                {opt.label}
               </option>
-            );
-          })}
-        </select>
-      </div>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Searchable student selector showing Roll No and Student Name without DB IDs */}
       <div className="asfb-field asfb-field--student">

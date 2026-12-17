@@ -22,6 +22,7 @@ import {
 } from './academicEvaluationHelpers';
 import './StudentsDirectoryGrid.css';
 
+// Magnifying glass icon used across directory search inputs
 function SearchIcon() {
   return (
     <svg
@@ -47,6 +48,7 @@ export default function StudentsDirectoryGrid({
   selectedStudentId = '',
   onSelectStudent,
 }) {
+  // Independent filter states for directory search and narrowing
   const [rollNoFilter, setRollNoFilter] = useState('');
   const [nameFilter, setNameFilter] = useState('');
   const [courseFilter, setCourseFilter] = useState('ALL');
@@ -56,6 +58,7 @@ export default function StudentsDirectoryGrid({
 
   const isBtcSelected = /^btc$/i.test(String(courseFilter || '').trim());
 
+  // Attach resolved Year and Semester metadata to each student entry
   const enrichedStudents = useMemo(
     () =>
       students.map((stu) => ({
@@ -65,6 +68,7 @@ export default function StudentsDirectoryGrid({
     [students]
   );
 
+  // Build sorted filter lists for courses, years, and semesters
   const filterOptions = useMemo(() => {
     const courseSet = new Set(buildAscendingCourseOptions(catalogCourses));
     enrichedStudents.forEach((s) => {
@@ -79,6 +83,7 @@ export default function StudentsDirectoryGrid({
     return { courses, years, semesters };
   }, [enrichedStudents, catalogCourses]);
 
+  // Count students per course tab badge
   const courseCounts = useMemo(() => {
     const counts = { ALL: enrichedStudents.length };
     enrichedStudents.forEach((stu) => {
@@ -88,14 +93,14 @@ export default function StudentsDirectoryGrid({
     return counts;
   }, [enrichedStudents]);
 
+  // Reset Year and Semester filters when switching course tabs
   const handleCourseFilterChange = (nextCourse) => {
     setCourseFilter(nextCourse);
-    if (/^btc$/i.test(String(nextCourse || '').trim())) {
-      setYearFilter('ALL');
-      setSemesterFilter('ALL');
-    }
+    setYearFilter('ALL');
+    setSemesterFilter('ALL');
   };
 
+  // Apply active filters and sort directory rows by roll number then name
   const filteredGridStudents = useMemo(() => {
     const rollQ = rollNoFilter.trim().toLowerCase();
     const nameQ = nameFilter.trim().toLowerCase();
@@ -175,6 +180,7 @@ export default function StudentsDirectoryGrid({
       className="ae-dir-card"
       aria-label="Students Academic Evaluation Directory"
     >
+      {/* Directory Header, Course Tabs, and Filter Inputs */}
       <div className="ae-dir-header">
         <div className="ae-dir-header-top">
           <div className="ae-dir-heading-block">
@@ -271,6 +277,7 @@ export default function StudentsDirectoryGrid({
             </div>
           </div>
 
+          {/* Year and Semester selectors apply to All Courses and non-BTC tracks */}
           {!isBtcSelected && (
             <>
               <div className="ae-dir-input-group ae-dir-select-group">
@@ -326,6 +333,7 @@ export default function StudentsDirectoryGrid({
         </div>
       </div>
 
+      {/* Filtered Student Count Summary Bar */}
       <div className="ae-dir-records-bar">
         <span className="ae-dir-records-label">
           Student Records{' '}
@@ -337,6 +345,7 @@ export default function StudentsDirectoryGrid({
         </span>
       </div>
 
+      {/* Directory Table */}
       <div className="ae-dir-table-container">
         <table className="ae-dir-table">
           <thead>

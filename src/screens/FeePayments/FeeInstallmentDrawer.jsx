@@ -3,7 +3,8 @@
  * @file src/screens/FeePayments/FeeInstallmentDrawer.jsx
  * @description Payment drawer displaying PhonePe QR / SBI transfer details and
  *              the Staff (Admin / Faculty) installment entry form with
- *              authenticated PostgreSQL persistence:
+ *              authenticated PostgreSQL persistence and zero inline CSS:
+ *              - Uses local calendar date (not UTC) for default payment_date.
  *              - Automatically seeds the student's 4-semester plan via
  *                `POST /api/fees/seed-4-semesters` if not yet initialized.
  *              - Records the installment via `POST /api/fees/installment` using
@@ -24,9 +25,15 @@ import './FeeInstallmentDrawer.css';
 /**
  * Returns today's local date formatted as `YYYY-MM-DD`.
  *
- * @returns {string} ISO calendar date string
+ * @returns {string} Local ISO calendar date string
  */
-const getTodayIsoDate = () => new Date().toISOString().slice(0, 10);
+const getTodayIsoDate = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 export default function FeeInstallmentDrawer({
   isAdmin = false,
@@ -45,7 +52,6 @@ export default function FeeInstallmentDrawer({
   onSaved,
   onClose,
 }) {
-  // Use authenticated fetch wrapper from App.js so Bearer JWT is always attached
   const runApiFetch = (url, options = {}) => {
     if (typeof authorizedApiFetch === 'function') {
       return authorizedApiFetch(url, options);
@@ -53,12 +59,6 @@ export default function FeeInstallmentDrawer({
     return apiFetch(url, options);
   };
 
-  /**
-   * Calculates the default installment amount for a chosen semester number.
-   *
-   * @param {number|string} semNum - Semester index (1..4)
-   * @returns {number|string} Default numeric amount or empty string
-   */
   const computeDefaultAmount = (semNum) => {
     if (typeof getSuggestedInstallmentAmount === 'function') {
       return getSuggestedInstallmentAmount(semNum);
@@ -84,7 +84,6 @@ export default function FeeInstallmentDrawer({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
-  // Keep local form synchronized when defaultSemester or suggestedAmount changes
   useEffect(() => {
     if (externalForm) return;
     setLocalForm((prev) => ({
@@ -98,21 +97,12 @@ export default function FeeInstallmentDrawer({
   const formState = externalForm || localForm;
   const updateFormState = externalSetForm || setLocalForm;
 
-  /**
-   * Resolves the `student_semester_fees.id` row for the selected student and
-   * semester, auto-seeding the 4-semester schedule if it does not exist yet.
-   *
-   * @param {number} studentId - Target student ID
-   * @param {number} semNum - Target semester number (1..4)
-   * @returns {Promise<number>} Valid `semester_fee_id`
-   */
   const resolveOrSeedSemesterFeeId = async (studentId, semNum) => {
     const existingRow = semesterFeeMap?.[semNum];
     if (existingRow?.id) {
       return Number(existingRow.id);
     }
 
-    // Seed the 4-semester fee plan in PostgreSQL if not yet created for this student
     await runApiFetch('/api/fees/seed-4-semesters', {
       method: 'POST',
       body: JSON.stringify({
@@ -142,11 +132,6 @@ export default function FeeInstallmentDrawer({
     return Number(matched.id);
   };
 
-  /**
-   * Validates and submits the installment payment record to `POST /api/fees/installment`.
-   *
-   * @param {React.FormEvent} e - Form submit event
-   */
   const handleFormSubmit = async (e) => {
     e.preventDefault();
     if (externalOnSubmit) {

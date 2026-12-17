@@ -1,17 +1,18 @@
 /**
  * ============================================================================
  * @file src/screens/FeePayments/FeePaymentDetailsCard.jsx
- * @description Complete Fee Payment Details component with:
+ * @description Complete Fee Payment Details component with zero inline CSS:
  *              - Color-coded high-attention fee category breakdown strip
  *                (Admission Rs. 1,000 + Tuition Rs. 10,000 [500/mo × 20 mos]
  *                + Graduation/Cert = Total Course Fee)
+ *              - BTC-only Batch badge in header via courseBatchUtils
+ *              - Filters out Pending/Failed installments so only Paid entries
+ *                contribute to paid progress and balances
  *              - 3-column executive KPI stat cards (Total Course Fee, Paid
  *                Amount, and Balance Due with prominent Pay button)
  *              - Circular completion progress ring + 4 clickable Semester cards
- *                with individual mini progress bars (zero inline CSS)
+ *                with individual mini progress bars
  *              - Floating 3-Option Payment Window Modal (UPI QR, Bank/DD, Online)
- *              - Compatible with both `semester_number` and `semester` fields
- *                from PostgreSQL `student_fee_installments`
  * ============================================================================
  */
 
@@ -22,6 +23,7 @@ import {
   getCourseFeeBreakdown,
   splitTotalAcrossFourSemesters,
 } from './feeStructure';
+import { getDisplayBatch, isBtcCourse } from '../../utils/courseBatchUtils';
 import './FeePaymentDetailsCard.css';
 
 // Official CBC Payment & Bank Transfer Constants
@@ -52,14 +54,10 @@ export default function FeePaymentDetailsCard({
   onOpenPayDrawer,
   canRecordPayments = false,
 }) {
-  // Controls visibility of the floating 3-option Payment Window modal
   const [showPayModal, setShowPayModal] = useState(false);
-  // Active window tab inside the modal: 'upi' | 'bank' | 'online'
   const [activePayTab, setActivePayTab] = useState('upi');
-  // Tracks which field ("upi", "account", or "ifsc") was just copied
   const [copiedField, setCopiedField] = useState('');
 
-  // Close the floating modal on Escape key press
   useEffect(() => {
     if (!showPayModal) return undefined;
     const handleKeyDown = (e) => {
@@ -69,16 +67,18 @@ export default function FeePaymentDetailsCard({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showPayModal]);
 
-  // Resolve the active course from the selected student or top filter bar
   const activeCourse = selectedStudent?.course || selectedCourse || 'B.Th';
 
-  // Compute official CBC fee breakdown (Rs. 1,000 Admission + Rs. 10,000 Tuition + Graduation)
+  // Display Batch pill strictly for BTC students
+  const batchLabel = isBtcCourse(activeCourse)
+    ? getDisplayBatch(activeCourse, selectedStudent?.batch, '')
+    : '';
+
   const feeBreakdown = useMemo(
     () => getCourseFeeBreakdown(activeCourse),
     [activeCourse]
   );
 
-  // Use persisted custom plan total only if explicitly customized, else updated CBC total
   const effectiveTotalCourseFee = useMemo(() => {
     if (feeBreakdown.isFree) return 0;
     const planTotal = Number(feePlan?.total_fee);
@@ -92,7 +92,6 @@ export default function FeePaymentDetailsCard({
     return feeBreakdown.totalCourseFee;
   }, [feeBreakdown, feePlan]);
 
-  // Split total course fee evenly across Semester 1 through Semester 4
   const semesterTotals = useMemo(() => {
     if (feeBreakdown.isFree) return [0, 0, 0, 0];
     const s1 = Number(feePlan?.sem1_fee);
@@ -111,13 +110,15 @@ export default function FeePaymentDetailsCard({
     return splitTotalAcrossFourSemesters(effectiveTotalCourseFee);
   }, [feeBreakdown.isFree, feePlan, effectiveTotalCourseFee]);
 
-  // Aggregate paid amounts and installment counts across all 4 semesters
+  // Aggregate only completed/Paid course-fee installments across all 4 semesters
   const paymentMetrics = useMemo(() => {
     const courseInstallments = (
       Array.isArray(installments) ? installments : []
     ).filter((item) => {
       const cat = String(item?.fee_category || 'Course Fee').toLowerCase();
-      return cat !== 'other';
+      if (cat === 'other') return false;
+      const status = String(item?.status || 'Paid').trim().toLowerCase();
+      return status === 'paid' || status === 'success' || status === 'completed';
     });
 
     const paidBySem = [0, 0, 0, 0];
@@ -135,7 +136,6 @@ export default function FeePaymentDetailsCard({
       }
     });
 
-    // Sequentially allocate any semester-agnostic payments from Semester 1 to 4
     let remainingPool = unallocatedPaid;
     for (let i = 0; i < 4 && remainingPool > 0; i += 1) {
       const dueInSem = Math.max(0, semesterTotals[i] - paidBySem[i]);
@@ -158,13 +158,11 @@ export default function FeePaymentDetailsCard({
     };
   }, [installments, semesterTotals]);
 
-  // Zero-based semester index (0..3) when a specific semester tab is selected, else -1
   const activeSemIndex = useMemo(() => {
     const num = Number(selectedSemester);
     return num >= 1 && num <= 4 ? num - 1 : -1;
   }, [selectedSemester]);
 
-  // Target fee, paid amount, and balance scoped to either selected semester or all 4
   const displayedTargetFee =
     activeSemIndex >= 0
       ? semesterTotals[activeSemIndex]
@@ -180,7 +178,6 @@ export default function FeePaymentDetailsCard({
     displayedTargetFee - displayedPaidAmount
   );
 
-  // Installment counter metrics
   const installmentsPerSem = Math.max(
     1,
     Number(feePlan?.installments_per_semester) ||
@@ -197,7 +194,6 @@ export default function FeePaymentDetailsCard({
     expectedInstallments - completedInstallments
   );
 
-  // Percentage completion for the SVG circular progress ring
   const completionPercent = useMemo(() => {
     if (displayedTargetFee <= 0) return feeBreakdown.isFree ? 100 : 0;
     return Math.min(
@@ -206,20 +202,17 @@ export default function FeePaymentDetailsCard({
     );
   }, [displayedTargetFee, displayedPaidAmount, feeBreakdown.isFree]);
 
-  // SVG Ring Geometry calculations
   const ringRadius = 38;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringDashOffset =
     ringCircumference - (completionPercent / 100) * ringCircumference;
 
-  // Format header title for either a specific student or course-wide schedule
   const studentDisplayName = selectedStudent
     ? `${selectedStudent.title_prefix ? `${selectedStudent.title_prefix} ` : ''}${
         selectedStudent.first_name || selectedStudent.name || ''
       } ${selectedStudent.last_name || ''}`.trim()
     : `${activeCourse} Course Fee Schedule`;
 
-  // Scannable UPI QR image URL encoded with official CBC UPI ID and Payee Name
   const upiDeepLink = `upi://pay?pa=${encodeURIComponent(
     UPI_ID
   )}&pn=${encodeURIComponent(UPI_PAYEE_NAME)}&cu=INR`;
@@ -227,7 +220,6 @@ export default function FeePaymentDetailsCard({
     upiDeepLink
   )}`;
 
-  // Copy text helper with temporary "Copied" badge feedback
   const handleCopyText = async (textValue, fieldKey) => {
     try {
       await navigator.clipboard.writeText(textValue);
@@ -238,7 +230,6 @@ export default function FeePaymentDetailsCard({
     }
   };
 
-  // Download a printable PhonePe / UPI QR PNG file
   const handleDownloadQrScanner = async () => {
     try {
       const response = await fetch(qrImageUrl);
@@ -256,13 +247,11 @@ export default function FeePaymentDetailsCard({
     }
   };
 
-  // Open the floating modal defaulting to Option 1 (UPI QR)
   const handleOpenPaymentWindow = () => {
     setActivePayTab('upi');
     setShowPayModal(true);
   };
 
-  // Open the admin installment entry drawer from inside the payment window
   const handleProceedToRecordDrawer = () => {
     setShowPayModal(false);
     if (onOpenPayDrawer) {
@@ -276,7 +265,6 @@ export default function FeePaymentDetailsCard({
 
   return (
     <section className="fp-details-card">
-      {/* Top Card Header Row */}
       <div className="fp-details-header">
         <div>
           <h3 className="fp-details-title">
@@ -290,6 +278,11 @@ export default function FeePaymentDetailsCard({
         </div>
 
         <div className="fp-details-header-badges">
+          {batchLabel && (
+            <span className="fp-plan-type-pill">
+              Batch: <strong>{batchLabel}</strong>
+            </span>
+          )}
           <span className="fp-plan-type-pill">
             Plan type:{' '}
             <strong>
@@ -301,7 +294,6 @@ export default function FeePaymentDetailsCard({
         </div>
       </div>
 
-      {/* High-Attention Color-Coded Fee Category Breakdown Strip */}
       <div className="cbc-fee-category-banner" role="note">
         {feeBreakdown.isFree ? (
           <div className="cbc-cat-free-row">
@@ -315,12 +307,10 @@ export default function FeePaymentDetailsCard({
           </div>
         ) : (
           <div className="cbc-cat-pills-row">
-            {/* Course Badge */}
             <span className="cbc-cat-course-tag">
               {feeBreakdown.courseLabel} Breakdown
             </span>
 
-            {/* Category 1: Admission */}
             <div className="cbc-cat-chip is-admission">
               <span className="cbc-cat-dot" aria-hidden="true" />
               <span className="cbc-cat-name">Admission</span>
@@ -333,7 +323,6 @@ export default function FeePaymentDetailsCard({
               +
             </span>
 
-            {/* Category 2: Tuition */}
             <div className="cbc-cat-chip is-tuition">
               <span className="cbc-cat-dot" aria-hidden="true" />
               <span className="cbc-cat-name">
@@ -349,7 +338,6 @@ export default function FeePaymentDetailsCard({
               +
             </span>
 
-            {/* Category 3: Graduation / Cert */}
             <div className="cbc-cat-chip is-graduation">
               <span className="cbc-cat-dot" aria-hidden="true" />
               <span className="cbc-cat-name">Graduation / Cert</span>
@@ -362,7 +350,6 @@ export default function FeePaymentDetailsCard({
               =
             </span>
 
-            {/* Total Course Fee Highlight Pill */}
             <div className="cbc-cat-total-pill">
               <span className="cbc-cat-total-label">Total</span>
               <strong className="cbc-cat-total-amt">
@@ -376,9 +363,7 @@ export default function FeePaymentDetailsCard({
         )}
       </div>
 
-      {/* Progress Ring + 3 Executive KPI Cards */}
       <div className="fp-kpi-overview-row">
-        {/* Circular Progress Ring */}
         <div className="fp-progress-ring-card">
           <div className="fp-progress-ring-wrap">
             <svg
@@ -418,9 +403,7 @@ export default function FeePaymentDetailsCard({
           <span className="fp-ring-caption">Paid Progress</span>
         </div>
 
-        {/* 3 KPI Stat Cards Grid */}
         <div className="fp-kpi-cards-grid">
-          {/* KPI 1: Total Target Fee */}
           <div className="fp-kpi-box is-total">
             <span className="fp-kpi-eyebrow">
               {activeSemIndex >= 0
@@ -437,7 +420,6 @@ export default function FeePaymentDetailsCard({
             </span>
           </div>
 
-          {/* KPI 2: Paid Amount */}
           <div className="fp-kpi-box is-paid">
             <span className="fp-kpi-eyebrow">PAID AMOUNT</span>
             <strong className="fp-kpi-value is-green">
@@ -448,7 +430,6 @@ export default function FeePaymentDetailsCard({
             </span>
           </div>
 
-          {/* KPI 3: Balance Due + Action Button */}
           <div className="fp-kpi-box is-balance">
             <div className="fp-kpi-balance-top">
               <div>
@@ -475,7 +456,6 @@ export default function FeePaymentDetailsCard({
         </div>
       </div>
 
-      {/* 4-Semester Clickable Split Cards */}
       {!feeBreakdown.isFree && (
         <div className="fp-semesters-grid">
           {[0, 1, 2, 3].map((idx) => {
@@ -515,7 +495,6 @@ export default function FeePaymentDetailsCard({
                   Rs. {semFee.toLocaleString('en-IN')}/-
                 </div>
 
-                {/* Native Progress Element (Zero Inline CSS) */}
                 <progress
                   className="fp-sem-mini-progress"
                   max="100"
@@ -532,9 +511,6 @@ export default function FeePaymentDetailsCard({
         </div>
       )}
 
-      {/* ====================================================================
-          Floating Modal Window with 3 Interactive Payment Option Windows
-          ==================================================================== */}
       {showPayModal && (
         <div
           className="cbc-pay-modal-backdrop"
@@ -547,7 +523,6 @@ export default function FeePaymentDetailsCard({
             className="cbc-pay-window"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Window Header Bar */}
             <div className="cbc-pay-window-header">
               <div>
                 <span className="cbc-pay-window-kicker">
@@ -574,7 +549,6 @@ export default function FeePaymentDetailsCard({
               </div>
             </div>
 
-            {/* 3 Window Option Switcher Cards */}
             <div className="cbc-pay-option-tabs" role="tablist">
               <button
                 type="button"
@@ -625,9 +599,7 @@ export default function FeePaymentDetailsCard({
               </button>
             </div>
 
-            {/* Active Window Body */}
             <div className="cbc-pay-window-body">
-              {/* WINDOW 01: UPI / PhonePe QR Transfer */}
               {activePayTab === 'upi' && (
                 <div className="cbc-win-panel cbc-win-upi-layout">
                   <div className="cbc-phonepe-card">
@@ -709,7 +681,6 @@ export default function FeePaymentDetailsCard({
                 </div>
               )}
 
-              {/* WINDOW 02: Indian Bank Transfer & Demand Draft */}
               {activePayTab === 'bank' && (
                 <div className="cbc-win-panel cbc-win-bank-layout">
                   <div className="cbc-bank-navy-panel">
@@ -810,7 +781,6 @@ export default function FeePaymentDetailsCard({
                 </div>
               )}
 
-              {/* WINDOW 03: Online Portal & International Support */}
               {activePayTab === 'online' && (
                 <div className="cbc-win-panel cbc-win-online-grid">
                   <div className="cbc-online-subcard">

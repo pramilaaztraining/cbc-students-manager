@@ -4,6 +4,8 @@
  * @description Academic Evaluations & Devotions Coordinator Screen
  *              - Manages PostgreSQL curriculum catalog, ascending course/batch/
  *                student dropdowns, and evaluation/devotion API state.
+ *              - Filters out blank or "To Be Assigned" batch placeholders
+ *                while keeping database-provided batches as the source of truth.
  *              - Syncs top Course, Batch, and Select Student dropdowns whenever
  *                a student row or "Evaluate" button is clicked in the bottom
  *                StudentsDirectoryGrid.
@@ -29,7 +31,8 @@ import {
   compareAscending,
   clampPermissions,
   normalizeProofFiles,
-  isClosedHistoricalBatch,
+  isUnassignedBatchValue,
+  filterAssignedBatches,
   buildAscendingCourseOptions,
   buildCourseSectionsFromDb,
 } from './academicEvaluationHelpers';
@@ -37,12 +40,7 @@ import SubjectEvaluationsForm from './SubjectEvaluationsForm';
 import StudentsDirectoryGrid from './StudentsDirectoryGrid';
 import './AcademicEvaluationsScreen.css';
 
-/**
- * Safely parses a Fetch Response or plain JSON payload object.
- *
- * @param {Response|Object} res - Fetch response or pre-parsed payload
- * @returns {Promise<Object>} Parsed JSON object
- */
+// Safely parses JSON responses from Fetch-like wrappers or plain objects
 async function safeReadJson(res) {
   if (!res) return {};
   if (typeof res.json === 'function') {
@@ -59,19 +57,20 @@ export default function AcademicEvaluationsScreen({
 }) {
   const curriculum = useCurriculum() || {};
 
+  // Determine staff vs. student role access
   const userRole = String(
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
   ).toLowerCase();
   const isStaff = userRole === 'admin' || userRole === 'faculty';
 
-  // Top Cascading Filter States (synced when "Evaluate" is clicked in the grid)
+  // Top filter and student selection state
   const [selectedCourse, setSelectedCourse] = useState('ALL');
   const [selectedBatch, setSelectedBatch] = useState('ALL');
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [subjectSearchText, setSubjectSearchText] = useState('');
 
-  // PostgreSQL Curriculum Catalog State
+  // Curriculum catalog state backed by PostgreSQL
   const [catalog, setCatalog] = useState(() => ({
     courses: Array.isArray(curriculum.courses) ? curriculum.courses : [],
     sections: Array.isArray(curriculum.sections) ? curriculum.sections : [],
@@ -80,10 +79,10 @@ export default function AcademicEvaluationsScreen({
   }));
   const [dbError, setDbError] = useState('');
 
-  // Per-subject evaluation map keyed by `subject_key`
+  // Per-subject evaluation entries keyed by subject_key
   const [evalBySubjectKey, setEvalBySubjectKey] = useState({});
 
-  // Morning Devotion practical record (`/api/student-devotions/:studentId`)
+  // Practical morning devotion record state
   const [devotionState, setDevotionState] = useState({
     preaching: false,
     hosting: false,
@@ -95,7 +94,7 @@ export default function AcademicEvaluationsScreen({
   const [savingEval, setSavingEval] = useState(false);
   const [saveMessage, setSaveMessage] = useState({ type: '', text: '' });
 
-  // Load courses, sections, and subjects directly from PostgreSQL `/api/curriculum`
+  // Fetch normalized courses, sections, subjects, and batches from PostgreSQL
   useEffect(() => {
     let active = true;
     fetchNormalizedCurriculum(authorizedApiFetch)
@@ -122,12 +121,12 @@ export default function AcademicEvaluationsScreen({
     };
   }, [authorizedApiFetch]);
 
-  // All courses (BTC first, followed by B.Th, D.Th, M.Min / M.Div, M.Th in ascending order)
   const courseOptions = useMemo(
     () => buildAscendingCourseOptions(catalog.courses),
     [catalog.courses]
   );
 
+  // Batch dropdown only applies when filtering on BTC
   const showBatchDropdown = useMemo(
     () => isBtcCourse(selectedCourse),
     [selectedCourse]
@@ -135,15 +134,13 @@ export default function AcademicEvaluationsScreen({
 
   const batchOptions = useMemo(() => {
     if (!showBatchDropdown) return [];
-    const batches = extractBtcBatches(rows, catalog.batches)
-      .filter((b) => !isClosedHistoricalBatch(b))
-      .sort(compareAscending);
-    return ['ALL', ...batches];
+    const extracted = extractBtcBatches(rows, catalog.batches);
+    return ['ALL', ...filterAssignedBatches(extracted)];
   }, [showBatchDropdown, rows, catalog.batches]);
 
-  // Full unfiltered enriched student list sorted ascending (passed to StudentsDirectoryGrid)
+  // Enrich and sort all student rows for the directory and student dropdown
   const allDirectoryStudents = useMemo(() => {
-    return rows
+    return (Array.isArray(rows) ? rows : [])
       .map((stu) => {
         let evalArr = [];
         if (Array.isArray(stu.evaluations)) {
@@ -160,9 +157,19 @@ export default function AcademicEvaluationsScreen({
         ).length;
         const examWrittenCount = evalArr.filter((item) => item?.exam).length;
 
+        const details = getStudentBasicDetails(stu);
+        const cleanBatch = isUnassignedBatchValue(details.batch)
+          ? ''
+          : details.batch;
+        const cleanCourseAndBatch = cleanBatch
+          ? `${details.course} · ${cleanBatch}`
+          : details.course;
+
         return {
           raw: stu,
-          ...getStudentBasicDetails(stu),
+          ...details,
+          batch: cleanBatch,
+          courseAndBatch: cleanCourseAndBatch,
           completedSubjectsCount,
           examWrittenCount,
         };
@@ -174,15 +181,23 @@ export default function AcademicEvaluationsScreen({
       });
   }, [rows]);
 
-  // Top dropdown students filtered only by the top Course & Batch selectors (ascending order)
+  // Filter students by selected course and active batch (excluding unassigned rows)
   const filteredStudents = useMemo(() => {
-    return allDirectoryStudents.filter(
-      (stu) =>
-        matchesCourseFilter(stu.raw.course, selectedCourse) &&
-        matchesBatchFilter(stu.raw.course, stu.raw.batch, selectedBatch)
-    );
+    return allDirectoryStudents.filter((stu) => {
+      if (!matchesCourseFilter(stu.raw.course, selectedCourse)) return false;
+
+      if (selectedBatch !== 'ALL') {
+        if (isUnassignedBatchValue(stu.raw.batch)) return false;
+        if (!matchesBatchFilter(stu.raw.course, stu.raw.batch, selectedBatch)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
   }, [allDirectoryStudents, selectedCourse, selectedBatch]);
 
+  // Resolve the student record currently open in the evaluation form
   const selectedStudentRecord = useMemo(() => {
     if (!isStaff) {
       return (
@@ -199,13 +214,17 @@ export default function AcademicEvaluationsScreen({
     );
   }, [isStaff, ownStudentRecord, filteredStudents, rows, selectedStudentId]);
 
-  const activeStudentDetails = useMemo(
-    () =>
-      selectedStudentRecord
-        ? getStudentBasicDetails(selectedStudentRecord)
-        : null,
-    [selectedStudentRecord]
-  );
+  const activeStudentDetails = useMemo(() => {
+    if (!selectedStudentRecord) return null;
+    const details = getStudentBasicDetails(selectedStudentRecord);
+    const cleanBatch = isUnassignedBatchValue(details.batch)
+      ? ''
+      : details.batch;
+    return {
+      ...details,
+      batch: cleanBatch,
+    };
+  }, [selectedStudentRecord]);
 
   const targetCourseName = useMemo(() => {
     if (activeStudentDetails?.course && activeStudentDetails.course !== '—') {
@@ -214,7 +233,7 @@ export default function AcademicEvaluationsScreen({
     return selectedCourse !== 'ALL' ? selectedCourse : 'BTC';
   }, [activeStudentDetails, selectedCourse]);
 
-  // Fetch saved evaluations & devotions from PostgreSQL
+  // Load saved subject evaluations and devotion scores when active student changes
   useEffect(() => {
     const studentId = selectedStudentRecord?.id;
     if (!studentId || !authorizedApiFetch) {
@@ -248,6 +267,10 @@ export default function AcademicEvaluationsScreen({
 
         if (evalRes?.ok === false && evalData?.error) {
           setDbError(evalData.error);
+          return;
+        }
+        if (devRes?.ok === false && devData?.error) {
+          setDbError(devData.error);
           return;
         }
 
@@ -301,6 +324,7 @@ export default function AcademicEvaluationsScreen({
     };
   }, [selectedStudentRecord?.id, authorizedApiFetch]);
 
+  // Apply subject status and search filters across sections for the active course
   const structuredSections = useMemo(() => {
     if (!activeStudentDetails && selectedCourse === 'ALL') return [];
 
@@ -369,14 +393,13 @@ export default function AcademicEvaluationsScreen({
   };
 
   const handleBatchChange = (nextBatch) => {
-    setSelectedBatch(nextBatch);
+    setSelectedBatch(
+      isUnassignedBatchValue(nextBatch) ? 'ALL' : nextBatch
+    );
     setSelectedStudentId('');
   };
 
-  /**
-   * Syncs top Course, Batch (for BTC), and Select Student dropdowns with the
-   * student row or "Evaluate" button clicked in StudentsDirectoryGrid.
-   */
+  // Synchronizes filter controls and scrolls to top when a grid student is chosen
   const handleSelectStudentFromGrid = (studentRow) => {
     const targetStu = studentRow?.raw || studentRow;
     if (!targetStu?.id) return;
@@ -388,7 +411,7 @@ export default function AcademicEvaluationsScreen({
 
     if (isBtcCourse(stuCourse)) {
       const stuBatch = String(targetStu.batch || '').trim();
-      setSelectedBatch(stuBatch || 'ALL');
+      setSelectedBatch(isUnassignedBatchValue(stuBatch) ? 'ALL' : stuBatch);
     } else {
       setSelectedBatch('ALL');
     }
@@ -397,6 +420,7 @@ export default function AcademicEvaluationsScreen({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  // Updates an individual field (notes, classes, exam, permissions) for a subject
   const updateSubjectEvaluation = useCallback((sub, field, value) => {
     const subKey = String(sub.subject_key || sub.subject_name).trim();
     setEvalBySubjectKey((prev) => {
@@ -432,6 +456,7 @@ export default function AcademicEvaluationsScreen({
     });
   }, []);
 
+  // Validates file size (<= 35 MB) and reads uploaded PDF/video proof files
   const handleProofFilesUpload = useCallback((sub, fileList) => {
     const selectedFiles = Array.from(fileList || []);
     if (selectedFiles.length === 0) return;
@@ -517,6 +542,7 @@ export default function AcademicEvaluationsScreen({
     });
   }, []);
 
+  // Removes a single attached proof file by index while keeping remaining files
   const handleRemoveSingleProofFile = useCallback((sub, fileIndex) => {
     const subKey = String(sub.subject_key || sub.subject_name).trim();
     setEvalBySubjectKey((prev) => {
@@ -541,6 +567,7 @@ export default function AcademicEvaluationsScreen({
     setDevotionState((prev) => ({ ...prev, [field]: value }));
   }, []);
 
+  // Persists subject evaluations and morning devotion records to PostgreSQL
   const handleSaveAll = async (e) => {
     e.preventDefault();
     const studentId = selectedStudentRecord?.id;
@@ -645,9 +672,14 @@ export default function AcademicEvaluationsScreen({
         setEvalBySubjectKey(refreshedMap);
       }
 
+      const studentTag =
+        activeStudentDetails?.rollNumber && activeStudentDetails.rollNumber !== '—'
+          ? activeStudentDetails.rollNumber
+          : activeStudentDetails?.fullName || 'Student';
+
       setSaveMessage({
         type: 'success',
-        text: `Saved Academic Evaluations & Devotions (${activeStudentDetails?.rollNumber}).`,
+        text: `Saved Academic Evaluations & Devotions (${studentTag}).`,
       });
     } catch (err) {
       setSaveMessage({
@@ -663,7 +695,6 @@ export default function AcademicEvaluationsScreen({
 
   return (
     <div className="ae-hub-card">
-      {/* Top Banner */}
       <header className="ae-hero-header">
         <div>
           <h2 className="ae-hero-title">
@@ -682,7 +713,7 @@ export default function AcademicEvaluationsScreen({
       </header>
 
       <div className="ae-main-body">
-        {/* Staff Cascading Filter Card (Synced with StudentsDirectoryGrid selection) */}
+        {/* Staff Course, Batch, and Student Selector Controls */}
         {isStaff && (
           <section
             className="ae-filter-box"
@@ -768,7 +799,7 @@ export default function AcademicEvaluationsScreen({
           </section>
         )}
 
-        {/* Selected Student Academic Record Strip */}
+        {/* Active Student Metadata Summary Banner */}
         {activeStudentDetails && (
           <section className="ae-record-section">
             <div className="ae-record-heading-row">
@@ -793,12 +824,14 @@ export default function AcademicEvaluationsScreen({
 
               <div className="ae-meta-item">
                 <span className="ae-meta-label">
-                  {activeStudentDetails.isBtc ? 'COURSE & BATCH' : 'COURSE'}
+                  {activeStudentDetails.isBtc && activeStudentDetails.batch
+                    ? 'COURSE & BATCH'
+                    : 'COURSE'}
                 </span>
                 <span className="ae-meta-value">
                   <strong>
-                    {activeStudentDetails.isBtc
-                      ? `${activeStudentDetails.course} • ${activeStudentDetails.batch}`
+                    {activeStudentDetails.isBtc && activeStudentDetails.batch
+                      ? `${activeStudentDetails.course} · ${activeStudentDetails.batch}`
                       : activeStudentDetails.course}
                   </strong>
                 </span>
@@ -821,7 +854,7 @@ export default function AcademicEvaluationsScreen({
           </section>
         )}
 
-        {/* Subject Status & Search Toolbar */}
+        {/* Subject Status & Keyword Filter Toolbar */}
         {activeStudentDetails && (
           <div className="ae-subject-toolbar">
             <select
@@ -849,7 +882,6 @@ export default function AcademicEvaluationsScreen({
           </div>
         )}
 
-        {/* Error & Success Banners */}
         {dbError && (
           <div className="ae-error-banner" role="alert">
             Database Error: {dbError}
@@ -869,7 +901,7 @@ export default function AcademicEvaluationsScreen({
           </div>
         )}
 
-        {/* Extracted Subject Evaluations & Morning Devotion Form */}
+        {/* Evaluation Form or Prompt to Pick a Student */}
         {!activeStudentDetails ? (
           <div className="ae-empty-box">
             Choose a student from the dropdown or click any student row in the
@@ -898,7 +930,7 @@ export default function AcademicEvaluationsScreen({
           />
         )}
 
-        {/* Independent Students Directory Grid */}
+        {/* Staff Directory Grid for Quick Student Selection */}
         {isStaff && (
           <StudentsDirectoryGrid
             students={allDirectoryStudents}

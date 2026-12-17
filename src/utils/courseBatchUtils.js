@@ -39,6 +39,72 @@ let cachedBatchCatalog = null;
 let inFlightBatchRequest = null;
 
 /**
+ * Returns true when a batch value is empty, a placeholder dash, or an
+ * unassigned marker rather than a real database batch.
+ *
+ * @param {*} batchVal
+ * @returns {boolean}
+ */
+export const isUnassignedBatchValue = (batchVal) => {
+  const normalized = String(batchVal ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  return (
+    !normalized ||
+    normalized === '—' ||
+    normalized === '-' ||
+    normalized === 'n/a' ||
+    normalized === 'na' ||
+    normalized === 'null' ||
+    normalized === 'undefined' ||
+    normalized === 'to be assigned' ||
+    normalized === 'unassigned' ||
+    normalized === 'not assigned' ||
+    normalized === 'none'
+  );
+};
+
+/**
+ * Returns true for closed historical batches (Batch 1 through Batch 7) or
+ * explicit closed/inactive status metadata.
+ *
+ * @param {string|object} batchOrObj
+ * @param {string} [explicitStatus='']
+ * @returns {boolean}
+ */
+export const isClosedHistoricalBatch = (batchOrObj, explicitStatus = '') => {
+  const statusStr = String(
+    explicitStatus ||
+      (typeof batchOrObj === 'object' && batchOrObj !== null
+        ? batchOrObj.status ||
+          batchOrObj.batch_status ||
+          (batchOrObj.is_closed === true || batchOrObj.is_active === false
+            ? 'closed'
+            : '')
+        : '')
+  )
+    .trim()
+    .toLowerCase();
+
+  if (statusStr === 'closed' || statusStr === 'inactive') {
+    return true;
+  }
+
+  const label =
+    typeof batchOrObj === 'object' && batchOrObj !== null
+      ? batchOrObj.batch_name || batchOrObj.batch || batchOrObj.batch_code || ''
+      : batchOrObj;
+
+  const match = String(label || '')
+    .trim()
+    .match(/^batch[\s_-]*0*(\d+)$/i);
+  if (!match) return false;
+  const num = Number(match[1]);
+  return num >= 1 && num <= 7;
+};
+
+/**
  * Clears the cached DB batch list so the next `fetchDbBatches()` call fetches
  * fresh data (call after Admin updates or adds a batch).
  */
@@ -96,7 +162,19 @@ export const matchesSelectedCourse = matchesCourseFilter;
  */
 export const matchesBatchFilter = (recordCourse, recordBatch, batchFilterVal) => {
   if (!isBtcCourse(recordCourse)) return true;
-  if (!batchFilterVal || String(batchFilterVal).toUpperCase() === 'ALL') return true;
+  if (
+    !batchFilterVal ||
+    String(batchFilterVal).toUpperCase() === 'ALL' ||
+    isUnassignedBatchValue(batchFilterVal)
+  ) {
+    return true;
+  }
+  if (
+    isUnassignedBatchValue(recordBatch) ||
+    isClosedHistoricalBatch(recordBatch)
+  ) {
+    return false;
+  }
   return (
     String(recordBatch || '').trim().toLowerCase() ===
     String(batchFilterVal || '').trim().toLowerCase()
@@ -236,7 +314,8 @@ export const fetchDbCourses = async ({
 
 /**
  * Fetches active batches from PostgreSQL (`GET /api/batches`), cached across
- * screens. Pass `{ forceRefresh: true }` to bypass cache after admin edits.
+ * screens. Excludes unassigned placeholders and closed historical batches
+ * (Batch 1–7). Pass `{ forceRefresh: true }` to bypass cache after admin edits.
  *
  * @param {{ forceRefresh?: boolean }} [options={}]
  * @returns {Promise<{ batches: Array<object>, batchNames: string[] }>}
@@ -246,8 +325,22 @@ export const fetchDbBatches = async ({ forceRefresh = false } = {}) => {
     if (!inFlightBatchRequest || forceRefresh) {
       inFlightBatchRequest = apiFetch('/api/batches')
         .then((data) => {
-          const batches = Array.isArray(data?.batches) ? data.batches : [];
-          const batchNames = batches.map((b) => b.batch_name).filter(Boolean);
+          const rawBatches = Array.isArray(data?.batches) ? data.batches : [];
+          const batches = rawBatches.filter((b) => {
+            const name = String(
+              b?.batch_name || b?.batch || b?.batch_code || ''
+            ).trim();
+            return (
+              !isUnassignedBatchValue(name) && !isClosedHistoricalBatch(b, name)
+            );
+          });
+          const batchNames = Array.from(
+            new Set(
+              batches
+                .map((b) => String(b?.batch_name || b?.batch || '').trim())
+                .filter((name) => !isUnassignedBatchValue(name))
+            )
+          );
           cachedBatchCatalog = { batches, batchNames };
           return cachedBatchCatalog;
         })
@@ -266,20 +359,39 @@ export const fetchDbBatches = async ({ forceRefresh = false } = {}) => {
 };
 
 /**
- * Extracts sorted unique batch labels from BTC records only.
+ * Extracts sorted unique active batch labels from BTC records only,
+ * excluding unassigned placeholders and closed historical batches (Batch 1–7).
  */
 export const extractBtcBatches = (records = [], defaultBatches = []) => {
-  const set = new Set(
-    (Array.isArray(defaultBatches) ? defaultBatches : []).filter(
-      (b) => b && String(b).toUpperCase() !== 'ALL'
-    )
-  );
-  (Array.isArray(records) ? records : []).forEach((item) => {
-    if (isBtcCourse(item?.course) && item?.batch && String(item.batch).trim()) {
-      set.add(String(item.batch).trim());
+  const seen = new Map();
+
+  const registerBatch = (rawBatch) => {
+    const clean = String(rawBatch ?? '').trim();
+    if (
+      !clean ||
+      clean.toUpperCase() === 'ALL' ||
+      clean.toUpperCase() === 'ALL BATCHES' ||
+      isUnassignedBatchValue(clean) ||
+      isClosedHistoricalBatch(clean)
+    ) {
+      return;
     }
+    const normKey = clean.toLowerCase().replace(/\s+/g, ' ');
+    if (!seen.has(normKey)) {
+      seen.set(normKey, clean);
+    }
+  };
+
+  (Array.isArray(defaultBatches) ? defaultBatches : []).forEach(registerBatch);
+  (Array.isArray(records) ? records : []).forEach((item) => {
+    const courseVal = item?.course || item?.course_name || item?.track_key || '';
+    if (!isBtcCourse(courseVal)) return;
+    const candidateBatch =
+      item?.batch || item?.batch_name || item?.batch_code || '';
+    registerBatch(candidateBatch);
   });
-  return Array.from(set).sort((a, b) =>
+
+  return Array.from(seen.values()).sort((a, b) =>
     a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
   );
 };
@@ -294,9 +406,10 @@ export const formatCourseAndBatch = (course, batch, separator = ' • ') => {
 
   if (
     isBtcCourse(cleanCourse) &&
-    cleanBatch &&
+    !isUnassignedBatchValue(cleanBatch) &&
+    !isClosedHistoricalBatch(cleanBatch) &&
     cleanBatch.toUpperCase() !== 'ALL' &&
-    cleanBatch !== '—'
+    cleanBatch.toUpperCase() !== 'ALL BATCHES'
   ) {
     return `${cleanCourse}${separator}${cleanBatch}`;
   }
@@ -306,10 +419,24 @@ export const formatCourseAndBatch = (course, batch, separator = ' • ') => {
 export const formatCourseWithOptionalBatch = formatCourseAndBatch;
 
 /**
- * Returns the batch display value for BTC, or `nonBtcFallback` for non-BTC.
+ * Returns the batch display value for BTC, or `nonBtcFallback` for non-BTC
+ * or unassigned/closed batches.
  */
-export const getDisplayBatch = (course, batch, nonBtcFallback = '—') => {
+export const getDisplayBatch = (
+  course,
+  batch,
+  nonBtcFallback = '—',
+  batchStatus = ''
+) => {
   if (!isBtcCourse(course)) return nonBtcFallback;
-  const cleanBatch = String(batch || '').trim();
-  return cleanBatch || nonBtcFallback;
+  const cleanBatch = String(batch ?? '').trim();
+  if (
+    isUnassignedBatchValue(cleanBatch) ||
+    cleanBatch.toUpperCase() === 'ALL' ||
+    cleanBatch.toUpperCase() === 'ALL BATCHES' ||
+    isClosedHistoricalBatch(cleanBatch, batchStatus)
+  ) {
+    return nonBtcFallback;
+  }
+  return cleanBatch;
 };

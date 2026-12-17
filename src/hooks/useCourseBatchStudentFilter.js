@@ -8,24 +8,19 @@
  * ============================================================================
  */
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   STANDARD_COURSES,
   fetchDbCourses,
   fetchDbBatches,
   isBtcCourse,
+  isUnassignedBatchValue,
+  isClosedHistoricalBatch,
   matchesCourseFilter,
   matchesBatchFilter,
   extractBtcBatches,
 } from '../utils/courseBatchUtils';
 import { getStudentBasicDetails } from '../utils/studentIdentityUtils';
-
-const isClosedHistoricalBatchFallback = (batchLabel) => {
-  const match = String(batchLabel || '').trim().match(/^batch\s*(\d+)$/i);
-  if (!match) return false;
-  const num = Number(match[1]);
-  return num >= 1 && num <= 7;
-};
 
 export function useCourseBatchStudentFilter({
   students = [],
@@ -42,12 +37,22 @@ export function useCourseBatchStudentFilter({
   const [selectedCourse, setSelectedCourse] = useState(initialCourse);
   const [selectedBatch, setSelectedBatch] = useState('ALL');
   const [selectedStudentId, setSelectedStudentId] = useState('');
+  const lastInitialCourseRef = useRef(initialCourse);
+
+  useEffect(() => {
+    if (lastInitialCourseRef.current !== initialCourse) {
+      lastInitialCourseRef.current = initialCourse;
+      setSelectedCourse(initialCourse);
+    }
+  }, [initialCourse]);
 
   useEffect(() => {
     let active = true;
 
     fetchDbCourses({ includeBtc }).then(({ courseNames }) => {
-      if (!active || !Array.isArray(courseNames) || courseNames.length === 0) return;
+      if (!active || !Array.isArray(courseNames) || courseNames.length === 0) {
+        return;
+      }
       setCourseOptions(courseNames);
     });
 
@@ -67,11 +72,9 @@ export function useCourseBatchStudentFilter({
   );
 
   useEffect(() => {
-    if (!showBatchDropdown) {
-      setSelectedBatch((prev) => (prev !== 'ALL' ? 'ALL' : prev));
-    }
+    setSelectedBatch((prev) => (prev !== 'ALL' ? 'ALL' : prev));
     setSelectedStudentId('');
-  }, [selectedCourse, showBatchDropdown]);
+  }, [selectedCourse]);
 
   useEffect(() => {
     setSelectedStudentId('');
@@ -86,13 +89,9 @@ export function useCourseBatchStudentFilter({
     const openDbNames = [];
 
     dbBatches.forEach((b) => {
-      const name = String(b?.batch_name || b?.batch_code || '').trim();
-      if (!name) return;
-      const isClosedOrInactive =
-        Boolean(b.is_closed) ||
-        b.is_active === false ||
-        String(b.status || '').toLowerCase() === 'closed';
-      if (isClosedOrInactive) {
+      const name = String(b?.batch_name || b?.batch || b?.batch_code || '').trim();
+      if (!name || isUnassignedBatchValue(name)) return;
+      if (isClosedHistoricalBatch(b, name)) {
         closedSet.add(name.toLowerCase());
       } else {
         openDbNames.push(name);
@@ -105,19 +104,34 @@ export function useCourseBatchStudentFilter({
       if (hasDbRows) {
         return !closedSet.has(key);
       }
-      return !isClosedHistoricalBatchFallback(b);
+      return !isClosedHistoricalBatch(b);
     });
 
     return ['ALL', ...activeBatches];
   }, [showBatchDropdown, students, dbBtcBatches, dbBatches]);
 
+  useEffect(() => {
+    if (!showBatchDropdown) return;
+    if (
+      selectedBatch !== 'ALL' &&
+      !batchOptions.some(
+        (opt) => String(opt).toLowerCase() === String(selectedBatch).toLowerCase()
+      )
+    ) {
+      setSelectedBatch('ALL');
+    }
+  }, [showBatchDropdown, batchOptions, selectedBatch]);
+
   const filteredStudents = useMemo(() => {
     return students
-      .filter(
-        (stu) =>
-          matchesCourseFilter(stu.course, selectedCourse) &&
-          matchesBatchFilter(stu.course, stu.batch, selectedBatch)
-      )
+      .filter((stu) => {
+        const stuBatch =
+          stu?.batch || stu?.batch_name || stu?.batch_code || '';
+        return (
+          matchesCourseFilter(stu?.course, selectedCourse) &&
+          matchesBatchFilter(stu?.course, stuBatch, selectedBatch)
+        );
+      })
       .map((stu) => ({
         raw: stu,
         ...getStudentBasicDetails(stu),

@@ -4,7 +4,7 @@
  * @description Renders the "Payment history & Schedule" card with Course Fee
  *              and Other fee category tabs, semester filtering (`semester` or
  *              `semester_number`), installment payment ledger table (`transaction_ref`
- *              / `transaction_id`), and safe array guards.
+ *              / `transaction_id`), status indicator, and zero inline CSS.
  * ============================================================================
  */
 
@@ -24,10 +24,8 @@ export default function FeePaymentHistorySection({
   canEdit = false,
   onOpenPayDrawer,
 }) {
-  // Active category sub-tab: 'course' ('Course Fee') or 'other' ('Other')
   const [activeCategoryTab, setActiveCategoryTab] = useState('course');
 
-  // Safely merge whichever payment array prop was supplied
   const safePaymentsList = useMemo(() => {
     if (Array.isArray(installments) && installments.length > 0) {
       return installments;
@@ -38,7 +36,6 @@ export default function FeePaymentHistorySection({
     return Array.isArray(installments) ? installments : [];
   }, [installments, payments, entries, records]);
 
-  // Filter payment records by category tab and selected semester
   const filteredRows = useMemo(() => {
     return safePaymentsList.filter((item) => {
       const category = String(item?.fee_category || 'Course Fee')
@@ -77,7 +74,6 @@ export default function FeePaymentHistorySection({
 
   return (
     <section className="fp-history-card">
-      {/* Header Row with Category Switcher & Optional Admin Add Button */}
       <div className="fp-history-header">
         <div>
           <h3 className="fp-history-title">Payment history &amp; Schedule</h3>
@@ -124,19 +120,16 @@ export default function FeePaymentHistorySection({
         )}
       </div>
 
-      {/* Loading State */}
       {loading ? (
         <div className="fp-history-empty-box">
           Loading payment records for {selectedCourse || 'course'}...
         </div>
       ) : filteredRows.length === 0 ? (
-        /* Empty State Box */
         <div className="fp-history-empty-box">
           No {activeCategoryTab === 'other' ? 'other fee' : 'course fee'}{' '}
           installment entries recorded for this selection yet.
         </div>
       ) : (
-        /* Recorded Installments Table */
         <div className="fp-history-table-wrap">
           <table className="fp-history-table">
             <thead>
@@ -147,6 +140,7 @@ export default function FeePaymentHistorySection({
                 <th>Category</th>
                 <th>Payment Mode</th>
                 <th>Transaction / Ref</th>
+                <th>Status</th>
                 <th className="is-right">Amount Paid</th>
               </tr>
             </thead>
@@ -166,6 +160,7 @@ export default function FeePaymentHistorySection({
                         row.receipt_no ||
                         '—'}
                     </td>
+                    <td>{row.status || 'Paid'}</td>
                     <td className="is-right fp-history-amount">
                       {formatCurrency(row.amount_paid ?? row.amount ?? 0)}
                     </td>

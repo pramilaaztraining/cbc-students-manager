@@ -1,19 +1,15 @@
 /**
  * ============================================================================
  * @file src/screens/FeePayments/FeePaymentsScreen.jsx
- * @description Clean, unified Fee Payments screen for Tab 6 ("6. Fee Payments").
+ * @description Clean, unified Fee Payments screen for Tab 6 ("6. Fee Payments")
+ *              with zero inline CSS.
  *
  * Role & API Alignment:
  *  - Uses `authorizedApiFetch`, `currentUser`, `userRole`, and `ownStudentRecord`
  *    passed from `src/App.js` (in-memory JWT session; zero `localStorage` reliance).
- *  - Admin & Faculty (`admin`, `faculty`) fetch the student directory from
- *    `GET /api/students`, auto-seed missing 4-semester plans via
- *    `POST /api/fees/seed-4-semesters`, and record installments via
- *    `POST /api/fees/installment`.
- *  - Registered Students (`student`) and Anonymous Guests (`anonymous`) NEVER
- *    call `GET /api/students` (preventing `401 Unauthorized` / `403 Forbidden`);
- *    instead, they read strictly their own record (`ownStudentRecord` or
- *    `GET /api/students/me`) and fetch `GET /api/fees?studentId=<id>`.
+ *  - Displays BTC Batch badge via `courseBatchUtils` strictly for BTC students.
+ *  - Auto-falls back to the first available student's course for staff roles
+ *    if the default course filter has zero matching records.
  * ============================================================================
  */
 
@@ -28,16 +24,10 @@ import {
 import FeePaymentDetailsCard from './FeePaymentDetailsCard';
 import FeePaymentHistorySection from './FeePaymentHistorySection';
 import FeeInstallmentDrawer from './FeeInstallmentDrawer';
+import { getDisplayBatch, isBtcCourse } from '../../utils/courseBatchUtils';
 import { apiFetch } from '../../utils/api';
 import './FeePaymentsScreen.css';
 
-/**
- * Formats a student's full display name (e.g., "Sis. Pramila Devacharana")
- * without including internal numeric database IDs or generic placeholders.
- *
- * @param {Object|null} student - Student profile object
- * @returns {string} Formatted display name or empty string
- */
 function formatStudentDisplayName(student) {
   if (!student) return '';
   const prefix = student.title_prefix ? `${student.title_prefix.trim()} ` : '';
@@ -64,12 +54,6 @@ function formatStudentDisplayName(student) {
   return combined;
 }
 
-/**
- * Extracts the student's Roll Number across common backend field aliases.
- *
- * @param {Object|null} student - Student profile object
- * @returns {string} Roll number or empty string
- */
 function getStudentRollNumber(student) {
   if (!student) return '';
   return String(
@@ -81,15 +65,6 @@ function getStudentRollNumber(student) {
   ).trim();
 }
 
-/**
- * Aggregates `GET /api/fees` semester records into the flat `feePlan` +
- * `installments` shape expected by `FeePaymentDetailsCard` and
- * `FeePaymentHistorySection`.
- *
- * @param {Array<Object>} records - Rows returned from `GET /api/fees`
- * @param {string} courseName - Active course label
- * @returns {{ feePlan: Object, installments: Array<Object>, semesterFeeMap: Object }}
- */
 function buildFeeStateFromSemesterRecords(records, courseName) {
   const safeRecords = Array.isArray(records) ? records : [];
   if (safeRecords.length === 0) {
@@ -161,7 +136,6 @@ export default function FeePaymentsScreen({
   students = null,
   authorizedApiFetch = null,
 }) {
-  // Always use the in-memory authenticated fetcher supplied by App.js
   const runApiFetch = useCallback(
     (url, options = {}) => {
       if (typeof authorizedApiFetch === 'function') {
@@ -172,7 +146,6 @@ export default function FeePaymentsScreen({
     [authorizedApiFetch]
   );
 
-  // Normalize active role ('admin', 'faculty', 'student', 'anonymous')
   const normalizedRole = useMemo(() => {
     const raw =
       propUserRole ||
@@ -185,15 +158,12 @@ export default function FeePaymentsScreen({
   const isSelfOnlyRole =
     normalizedRole === 'student' || normalizedRole === 'anonymous';
 
-  // Student directory state (populated ONLY for Admin & Faculty)
   const [directoryStudents, setDirectoryStudents] = useState([]);
   const [selfRecordFallback, setSelfRecordFallback] = useState(null);
   const [statusNotice, setStatusNotice] = useState('');
 
   const hasParentStudents = Array.isArray(students) && students.length > 0;
 
-  // Fetch all students ONLY when signed in as Admin or Faculty;
-  // for Student or Anonymous Guest, fetch `/api/students/me` only if `ownStudentRecord` is absent.
   useEffect(() => {
     let isMounted = true;
 
@@ -233,7 +203,6 @@ export default function FeePaymentsScreen({
       };
     }
 
-    // Student / Anonymous Guest: never call GET /api/students
     setDirectoryStudents([]);
     if (!ownStudentRecord) {
       runApiFetch('/api/students/me')
@@ -263,13 +232,11 @@ export default function FeePaymentsScreen({
     runApiFetch,
   ]);
 
-  // Resolved student profile for Student or Anonymous Guest accounts
   const effectiveOwnStudent = useMemo(
     () => ownStudentRecord || selfRecordFallback || null,
     [ownStudentRecord, selfRecordFallback]
   );
 
-  // Unified list of accessible students based on role
   const accessibleStudents = useMemo(() => {
     if (isStaffRole) {
       return hasParentStudents ? students : directoryStudents;
@@ -283,7 +250,6 @@ export default function FeePaymentsScreen({
     effectiveOwnStudent,
   ]);
 
-  // Active filter states: Course, Student ID, and Semester ('all' or '1'..'4')
   const [selectedCourse, setSelectedCourse] = useState(
     () => effectiveOwnStudent?.course || currentUser?.course || 'B.Th'
   );
@@ -292,7 +258,6 @@ export default function FeePaymentsScreen({
   );
   const [selectedSemester, setSelectedSemester] = useState('all');
 
-  // Persisted fee plan, semester_fee_id lookup map, & installment rows
   const [feePlan, setFeePlan] = useState(() =>
     normalizeFeePlan(null, effectiveOwnStudent?.course || 'B.Th')
   );
@@ -300,14 +265,12 @@ export default function FeePaymentsScreen({
   const [semesterFeeMap, setSemesterFeeMap] = useState({});
   const [loadingFees, setLoadingFees] = useState(false);
 
-  // Admin installment payment drawer state
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerPreset, setDrawerPreset] = useState({
     semester: 1,
     suggestedAmount: 0,
   });
 
-  // Sync course & student ID when own student record loads/updates
   useEffect(() => {
     if (effectiveOwnStudent) {
       if (effectiveOwnStudent.course) {
@@ -319,7 +282,6 @@ export default function FeePaymentsScreen({
     }
   }, [effectiveOwnStudent]);
 
-  // Filter directory students by selected course (for Admin/Faculty)
   const filteredStudents = useMemo(() => {
     if (!selectedCourse || selectedCourse === 'ALL') return accessibleStudents;
     return accessibleStudents.filter(
@@ -329,10 +291,14 @@ export default function FeePaymentsScreen({
     );
   }, [accessibleStudents, selectedCourse]);
 
-  // Auto-select first matching student in chosen course for Admin/Faculty
+  // Auto-select first matching student or fall back to first available course for staff
   useEffect(() => {
     if (isSelfOnlyRole) return;
     if (filteredStudents.length === 0) {
+      if (accessibleStudents.length > 0 && accessibleStudents[0].course) {
+        setSelectedCourse(accessibleStudents[0].course);
+        return;
+      }
       setSelectedStudentId('');
       return;
     }
@@ -342,9 +308,8 @@ export default function FeePaymentsScreen({
     if (!stillValid) {
       setSelectedStudentId(String(filteredStudents[0].id));
     }
-  }, [isSelfOnlyRole, filteredStudents, selectedStudentId]);
+  }, [isSelfOnlyRole, filteredStudents, accessibleStudents, selectedStudentId]);
 
-  // Active student object
   const activeStudent = useMemo(() => {
     if (isSelfOnlyRole) return effectiveOwnStudent;
     return (
@@ -354,7 +319,6 @@ export default function FeePaymentsScreen({
     );
   }, [isSelfOnlyRole, effectiveOwnStudent, filteredStudents, selectedStudentId]);
 
-  // Formatted display name and roll number
   const activeStudentName = useMemo(
     () =>
       formatStudentDisplayName(activeStudent) ||
@@ -370,7 +334,14 @@ export default function FeePaymentsScreen({
     [activeStudent, currentUser]
   );
 
-  // Fetch semester fee records & installments from `GET /api/fees?studentId=...`
+  // Batch label shown strictly for BTC students
+  const activeBatchLabel = useMemo(() => {
+    const course = activeStudent?.course || selectedCourse;
+    return isBtcCourse(course)
+      ? getDisplayBatch(course, activeStudent?.batch, '')
+      : '';
+  }, [activeStudent, selectedCourse]);
+
   const loadStudentFeeData = useCallback(async () => {
     const targetId = activeStudent?.id || currentUser?.studentId;
     const activeCourseLabel = activeStudent?.course || selectedCourse;
@@ -406,7 +377,6 @@ export default function FeePaymentsScreen({
     loadStudentFeeData();
   }, [loadStudentFeeData]);
 
-  // Normalized 4-semester split records passed to history/export sections
   const semesterSplitRecords = useMemo(
     () =>
       normalizeSemesterSplitRecords(
@@ -417,7 +387,6 @@ export default function FeePaymentsScreen({
     [feePlan, activeStudent, selectedCourse, installments]
   );
 
-  // Open the admin installment recording drawer
   const handleOpenPayDrawer = (preset = {}) => {
     setDrawerPreset({
       semester: preset.semester || 1,
@@ -428,7 +397,6 @@ export default function FeePaymentsScreen({
 
   const safeInstallments = Array.isArray(installments) ? installments : [];
 
-  // Course is locked once a student profile is saved/selected; Admin can browse all courses freely
   const isCourseReadOnly =
     Boolean(effectiveOwnStudent?.course) || COURSES.length <= 1;
   const isStudentReadOnly = filteredStudents.length <= 1;
@@ -449,11 +417,7 @@ export default function FeePaymentsScreen({
         </div>
       )}
 
-      {/* ====================================================================
-          UNIFIED SINGLE-GROUP FEE MANAGEMENT CONTAINER
-          ==================================================================== */}
       <div className="fp-unified-group-card">
-        {/* Band 1: Clean, Simple Header Bar */}
         <div className="fp-simple-header-band">
           <div className="fp-simple-title-group">
             <h2 className="fp-simple-main-title">
@@ -464,9 +428,13 @@ export default function FeePaymentsScreen({
                 Roll No: {activeStudentRoll}
               </span>
             )}
+            {activeBatchLabel && (
+              <span className="fp-simple-roll-badge">
+                Batch: {activeBatchLabel}
+              </span>
+            )}
           </div>
 
-          {/* Right Controls: Read-Only Box when locked, Dropdown only when editable */}
           <div className="fp-simple-controls">
             {isStaffRole && filteredStudents.length > 0 && (
               <div className="fp-simple-control-item">
@@ -531,7 +499,6 @@ export default function FeePaymentsScreen({
           </div>
         </div>
 
-        {/* Band 2: Segmented Semester Navigation Bar */}
         <div className="fp-group-semester-band">
           <div className="fp-semester-tabs" role="tablist">
             <button
@@ -573,7 +540,6 @@ export default function FeePaymentsScreen({
           </span>
         </div>
 
-        {/* Band 3: Main Payment Details & Semester Breakdown */}
         <div className="fp-group-section-band">
           <FeePaymentDetailsCard
             selectedStudent={activeStudent}
@@ -587,7 +553,6 @@ export default function FeePaymentsScreen({
           />
         </div>
 
-        {/* Band 4: Payment History & Installment Schedule */}
         <div className="fp-group-section-band is-last">
           <FeePaymentHistorySection
             selectedStudent={activeStudent}
@@ -610,7 +575,6 @@ export default function FeePaymentsScreen({
         </div>
       </div>
 
-      {/* Staff (Admin / Faculty) Installment Recording Drawer Modal */}
       {isStaffRole && drawerOpen && (
         <div
           className="fp-drawer-backdrop"

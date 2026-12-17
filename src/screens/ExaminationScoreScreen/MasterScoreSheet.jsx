@@ -20,6 +20,8 @@ import {
   formatCanonicalYearSemLabel,
   formatStudentFullName,
   isBtcCourse,
+  isClosedHistoricalBatch,
+  isUnassignedBatchValue,
   normalizeYearSemKey,
   resolveCourseTrackKey,
 } from './ExaminationHelpers';
@@ -405,10 +407,16 @@ export default function MasterScoreSheet({
 
     const batchSet = new Set(['ALL']);
     courseStudents.forEach((stu) => {
-      if (stu.batch && String(stu.batch).trim()) {
-        batchSet.add(String(stu.batch).trim());
+      const rawBatch = String(stu.batch || '').trim();
+      if (
+        !isUnassignedBatchValue(rawBatch) &&
+        !isClosedHistoricalBatch(rawBatch)
+      ) {
+        batchSet.add(rawBatch);
       }
     });
+
+    const availableBatchList = Array.from(batchSet);
 
     const query = searchTerm.trim().toLowerCase();
 
@@ -416,9 +424,12 @@ export default function MasterScoreSheet({
       if (
         showBatchColumn &&
         selectedBatchFilter !== 'ALL' &&
-        String(stu.batch || '').trim() !== selectedBatchFilter
+        !isUnassignedBatchValue(selectedBatchFilter)
       ) {
-        return false;
+        const stuBatch = String(stu.batch || '').trim();
+        if (isUnassignedBatchValue(stuBatch) || stuBatch !== selectedBatchFilter) {
+          return false;
+        }
       }
       if (query) {
         const fullName = formatStudentFullName(stu).toLowerCase();
@@ -501,13 +512,17 @@ export default function MasterScoreSheet({
         .map((w) => w[0]?.toUpperCase() || '')
         .join('');
 
+      const cleanBatch = isUnassignedBatchValue(stu.batch)
+        ? '—'
+        : String(stu.batch).trim();
+
       return {
         id: stu.id || stuEmail || fullName,
         studentName: fullName,
         initials: initials || 'ST',
         courseName: stu.course || courseDisplayName,
         email: stu.email || '—',
-        batch: stu.batch || '—',
+        batch: cleanBatch,
         subjectScores,
         attemptedCount,
         earned,
@@ -606,7 +621,7 @@ export default function MasterScoreSheet({
       records,
       semesterGrids,
       unlinkedSubmissions,
-      batches: Array.from(batchSet),
+      batches: availableBatchList,
     };
   }, [
     isStaff,
@@ -621,6 +636,15 @@ export default function MasterScoreSheet({
     selectedBatchFilter,
     submissions,
   ]);
+
+  useEffect(() => {
+    if (
+      selectedBatchFilter !== 'ALL' &&
+      !masterRosterData.batches.includes(selectedBatchFilter)
+    ) {
+      setSelectedBatchFilter('ALL');
+    }
+  }, [masterRosterData.batches, selectedBatchFilter]);
 
   const studentDisplayName =
     formatStudentFullName(studentProfile) ||
@@ -692,7 +716,10 @@ export default function MasterScoreSheet({
     exportStudentScoreReportPdf({
       studentName: rec.studentName,
       email: rec.email !== '—' ? rec.email : '',
-      batch: rec.batch !== '—' ? rec.batch : '',
+      batch:
+        rec.batch !== '—' && !isUnassignedBatchValue(rec.batch)
+          ? rec.batch
+          : '',
       courseName: rec.courseName || courseDisplayName,
       semesterFilterLabel: selectedSemesterLabel,
       groupedReport: Array.from(secMap.values()).filter(

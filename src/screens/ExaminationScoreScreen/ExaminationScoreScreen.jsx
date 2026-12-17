@@ -16,6 +16,8 @@ import { useCurriculum } from '../../context/CurriculumContext';
 import {
   formatCanonicalYearSemLabel,
   getTodayDateString,
+  isClosedHistoricalBatch,
+  isUnassignedBatchValue,
   normalizeYearSemKey,
 } from './ExaminationHelpers';
 import ExaminerBatchSchedule from './ExaminerBatchSchedule';
@@ -27,11 +29,6 @@ import './ExaminationScoreScreen.css';
 const START_MINUTE = 7 * 60; // 07:00 AM IST
 const END_MINUTE = 6 * 60;   // 06:00 AM IST
 
-/**
- * Checks whether the current IST timestamp falls inside the allowed overnight
- * exam enabling window: 7:00 AM through 6:00 AM next morning.
- * Locked only between 6:00 AM and 6:59 AM IST.
- */
 export function getIstExamWindowStatus(now = new Date()) {
   const formatter = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Kolkata',
@@ -89,7 +86,6 @@ export default function ExaminationScoreScreen({
 }) {
   const curriculum = useCurriculum() || {};
 
-  // Memoize arrays from context to prevent ESLint exhaustive-deps warnings
   const courses = useMemo(
     () => (Array.isArray(curriculum.courses) ? curriculum.courses : []),
     [curriculum.courses]
@@ -112,12 +108,10 @@ export default function ExaminationScoreScreen({
   ).toLowerCase();
   const isStaff = userRole === 'admin' || userRole === 'faculty';
 
-  // Active tab: 'schedule' | 'questions' | 'portal' | 'scores'
   const [activeTab, setActiveTab] = useState(() =>
     isStaff ? 'schedule' : 'portal'
   );
 
-  // Live IST Window Clock
   const [windowStatus, setWindowStatus] = useState(() =>
     getIstExamWindowStatus()
   );
@@ -129,17 +123,14 @@ export default function ExaminationScoreScreen({
     return () => clearInterval(timer);
   }, []);
 
-  // Shared Schedule & Portal Filters (using IST YYYY-MM-DD so midnight IST doesn't drift)
   const [selectedDate, setSelectedDate] = useState(getTodayDateString);
   const [selectedBatch, setSelectedBatch] = useState('ALL');
   const [selectedCourseTrack, setSelectedCourseTrack] = useState('btc');
 
-  // Backend Data States
   const [schedules, setSchedules] = useState([]);
   const [submissions, setSubmissions] = useState([]);
   const [loadingSchedules, setLoadingSchedules] = useState(false);
 
-  // Build grouped `sectionsByTrack` & `subjectsByTrack` (deduplicated, BTC has no semesters)
   const { normalizedCourses, sectionsByTrack, subjectsByTrack } = useMemo(() => {
     const courseList =
       courses.length > 0
@@ -176,13 +167,12 @@ export default function ExaminationScoreScreen({
       subMap[c.track_key] = [];
     });
 
-    // Deduplicate sections per track using canonical Year/Sem key (skip semesters for BTC)
     const seenSecKeys = new Set();
     sections.forEach((sec) => {
       const tk = normalizeTrackKey(
         sec.track_key || sec.course_code || sec.course
       );
-      if (tk === 'btc') return; // BTC has no semesters
+      if (tk === 'btc') return;
       const secKey = String(
         sec.section_key || sec.section_code || sec.id || ''
       ).trim();
@@ -207,7 +197,6 @@ export default function ExaminationScoreScreen({
       });
     });
 
-    // For BTC, provide a single clean track container so all BTC subjects display together
     secMap.btc = [
       {
         track_key: 'btc',
@@ -218,7 +207,6 @@ export default function ExaminationScoreScreen({
       },
     ];
 
-    // Group subjects into tracks (deduplicated by track_key + normalized subject_name)
     const seenTrackSubjects = new Set();
     subjects.forEach((sub) => {
       const tk = normalizeTrackKey(
@@ -253,16 +241,26 @@ export default function ExaminationScoreScreen({
     };
   }, [courses, sections, subjects]);
 
+  // Exclude unassigned/placeholder values and closed historical batches (Batch 1–7)
   const availableBatches = useMemo(() => {
-    const batchSet = new Set(['ALL', ...dbBtcBatches]);
-    rows.forEach((r) => {
-      const b = String(r?.batch || '').trim();
-      if (b && !/^batch\s*[1-7]$/i.test(b)) {
-        batchSet.add(b);
-      }
-    });
+    const batchSet = new Set(['ALL']);
+    const registerBatch = (rawBatch) => {
+      const b = String(rawBatch || '').trim();
+      if (!b || b.toUpperCase() === 'ALL') return;
+      if (isUnassignedBatchValue(b) || isClosedHistoricalBatch(b)) return;
+      batchSet.add(b);
+    };
+
+    dbBtcBatches.forEach(registerBatch);
+    (Array.isArray(rows) ? rows : []).forEach((r) => registerBatch(r?.batch));
     return Array.from(batchSet);
   }, [dbBtcBatches, rows]);
+
+  useEffect(() => {
+    if (selectedBatch !== 'ALL' && !availableBatches.includes(selectedBatch)) {
+      setSelectedBatch('ALL');
+    }
+  }, [availableBatches, selectedBatch]);
 
   const allSubjectNames = useMemo(() => {
     const names = subjects
@@ -281,7 +279,9 @@ export default function ExaminationScoreScreen({
     try {
       const params = new URLSearchParams({
         date: selectedDate,
-        ...(selectedBatch && selectedBatch !== 'ALL'
+        ...(selectedBatch &&
+        selectedBatch !== 'ALL' &&
+        !isUnassignedBatchValue(selectedBatch)
           ? { batch: selectedBatch }
           : {}),
       });
@@ -378,7 +378,6 @@ export default function ExaminationScoreScreen({
 
   return (
     <div className="cbc-exam-hub">
-      {/* Top Hero Header with Live IST Window Status */}
       <header className="cbc-exam-hero">
         <div className="cbc-exam-hero-copy">
           <span className="cbc-exam-hero-kicker">
@@ -411,7 +410,6 @@ export default function ExaminationScoreScreen({
         </div>
       </header>
 
-      {/* Step-by-Step Interactive Workflow Bar */}
       <nav className="cbc-exam-stepper" aria-label="Examination workflow steps">
         {steps.map((step) => {
           const isCurrent = activeTab === step.id;
@@ -435,7 +433,6 @@ export default function ExaminationScoreScreen({
         })}
       </nav>
 
-      {/* Step Content Panels */}
       <main className="cbc-exam-stage">
         {activeTab === 'schedule' && isStaff && (
           <ExaminerBatchSchedule
@@ -500,6 +497,7 @@ export default function ExaminationScoreScreen({
             submissions={submissions}
             students={rows}
             selectedCourseTrack={selectedCourseTrack}
+            onCourseChange={setSelectedCourseTrack}
             onRefresh={fetchSubmissions}
           />
         )}

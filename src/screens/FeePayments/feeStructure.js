@@ -370,12 +370,17 @@ export function buildSemesterSplitRecords(totalAmount, installments = []) {
 
   return SEMESTER_ITEMS.map((sem, idx) => {
     const semFee = semFees[idx] || 0;
-    const semRows = list.filter(
-      (item) =>
+    const semRows = list.filter((item) => {
+      const status = String(item?.status || 'Paid').trim().toLowerCase();
+      if (status !== 'paid' && status !== 'success' && status !== 'completed') {
+        return false;
+      }
+      return (
         Number(item?.semester) === sem.number ||
         String(item?.semester || '').trim().toLowerCase() ===
         sem.label.toLowerCase()
-    );
+      );
+    });
     const paidAmount = semRows.reduce(
       (sum, item) =>
         sum + Math.max(0, Number(item?.amount_paid ?? item?.amount ?? 0)),

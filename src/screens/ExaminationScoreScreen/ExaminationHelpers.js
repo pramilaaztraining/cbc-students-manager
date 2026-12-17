@@ -48,6 +48,39 @@ export const isBtcCourse = (courseOrTrack) => {
 };
 
 /**
+ * Returns true when a batch label is blank, a placeholder dash, or an
+ * unassigned marker rather than a real database batch.
+ *
+ * @param {string} batchLabel - Raw batch string
+ * @returns {boolean} True when unassigned/placeholder
+ */
+export const isUnassignedBatchValue = (batchLabel) => {
+  const value = String(batchLabel ?? '')
+    .trim()
+    .toLowerCase();
+  return (
+    !value ||
+    value === '—' ||
+    value === '-' ||
+    value === 'to be assigned' ||
+    value === 'unassigned'
+  );
+};
+
+/**
+ * Returns true for closed historical batches (Batch 1 through Batch 7).
+ *
+ * @param {string} batchLabel - Raw batch string
+ * @returns {boolean} True when Batch 1–7
+ */
+export const isClosedHistoricalBatch = (batchLabel) => {
+  const match = String(batchLabel || '').trim().match(/^batch\s*(\d+)$/i);
+  if (!match) return false;
+  const num = Number(match[1]);
+  return num >= 1 && num <= 7;
+};
+
+/**
  * Formats course and batch together for BTC, or returns the course alone
  * for non-BTC programs.
  *
@@ -60,7 +93,7 @@ export const formatCourseWithOptionalBatch = (course, batch) => {
   const cleanBatch = String(batch || '').trim();
   if (
     isBtcCourse(cleanCourse) &&
-    cleanBatch &&
+    !isUnassignedBatchValue(cleanBatch) &&
     cleanBatch.toUpperCase() !== 'ALL' &&
     cleanBatch.toUpperCase() !== 'ALL BATCHES'
   ) {
@@ -570,7 +603,8 @@ export const findScheduleForSubject = (
   batch = 'ALL',
   targetDate = ''
 ) => {
-  const normBatch = normalizeToken(batch || 'ALL');
+  const normBatch =
+    isUnassignedBatchValue(batch) ? 'all' : normalizeToken(batch || 'ALL');
   const matching = schedules.filter(
     (row) =>
       matchesSubjectRecord(row.subject, subjectRecord) &&
@@ -631,6 +665,8 @@ const ExaminationHelpers = {
   COLLEGE_TIMEZONE,
   normalizeCourseKey,
   isBtcCourse,
+  isUnassignedBatchValue,
+  isClosedHistoricalBatch,
   formatCourseWithOptionalBatch,
   getIstDateTimeParts,
   getTodayDateString,

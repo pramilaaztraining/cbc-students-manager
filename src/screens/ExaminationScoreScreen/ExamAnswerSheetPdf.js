@@ -9,7 +9,11 @@
  * ============================================================================
  */
 
-import { formatCourseWithOptionalBatch, isBtcCourse } from './ExaminationHelpers';
+import {
+  formatCourseWithOptionalBatch,
+  isBtcCourse,
+  isUnassignedBatchValue,
+} from './ExaminationHelpers';
 
 const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
 
@@ -75,6 +79,8 @@ const renderSingleStudentReportBody = ({
   const overallPct =
     maxTotal > 0 ? Math.round((Number(earnedTotal) / Number(maxTotal)) * 100) : 0;
   const showBatch = isBtcCourse(courseName);
+  const cleanBatch =
+    showBatch && !isUnassignedBatchValue(batch) ? String(batch).trim() : '';
 
   const sectionsHtml = groupedReport
     .map((grp) => {
@@ -158,7 +164,7 @@ const renderSingleStudentReportBody = ({
           <td class="meta-label">Student Name</td>
           <td><strong>${escapeHtml(studentName)}</strong></td>
           <td class="meta-label">${showBatch ? 'Batch' : 'Course'}</td>
-          <td>${escapeHtml(showBatch ? batch || '—' : courseName || '—')}</td>
+          <td>${escapeHtml(showBatch ? cleanBatch || '—' : courseName || '—')}</td>
         </tr>
         <tr>
           <td class="meta-label">Email / ID</td>
@@ -416,7 +422,10 @@ export const exportMasterScoreSheetPdf = ({
       return renderSingleStudentReportBody({
         studentName: rec.studentName,
         email: rec.email === '—' ? '' : rec.email,
-        batch: showBatch && rec.batch !== '—' ? rec.batch : '',
+        batch:
+          showBatch && rec.batch !== '—' && !isUnassignedBatchValue(rec.batch)
+            ? rec.batch
+            : '',
         courseName,
         semesterFilterLabel,
         groupedReport: Array.from(semMap.values()),

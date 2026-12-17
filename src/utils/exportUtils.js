@@ -226,7 +226,12 @@ export const exportToPDF = (sortedRows) => {
               .map((row) => {
                 const rollNo = getStudentRollNumber(row, '—');
                 const rawBatch = row.batch || row.batch_name || row.batch_code || '';
-                const batchDisplay = getDisplayBatch(row.course, rawBatch, '—');
+                const batchDisplay = getDisplayBatch(
+                  row.course,
+                  rawBatch,
+                  '—',
+                  row.batch_status
+                );
                 return `
               <tr>
                 <td><b>${escapeHtml(rollNo)}</b></td>
@@ -274,7 +279,12 @@ export const exportToExcel = (sortedRows) => {
   sortedRows.forEach((row) => {
     const rollNo = getStudentRollNumber(row, '');
     const rawBatch = row.batch || row.batch_name || row.batch_code || '';
-    const batchDisplay = getDisplayBatch(row.course, rawBatch, '');
+    const batchDisplay = getDisplayBatch(
+      row.course,
+      rawBatch,
+      '',
+      row.batch_status
+    );
 
     const values = [
       sanitizeCsvCell(rollNo),

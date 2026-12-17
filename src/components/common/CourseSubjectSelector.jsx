@@ -14,6 +14,7 @@ import {
   getCourseCodeFromRecord,
   getCourseLabel,
 } from '../../context/CurriculumContext';
+import { buildUniqueYearSemOptions } from '../../utils/yearSemHelper';
 
 export default function CourseSubjectSelector({
   course,
@@ -57,9 +58,9 @@ export default function CourseSubjectSelector({
     [getSubjectsForCourse, course]
   );
 
-  // Distinct Year & Semester options for the currently selected course
+  // Deduplicated Year & Semester options for the currently selected course
   const yearSemOptions = useMemo(
-    () => getYearSemestersForCourse(course),
+    () => buildUniqueYearSemOptions(getYearSemestersForCourse(course)),
     [getYearSemestersForCourse, course]
   );
 
@@ -71,7 +72,7 @@ export default function CourseSubjectSelector({
         (s) =>
           String(s.subject_name || '')
             .trim()
-            .toLowerCase() === nextSubjectName.trim().toLowerCase()
+            .toLowerCase() === String(nextSubjectName || '').trim().toLowerCase()
       );
       if (matched) {
         onYearSemesterChange(formatYearSemesterLabel(matched));
@@ -91,6 +92,7 @@ export default function CourseSubjectSelector({
           onChange={(e) => {
             onCourseChange(e.target.value);
             if (onSubjectChange) onSubjectChange('');
+            if (onYearSemesterChange) onYearSemesterChange('');
           }}
           required={required}
         >
@@ -127,7 +129,10 @@ export default function CourseSubjectSelector({
               <datalist id="db-subjects-datalist">
                 {courseSubjects.map((sub, idx) => (
                   <option
-                    key={sub.subject_key || `${sub.track_key || course}-${sub.id ?? idx}`}
+                    key={
+                      sub.subject_key ||
+                      `${sub.track_key || course}-${sub.id ?? idx}`
+                    }
                     value={sub.subject_name}
                   />
                 ))}
@@ -148,7 +153,10 @@ export default function CourseSubjectSelector({
               </option>
               {courseSubjects.map((sub, idx) => (
                 <option
-                  key={sub.subject_key || `${sub.track_key || course}-${sub.id ?? idx}`}
+                  key={
+                    sub.subject_key ||
+                    `${sub.track_key || course}-${sub.id ?? idx}`
+                  }
                   value={sub.subject_name}
                 >
                   {sub.subject_name}
@@ -169,9 +177,10 @@ export default function CourseSubjectSelector({
             disabled={loading}
             onChange={(e) => onYearSemesterChange(e.target.value)}
           >
-            {yearSemOptions.map((ys) => (
-              <option key={ys} value={ys}>
-                {ys}
+            <option value="">-- Select Year &amp; Semester --</option>
+            {yearSemOptions.map((opt) => (
+              <option key={opt.canonicalKey} value={opt.value}>
+                {opt.label}
               </option>
             ))}
           </select>

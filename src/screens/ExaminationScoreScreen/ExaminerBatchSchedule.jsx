@@ -22,6 +22,8 @@ import {
   formatCanonicalYearSemLabel,
   getTodayDateString,
   isBtcCourse,
+  isClosedHistoricalBatch,
+  isUnassignedBatchValue,
   normalizeYearSemKey,
 } from './ExaminationHelpers';
 import './ExaminerBatchSchedule.css';
@@ -85,13 +87,6 @@ function getIstScheduleWindow(now = new Date()) {
     formattedIstTime: `${formattedIstTime} IST`,
   };
 }
-
-const isClosedHistoricalBatch = (batchLabel) => {
-  const match = String(batchLabel || '').trim().match(/^batch\s*(\d+)$/i);
-  if (!match) return false;
-  const num = Number(match[1]);
-  return num >= 1 && num <= 7;
-};
 
 const resolveBtcSectionKey = (sub) => {
   const raw = `${sub?.subject_key || ''} ${sub?.subject_name || ''}`.toLowerCase();
@@ -264,14 +259,14 @@ const ExaminerBatchSchedule = ({
   const isTodaySelected = selectedDate === getTodayDateString();
   const canEnableNow = !isTodaySelected || istWindow.isOpen;
 
-  // Database-driven active BTC batches (excludes closed Batch 1–7)
+  // Database-driven active BTC batches (excludes unassigned values and closed Batch 1–7)
   const activeBtcBatches = useMemo(() => {
     const batchSet = new Set(['ALL']);
     (Array.isArray(availableBatches) ? availableBatches : []).forEach((b) => {
       const label = String(b || '').trim();
-      if (label && !isClosedHistoricalBatch(label)) {
-        batchSet.add(label);
-      }
+      if (!label || label.toUpperCase() === 'ALL') return;
+      if (isUnassignedBatchValue(label) || isClosedHistoricalBatch(label)) return;
+      batchSet.add(label);
     });
     return Array.from(batchSet);
   }, [availableBatches]);
@@ -294,7 +289,7 @@ const ExaminerBatchSchedule = ({
     );
   }, [individualCourses, selectedCourseUiKey]);
 
-  // Reset batch and semester whenever course changes
+  // Reset batch and semester whenever course changes or batch becomes invalid
   useEffect(() => {
     if (!isBtcSelected && selectedBatch !== 'ALL') {
       setSelectedBatch('ALL');
@@ -303,6 +298,12 @@ const ExaminerBatchSchedule = ({
       setSelectedSemesterKey('ALL');
     }
   }, [isBtcSelected, selectedBatch, setSelectedBatch, selectedSemesterKey]);
+
+  useEffect(() => {
+    if (selectedBatch !== 'ALL' && !activeBtcBatches.includes(selectedBatch)) {
+      setSelectedBatch('ALL');
+    }
+  }, [activeBtcBatches, selectedBatch, setSelectedBatch]);
 
   // Deduplicate sections per track using canonical Year/Sem key (skip semesters for BTC)
   const normalizedSectionsByTrack = useMemo(() => {
@@ -419,6 +420,9 @@ const ExaminerBatchSchedule = ({
         ? individualCourses
         : individualCourses.filter((c) => c.ui_key === selectedCourseUiKey);
 
+    const effectiveBatch =
+      isUnassignedBatchValue(selectedBatch) ? 'ALL' : selectedBatch;
+
     return coursesToRender
       .map((course) => {
         const tk = String(course.track_key || '').toLowerCase();
@@ -456,7 +460,7 @@ const ExaminerBatchSchedule = ({
           const sched = findScheduleForSubject(
             schedules,
             sub,
-            isBtc ? selectedBatch : 'ALL',
+            isBtc ? effectiveBatch : 'ALL',
             selectedDate
           );
 
@@ -559,6 +563,11 @@ const ExaminerBatchSchedule = ({
       return;
     }
 
+    const targetBatch =
+      isBtcTrack && !isUnassignedBatchValue(selectedBatch)
+        ? selectedBatch
+        : 'ALL';
+
     setScheduleAlert('');
     setScheduleSuccess('');
     setTogglingSubjectKey(subjectRecord.subject_key);
@@ -573,7 +582,7 @@ const ExaminerBatchSchedule = ({
             .toUpperCase(),
           subject_key: subjectRecord.subject_key,
           course: courseName || subjectRecord.course_code || null,
-          batch: isBtcTrack ? selectedBatch || 'ALL' : 'ALL',
+          batch: targetBatch,
           exam_date: selectedDate,
           is_enabled: nextEnabled,
           updated_by:
@@ -682,7 +691,11 @@ const ExaminerBatchSchedule = ({
   };
 
   const batchDisplayLabel =
-    selectedBatch === 'ALL' ? 'ALL BATCHES' : selectedBatch;
+    !selectedBatch ||
+    selectedBatch === 'ALL' ||
+    isUnassignedBatchValue(selectedBatch)
+      ? 'ALL BATCHES'
+      : selectedBatch;
 
   const btcSectionsToRender =
     selectedBtcSectionKey === 'ALL'

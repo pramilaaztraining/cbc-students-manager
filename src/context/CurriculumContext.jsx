@@ -30,15 +30,13 @@ import {
   formatYearSemester,
   doesCourseMatch,
 } from '../utils/curriculumHelper';
+import {
+  isBtcCourse,
+  isUnassignedBatchValue,
+  isClosedHistoricalBatch,
+} from '../utils/courseBatchUtils';
 
 const CurriculumContext = createContext(null);
-
-const isClosedBatchFallback = (batchName) => {
-  const match = String(batchName || '').trim().match(/^batch\s*(\d+)$/i);
-  if (!match) return false;
-  const num = Number(match[1]);
-  return num >= 1 && num <= 7;
-};
 
 const extractActiveBtcBatches = (catalog) => {
   const candidates = [
@@ -52,33 +50,44 @@ const extractActiveBtcBatches = (catalog) => {
 
     if (typeof item === 'string') {
       const label = item.trim();
-      if (label && !isClosedBatchFallback(label)) unique.add(label);
+      if (
+        label &&
+        !isUnassignedBatchValue(label) &&
+        !isClosedHistoricalBatch(label)
+      ) {
+        unique.add(label);
+      }
       return;
     }
 
     const courseTag = String(
       item.course_code || item.course || item.track_key || ''
-    )
-      .trim()
-      .toUpperCase();
-    const isBtc = !courseTag || courseTag === 'BTC' || courseTag === 'ALL';
+    ).trim();
+    const isBtc = !courseTag || isBtcCourse(courseTag);
 
-    const hasExplicitClosedFlag = typeof item.is_closed === 'boolean';
-    const statusText = String(item.status || '').trim().toUpperCase();
+    const statusText = String(item.status || '').trim().toLowerCase();
     const label = String(
-      item.batch_name || item.batch_code || item.batch || item.name || item.label || ''
+      item.batch_name ||
+        item.batch_code ||
+        item.batch ||
+        item.name ||
+        item.label ||
+        ''
     ).trim();
 
-    const isInactive = item.is_active === false || item.is_blocked === true;
-    const isClosed = hasExplicitClosedFlag
-      ? item.is_closed
-      : statusText === 'CLOSED'
-        ? true
-        : statusText === 'OPEN'
-          ? false
-          : isClosedBatchFallback(label);
+    const isInactive =
+      item.is_active === false ||
+      item.is_blocked === true ||
+      statusText === 'inactive';
+    const isClosed = isClosedHistoricalBatch(item, label);
 
-    if (isBtc && !isInactive && !isClosed && label) {
+    if (
+      isBtc &&
+      !isInactive &&
+      !isClosed &&
+      label &&
+      !isUnassignedBatchValue(label)
+    ) {
       unique.add(label);
     }
   });
@@ -119,23 +128,15 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const isMountedRef = useRef(true);
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
+  const requestIdRef = useRef(0);
 
   const refreshCurriculum = useCallback(async () => {
-    if (isMountedRef.current) {
-      setLoading(true);
-      setError('');
-    }
+    const currentRequestId = ++requestIdRef.current;
+    setLoading(true);
+    setError('');
     try {
       const normalized = await fetchNormalizedCurriculum(authorizedApiFetch);
-      if (!isMountedRef.current) return;
+      if (currentRequestId !== requestIdRef.current) return;
 
       const rawBatches = [
         ...(Array.isArray(normalized.btcBatches) ? normalized.btcBatches : []),
@@ -153,11 +154,11 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
       setCatalog(nextCatalog);
     } catch (err) {
       console.error('Curriculum load error:', err);
-      if (isMountedRef.current) {
+      if (currentRequestId === requestIdRef.current) {
         setError(err?.message || 'Failed to load courses and subjects');
       }
     } finally {
-      if (isMountedRef.current) {
+      if (currentRequestId === requestIdRef.current) {
         setLoading(false);
       }
     }
@@ -168,12 +169,14 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
   }, [refreshCurriculum]);
 
   const getSubjectsForCourse = useCallback(
-    (courseValue) => filterSubjectsByCourse(catalog.subjects, catalog.courses, courseValue),
+    (courseValue) =>
+      filterSubjectsByCourse(catalog.subjects, catalog.courses, courseValue),
     [catalog.subjects, catalog.courses]
   );
 
   const getSectionsForCourse = useCallback(
-    (courseValue) => filterSectionsByCourse(catalog.sections, catalog.courses, courseValue),
+    (courseValue) =>
+      filterSectionsByCourse(catalog.sections, catalog.courses, courseValue),
     [catalog.sections, catalog.courses]
   );
 
@@ -189,7 +192,8 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
   );
 
   const getGroupedSubjectsForCourse = useCallback(
-    (courseValue) => groupSubjectsBySemester(catalog.subjects, catalog.courses, courseValue),
+    (courseValue) =>
+      groupSubjectsBySemester(catalog.subjects, catalog.courses, courseValue),
     [catalog.subjects, catalog.courses]
   );
 
