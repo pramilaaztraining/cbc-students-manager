@@ -4,18 +4,21 @@
  *              Zero inline CSS.
  * ============================================================================ */
 
+/* Centered access-denied container shown when role check fails */
 .protected-route-denied {
   padding: 2rem;
   text-align: center;
   color: #b91c1c;
 }
 
+/* Heading styling for access-denied alert */
 .protected-route-denied-title {
   margin: 0 0 0.5rem;
   font-size: 1.25rem;
   font-weight: 700;
 }
 
+/* Explanatory message body for restricted routes */
 .protected-route-denied-text {
   margin: 0;
   font-size: 0.95rem;

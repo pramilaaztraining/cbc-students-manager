@@ -4,7 +4,10 @@
  * @description CBC Student Manager & Exam Portal — Main Application Router,
  *              Centralized Section Jump Coordinator & Lifecycle RBAC Guard.
  *
- *              Key Responsibilities:
+ *              Responsibilities:
+ *              - Wraps the portal in `BatchesProvider` so changes made in the
+ *                admin-only `adminBatches` screen (`AdminBatchesScreen`)
+ *                propagate immediately across all other screens and dropdowns.
  *              - Separates top-form inline confirmation banners (`source: 'form'`)
  *                from grid/action popups (`source: 'grid'`) and clears form
  *                banners when navigating away from the registration screen.
@@ -35,6 +38,7 @@ import StayCalendarScreen from './screens/CampusAccomodationDetails/CampusAccomo
 import FeePaymentsScreen from './screens/FeePayments/FeePaymentsScreen';
 import FacultyResourcesScreen from './screens/FacultyResources/FacultyResourcesScreen';
 import StudentLifeScreen from './screens/StudentLife/StudentLifeScreen';
+import AdminBatchesScreen from './screens/AdminBatches/AdminBatchesScreen';
 
 import Header from './components/Header';
 import Footer, { scrollToSectionWithRetry } from './components/Footer';
@@ -61,6 +65,7 @@ import {
 
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CurriculumProvider } from './context/CurriculumContext';
+import { BatchesProvider } from './context/BatchesContext';
 import { apiFetch } from './utils/api';
 import { clearBatchCache } from './utils/courseBatchUtils';
 import { isBtcCourse } from './utils/curriculumHelper';
@@ -93,6 +98,10 @@ function jumpToPageTop() {
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 }
 
+/**
+ * Main authenticated/public workspace shell coordinating navigation, RBAC
+ * screen guards, student/guest session state, and shared provider contexts.
+ */
 function AppContent() {
   const { user: currentUser, token, login: authLogin, logout: authLogout } = useAuth();
 
@@ -107,31 +116,32 @@ function AppContent() {
 
   // `source: 'form'` renders inline at top; `source: 'grid'` renders floating toast
   const [saveSuccessNotice, setSaveSuccessNotice] = useState(null);
-  // Error toast state for grid operations
+  // Error banner/toast state for grid mutations and permission checks
   const [gridErrorNotice, setGridErrorNotice] = useState(null);
 
   const [calendarFilterDate, setCalendarFilterDate] = useState('');
   const [isAdmissionsMinimized, setIsAdmissionsMinimized] = useState(false);
 
+  // Monotonic counter used to discard out-of-order async student fetches
   const studentFetchIdRef = useRef(0);
 
   const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
 
-  // Keep the floating Admissions popup minimized inside workspace/login views
+  // Minimize the floating Admissions popup while inside manager or login screens
   useEffect(() => {
     if (isManagerScreen || activeScreen === 'login') {
       setIsAdmissionsMinimized(true);
     }
   }, [isManagerScreen, activeScreen]);
 
-  // Clear inline form confirmation banners when leaving the registration form screen
+  // Clear inline registration confirmation banners when navigating to another screen
   useEffect(() => {
     if (activeScreen !== 'creation' && saveSuccessNotice?.source === 'form') {
       setSaveSuccessNotice(null);
     }
   }, [activeScreen, saveSuccessNotice]);
 
-  // Execute deferred sub-page or anchor section scroll after screen mount
+  // Run deferred sub-page or anchor section scrolling once the target screen mounts
   useEffect(() => {
     if (!pendingSectionNav) return;
 
@@ -210,7 +220,8 @@ function AppContent() {
   );
 
   /**
-   * Determines whether the current user/role may view a target screen.
+   * Evaluates whether the active user/role can view a given screen.
+   * `adminBatches` is strictly limited to `admin` users.
    *
    * @param {string} screenName
    * @returns {boolean}
@@ -219,6 +230,10 @@ function AppContent() {
     (screenName) => {
       if (PUBLIC_SCREENS.includes(screenName)) return true;
       if (!currentUser) return false;
+
+      if (screenName === 'adminBatches') {
+        return userRole === 'admin';
+      }
 
       if (isStaffRole) {
         return [
@@ -257,6 +272,7 @@ function AppContent() {
     [currentUser, isStaffRole, userRole, canAccessStudentPortal, isStudentApproved]
   );
 
+  // Redirect to `'creation'` if the user loses access to the active screen (e.g. role change)
   useEffect(() => {
     if (!currentUser || PUBLIC_SCREENS.includes(activeScreen)) return;
     if (!canAccessScreen(activeScreen)) {
@@ -264,6 +280,7 @@ function AppContent() {
     }
   }, [currentUser, activeScreen, canAccessScreen]);
 
+  // Attaches the current session Bearer token to API requests
   const authorizedApiFetch = useCallback(
     (url, options = {}) => {
       const headers = {
@@ -276,8 +293,8 @@ function AppContent() {
   );
 
   /**
-   * Populates the registration form from an existing student row and clears
-   * `batch` for non-BTC courses.
+   * Hydrates registration form state from an existing student row and normalizes
+   * `batch` to `''` for non-BTC courses.
    *
    * @param {object} existingStudent
    */
@@ -393,8 +410,8 @@ function AppContent() {
   }, []);
 
   /**
-   * Fetches all student records for staff roles or the authenticated user's
-   * own record for student/guest sessions, guarding against stale responses.
+   * Loads all student records for staff roles or the current user's own record
+   * for student/guest sessions, ignoring stale responses if a newer fetch starts.
    */
   const fetchStudents = useCallback(async () => {
     const fetchId = ++studentFetchIdRef.current;
@@ -441,6 +458,7 @@ function AppContent() {
     }
   }, [currentUser, isStaffRole, authorizedApiFetch, loadExistingProfileForEdit]);
 
+  // Fetch student records on login/role change; clear state on logout
   useEffect(() => {
     if (currentUser) {
       fetchStudents();
@@ -451,6 +469,11 @@ function AppContent() {
     }
   }, [currentUser, fetchStudents]);
 
+  /**
+   * Fetches and syncs the signed-in non-staff user's own student record.
+   *
+   * @returns {Promise<object|null>}
+   */
   const lookupOwnProfile = useCallback(async () => {
     if (!currentUser || isStaffRole) return null;
     try {
@@ -474,7 +497,7 @@ function AppContent() {
   }, [currentUser, isStaffRole, authorizedApiFetch]);
 
   /**
-   * Handles inline grid admission, update, or rejection for a student.
+   * Admits, updates batch/course, or rejects a student application (Admin only).
    * Non-BTC courses omit batch assignment (`batch: ''`).
    *
    * @param {number|string} studentId
@@ -596,7 +619,8 @@ function AppContent() {
   };
 
   /**
-   * Initializes session state and registration form after login, OTP, or guest creation.
+   * Initializes session state and registration defaults after login, OTP
+   * verification, or guest account creation.
    *
    * @param {object} user
    * @param {string|null} [jwtToken=null]
@@ -649,8 +673,8 @@ function AppContent() {
   };
 
   /**
-   * Opens the student registration form pre-selected to a course, starting a
-   * guest session automatically when unauthenticated.
+   * Opens the application form pre-populated with a course, creating a guest
+   * session automatically if the visitor is not yet authenticated.
    *
    * @param {string} selectedCourse
    */
@@ -711,6 +735,12 @@ function AppContent() {
     }
   };
 
+  /**
+   * Central navigation handler that enforces authentication and role screen
+   * permissions before queuing optional sub-page or hash scrolling.
+   *
+   * @param {string|{ screen?: string, subPage?: string, hash?: string }} target
+   */
   const handleUnifiedNavigate = useCallback(
     (target) => {
       const config =
@@ -761,6 +791,9 @@ function AppContent() {
     [handleUnifiedNavigate]
   );
 
+  /**
+   * Clears session state, cached batch lookups, and form/grid notices on logout.
+   */
   const handleLogout = () => {
     studentFetchIdRef.current += 1;
     authLogout();
@@ -778,8 +811,8 @@ function AppContent() {
   };
 
   /**
-   * Handles top-form input changes and clears `batch` and BTC admission state
-   * when switching to a non-BTC course.
+   * Handles top-form field changes and clears `batch` / BTC admission state
+   * whenever a non-BTC course is chosen.
    */
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -813,7 +846,7 @@ function AppContent() {
   };
 
   /**
-   * Handles passport photo and supporting document file selection.
+   * Handles passport photo and supporting document uploads into form state.
    */
   const handleFileChange = (e, docType = null) => {
     const file = e.target.files?.[0];
@@ -848,8 +881,8 @@ function AppContent() {
   };
 
   /**
-   * Validates and submits student registration or profile updates.
-   * Explicitly clears `batch` for non-BTC courses across both FormData and JSON.
+   * Validates and submits student profile creation, draft saves, or updates,
+   * ensuring non-BTC submissions never carry a batch value.
    *
    * @param {Event} e
    * @param {object|null} [customPayload=null]
@@ -1125,7 +1158,8 @@ function AppContent() {
   };
 
   /**
-   * Opens a student row in the target screen for editing when permitted.
+   * Loads a student row into the editor and switches to the requested screen
+   * after checking session and ownership permissions.
    *
    * @param {object} row
    * @param {string} [targetScreen='creation']
@@ -1159,7 +1193,7 @@ function AppContent() {
   };
 
   /**
-   * Deletes a student record (Admin only) and displays a grid toast notice.
+   * Deletes a student record (Admin only) and triggers a grid confirmation toast.
    *
    * @param {number|string} id
    */
@@ -1218,7 +1252,7 @@ function AppContent() {
     }
   };
 
-  // Scope visible student rows to own record for non-staff users
+  // Restrict non-staff roles to their own student record(s)
   const scopedStudentRows = useMemo(() => {
     if (isStaffRole) return rows;
     if (!currentUser) return [];
@@ -1251,12 +1285,14 @@ function AppContent() {
     return ownStudentRecord ? [ownStudentRecord] : [];
   }, [isStaffRole, currentUser, rows, ownStudentRecord]);
 
+  // Collapse the floating Admissions popup when interacting with workspace content
   const handleManagerWorkspaceInteraction = () => {
     if (!isAdmissionsMinimized) {
       setIsAdmissionsMinimized(true);
     }
   };
 
+  // Fallback card rendered when a user attempts to open a restricted screen
   const renderAccessDenied = (requiredRolesLabel) => (
     <div className="cbc-access-denied-card">
       <h2 className="cbc-access-denied-title">Access Restricted</h2>
@@ -1290,255 +1326,270 @@ function AppContent() {
 
   return (
     <CurriculumProvider authorizedApiFetch={authorizedApiFetch}>
-      <div className="app-layout">
-        <FloatingSocialBar />
+      <BatchesProvider apiFetch={authorizedApiFetch}>
+        <div className="app-layout">
+          <FloatingSocialBar />
 
-        <div className="sticky-top-all-container">
-          <Navbar
-            activeScreen={activeScreen}
-            setCurrentScreen={handleScreenChange}
-            onNavigate={handleUnifiedNavigate}
-            currentUser={currentUser}
-            isAdmissionsMinimized={isAdmissionsMinimized}
-            onMinimizeAdmissions={() => setIsAdmissionsMinimized(true)}
-            onExpandAdmissions={() => setIsAdmissionsMinimized(false)}
-          />
-          <FlashAnnouncement />
+          <div className="sticky-top-all-container">
+            <Navbar
+              activeScreen={activeScreen}
+              setCurrentScreen={handleScreenChange}
+              onNavigate={handleUnifiedNavigate}
+              currentUser={currentUser}
+              isAdmissionsMinimized={isAdmissionsMinimized}
+              onMinimizeAdmissions={() => setIsAdmissionsMinimized(true)}
+              onExpandAdmissions={() => setIsAdmissionsMinimized(false)}
+            />
+            <FlashAnnouncement />
 
-          {currentUser && (
-            <div
-              className={`cbc-session-bar ${currentUser.is_anonymous ? 'is-anonymous' : ''}`}
-            >
-              <span>
-                👤 Logged in as:{' '}
-                <b>
-                  {currentUser.full_name ||
-                    currentUser.email ||
-                    currentUser.anonymous_id ||
-                    'Guest'}
-                </b>{' '}
-                (Role: <b>{userRole.toUpperCase()}</b>
-                {userRole === 'student' && ownStudentRecord?.admission_status_en
-                  ? ` • Status: ${ownStudentRecord.admission_status_en}`
-                  : ''}
-                )
-              </span>
+            {currentUser && (
+              <div
+                className={`cbc-session-bar ${currentUser.is_anonymous ? 'is-anonymous' : ''}`}
+              >
+                <span>
+                  👤 Logged in as:{' '}
+                  <b>
+                    {currentUser.full_name ||
+                      currentUser.email ||
+                      currentUser.anonymous_id ||
+                      'Guest'}
+                  </b>{' '}
+                  (Role: <b>{userRole.toUpperCase()}</b>
+                  {userRole === 'student' && ownStudentRecord?.admission_status_en
+                    ? ` • Status: ${ownStudentRecord.admission_status_en}`
+                    : ''}
+                  )
+                </span>
 
-              <div className="cbc-session-actions">
-                {currentUser.is_anonymous && (
+                <div className="cbc-session-actions">
+                  {currentUser.is_anonymous && (
+                    <button
+                      type="button"
+                      className="cbc-session-upgrade-btn"
+                      onClick={() => handleScreenChange('login')}
+                    >
+                      Upgrade to Registered Account
+                    </button>
+                  )}
+
                   <button
                     type="button"
-                    className="cbc-session-upgrade-btn"
-                    onClick={() => handleScreenChange('login')}
+                    className="cbc-session-logout-btn"
+                    onClick={handleLogout}
                   >
-                    Upgrade to Registered Account
+                    Logout
                   </button>
-                )}
-
-                <button
-                  type="button"
-                  className="cbc-session-logout-btn"
-                  onClick={handleLogout}
-                >
-                  Logout
-                </button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {isManagerScreen && currentUser && (
-            <Header
-              activeScreen={activeScreen}
-              setActiveScreen={handleScreenChange}
-              currentUser={currentUser}
-              isBatchAdmitted={isBatchAdmitted}
-              isApproved={isStudentApproved}
-              studentRecord={ownStudentRecord}
-              onMinimizeAdmissions={() => setIsAdmissionsMinimized(true)}
-            />
-          )}
+            {isManagerScreen && currentUser && (
+              <Header
+                activeScreen={activeScreen}
+                setActiveScreen={handleScreenChange}
+                currentUser={currentUser}
+                isBatchAdmitted={isBatchAdmitted}
+                isApproved={isStudentApproved}
+                studentRecord={ownStudentRecord}
+                onMinimizeAdmissions={() => setIsAdmissionsMinimized(true)}
+              />
+            )}
+          </div>
+
+          <main
+            className="container"
+            onMouseDownCapture={
+              isManagerScreen || activeScreen === 'login'
+                ? handleManagerWorkspaceInteraction
+                : undefined
+            }
+          >
+            {activeScreen === 'home' ? (
+              <HomeScreen setActiveScreen={handleScreenChange} />
+            ) : activeScreen === 'courses' ? (
+              <CoursesScreen
+                onOpenApplicationForm={handleOpenCourseApplicationForm}
+              />
+            ) : activeScreen === 'batches' ? (
+              <BatchesScreen setCurrentScreen={handleScreenChange} />
+            ) : activeScreen === 'student-life' ? (
+              <StudentLifeScreen onNavigate={handleScreenChange} />
+            ) : activeScreen === 'contact' ? (
+              <ContactScreen />
+            ) : activeScreen === 'leadership' ? (
+              <LeadershipScreen />
+            ) : activeScreen === 'cbc-digital-library' ? (
+              <CbcBooksScreen />
+            ) : activeScreen === 'donate' ? (
+              <DonateScreen />
+            ) : activeScreen === 'login' ? (
+              <Login
+                currentUser={currentUser}
+                onLoginSuccess={handleLoginSuccess}
+                pendingCourse={pendingApplicationCourse}
+              />
+            ) : currentUser ? (
+              <>
+                {activeScreen === 'creation' &&
+                  (canAccessScreen('creation') ? (
+                    <StudentFormScreen
+                      formData={formData}
+                      setFormData={setFormData}
+                      isEditing={isEditing}
+                      handleSubmit={handleSubmit}
+                      handleFileChange={handleFileChange}
+                      handleChange={handleChange}
+                      rows={scopedStudentRows}
+                      handleEdit={(row) => handleEdit(row, 'creation')}
+                      handleDelete={handleDelete}
+                      handleAdmitStudentToBatch={handleAdmitStudentToBatch}
+                      onRefreshStudents={fetchStudents}
+                      setIsEditing={setIsEditing}
+                      currentUser={currentUser}
+                      lookupOwnProfile={lookupOwnProfile}
+                      isReadOnly={!isStaffRole && isStudentRecordReadOnly}
+                      saveSuccessNotice={saveSuccessNotice}
+                      onDismissSaveNotice={() => setSaveSuccessNotice(null)}
+                      gridErrorNotice={gridErrorNotice}
+                      onDismissGridError={() => setGridErrorNotice(null)}
+                      onTriggerGridError={(errObj) => setGridErrorNotice(errObj)}
+                      guestCourseWelcome={guestCourseWelcome}
+                      onDismissGuestWelcome={() => setGuestCourseWelcome(null)}
+                      onNavigateToLogin={() => handleScreenChange('login')}
+                    />
+                  ) : (
+                    renderAccessDenied(
+                      'Admin, Faculty, Registered Students, or Guests'
+                    )
+                  ))}
+
+                {activeScreen === 'academics' &&
+                  (canAccessScreen('academics') ? (
+                    <AcademicEvaluationsScreen
+                      formData={formData}
+                      setFormData={setFormData}
+                      handleSubmit={handleSubmit}
+                      rows={scopedStudentRows}
+                      handleEdit={(row) => handleEdit(row, 'academics')}
+                      currentUser={currentUser}
+                      authorizedApiFetch={authorizedApiFetch}
+                    />
+                  ) : (
+                    renderAccessDenied('Admin, Faculty, or Admitted Students')
+                  ))}
+
+                {activeScreen === 'semesterAssignments' &&
+                  (canAccessScreen('semesterAssignments') ? (
+                    <SemesterAssignmentsScreen
+                      rows={scopedStudentRows}
+                      ownStudentRecord={ownStudentRecord}
+                      currentUser={currentUser}
+                      authorizedApiFetch={authorizedApiFetch}
+                    />
+                  ) : (
+                    renderAccessDenied('Admin, Faculty, or Admitted Students')
+                  ))}
+
+                {activeScreen === 'examinationScore' &&
+                  (canAccessScreen('examinationScore') ? (
+                    <ExaminationScoreScreen
+                      rows={scopedStudentRows}
+                      ownStudentRecord={ownStudentRecord}
+                      currentUser={currentUser}
+                      authorizedApiFetch={authorizedApiFetch}
+                      canTakeExam={isStaffRole || canStudentTakeExam}
+                    />
+                  ) : (
+                    renderAccessDenied('Admin, Faculty, or Exam Eligible Students')
+                  ))}
+
+                {activeScreen === 'stayCalendar' &&
+                  (canAccessScreen('stayCalendar') ? (
+                    <StayCalendarScreen
+                      rows={scopedStudentRows}
+                      refreshStudents={fetchStudents}
+                      handleEdit={handleEdit}
+                      calendarFilterDate={calendarFilterDate}
+                      setCalendarFilterDate={setCalendarFilterDate}
+                      currentUser={currentUser}
+                      authorizedApiFetch={authorizedApiFetch}
+                      isBatchAdmitted={isBatchAdmitted}
+                    />
+                  ) : (
+                    renderAccessDenied('Admin, Faculty, or Admitted Students')
+                  ))}
+
+                {activeScreen === 'fees' &&
+                  (canAccessScreen('fees') ? (
+                    <FeePaymentsScreen
+                      userRole={userRole}
+                      currentUser={currentUser}
+                      ownStudentRecord={ownStudentRecord}
+                      authorizedApiFetch={authorizedApiFetch}
+                    />
+                  ) : (
+                    renderAccessDenied(
+                      'Admin, Faculty, Registered Students, or Guests'
+                    )
+                  ))}
+
+                {activeScreen === 'facultyResources' &&
+                  (canAccessScreen('facultyResources') ? (
+                    <FacultyResourcesScreen
+                      rows={scopedStudentRows}
+                      currentUser={currentUser}
+                      authorizedApiFetch={authorizedApiFetch}
+                    />
+                  ) : (
+                    renderAccessDenied('Faculty or Admin')
+                  ))}
+
+                {activeScreen === 'adminBatches' &&
+                  (canAccessScreen('adminBatches') ? (
+                    <AdminBatchesScreen
+                      currentUser={currentUser}
+                      authorizedApiFetch={authorizedApiFetch}
+                    />
+                  ) : (
+                    renderAccessDenied('Admin')
+                  ))}
+              </>
+            ) : (
+              <Login
+                onLoginSuccess={handleLoginSuccess}
+                pendingCourse={pendingApplicationCourse}
+              />
+            )}
+          </main>
+
+          <AdmissionsPopup
+            onExploreCourses={() => {
+              setIsAdmissionsMinimized(true);
+              handleScreenChange('courses');
+            }}
+            isMinimized={isAdmissionsMinimized}
+            onMinimize={() => setIsAdmissionsMinimized(true)}
+            onExpand={() => setIsAdmissionsMinimized(false)}
+          />
+
+          <CbcChatbot
+            currentUser={currentUser}
+            authorizedApiFetch={authorizedApiFetch}
+          />
+
+          <Footer
+            setActiveScreen={handleScreenChange}
+            onNavigate={handleFooterNavigate}
+          />
         </div>
-
-        <main
-          className="container"
-          onMouseDownCapture={
-            isManagerScreen || activeScreen === 'login'
-              ? handleManagerWorkspaceInteraction
-              : undefined
-          }
-        >
-          {activeScreen === 'home' ? (
-            <HomeScreen setActiveScreen={handleScreenChange} />
-          ) : activeScreen === 'courses' ? (
-            <CoursesScreen
-              onOpenApplicationForm={handleOpenCourseApplicationForm}
-            />
-          ) : activeScreen === 'batches' ? (
-            <BatchesScreen setCurrentScreen={handleScreenChange} />
-          ) : activeScreen === 'student-life' ? (
-            <StudentLifeScreen onNavigate={handleScreenChange} />
-          ) : activeScreen === 'contact' ? (
-            <ContactScreen />
-          ) : activeScreen === 'leadership' ? (
-            <LeadershipScreen />
-          ) : activeScreen === 'cbc-digital-library' ? (
-            <CbcBooksScreen />
-          ) : activeScreen === 'donate' ? (
-            <DonateScreen />
-          ) : activeScreen === 'login' ? (
-            <Login
-              currentUser={currentUser}
-              onLoginSuccess={handleLoginSuccess}
-              pendingCourse={pendingApplicationCourse}
-            />
-          ) : currentUser ? (
-            <>
-              {activeScreen === 'creation' &&
-                (canAccessScreen('creation') ? (
-                  <StudentFormScreen
-                    formData={formData}
-                    setFormData={setFormData}
-                    isEditing={isEditing}
-                    handleSubmit={handleSubmit}
-                    handleFileChange={handleFileChange}
-                    handleChange={handleChange}
-                    rows={scopedStudentRows}
-                    handleEdit={(row) => handleEdit(row, 'creation')}
-                    handleDelete={handleDelete}
-                    handleAdmitStudentToBatch={handleAdmitStudentToBatch}
-                    onRefreshStudents={fetchStudents}
-                    setIsEditing={setIsEditing}
-                    currentUser={currentUser}
-                    lookupOwnProfile={lookupOwnProfile}
-                    isReadOnly={!isStaffRole && isStudentRecordReadOnly}
-                    saveSuccessNotice={saveSuccessNotice}
-                    onDismissSaveNotice={() => setSaveSuccessNotice(null)}
-                    gridErrorNotice={gridErrorNotice}
-                    onDismissGridError={() => setGridErrorNotice(null)}
-                    onTriggerGridError={(errObj) => setGridErrorNotice(errObj)}
-                    guestCourseWelcome={guestCourseWelcome}
-                    onDismissGuestWelcome={() => setGuestCourseWelcome(null)}
-                    onNavigateToLogin={() => handleScreenChange('login')}
-                  />
-                ) : (
-                  renderAccessDenied(
-                    'Admin, Faculty, Registered Students, or Guests'
-                  )
-                ))}
-
-              {activeScreen === 'academics' &&
-                (canAccessScreen('academics') ? (
-                  <AcademicEvaluationsScreen
-                    formData={formData}
-                    setFormData={setFormData}
-                    handleSubmit={handleSubmit}
-                    rows={scopedStudentRows}
-                    handleEdit={(row) => handleEdit(row, 'academics')}
-                    currentUser={currentUser}
-                    authorizedApiFetch={authorizedApiFetch}
-                  />
-                ) : (
-                  renderAccessDenied('Admin, Faculty, or Admitted Students')
-                ))}
-
-              {activeScreen === 'semesterAssignments' &&
-                (canAccessScreen('semesterAssignments') ? (
-                  <SemesterAssignmentsScreen
-                    rows={scopedStudentRows}
-                    ownStudentRecord={ownStudentRecord}
-                    currentUser={currentUser}
-                    authorizedApiFetch={authorizedApiFetch}
-                  />
-                ) : (
-                  renderAccessDenied('Admin, Faculty, or Admitted Students')
-                ))}
-
-              {activeScreen === 'examinationScore' &&
-                (canAccessScreen('examinationScore') ? (
-                  <ExaminationScoreScreen
-                    rows={scopedStudentRows}
-                    ownStudentRecord={ownStudentRecord}
-                    currentUser={currentUser}
-                    authorizedApiFetch={authorizedApiFetch}
-                    canTakeExam={isStaffRole || canStudentTakeExam}
-                  />
-                ) : (
-                  renderAccessDenied('Admin, Faculty, or Exam Eligible Students')
-                ))}
-
-              {activeScreen === 'stayCalendar' &&
-                (canAccessScreen('stayCalendar') ? (
-                  <StayCalendarScreen
-                    rows={scopedStudentRows}
-                    refreshStudents={fetchStudents}
-                    handleEdit={handleEdit}
-                    calendarFilterDate={calendarFilterDate}
-                    setCalendarFilterDate={setCalendarFilterDate}
-                    currentUser={currentUser}
-                    authorizedApiFetch={authorizedApiFetch}
-                    isBatchAdmitted={isBatchAdmitted}
-                  />
-                ) : (
-                  renderAccessDenied('Admin, Faculty, or Admitted Students')
-                ))}
-
-              {activeScreen === 'fees' &&
-                (canAccessScreen('fees') ? (
-                  <FeePaymentsScreen
-                    userRole={userRole}
-                    currentUser={currentUser}
-                    ownStudentRecord={ownStudentRecord}
-                    authorizedApiFetch={authorizedApiFetch}
-                  />
-                ) : (
-                  renderAccessDenied(
-                    'Admin, Faculty, Registered Students, or Guests'
-                  )
-                ))}
-
-              {activeScreen === 'facultyResources' &&
-                (canAccessScreen('facultyResources') ? (
-                  <FacultyResourcesScreen
-                    rows={scopedStudentRows}
-                    currentUser={currentUser}
-                    authorizedApiFetch={authorizedApiFetch}
-                  />
-                ) : (
-                  renderAccessDenied('Faculty or Admin')
-                ))}
-            </>
-          ) : (
-            <Login
-              onLoginSuccess={handleLoginSuccess}
-              pendingCourse={pendingApplicationCourse}
-            />
-          )}
-        </main>
-
-        <AdmissionsPopup
-          onExploreCourses={() => {
-            setIsAdmissionsMinimized(true);
-            handleScreenChange('courses');
-          }}
-          isMinimized={isAdmissionsMinimized}
-          onMinimize={() => setIsAdmissionsMinimized(true)}
-          onExpand={() => setIsAdmissionsMinimized(false)}
-        />
-
-        <CbcChatbot
-          currentUser={currentUser}
-          authorizedApiFetch={authorizedApiFetch}
-        />
-
-        <Footer
-          setActiveScreen={handleScreenChange}
-          onNavigate={handleFooterNavigate}
-        />
-      </div>
+      </BatchesProvider>
     </CurriculumProvider>
   );
 }
 
+/**
+ * Top-level entry wrapper providing authentication context to the application.
+ */
 export default function AppWithAuth() {
   return (
     <AuthProvider>

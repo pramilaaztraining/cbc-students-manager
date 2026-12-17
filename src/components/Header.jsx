@@ -4,7 +4,8 @@
  * @description Role- and approval-aware CBC Management sub-navigation bar:
  *              - Students with Pending Approval: Registration (1) & Fee Payments (6) only
  *              - Approved Students: All screens (1–4, 6)
- *              - Admin & Faculty: All screens (1–6) including Faculty Resources (5)
+ *              - Faculty: Screens (1–6) including Faculty Resources (5)
+ *              - Admin: Screens (1–6) plus Admin-only Batches tab (7)
  *              - Clicking any tab immediately minimizes AdmissionsPopup into the top Navbar.
  * ============================================================================
  */
@@ -25,6 +26,7 @@ export default function Header({
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
   ).toLowerCase();
 
+  const isAdmin = userRole === 'admin';
   const isStaff = ['admin', 'faculty'].includes(userRole);
   const isStudent = userRole === 'student';
   const isGuest = userRole === 'anonymous';
@@ -51,6 +53,7 @@ export default function Header({
   const canViewFeePayments = isStaff || isStudent || isGuest;
   const showPendingBanner = isStudent && !isStudentApproved;
 
+  // Minimize the floating Admissions notice and switch to the selected screen
   const handleTabClick = (e) => {
     const screen = e.currentTarget.dataset.screen;
     if (typeof onMinimizeAdmissions === 'function') {
@@ -132,6 +135,18 @@ export default function Header({
               onClick={handleTabClick}
             >
               6. Fee Payments
+            </button>
+          )}
+
+          {/* 7. Batches (Admin) — Admin only */}
+          {isAdmin && (
+            <button
+              type="button"
+              data-screen="adminBatches"
+              className={`cbc-mgmt-tab ${activeScreen === 'adminBatches' ? 'active' : ''}`}
+              onClick={handleTabClick}
+            >
+              7. Batches (Admin)
             </button>
           )}
         </nav>

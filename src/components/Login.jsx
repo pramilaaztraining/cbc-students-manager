@@ -25,6 +25,10 @@ import { apiFetch } from '../utils/api';
 
 /**
  * Strips redundant "Welcome to CBC Manager!" prefixes when rendering onboarding callouts.
+ *
+ * @param {string} title
+ * @param {string} message
+ * @returns {string}
  */
 const formatCalloutBody = (title, message) => {
   const cleanMsg = String(message || '').trim();
@@ -40,6 +44,8 @@ const formatCalloutBody = (title, message) => {
 
 /**
  * Renders the college logo image with an inline SVG fallback emblem.
+ *
+ * @param {{ logoSrc?: string }} props
  */
 function CbcCollegeEmblem({ logoSrc }) {
   const [imgFailed, setImgFailed] = useState(false);

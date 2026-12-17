@@ -2,16 +2,23 @@
  * ============================================================================
  * @file src/screens/AdminBatches/AdminBatchesScreen.js
  * @description Admin-only Batch Management Screen backed by PostgreSQL
- *              `public.batches`. Allows admins to activate/deactivate batches,
- *              mark any batch as Closed via checkbox, and dynamically add
- *              future batches beyond Batch 20.
+ *              `public.batches`. Filters out duplicate/hyphenated legacy batch
+ *              entries so only canonical batches are displayed, allows admins to
+ *              toggle `is_active` and `is_closed`, and inserts the next batch
+ *              into the `batches` table while refreshing `BatchesContext`.
  * ============================================================================
  */
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { useBatches } from '../../context/BatchesContext';
 import './AdminBatchesScreen.css';
 
-// Safely parses JSON responses from Fetch-like wrappers or plain objects
+/**
+ * Safely parses JSON from a Fetch-like response or already-parsed object.
+ *
+ * @param {any} res
+ * @returns {Promise<object>}
+ */
 async function safeReadJson(res) {
   if (!res) return {};
   if (typeof res.json === 'function') {
@@ -20,7 +27,80 @@ async function safeReadJson(res) {
   return res;
 }
 
+/**
+ * Extracts the numeric batch index from a batch code or name (e.g. "BATCH 3" -> 3).
+ * Returns 0 if no positive integer is found.
+ *
+ * @param {object} batch
+ * @returns {number}
+ */
+function extractBatchNumber(batch) {
+  const source = `${batch?.batch_code || ''} ${batch?.batch_name || ''}`;
+  const match = source.match(/\b(\d+)\b/);
+  return match ? Number(match[1]) : 0;
+}
+
+/**
+ * Keeps only canonical batches and deduplicates by batch number so legacy
+ * hyphenated rows (such as `BATCH-1`) do not clutter the list.
+ *
+ * @param {Array<object>} rawBatches
+ * @returns {Array<object>}
+ */
+function sanitizeCanonicalBatches(rawBatches) {
+  if (!Array.isArray(rawBatches)) return [];
+
+  const byNumber = new Map();
+
+  for (const item of rawBatches) {
+    if (!item) continue;
+    const code = String(item.batch_code || '').trim();
+    const name = String(item.batch_name || '').trim();
+    const num = extractBatchNumber(item);
+
+    // Ignore malformed entries with no batch number
+    if (num <= 0) continue;
+
+    // Prefer canonical non-hyphenated code (e.g., "BATCH 1" over "BATCH-1")
+    const isHyphenatedCode = /^BATCH-\d+$/i.test(code);
+    const existing = byNumber.get(num);
+
+    if (!existing) {
+      byNumber.set(num, {
+        ...item,
+        batch_code: code || `BATCH ${num}`,
+        batch_name: name || `Batch ${num}`,
+      });
+    } else {
+      const existingIsHyphenated = /^BATCH-\d+$/i.test(
+        String(existing.batch_code || '').trim()
+      );
+      if (existingIsHyphenated && !isHyphenatedCode) {
+        byNumber.set(num, {
+          ...item,
+          batch_code: code || `BATCH ${num}`,
+          batch_name: name || `Batch ${num}`,
+        });
+      }
+    }
+  }
+
+  return Array.from(byNumber.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([, batch]) => batch);
+}
+
+/**
+ * Renders the admin-only batch administration table and controls.
+ *
+ * @param {{
+ *   currentUser?: { role?: string },
+ *   authorizedApiFetch: (url: string, init?: RequestInit) => Promise<any>
+ * }} props
+ */
 export default function AdminBatchesScreen({ currentUser, authorizedApiFetch }) {
+  const { refreshBatches } = useBatches();
+
   const [batches, setBatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -29,7 +109,7 @@ export default function AdminBatchesScreen({ currentUser, authorizedApiFetch }) 
 
   const userRole = String(currentUser?.role || '').toLowerCase();
 
-  // Fetch all batches from PostgreSQL
+  // Loads all batches from PostgreSQL and keeps only canonical unique batches
   const loadBatches = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -39,7 +119,12 @@ export default function AdminBatchesScreen({ currentUser, authorizedApiFetch }) 
       if (res?.ok === false) {
         throw new Error(data?.error || 'Failed to load batches from database.');
       }
-      setBatches(Array.isArray(data?.batches) ? data.batches : []);
+      const rawList = Array.isArray(data?.batches)
+        ? data.batches
+        : Array.isArray(data)
+          ? data
+          : [];
+      setBatches(sanitizeCanonicalBatches(rawList));
     } catch (err) {
       setError(err?.message || 'Failed to load batches from database.');
     } finally {
@@ -47,11 +132,21 @@ export default function AdminBatchesScreen({ currentUser, authorizedApiFetch }) 
     }
   }, [authorizedApiFetch]);
 
+  // Only query admin endpoints when signed in as an admin
   useEffect(() => {
     if (userRole === 'admin') {
       loadBatches();
     }
   }, [userRole, loadBatches]);
+
+  // Compute the next batch number based on existing canonical batches
+  const nextBatchNumber = useMemo(() => {
+    const maxNum = batches.reduce(
+      (max, b) => Math.max(max, extractBatchNumber(b)),
+      0
+    );
+    return maxNum + 1;
+  }, [batches]);
 
   if (userRole !== 'admin') {
     return (
@@ -64,7 +159,14 @@ export default function AdminBatchesScreen({ currentUser, authorizedApiFetch }) 
     );
   }
 
-  // Toggle active visibility or closed status for a single batch
+  /**
+   * Persists a boolean toggle (`is_active` or `is_closed`) in PostgreSQL and
+   * updates `BatchesContext` so all other screens reflect the change.
+   *
+   * @param {number} batchId
+   * @param {{ is_active?: boolean, is_closed?: boolean }} updates
+   * @param {string} label
+   */
   const handleToggle = async (batchId, updates, label) => {
     setError('');
     setNotice('');
@@ -80,8 +182,13 @@ export default function AdminBatchesScreen({ currentUser, authorizedApiFetch }) 
       }
       if (data?.batch) {
         setBatches((prev) =>
-          prev.map((b) => (Number(b.id) === Number(batchId) ? data.batch : b))
+          sanitizeCanonicalBatches(
+            prev.map((b) =>
+              Number(b.id) === Number(batchId) ? data.batch : b
+            )
+          )
         );
+        await refreshBatches();
         setNotice(`Updated ${label} successfully.`);
       }
     } catch (err) {
@@ -89,29 +196,49 @@ export default function AdminBatchesScreen({ currentUser, authorizedApiFetch }) 
     }
   };
 
-  // Create the next sequential batch in PostgreSQL
+  /**
+   * Inserts the next sequential batch (e.g., `Batch 6` / `BATCH 6`) into the
+   * `batches` database table and refreshes `BatchesContext`.
+   */
   const handleAddNextBatch = async () => {
     setAdding(true);
     setError('');
     setNotice('');
+
+    const nextCode = `BATCH ${nextBatchNumber}`;
+    const nextName = `Batch ${nextBatchNumber}`;
+
     try {
       const res = await authorizedApiFetch('/api/admin/batches/next', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({
+          batch_code: nextCode,
+          batch_name: nextName,
+          is_active: true,
+          is_closed: false,
+        }),
       });
       const data = await safeReadJson(res);
       if (res?.ok === false) {
-        throw new Error(data?.error || 'Unable to add next batch.');
+        throw new Error(data?.error || 'Unable to add next batch to database.');
       }
-      if (data?.batch) {
-        setBatches((prev) => [...prev, data.batch]);
-        setNotice(
-          `Added ${data.batch.batch_name} (${data.batch.batch_code}) as Open.`
-        );
-      }
+
+      const createdBatch = data?.batch || {
+        id: data?.id || Date.now(),
+        batch_code: nextCode,
+        batch_name: nextName,
+        is_active: true,
+        is_closed: false,
+      };
+
+      setBatches((prev) => sanitizeCanonicalBatches([...prev, createdBatch]));
+      await refreshBatches();
+      setNotice(
+        `Inserted ${createdBatch.batch_name} (${createdBatch.batch_code}) into batches table.`
+      );
     } catch (err) {
-      setError(err?.message || 'Unable to add next batch.');
+      setError(err?.message || 'Unable to add next batch to database.');
     } finally {
       setAdding(false);
     }
@@ -123,8 +250,8 @@ export default function AdminBatchesScreen({ currentUser, authorizedApiFetch }) 
         <div>
           <h2>Batch Management (Admin Only)</h2>
           <p>
-            Manage active visibility and mark completed batches as{' '}
-            <strong>Closed</strong>.
+            Showing active/canonical batches from the database. Add the next
+            batch to insert directly into <strong>batches</strong>.
           </p>
         </div>
         <button
@@ -133,7 +260,9 @@ export default function AdminBatchesScreen({ currentUser, authorizedApiFetch }) 
           onClick={handleAddNextBatch}
           disabled={adding}
         >
-          {adding ? 'Adding...' : '+ Add Next Batch'}
+          {adding
+            ? 'Inserting...'
+            : `+ Add Next Batch (Batch ${nextBatchNumber})`}
         </button>
       </div>
 
@@ -144,7 +273,8 @@ export default function AdminBatchesScreen({ currentUser, authorizedApiFetch }) 
         <p className="admin-batches-loading">Loading batches from database...</p>
       ) : batches.length === 0 ? (
         <p className="admin-batches-empty">
-          No batches found. Click <strong>+ Add Next Batch</strong> to create one.
+          No batches found in database. Click{' '}
+          <strong>+ Add Next Batch</strong> to insert one.
         </p>
       ) : (
         <div className="admin-batches-table-wrap">

@@ -24,7 +24,7 @@ import { cbcLogo } from '../assets/images';
 /** Screens highlighted under the ABOUT navigation item. */
 const ABOUT_SCREENS = ['leadership', 'cbc-digital-library'];
 
-/** Screens highlighted under the CBC MANAGER navigation item. */
+/** Screens highlighted under the CBC MANAGER navigation item (includes adminBatches). */
 const MANAGER_SCREENS = [
   'creation',
   'academics',
@@ -33,6 +33,7 @@ const MANAGER_SCREENS = [
   'stayCalendar',
   'fees',
   'facultyResources',
+  'adminBatches',
   'login',
 ];
 

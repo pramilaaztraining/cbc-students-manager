@@ -4,14 +4,14 @@
  * @description CBC Student Manager & Exam Portal — Main HTTP & Serverless Entry
  *
  *              Responsibilities:
- *              - Runs locally (`node server.js`) and as a Vercel Serverless
- *                Function via `api/index.js`.
- *              - Applies CORS headers, JSON payload size enforcement, route
- *                timeout guards, and static `/uploads/*` file serving.
- *              - Initializes PostgreSQL schema & seed data once per warm
- *                instance via `ensureDbInitialized()`.
- *              - Routes requests to domain modules under `./backend/*` and
- *                queries `public.announcements` safely for active notices.
+ *              - Runs both standalone locally (`node server.js`) and as a
+ *                Vercel Serverless Function via `api/index.js`.
+ *              - Applies CORS headers, JSON payload size limits, route-level
+ *                timeout guards, and safe static `/uploads/*` file serving.
+ *              - Initializes PostgreSQL schema and seed data once per warm
+ *                process via `ensureDbInitialized()`.
+ *              - Dispatches requests to modular domain handlers under
+ *                `./backend/*` and exposes `/api/health` and `/api/announcements`.
  * ============================================================================
  */
 
@@ -20,8 +20,10 @@ const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
 
+// Shared PostgreSQL pool, schema initializer, and upload directory root
 const { pool, initDatabase, UPLOADS_DIR } = require('./backend/db');
 
+// Domain route modules and fee-payment controllers
 const {
   ensurePrayerRequestsTable,
   handlePrayerRequestRoutes,
@@ -46,17 +48,20 @@ const {
   getCourseCurriculum,
 } = require('./backend/feePayments');
 
+// Load local environment files when running outside Vercel's managed runtime
 if (!process.env.VERCEL) {
   try {
     require('dotenv').config({ path: '.env.local' });
     require('dotenv').config();
   } catch {
-    // Fallback if dotenv is not installed; pass env vars directly to Node
+    // Fallback if dotenv is not installed; pass environment variables directly to Node
   }
 }
 
 const PORT = Number(process.env.API_PORT || 5000);
 const IS_VERCEL = Boolean(process.env.VERCEL);
+
+// Enforce tighter payload and timeout budgets on serverless functions than local dev
 const MAX_BODY_BYTES = Number(
   process.env.MAX_BODY_BYTES || (IS_VERCEL ? 4.5 * 1024 * 1024 : 120 * 1024 * 1024)
 );
@@ -72,9 +77,17 @@ const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
   .map((o) => o.trim())
   .filter(Boolean);
 
+// Cache initialization across warm requests so schema setup runs once per instance
 let dbInitPromise = null;
 let isDbInitialized = false;
 
+/**
+ * Runs database schema migrations and reference seeds with a timeout guard.
+ * Resets `dbInitPromise` on error so transient connection failures can retry,
+ * and always clears the timeout handle once settled.
+ *
+ * @returns {Promise<void>}
+ */
 const ensureDbInitialized = () => {
   if (isDbInitialized) return Promise.resolve();
 
@@ -111,13 +124,28 @@ const ensureDbInitialized = () => {
   return dbInitPromise;
 };
 
+/**
+ * Checks whether the request uses `multipart/form-data` (handled by Multer).
+ *
+ * @param {http.IncomingMessage} req
+ * @returns {boolean}
+ */
 const isMultipartRequest = (req) => {
   const contentType = String(req.headers['content-type'] || '').toLowerCase();
   return contentType.includes('multipart/form-data');
 };
 
+/**
+ * Reads and parses a JSON request body up to `MAX_BODY_BYTES`.
+ * Uses a `settled` guard so stream errors, oversized payloads, and JSON parse
+ * failures each reject only once.
+ *
+ * @param {http.IncomingMessage} req
+ * @returns {Promise<object>}
+ */
 const parseBody = (req) =>
   new Promise((resolve, reject) => {
+    // Let multipart handlers consume the raw stream directly
     if (isMultipartRequest(req)) {
       return resolve({});
     }
@@ -144,6 +172,7 @@ const parseBody = (req) =>
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       totalBytes += buf.length;
 
+      // Discard buffered chunks once the byte cap is exceeded
       if (totalBytes > MAX_BODY_BYTES) {
         limitExceeded = true;
         chunks.length = 0;
@@ -182,6 +211,13 @@ const parseBody = (req) =>
     req.on('error', fail);
   });
 
+/**
+ * Adds Express-style `res.status()` and `res.json()` helpers onto raw Node
+ * `ServerResponse` objects, skipping writes if the route already timed out.
+ *
+ * @param {http.ServerResponse} res
+ * @param {() => boolean} isTimedOutRef
+ */
 const attachResponseHelpers = (res, isTimedOutRef) => {
   res.status = (code) => {
     res.statusCode = code;
@@ -199,6 +235,12 @@ const attachResponseHelpers = (res, isTimedOutRef) => {
   };
 };
 
+/**
+ * Sets CORS response headers based on `ALLOWED_ORIGINS` (or wildcard when unset).
+ *
+ * @param {http.IncomingMessage} req
+ * @param {http.ServerResponse} res
+ */
 const applyCorsHeaders = (req, res) => {
   const origin = req.headers.origin;
 
@@ -216,6 +258,14 @@ const applyCorsHeaders = (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 };
 
+/**
+ * Serves files under `/uploads/*` while blocking path-traversal attempts outside
+ * `UPLOADS_DIR`.
+ *
+ * @param {http.ServerResponse} res
+ * @param {string} pathname
+ * @returns {boolean} True when the request targeted `/uploads/`.
+ */
 const serveStaticUpload = (res, pathname) => {
   if (!pathname.startsWith('/uploads/')) return false;
 
@@ -236,6 +286,7 @@ const serveStaticUpload = (res, pathname) => {
   const normalizedRoot = path.resolve(UPLOADS_DIR);
   const candidatePath = path.resolve(normalizedRoot, decodedRelative);
 
+  // Reject any resolved path that escapes the uploads root directory
   if (
     candidatePath !== normalizedRoot &&
     !candidatePath.startsWith(`${normalizedRoot}${path.sep}`)
@@ -285,6 +336,12 @@ const serveStaticUpload = (res, pathname) => {
   return true;
 };
 
+/**
+ * Maps upload, PostgreSQL, and network errors to structured HTTP JSON responses.
+ *
+ * @param {http.ServerResponse} res
+ * @param {Error & { code?: string, field?: string, statusCode?: number }} err
+ */
 const sendFormattedError = (res, err) => {
   if (res.writableEnded) return;
 
@@ -352,6 +409,12 @@ const sendFormattedError = (res, err) => {
   res.end(JSON.stringify({ error: message }));
 };
 
+/**
+ * Main HTTP & serverless request dispatcher.
+ *
+ * @param {http.IncomingMessage} req
+ * @param {http.ServerResponse} res
+ */
 const requestHandler = async (req, res) => {
   applyCorsHeaders(req, res);
 
@@ -361,6 +424,7 @@ const requestHandler = async (req, res) => {
     return;
   }
 
+  // Guard every route with an execution timeout so hung queries fail cleanly
   let isTimedOut = false;
   const timeoutTimer = setTimeout(() => {
     isTimedOut = true;
@@ -387,6 +451,7 @@ const requestHandler = async (req, res) => {
     const host = req.headers.host || `localhost:${PORT}`;
     const url = new URL(req.url || '/', `${protocol}://${host}`);
 
+    // Lightweight health check before running DB initialization
     if (url.pathname === '/api/health' && req.method === 'GET') {
       if (!res.headersSent && !res.writableEnded) {
         res.writeHead(200, {
@@ -401,6 +466,7 @@ const requestHandler = async (req, res) => {
     await ensureDbInitialized();
     if (isTimedOut || res.writableEnded) return;
 
+    // Active public announcements feed
     if (url.pathname === '/api/announcements' && req.method === 'GET') {
       const annRes = await pool.query(`
         SELECT id, message, is_active, created_at
@@ -425,6 +491,7 @@ const requestHandler = async (req, res) => {
     if (await handlePrayerRequestRoutes(req, res, url, parseBody)) return;
     if (isTimedOut || res.writableEnded) return;
 
+    // Fee management and semester installment routes
     if (url.pathname === '/api/fees' && req.method === 'GET') {
       req.query = Object.fromEntries(url.searchParams.entries());
       attachResponseHelpers(res, () => isTimedOut);
@@ -455,6 +522,7 @@ const requestHandler = async (req, res) => {
       return await Promise.resolve(getCourseCurriculum(req, res));
     }
 
+    // Domain-specific route handlers
     if (await handleBatchRoutes(req, res, url, parseBody)) return;
     if (await handleCurriculumRoutes(req, res, url)) return;
     if (await handleAuthRoutes(req, res, url, parseBody)) return;
@@ -484,6 +552,7 @@ const requestHandler = async (req, res) => {
   }
 };
 
+// Prevent unhandled background promise/exception rejections from crashing the process
 process.on('uncaughtException', (err) => {
   console.error('Uncaught exception in server:', err);
 });
@@ -492,6 +561,7 @@ process.on('unhandledRejection', (reason) => {
   console.error('Unhandled rejection in server:', reason);
 });
 
+// Start HTTP listener when executed directly (`node server.js`); export handler for Vercel
 if (require.main === module) {
   const server = http.createServer(requestHandler);
   server.headersTimeout = 65000;

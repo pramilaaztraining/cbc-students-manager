@@ -2,8 +2,8 @@
  * ============================================================================
  * @file src/components/Footer.jsx
  * @description Global Institutional Footer for Christ Bible College (CBC).
- *              Uses restored dark-navy styling (`Footer.css`) and instant
- *              section anchor jumps (`behavior: 'instant'`).
+ *              Uses external styling (`Footer.css`) and instant section anchor
+ *              jumps (`behavior: 'instant'`).
  * ============================================================================
  */
 
@@ -14,6 +14,10 @@ import { cbcLogo } from '../assets/images';
 /**
  * Instantly jumps the viewport to `elementId` once mounted in the DOM,
  * relying on CSS `scroll-margin-top` for sticky-header clearance.
+ *
+ * @param {string} elementId
+ * @param {number} [attemptsLeft=12]
+ * @param {number} [delayMs=40]
  */
 export const scrollToSectionWithRetry = (
   elementId,
