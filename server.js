@@ -20,10 +20,8 @@ const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
 
-// Database pool, schema initializer, and local uploads directory path
 const { pool, initDatabase, UPLOADS_DIR } = require('./backend/db');
 
-// Modular domain route handlers
 const {
   ensurePrayerRequestsTable,
   handlePrayerRequestRoutes,
@@ -48,7 +46,6 @@ const {
   getCourseCurriculum,
 } = require('./backend/feePayments');
 
-// Load local `.env.local` / `.env` when running outside Vercel
 if (!process.env.VERCEL) {
   try {
     require('dotenv').config({ path: '.env.local' });
@@ -60,7 +57,6 @@ if (!process.env.VERCEL) {
 
 const PORT = Number(process.env.API_PORT || 5000);
 const IS_VERCEL = Boolean(process.env.VERCEL);
-// Vercel enforces a 4.5 MB payload cap and short serverless execution window
 const MAX_BODY_BYTES = Number(
   process.env.MAX_BODY_BYTES || (IS_VERCEL ? 4.5 * 1024 * 1024 : 120 * 1024 * 1024)
 );
@@ -76,35 +72,29 @@ const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
   .map((o) => o.trim())
   .filter(Boolean);
 
-// Singleton database initialization state across requests on a warm process
 let dbInitPromise = null;
 let isDbInitialized = false;
 
-/**
- * Ensures database schema and seed routines have completed with a timeout
- * guard so slow or locked connections fail fast with a 504 error.
- *
- * @returns {Promise<void>}
- */
 const ensureDbInitialized = () => {
   if (isDbInitialized) return Promise.resolve();
 
   if (!dbInitPromise) {
+    let initTimerId = null;
     dbInitPromise = Promise.race([
       (async () => {
         await initDatabase();
         await ensurePrayerRequestsTable();
         await ensureBatchesSchemaAndSeed();
       })(),
-      new Promise((_, reject) =>
-        setTimeout(() => {
+      new Promise((_, reject) => {
+        initTimerId = setTimeout(() => {
           const timeoutErr = new Error(
             'Database schema initialization timed out. Check PostgreSQL connectivity or open pgAdmin locks.'
           );
           timeoutErr.statusCode = 504;
           reject(timeoutErr);
-        }, DB_INIT_TIMEOUT_MS)
-      ),
+        }, DB_INIT_TIMEOUT_MS);
+      }),
     ])
       .then(() => {
         isDbInitialized = true;
@@ -112,31 +102,20 @@ const ensureDbInitialized = () => {
       .catch((err) => {
         dbInitPromise = null;
         throw err;
+      })
+      .finally(() => {
+        if (initTimerId) clearTimeout(initTimerId);
       });
   }
 
   return dbInitPromise;
 };
 
-/**
- * Returns `true` when the incoming request uses `multipart/form-data`.
- *
- * @param {object} req
- * @returns {boolean}
- */
 const isMultipartRequest = (req) => {
   const contentType = String(req.headers['content-type'] || '').toLowerCase();
   return contentType.includes('multipart/form-data');
 };
 
-/**
- * Reads and parses the incoming JSON request body while enforcing `MAX_BODY_BYTES`.
- * Multipart bodies are returned as an empty object so stream/multer handlers
- * can consume `req` directly without JSON parse errors.
- *
- * @param {object} req - Node HTTP IncomingMessage.
- * @returns {Promise<object>}
- */
 const parseBody = (req) =>
   new Promise((resolve, reject) => {
     if (isMultipartRequest(req)) {
@@ -146,8 +125,22 @@ const parseBody = (req) =>
     const chunks = [];
     let totalBytes = 0;
     let limitExceeded = false;
+    let settled = false;
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    const succeed = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
 
     req.on('data', (chunk) => {
+      if (settled) return;
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       totalBytes += buf.length;
 
@@ -170,33 +163,25 @@ const parseBody = (req) =>
         );
         err.code = 'LIMIT_FILE_SIZE';
         err.statusCode = 413;
-        reject(err);
-        return;
+        return fail(err);
       }
 
-      if (totalBytes === 0) return resolve({});
+      if (totalBytes === 0) return succeed({});
       const raw = Buffer.concat(chunks, totalBytes).toString('utf8').trim();
-      if (!raw) return resolve({});
+      if (!raw) return succeed({});
 
       try {
-        resolve(JSON.parse(raw));
+        succeed(JSON.parse(raw));
       } catch {
         const err = new Error('Invalid JSON payload');
         err.statusCode = 400;
-        reject(err);
+        fail(err);
       }
     });
 
-    req.on('error', reject);
+    req.on('error', fail);
   });
 
-/**
- * Attaches Express-like `res.status()` and `res.json()` helpers for modular
- * handlers such as `feePayments.js`, guarding against post-timeout writes.
- *
- * @param {object} res - Node HTTP ServerResponse.
- * @param {Function} isTimedOutRef - Callback returning whether route timed out.
- */
 const attachResponseHelpers = (res, isTimedOutRef) => {
   res.status = (code) => {
     res.statusCode = code;
@@ -214,12 +199,6 @@ const attachResponseHelpers = (res, isTimedOutRef) => {
   };
 };
 
-/**
- * Applies CORS headers for incoming requests and preflight OPTIONS calls.
- *
- * @param {object} req
- * @param {object} res
- */
 const applyCorsHeaders = (req, res) => {
   const origin = req.headers.origin;
 
@@ -237,13 +216,6 @@ const applyCorsHeaders = (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 };
 
-/**
- * Safely serves files under `/uploads/*` while preventing path traversal.
- *
- * @param {object} res
- * @param {string} pathname
- * @returns {boolean} True when the pathname matched `/uploads/`.
- */
 const serveStaticUpload = (res, pathname) => {
   if (!pathname.startsWith('/uploads/')) return false;
 
@@ -313,12 +285,6 @@ const serveStaticUpload = (res, pathname) => {
   return true;
 };
 
-/**
- * Formats upload, database, and runtime errors into consistent JSON responses.
- *
- * @param {object} res
- * @param {Error} err
- */
 const sendFormattedError = (res, err) => {
   if (res.writableEnded) return;
 
@@ -386,14 +352,6 @@ const sendFormattedError = (res, err) => {
   res.end(JSON.stringify({ error: message }));
 };
 
-/**
- * Top-level HTTP request handler dispatching health checks, announcements from
- * `public.announcements`, static uploads, fee payment endpoints, and domain
- * routers.
- *
- * @param {object} req
- * @param {object} res
- */
 const requestHandler = async (req, res) => {
   applyCorsHeaders(req, res);
 
@@ -467,7 +425,6 @@ const requestHandler = async (req, res) => {
     if (await handlePrayerRequestRoutes(req, res, url, parseBody)) return;
     if (isTimedOut || res.writableEnded) return;
 
-    // Fee payments and semester fee plan routes
     if (url.pathname === '/api/fees' && req.method === 'GET') {
       req.query = Object.fromEntries(url.searchParams.entries());
       attachResponseHelpers(res, () => isTimedOut);
@@ -498,7 +455,6 @@ const requestHandler = async (req, res) => {
       return await Promise.resolve(getCourseCurriculum(req, res));
     }
 
-    // Domain route modules
     if (await handleBatchRoutes(req, res, url, parseBody)) return;
     if (await handleCurriculumRoutes(req, res, url)) return;
     if (await handleAuthRoutes(req, res, url, parseBody)) return;

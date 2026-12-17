@@ -15,8 +15,10 @@
  *  - Fixed parameter binding in `PUT /api/students/:id` so `interest` maps to
  *    `$42::jsonb` and `photo_url` maps to `$43` without shifting subsequent
  *    parameters.
- *  - Standardized `canManageOfficeUse` across routes and checked batch closure
- *    against `public.batches` in addition to the closed Batch 1–7 rule.
+ *  - Preserved `existing.course` fallback on `PUT /api/students/:id` when
+ *    `data.course` is omitted so BTC batch assignments are not accidentally wiped.
+ *  - Guarded secondary `student_status_history` inserts with a `SAVEPOINT` so
+ *    history logging never aborts the primary student transaction.
  * ============================================================================
  */
 
@@ -26,12 +28,10 @@ const multer = require('multer');
 const { pool, STUDENTS_UPLOAD_DIR } = require('./db');
 const { authorizeRoles } = require('./auth');
 
-// Detect Vercel / AWS Lambda read-only serverless environment
 const isServerlessReadOnly = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
 );
 
-// Closed/graduated batches that cannot be selected for new student registrations
 const BLOCKED_BATCHES = new Set([
   'Batch 1',
   'Batch 2',
@@ -42,7 +42,6 @@ const BLOCKED_BATCHES = new Set([
   'Batch 7',
 ]);
 
-// Admission lifecycle status codes that represent admitted/enrolled states
 const ADMITTED_LIFECYCLE_CODES = new Set([
   'ADMITTED_FEE_PENDING',
   'ACTIVE_ENROLLED',
@@ -52,25 +51,12 @@ const ADMITTED_LIFECYCLE_CODES = new Set([
   'PASSED_OUT',
 ]);
 
-/**
- * Parses a positive integer student ID from a URL path segment.
- *
- * @param {string|undefined} rawId - Raw ID string.
- * @returns {number|null} Positive integer ID or null if invalid.
- */
 const parsePositiveStudentId = (rawId) => {
   if (!rawId || !/^\d+$/.test(String(rawId).trim())) return null;
   const parsed = Number(rawId);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 };
 
-/**
- * Resolves whether the authorized caller has directory-wide browse access
- * without hardcoding staff role lists in every endpoint.
- *
- * @param {object} authorized - Decoded authorization payload.
- * @returns {boolean} True if caller can view all student records.
- */
 const hasBrowseAllAccess = (authorized) => {
   if (!authorized) return false;
   if (typeof authorized.canBrowseAll === 'boolean') {
@@ -83,12 +69,6 @@ const hasBrowseAllAccess = (authorized) => {
   return Boolean(role && role !== 'student' && role !== 'anonymous');
 };
 
-/**
- * Checks whether the caller can modify "FOR OFFICE USE ONLY" review fields.
- *
- * @param {object} authorized - Decoded authorization payload.
- * @returns {boolean}
- */
 const canManageOfficeUse = (authorized) => {
   if (!authorized) return false;
   return (
@@ -97,12 +77,6 @@ const canManageOfficeUse = (authorized) => {
   );
 };
 
-/**
- * Checks whether a batch label falls into the closed Batch 1–7 range.
- *
- * @param {string} batchValue - Batch string submitted by client.
- * @returns {boolean} True if the batch is blocked.
- */
 const isBlockedBatch = (batchValue) => {
   const normalized = String(batchValue || '').trim();
   if (!normalized) return false;
@@ -115,13 +89,6 @@ const isBlockedBatch = (batchValue) => {
   return false;
 };
 
-/**
- * Checks `public.batches` (when present) for whether a batch is closed or
- * inactive, falling back to `isBlockedBatch` if needed.
- *
- * @param {string} batchValue - Batch name or code submitted by client.
- * @returns {Promise<boolean>} True if closed or inactive.
- */
 const isBatchClosedInDb = async (batchValue) => {
   const normalized = String(batchValue || '').trim();
   if (!normalized) return false;
@@ -150,25 +117,11 @@ const isBatchClosedInDb = async (batchValue) => {
   return false;
 };
 
-/**
- * Determines whether extended admission fields are required (D.Th, B.Th,
- * M.Min / M.Div, M.Th). BTC courses only require core contact, course,
- * batch, and document fields.
- *
- * @param {string} courseValue - Course name.
- * @returns {boolean} True for all non-BTC courses.
- */
 const requiresExtendedDetails = (courseValue) => {
   const normalized = String(courseValue || '').trim().toUpperCase();
   return Boolean(normalized && normalized !== 'BTC');
 };
 
-/**
- * Computes exact completed age in years from a YYYY-MM-DD Date of Birth string.
- *
- * @param {string} dobString - Date string in YYYY-MM-DD format.
- * @returns {number|null} Completed years or null if invalid.
- */
 const calculateCompletedAge = (dobString) => {
   if (!dobString) return null;
   const parts = String(dobString).trim().split('-');
@@ -188,7 +141,6 @@ const calculateCompletedAge = (dobString) => {
   return age;
 };
 
-// Shared SELECT column list ensuring consistent student payloads across all endpoints
 const STUDENT_SELECT_COLUMNS = `
   id, roll_no, title_prefix, first_name, last_name, district, phone, email, course, batch,
   TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
@@ -205,12 +157,6 @@ const STUDENT_SELECT_COLUMNS = `
   is_batch_admitted, admitted_at, graduated_at, created_by_user_id, created_at
 `;
 
-/**
- * Enriches one or more student records with metadata from `public.admission_statuses`.
- *
- * @param {Array<object>} rows - Student rows returned from PostgreSQL.
- * @returns {Promise<Array<object>>} Enriched student rows.
- */
 const enrichStudentsWithStatus = async (rows) => {
   if (!Array.isArray(rows) || rows.length === 0) return [];
   const statusRes = await pool.query(`
@@ -246,13 +192,6 @@ const enrichStudentsWithStatus = async (rows) => {
   });
 };
 
-/**
- * Retrieves the current admission lifecycle status flags (`is_read_only`,
- * `can_access_portal`, `can_take_exam`) for a given student ID.
- *
- * @param {number} studentId - Student primary key ID.
- * @returns {Promise<object|null>} Status row or null.
- */
 const checkStudentLifecycleStatus = async (studentId) => {
   const res = await pool.query(
     `SELECT st.id, st.code, st.label_en, st.label_te,
@@ -268,12 +207,6 @@ const checkStudentLifecycleStatus = async (studentId) => {
   return res.rows[0] || null;
 };
 
-/**
- * Resolves a row from `public.admission_statuses` by numeric `id` or string `code`.
- *
- * @param {{ statusId?: number|null, statusCode?: string|null }} criteria
- * @returns {Promise<object|null>} Matching status row or null.
- */
 const resolveAdmissionStatusRow = async ({ statusId = null, statusCode = null } = {}) => {
   if (statusId !== null && statusId !== undefined && /^\d+$/.test(String(statusId).trim())) {
     const res = await pool.query(
@@ -293,16 +226,6 @@ const resolveAdmissionStatusRow = async ({ statusId = null, statusCode = null } 
   return null;
 };
 
-/**
- * Generates the next sequential roll number guaranteed unique within the target batch.
- *
- * @param {object} dbClient - PostgreSQL pool or transaction client.
- * @param {string} course - Enrolled course.
- * @param {string} batch - Assigned batch.
- * @param {Date} [referenceDate=new Date()] - Admission/creation timestamp.
- * @param {number|null} [excludeStudentId=null] - Student ID to exclude during updates.
- * @returns {Promise<string>} Per-batch unique formatted roll number.
- */
 const generateNextRollNo = async (
   dbClient,
   course,
@@ -363,13 +286,6 @@ const generateNextRollNo = async (
   }
 };
 
-/**
- * Executes a roll-number write operation and retries on `23505` unique conflicts.
- *
- * @param {Function} writeFn - Async callback receiving `attempt`.
- * @param {number} [maxRetries=5] - Maximum retry attempts.
- * @returns {Promise<any>} Result of `writeFn`.
- */
 const executeWithRollNoRetry = async (writeFn, maxRetries = 5) => {
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     try {
@@ -387,7 +303,26 @@ const executeWithRollNoRetry = async (writeFn, maxRetries = 5) => {
   }
 };
 
-// Use memoryStorage on serverless runtimes and diskStorage locally
+const appendStatusHistorySafely = async (
+  client,
+  { studentId, fromStatusId, toStatusId, changedBy, remarks }
+) => {
+  await client.query('SAVEPOINT sp_status_history');
+  try {
+    await client.query(
+      `INSERT INTO public.student_status_history (
+         student_id, from_status_id, to_status_id, changed_by, remarks
+       )
+       VALUES ($1, $2, $3, $4, $5);`,
+      [studentId, fromStatusId || null, toStatusId, changedBy, remarks || '']
+    );
+    await client.query('RELEASE SAVEPOINT sp_status_history');
+  } catch (histErr) {
+    await client.query('ROLLBACK TO SAVEPOINT sp_status_history');
+    console.warn('Non-blocking status history log warning:', histErr.message);
+  }
+};
+
 const storage = isServerlessReadOnly
   ? multer.memoryStorage()
   : multer.diskStorage({
@@ -439,12 +374,6 @@ const runMulter = (req, res) =>
     });
   });
 
-/**
- * Converts an uploaded Multer file into a Base64 data URL or local upload URL.
- *
- * @param {object} fileObj - Multer file object.
- * @returns {string|null}
- */
 const resolveUploadedFileUrl = (fileObj) => {
   if (!fileObj) return null;
   if (fileObj.buffer) {
@@ -457,12 +386,6 @@ const resolveUploadedFileUrl = (fileObj) => {
   return null;
 };
 
-/**
- * Serializes interest/ministry selections into a JSON array string.
- *
- * @param {Array|string} interest - Raw interest input.
- * @returns {string}
- */
 const formatInterestForDb = (interest) => {
   if (!interest) return JSON.stringify([]);
   if (Array.isArray(interest)) return JSON.stringify(interest);
@@ -481,12 +404,6 @@ const formatInterestForDb = (interest) => {
   return JSON.stringify([]);
 };
 
-/**
- * Serializes educational qualifications into a JSON array string.
- *
- * @param {Array|string} qualifications - Raw qualifications input.
- * @returns {string}
- */
 const formatQualificationsForDb = (qualifications) => {
   if (!qualifications) return JSON.stringify([]);
   if (Array.isArray(qualifications)) return JSON.stringify(qualifications);
@@ -501,12 +418,6 @@ const formatQualificationsForDb = (qualifications) => {
   return JSON.stringify([]);
 };
 
-/**
- * Normalizes extended admission form fields for non-BTC courses.
- *
- * @param {object} data - Request payload.
- * @returns {object}
- */
 const normalizeExtendedFields = (data) => {
   const isExtended = requiresExtendedDetails(data.course);
   const qualificationsJson = formatQualificationsForDb(data.qualifications);
@@ -582,14 +493,6 @@ const normalizeExtendedFields = (data) => {
   };
 };
 
-/**
- * Normalizes Office Use review fields while protecting them from unauthorized writes.
- *
- * @param {object} data - Request payload.
- * @param {boolean} canEditOffice - True if caller has office management permission.
- * @param {object|null} [existingRecord=null] - Existing student record on update.
- * @returns {object}
- */
 const normalizeOfficeUseFields = (data, canEditOffice, existingRecord = null) => {
   if (!canEditOffice) {
     return {
@@ -620,16 +523,6 @@ const normalizeOfficeUseFields = (data, canEditOffice, existingRecord = null) =>
   };
 };
 
-/**
- * Validates mandatory student registration fields and supporting files.
- *
- * @param {object} data - Request payload fields.
- * @param {object} files - Multer uploaded files map.
- * @param {object|null} [existingRecord=null] - Existing record when updating.
- * @param {boolean} [isDraftSave=false] - True when saving as `DRAFT`.
- * @param {boolean} [batchIsClosed=false] - True when target batch is closed in DB/rules.
- * @returns {string|null} Error message or null when valid.
- */
 const validateStudentMandatoryFields = (
   data,
   files,
@@ -640,8 +533,8 @@ const validateStudentMandatoryFields = (
   const titlePrefix = String(data.title_prefix || '').trim();
   const firstName = String(data.first_name || '').trim();
   const normalizedPhone = String(data.phone || '').replace(/\D/g, '');
-  const course = String(data.course || '').trim();
-  const batch = String(data.batch || '').trim();
+  const course = String(data.course ?? existingRecord?.course ?? '').trim();
+  const batch = String(data.batch ?? existingRecord?.batch ?? '').trim();
   const district = String(data.district || '').trim();
 
   if (isDraftSave) {
@@ -740,12 +633,6 @@ const validateStudentMandatoryFields = (
   return null;
 };
 
-/**
- * Finds an existing student record matching normalized full name and phone number.
- *
- * @param {object} params - Lookup parameters.
- * @returns {Promise<object|null>}
- */
 const findExistingStudentByNameAndPhone = async ({
   title_prefix,
   first_name,
@@ -798,12 +685,6 @@ const findExistingStudentByNameAndPhone = async ({
   return enriched[0];
 };
 
-/**
- * Retrieves student records owned by the authenticated user.
- *
- * @param {object} authorized - Decoded authorization payload.
- * @returns {Promise<Array<object>>}
- */
 const findOwnStudentRecords = async (authorized) => {
   const userId = Number(authorized.userId) || 0;
   let authEmail = String(authorized.email || '').trim().toLowerCase();
@@ -844,15 +725,6 @@ const findOwnStudentRecords = async (authorized) => {
   return enrichStudentsWithStatus(result.rows);
 };
 
-/**
- * Handles `/api/students` and `/api/admission-statuses` HTTP endpoints.
- *
- * @param {object} req - Node HTTP request.
- * @param {object} res - Node HTTP response.
- * @param {URL} url - Parsed request URL.
- * @param {Function} parseBody - JSON body parser helper.
- * @returns {Promise<boolean>} True if handled.
- */
 const handleStudentRoutes = async (req, res, url, parseBody) => {
   const parseStudentPayload = async () => {
     const contentType = (req.headers['content-type'] || '').toLowerCase();
@@ -864,7 +736,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return { data: jsonData, files: {} };
   };
 
-  // 0. Lookup all active admission lifecycle statuses
   if (url.pathname === '/api/admission-statuses' && req.method === 'GET') {
     const statusRes = await pool.query(`
       SELECT
@@ -888,7 +759,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 0B. Transition a student's admission lifecycle status
   if (url.pathname.match(/^\/api\/students\/\d+\/status$/) && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin', 'faculty');
     if (!authorized) return true;
@@ -985,13 +855,13 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       });
 
       if (Number(existing.admission_status_id) !== Number(targetStatus.id) || remarks) {
-        await client.query(
-          `INSERT INTO public.student_status_history (
-             student_id, from_status_id, to_status_id, changed_by, remarks
-           )
-           VALUES ($1, $2, $3, $4, $5);`,
-          [studentId, existing.admission_status_id || null, targetStatus.id, changedBy, remarks]
-        );
+        await appendStatusHistorySafely(client, {
+          studentId,
+          fromStatusId: existing.admission_status_id,
+          toStatusId: targetStatus.id,
+          changedBy,
+          remarks,
+        });
       }
       await client.query('COMMIT');
     } catch (err) {
@@ -1013,7 +883,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 1. Fetch current authenticated user's own student profile(s)
   if (url.pathname === '/api/students/me' && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -1030,7 +899,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 2. Admin-only endpoint to update "FOR OFFICE USE ONLY" review fields directly
   if (url.pathname.match(/^\/api\/students\/\d+\/office-use$/) && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin');
     if (!authorized) return true;
@@ -1129,19 +997,13 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         nextStatusRow &&
         Number(existingStu.admission_status_id) !== Number(nextStatusRow.id)
       ) {
-        await client.query(
-          `INSERT INTO public.student_status_history (
-             student_id, from_status_id, to_status_id, changed_by, remarks
-           )
-           VALUES ($1, $2, $3, $4, $5);`,
-          [
-            studentId,
-            existingStu.admission_status_id || null,
-            nextStatusRow.id,
-            officeFields.office_reviewed_by || authorized.email || 'Admin',
-            officeFields.office_remarks || '',
-          ]
-        );
+        await appendStatusHistorySafely(client, {
+          studentId,
+          fromStatusId: existingStu.admission_status_id,
+          toStatusId: nextStatusRow.id,
+          changedBy: officeFields.office_reviewed_by || authorized.email || 'Admin',
+          remarks: officeFields.office_remarks || '',
+        });
       }
       await client.query('COMMIT');
     } catch (err) {
@@ -1157,7 +1019,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 3. Admin admits, updates, or rejects admission for a registered student
   if (url.pathname.match(/^\/api\/students\/\d+\/admit$/) && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin');
     if (!authorized) return true;
@@ -1310,25 +1171,19 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         targetStatusRow &&
         Number(currentStu.admission_status_id) !== Number(targetStatusRow.id)
       ) {
-        await client.query(
-          `INSERT INTO public.student_status_history (
-             student_id, from_status_id, to_status_id, changed_by, remarks
-           )
-           VALUES ($1, $2, $3, $4, $5);`,
-          [
-            studentId,
-            currentStu.admission_status_id || null,
-            targetStatusRow.id,
-            reviewerName,
-            isRejected
-              ? 'Application rejected (On Hold)'
-              : shouldAdmit
-                ? effectiveBatch
-                  ? `Admitted to ${effectiveBatch}`
-                  : `Admitted to ${effectiveCourse}`
-                : 'Admission status set to Pending',
-          ]
-        );
+        await appendStatusHistorySafely(client, {
+          studentId,
+          fromStatusId: currentStu.admission_status_id,
+          toStatusId: targetStatusRow.id,
+          changedBy: reviewerName,
+          remarks: isRejected
+            ? 'Application rejected (On Hold)'
+            : shouldAdmit
+              ? effectiveBatch
+                ? `Admitted to ${effectiveBatch}`
+                : `Admitted to ${effectiveCourse}`
+              : 'Admission status set to Pending',
+        });
       }
       await client.query('COMMIT');
     } catch (err) {
@@ -1344,7 +1199,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 4. Duplicate check by Full Name + Phone Number
   if (url.pathname === '/api/students/check-exists' && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -1400,7 +1254,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 5. Lookup single student profile by email
   if (url.pathname === '/api/students/by-email' && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -1481,7 +1334,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 6. List students
   if (url.pathname === '/api/students' && req.method === 'GET') {
     const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -1503,7 +1355,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 7. Create student profile
   if (url.pathname === '/api/students' && req.method === 'POST') {
     const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -1759,18 +1610,22 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
     const createdStudent = result.rows[0];
     if (createdStudent?.id && initialStatusRow?.id) {
-      await pool.query(
-        `INSERT INTO public.student_status_history (
-           student_id, from_status_id, to_status_id, changed_by, remarks
-         )
-         VALUES ($1, NULL, $2, $3, $4);`,
-        [
-          createdStudent.id,
-          initialStatusRow.id,
-          authorized.email || authorized.role || 'Applicant',
-          isDraftSave ? 'Saved partial draft' : 'Initial registration submitted',
-        ]
-      );
+      try {
+        await pool.query(
+          `INSERT INTO public.student_status_history (
+             student_id, from_status_id, to_status_id, changed_by, remarks
+           )
+           VALUES ($1, NULL, $2, $3, $4);`,
+          [
+            createdStudent.id,
+            initialStatusRow.id,
+            authorized.email || authorized.role || 'Applicant',
+            isDraftSave ? 'Saved partial draft' : 'Initial registration submitted',
+          ]
+        );
+      } catch (histErr) {
+        console.warn('Non-blocking initial history insert warning:', histErr.message);
+      }
     }
 
     const enriched = await enrichStudentsWithStatus(result.rows);
@@ -1779,7 +1634,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 8. Update student profile (enforces `is_read_only` lock for non-staff roles)
   if (url.pathname.startsWith('/api/students/') && req.method === 'PUT') {
     const authorized = authorizeRoles(req, res, 'admin', 'moderator', 'faculty', 'student', 'anonymous');
     if (!authorized) return true;
@@ -1827,9 +1681,16 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       Boolean(data.save_as_draft) ||
       String(data.status_code || '').trim().toUpperCase() === 'DRAFT';
 
-    const batchIsClosed = await isBatchClosedInDb(data.batch);
+    const effectiveCourseForValidation = String(
+      data.course !== undefined ? data.course : existing.course || ''
+    ).trim();
+    const effectiveBatchForValidation = String(
+      data.batch !== undefined ? data.batch : existing.batch || ''
+    ).trim();
+
+    const batchIsClosed = await isBatchClosedInDb(effectiveBatchForValidation);
     const validationError = validateStudentMandatoryFields(
-      data,
+      { ...data, course: effectiveCourseForValidation, batch: effectiveBatchForValidation },
       files,
       existing,
       isDraftSave,
@@ -1905,16 +1766,24 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       education_doc_url,
     } = data;
 
-    const extFields = normalizeExtendedFields(data);
+    const finalCourse =
+      course !== undefined ? String(course || '').trim() || null : existing.course || null;
+    const extFields = normalizeExtendedFields({ ...data, course: finalCourse });
     const officeFields = normalizeOfficeUseFields(data, canEditOffice, existing);
-    const normalizedBatch = requiresExtendedDetails(course) ? '' : String(batch || '').trim();
+    const normalizedBatch = requiresExtendedDetails(finalCourse)
+      ? ''
+      : batch !== undefined
+        ? String(batch || '').trim()
+        : String(existing.batch || '').trim();
 
     let nextStatusRow = null;
     if (canEditOffice && data.admission_status_id) {
       nextStatusRow = await resolveAdmissionStatusRow({ statusId: data.admission_status_id });
     } else if (canEditOffice && data.office_decision !== existing.office_decision) {
       if (officeFields.office_decision === 'Approved') {
-        const targetCode = requiresExtendedDetails(course) ? 'ADMITTED_FEE_PENDING' : 'ACTIVE_ENROLLED';
+        const targetCode = requiresExtendedDetails(finalCourse)
+          ? 'ADMITTED_FEE_PENDING'
+          : 'ACTIVE_ENROLLED';
         nextStatusRow = await resolveAdmissionStatusRow({ statusCode: targetCode });
       } else if (officeFields.office_decision === 'Rejected') {
         nextStatusRow = await resolveAdmissionStatusRow({ statusCode: 'ON_HOLD' });
@@ -1938,7 +1807,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     const shouldSetGraduated = Boolean(nextStatusRow?.code === 'PASSED_OUT' && !existing.graduated_at);
 
     const courseOrBatchChanged =
-      String(existing.course || '').trim().toUpperCase() !== String(course || '').trim().toUpperCase() ||
+      String(existing.course || '').trim().toUpperCase() !== String(finalCourse || '').trim().toUpperCase() ||
       String(existing.batch || '').trim().toUpperCase() !== normalizedBatch.toUpperCase();
 
     const uploadedPhoto = resolveUploadedFileUrl(files.photo?.[0]);
@@ -1979,10 +1848,10 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       await client.query('BEGIN');
       result = await executeWithRollNoRetry(async () => {
         const resolvedRollNo =
-          !isDraftSave && String(course || '').trim() && (!existing.roll_no || courseOrBatchChanged)
+          !isDraftSave && String(finalCourse || '').trim() && (!existing.roll_no || courseOrBatchChanged)
             ? await generateNextRollNo(
                 client,
-                String(course).trim(),
+                String(finalCourse).trim(),
                 normalizedBatch,
                 new Date(),
                 studentId
@@ -2017,7 +1886,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
             String(district || '').trim() || null,
             String(phone).trim(),
             effectiveEmail,
-            String(course || '').trim() || null,
+            finalCourse,
             normalizedBatch,
             extFields.date_of_birth,
             extFields.age,
@@ -2065,19 +1934,13 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         nextStatusRow &&
         Number(existing.admission_status_id) !== Number(nextStatusRow.id)
       ) {
-        await client.query(
-          `INSERT INTO public.student_status_history (
-             student_id, from_status_id, to_status_id, changed_by, remarks
-           )
-           VALUES ($1, $2, $3, $4, $5);`,
-          [
-            studentId,
-            existing.admission_status_id || null,
-            nextStatusRow.id,
-            officeFields.office_reviewed_by || authorized.email || 'Student',
-            effectiveStatusRemarks || 'Application updated and submitted',
-          ]
-        );
+        await appendStatusHistorySafely(client, {
+          studentId,
+          fromStatusId: existing.admission_status_id,
+          toStatusId: nextStatusRow.id,
+          changedBy: officeFields.office_reviewed_by || authorized.email || 'Student',
+          remarks: effectiveStatusRemarks || 'Application updated and submitted',
+        });
       }
       await client.query('COMMIT');
     } catch (err) {
@@ -2093,7 +1956,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // 9. Delete student profile (Admin ONLY)
   if (url.pathname.startsWith('/api/students/') && req.method === 'DELETE') {
     const authorized = authorizeRoles(req, res, 'admin');
     if (!authorized) return true;
