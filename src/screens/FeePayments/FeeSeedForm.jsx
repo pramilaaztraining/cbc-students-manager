@@ -50,16 +50,21 @@ export default function FeeSeedForm({
   const cbcRuleTotal = getDefaultTotalFeeForCourse(activeCourseLabel);
 
   useEffect(() => {
-    const contextKey = `${student?.id ?? 'none'}::${activeCourseLabel}`;
+    const contextKey = `${student?.id ?? 'none'}::${activeCourseLabel}::${isPlanInitialized}`;
     if (lastInitializedKeyRef.current === contextKey) return;
     lastInitializedKeyRef.current = contextKey;
 
     setIsFeeEditable(false);
     setSeedForm((prev) => ({
       ...prev,
-      total_course_fee: String(cbcRuleTotal),
+      total_course_fee:
+        prev?.total_course_fee !== '' &&
+          prev?.total_course_fee != null &&
+          isPlanInitialized
+          ? prev.total_course_fee
+          : String(cbcRuleTotal),
     }));
-  }, [student?.id, activeCourseLabel, cbcRuleTotal, setSeedForm]);
+  }, [student?.id, activeCourseLabel, isPlanInitialized, cbcRuleTotal, setSeedForm]);
 
   useEffect(() => {
     if (!showYearPicker) return undefined;
@@ -106,8 +111,8 @@ export default function FeeSeedForm({
 
   const studentFullName = student
     ? [student.title_prefix, student.first_name, student.last_name]
-        .filter(Boolean)
-        .join(' ')
+      .filter(Boolean)
+      .join(' ')
     : '';
   const pageEndYear = Math.min(MAX_YEAR, yearPageStart + 9);
   const certFee = getGraduationCertFeeByCourse(activeCourseLabel);
@@ -193,9 +198,8 @@ export default function FeeSeedForm({
                       <button
                         key={yr}
                         type="button"
-                        className={`lms-year-cell ${
-                          isSelected ? 'selected' : ''
-                        } ${isCurrent ? 'current' : ''}`}
+                        className={`lms-year-cell ${isSelected ? 'selected' : ''
+                          } ${isCurrent ? 'current' : ''}`}
                         onClick={() => {
                           setSeedForm({ ...seedForm, academic_year: acadLabel });
                           setShowYearPicker(false);
@@ -220,7 +224,8 @@ export default function FeeSeedForm({
           <input
             ref={feeInputRef}
             type="number"
-            min="1"
+            min="0"
+            step="1"
             required
             disabled={!student}
             readOnly={!isFeeEditable}
@@ -248,6 +253,7 @@ export default function FeeSeedForm({
             type="number"
             min="1"
             max="12"
+            step="1"
             required
             disabled={!student}
             value={seedForm.installments_per_sem}

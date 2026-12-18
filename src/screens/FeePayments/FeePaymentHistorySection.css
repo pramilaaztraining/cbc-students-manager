@@ -10,6 +10,7 @@
   border-radius: 16px;
   padding: 22px 24px;
   box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.06);
+  min-width: 0;
 }
 
 .fp-history-header {
@@ -31,6 +32,7 @@
 .fp-history-tabs {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 4px;
   border-radius: 10px;
@@ -49,6 +51,7 @@
   color: #475569;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
 }
 
 .fp-history-tab:hover {
@@ -78,6 +81,7 @@
   font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .fp-history-add-btn:hover {
@@ -96,6 +100,7 @@
 
 .fp-history-table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
 }
 
@@ -148,4 +153,10 @@
   color: #15803d;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .fp-history-card {
+    padding: 16px;
+  }
 }

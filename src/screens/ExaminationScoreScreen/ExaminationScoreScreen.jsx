@@ -5,11 +5,10 @@
  *              - Step-by-step guided workflow banner for Faculty/Admin & Students
  *              - Live IST Exam Window badge (7:00 AM – 6:00 AM IST active window;
  *                locked 6:00 AM – 6:59 AM IST)
- *              - Reads courses, expandedCourseOptions (when provided by DB
- *                CurriculumContext), sections, subjects, and btcBatches from
- *                `useCurriculum()` and expands `D.Th & B.Th` -> `D.Th`, `B.Th`
- *                and `mdiv_mth` -> `M.Min/M.Div`, `Mth` while keeping
- *                `track_key` intact for subject/section lookups
+ *              - Reads courses, expandedCourseOptions, sections, subjects, and
+ *                btcBatches from `useCurriculum()`, and merges live batches from
+ *                `useBatches()` (`public.batches`) so dropdowns and schedules
+ *                reflect database state without hardcoded batch exclusions
  *              - Delegates cleanly to ExaminerBatchSchedule, ExamQuestionManager,
  *                LiveExamPortal, and MasterScoreSheet
  * ============================================================================
@@ -17,11 +16,11 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useCurriculum } from '../../context/CurriculumContext';
+import { useBatches } from '../../context/BatchesContext';
 import {
   formatCanonicalYearSemLabel,
   getTodayDateString,
   isBtcCourse,
-  isClosedHistoricalBatch,
   isUnassignedBatchValue,
   normalizeYearSemKey,
 } from './ExaminationHelpers';
@@ -90,7 +89,9 @@ function normalizeTrackKey(raw) {
 export function expandDbCoursesForPortal(rawCourses = [], expandedFromContext = []) {
   if (Array.isArray(expandedFromContext) && expandedFromContext.length > 0) {
     return expandedFromContext.map((item, idx) => {
-      const tk = normalizeTrackKey(item.track_key || item.course_code || item.course_name);
+      const tk = normalizeTrackKey(
+        item.track_key || item.course_code || item.course_name
+      );
       const optKey = String(item.option_key || item.track_key || idx)
         .trim()
         .toLowerCase();
@@ -175,6 +176,7 @@ export default function ExaminationScoreScreen({
   canTakeExam = true,
 }) {
   const curriculum = useCurriculum() || {};
+  const { activeBatches = [] } = useBatches() || {};
 
   const courses = useMemo(
     () => (Array.isArray(curriculum.courses) ? curriculum.courses : []),
@@ -243,7 +245,8 @@ export default function ExaminationScoreScreen({
       seenTracks.set(tk, {
         ...c,
         track_key: tk,
-        course_name: c.course_name || c.name || c.course_code || tk.toUpperCase(),
+        course_name:
+          c.course_name || c.name || c.course_code || tk.toUpperCase(),
       });
     });
     const courseList = Array.from(seenTracks.values());
@@ -338,22 +341,26 @@ export default function ExaminationScoreScreen({
     };
   }, [courses, expandedCoursesFromCtx, sections, subjects]);
 
+  // Merges live batches from public.batches (BatchesContext), curriculum context, and BTC student records
   const availableBatches = useMemo(() => {
     const batchSet = new Set(['ALL']);
     const registerBatch = (rawBatch) => {
-      const b = String(rawBatch || '').trim();
+      const label =
+        typeof rawBatch === 'string' ? rawBatch : rawBatch?.batch_name;
+      const b = String(label || '').trim();
       if (!b || b.toUpperCase() === 'ALL') return;
-      if (isUnassignedBatchValue(b) || isClosedHistoricalBatch(b)) return;
+      if (isUnassignedBatchValue(b)) return;
       batchSet.add(b);
     };
 
+    activeBatches.forEach(registerBatch);
     dbBtcBatches.forEach(registerBatch);
     (Array.isArray(rows) ? rows : []).forEach((r) => {
       if (!isBtcCourse(r?.course)) return;
       registerBatch(r?.batch);
     });
     return Array.from(batchSet);
-  }, [dbBtcBatches, rows]);
+  }, [activeBatches, dbBtcBatches, rows]);
 
   useEffect(() => {
     if (selectedBatch !== 'ALL' && !availableBatches.includes(selectedBatch)) {
@@ -379,8 +386,8 @@ export default function ExaminationScoreScreen({
       const params = new URLSearchParams({
         date: selectedDate,
         ...(selectedBatch &&
-        selectedBatch !== 'ALL' &&
-        !isUnassignedBatchValue(selectedBatch)
+          selectedBatch !== 'ALL' &&
+          !isUnassignedBatchValue(selectedBatch)
           ? { batch: selectedBatch }
           : {}),
       });
@@ -435,45 +442,45 @@ export default function ExaminationScoreScreen({
 
   const steps = isStaff
     ? [
-        {
-          id: 'schedule',
-          stepNum: 'Step 1',
-          title: 'Schedule & Enable Exams',
-          subtitle: `${enabledCountToday} active for ${selectedDate}`,
-        },
-        {
-          id: 'questions',
-          stepNum: 'Step 2',
-          title: 'Question Bank & Keys',
-          subtitle: `${allSubjectNames.length} subjects configured`,
-        },
-        {
-          id: 'portal',
-          stepNum: 'Step 3',
-          title: 'Live Exam Portal',
-          subtitle: 'Preview & test live paper',
-        },
-        {
-          id: 'scores',
-          stepNum: 'Step 4',
-          title: 'Master Score Sheet',
-          subtitle: `${submissions.length} submissions recorded`,
-        },
-      ]
+      {
+        id: 'schedule',
+        stepNum: 'Step 1',
+        title: 'Schedule & Enable Exams',
+        subtitle: `${enabledCountToday} active for ${selectedDate}`,
+      },
+      {
+        id: 'questions',
+        stepNum: 'Step 2',
+        title: 'Question Bank & Keys',
+        subtitle: `${allSubjectNames.length} subjects configured`,
+      },
+      {
+        id: 'portal',
+        stepNum: 'Step 3',
+        title: 'Live Exam Portal',
+        subtitle: 'Preview & test live paper',
+      },
+      {
+        id: 'scores',
+        stepNum: 'Step 4',
+        title: 'Master Score Sheet',
+        subtitle: `${submissions.length} submissions recorded`,
+      },
+    ]
     : [
-        {
-          id: 'portal',
-          stepNum: 'Step 1',
-          title: 'Take Live Exam',
-          subtitle: `${enabledCountToday} enabled today`,
-        },
-        {
-          id: 'scores',
-          stepNum: 'Step 2',
-          title: 'My Exam Scores & PDFs',
-          subtitle: 'View grades & answer sheets',
-        },
-      ];
+      {
+        id: 'portal',
+        stepNum: 'Step 1',
+        title: 'Take Live Exam',
+        subtitle: `${enabledCountToday} enabled today`,
+      },
+      {
+        id: 'scores',
+        stepNum: 'Step 2',
+        title: 'My Exam Scores & PDFs',
+        subtitle: 'View grades & answer sheets',
+      },
+    ];
 
   return (
     <div className="cbc-exam-hub">
@@ -493,9 +500,8 @@ export default function ExaminationScoreScreen({
 
         <div className="cbc-exam-hero-status-box">
           <span
-            className={`cbc-ist-status-pill ${
-              windowStatus.isOpen ? 'is-open' : 'is-closed'
-            }`}
+            className={`cbc-ist-status-pill ${windowStatus.isOpen ? 'is-open' : 'is-closed'
+              }`}
           >
             <span className="cbc-ist-dot" />
             {windowStatus.isOpen
@@ -596,6 +602,7 @@ export default function ExaminationScoreScreen({
             subjectsByTrack={subjectsByTrack}
             submissions={submissions}
             students={rows}
+            availableBatches={availableBatches}
             selectedCourseTrack={selectedCourseOption}
             onCourseChange={setSelectedCourseOption}
             onRefresh={fetchSubmissions}

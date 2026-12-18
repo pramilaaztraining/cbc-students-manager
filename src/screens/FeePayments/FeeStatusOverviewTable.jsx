@@ -50,12 +50,10 @@ export default function FeeStatusOverviewTable({
               ? 'all 4 semesters combined'
               : `Semester ${activeSemester}`}{' '}
             for{' '}
-            {selectedCourse === 'ALL'
-              ? 'all fee-applicable courses'
-              : selectedCourse}
+            {selectedCourse === 'ALL' ? 'all courses' : selectedCourse}
             {isBtcCourse(selectedCourse) &&
-            selectedBatch &&
-            selectedBatch !== 'ALL'
+              selectedBatch &&
+              selectedBatch !== 'ALL'
               ? ` (${selectedBatch})`
               : ''}
             . Click any student row to view or record payments.
@@ -90,36 +88,32 @@ export default function FeeStatusOverviewTable({
       >
         <button
           type="button"
-          className={`lms-filter-pill ${
-            overviewStatusFilter === 'all' ? 'active' : ''
-          }`}
+          className={`lms-filter-pill ${overviewStatusFilter === 'all' ? 'active' : ''
+            }`}
           onClick={() => setOverviewStatusFilter('all')}
         >
           All Students ({counts.all})
         </button>
         <button
           type="button"
-          className={`lms-filter-pill lms-filter-pill--pending ${
-            overviewStatusFilter === 'pending' ? 'active' : ''
-          }`}
+          className={`lms-filter-pill lms-filter-pill--pending ${overviewStatusFilter === 'pending' ? 'active' : ''
+            }`}
           onClick={() => setOverviewStatusFilter('pending')}
         >
           Pending ({counts.pending})
         </button>
         <button
           type="button"
-          className={`lms-filter-pill lms-filter-pill--paid ${
-            overviewStatusFilter === 'paid' ? 'active' : ''
-          }`}
+          className={`lms-filter-pill lms-filter-pill--paid ${overviewStatusFilter === 'paid' ? 'active' : ''
+            }`}
           onClick={() => setOverviewStatusFilter('paid')}
         >
           Fully Paid ({counts.paid})
         </button>
         <button
           type="button"
-          className={`lms-filter-pill lms-filter-pill--uninit ${
-            overviewStatusFilter === 'uninitialized' ? 'active' : ''
-          }`}
+          className={`lms-filter-pill lms-filter-pill--uninit ${overviewStatusFilter === 'uninitialized' ? 'active' : ''
+            }`}
           onClick={() => setOverviewStatusFilter('uninitialized')}
         >
           Plan Not Set ({counts.uninitialized})
@@ -147,8 +141,10 @@ export default function FeeStatusOverviewTable({
             </thead>
             <tbody>
               {filteredOverviewRows.map((row, idx) => {
-                const rowKey = row.id ?? row.rollNumber ?? idx;
-                const isSelected = String(row.id) === String(selectedStudentId);
+                const rowKey = `${row.id ?? 'row'}-${row.rollNumber ?? ''}-${row.course ?? ''}-${idx}`;
+                const isSelected =
+                  selectedStudentId != null &&
+                  String(row.id) === String(selectedStudentId);
                 const rowBatch = getDisplayBatch(
                   row.course,
                   row.batch || row.student?.batch,
@@ -158,9 +154,8 @@ export default function FeeStatusOverviewTable({
                   <tr
                     key={rowKey}
                     tabIndex={0}
-                    className={`lms-overview-row ${
-                      isSelected ? 'selected' : ''
-                    }`}
+                    className={`lms-overview-row ${isSelected ? 'selected' : ''
+                      }`}
                     onClick={() => onSelectStudent(row.student || row)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -169,13 +164,13 @@ export default function FeeStatusOverviewTable({
                       }
                     }}
                   >
-                    <td className="lms-td-roll">{row.rollNumber}</td>
+                    <td className="lms-td-roll">{row.rollNumber || '—'}</td>
                     <td className="lms-td-name">
-                      <strong>{row.fullName}</strong>
-                      <span>{row.phone}</span>
+                      <strong>{row.fullName || '—'}</strong>
+                      <span>{row.phone || '—'}</span>
                     </td>
                     <td>
-                      <span className="lms-course-tag">{row.course}</span>
+                      <span className="lms-course-tag">{row.course || '—'}</span>
                       {rowBatch && (
                         <span className="lms-batch-sub">{rowBatch}</span>
                       )}
@@ -197,7 +192,7 @@ export default function FeeStatusOverviewTable({
                       )}
                       {row.paymentState === 'pending' && (
                         <span className="lms-status-badge lms-status-badge--pending">
-                          Pending ({row.instPending} left)
+                          Pending ({row.instPending ?? 0} left)
                         </span>
                       )}
                       {row.paymentState === 'uninitialized' && (

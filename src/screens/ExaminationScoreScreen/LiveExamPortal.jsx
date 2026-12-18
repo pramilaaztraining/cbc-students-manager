@@ -4,7 +4,7 @@
  * @description Student & Staff Live Examination Portal.
  *              - Builds course options from DB `courses` / `courseOptions`
  *                (expanding `D.Th & B.Th` -> `D.Th`, `B.Th` and `mdiv_mth` ->
- *                `M.Min/M.Div`, `Mth` while mapping both to `track_key: 'mdiv_mth'`)
+ *                `M.Min / M.Div`, `M.Th` while mapping both to `track_key: 'mdiv_mth'`)
  *                with guaranteed-unique React keys.
  *              - Enforces BTC-only batch display: omits `ALL BATCHES` pill
  *                text and batch values for all non-BTC courses.
@@ -75,6 +75,13 @@ const toCompactToken = (val) =>
   String(val || '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
+
+const hasSameId = (leftId, rightId) => {
+  if (leftId == null || rightId == null) return false;
+  const l = String(leftId).trim();
+  const r = String(rightId).trim();
+  return Boolean(l && r && l === r);
+};
 
 const resolveBtcDivisionKey = (sub) => {
   const raw = `${sub?.subject_key || ''} ${sub?.subject_name || ''}`.toLowerCase();
@@ -200,17 +207,17 @@ function buildPortalCourseOptions(courses = [], providedOptions = []) {
       upper.includes('M.DIV & M.TH') ||
       upper.includes('M.MIN & M.TH')
     ) {
-      add(c, 'mdiv_mmin', 'mdiv_mth', 'M.Min/M.Div');
-      add(c, 'mth', 'mdiv_mth', 'Mth');
+      add(c, 'mdiv_mmin', 'mdiv_mth', 'M.Min / M.Div');
+      add(c, 'mth', 'mdiv_mth', 'M.Th');
     } else if (tk === 'mth' || compact === 'MTH' || upper === 'M.TH') {
-      add(c, 'mth', 'mdiv_mth', 'Mth');
+      add(c, 'mth', 'mdiv_mth', 'M.Th');
     } else if (
       tk === 'mdiv' ||
       tk === 'mmin' ||
       compact.includes('MMIN') ||
       compact.includes('MDIV')
     ) {
-      add(c, 'mdiv_mmin', 'mdiv_mth', 'M.Min/M.Div');
+      add(c, 'mdiv_mmin', 'mdiv_mth', 'M.Min / M.Div');
     } else if (tk) {
       add(c, tk, tk, name || tk.toUpperCase());
     }
@@ -355,26 +362,21 @@ export default function LiveExamPortal({
 
   const studentSubmissions = useMemo(() => {
     if (isStaff) return submissions;
+    const targetEmail = (
+      studentProfile?.email ||
+      currentUser?.email ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
     return submissions.filter((sub) => {
-      if (
-        studentProfile?.id &&
-        sub.student_id &&
-        Number(sub.student_id) === Number(studentProfile.id)
-      ) {
+      if (hasSameId(studentProfile?.id, sub.student_id)) {
         return true;
       }
-      const targetEmail = (
-        studentProfile?.email ||
-        currentUser?.email ||
-        ''
-      )
+      const subEmail = String(sub.email || sub.student_email || '')
         .trim()
         .toLowerCase();
-      if (
-        targetEmail &&
-        sub.email &&
-        String(sub.email).trim().toLowerCase() === targetEmail
-      ) {
+      if (targetEmail && subEmail && subEmail === targetEmail) {
         return true;
       }
       return false;
@@ -484,22 +486,19 @@ export default function LiveExamPortal({
       effectiveTrackKey.toUpperCase();
 
     const courseBannerTitle = isBtcProgram
-      ? `${filteredSubjects.length} Core Foundation ${
-          filteredSubjects.length === 1 ? 'Subject' : 'Subjects'
-        }`
+      ? `${filteredSubjects.length} Core Foundation ${filteredSubjects.length === 1 ? 'Subject' : 'Subjects'
+      }`
       : totalCredits > 0
-        ? `${
-            activeCourseOptionObj?.subtitle ||
-            activeCourseObj?.subtitle ||
-            activeCourseObj?.title ||
-            `${courseBadgeText} Curriculum`
-          } — ${filteredSubjects.length} ${
-            filteredSubjects.length === 1 ? 'Subject' : 'Subjects'
-          } (${totalCredits} Credits)`
+        ? `${activeCourseOptionObj?.subtitle ||
+        activeCourseObj?.subtitle ||
+        activeCourseObj?.title ||
+        `${courseBadgeText} Curriculum`
+        } — ${filteredSubjects.length} ${filteredSubjects.length === 1 ? 'Subject' : 'Subjects'
+        } (${totalCredits} Credits)`
         : activeCourseOptionObj?.subtitle ||
-          activeCourseObj?.subtitle ||
-          activeCourseObj?.title ||
-          `${courseBadgeText} Curriculum`;
+        activeCourseObj?.subtitle ||
+        activeCourseObj?.title ||
+        `${courseBadgeText} Curriculum`;
 
     const batchPillText = isBtcProgram
       ? studentBatch === 'ALL'
@@ -534,7 +533,9 @@ export default function LiveExamPortal({
         .map((sec) => {
           const secKeyLower = String(sec.section_key || '').toLowerCase();
           const secNormKey = normalizeYearSemKey(sec.label || sec.section_key);
-          const cleanLabel = formatCanonicalYearSemLabel(sec.label || sec.section_key);
+          const cleanLabel = formatCanonicalYearSemLabel(
+            sec.label || sec.section_key
+          );
           return {
             key: sec.section_key,
             badge_code:
@@ -745,8 +746,8 @@ export default function LiveExamPortal({
       ? 'ALL BATCHES'
       : studentBatch
     : activeCourseOptionObj?.course_name ||
-      activeCourseObj?.course_name ||
-      effectiveTrackKey.toUpperCase();
+    activeCourseObj?.course_name ||
+    effectiveTrackKey.toUpperCase();
 
   return (
     <div className="live-exam-flat-wrap">
@@ -759,7 +760,8 @@ export default function LiveExamPortal({
             Available Exams for Today ({todayDate}) • {toolbarBatchLabel}
           </h3>
           <p className="live-exam-subtext">
-            Exam links are active from 7:00 AM through 6:00 AM IST (locked only between 6:00 AM and 7:00 AM IST).
+            Exam links are active from 7:00 AM through 6:00 AM IST (locked only
+            between 6:00 AM and 7:00 AM IST).
           </p>
         </div>
 
@@ -833,7 +835,8 @@ export default function LiveExamPortal({
             <span>
               {' '}
               — Score: {latestResult.score} / {latestResult.total_marks} (
-              {calculatePercentage(latestResult.score, latestResult.total_marks)}%)
+              {calculatePercentage(latestResult.score, latestResult.total_marks)}
+              %)
             </span>
           </div>
           <button
@@ -937,15 +940,14 @@ export default function LiveExamPortal({
                     return (
                       <div
                         key={subKey || `${sec.key}-${idx}`}
-                        className={`live-exam-subject-card ${
-                          isExpanded
+                        className={`live-exam-subject-card ${isExpanded
                             ? 'is-expanded'
                             : isCompleted
                               ? 'is-completed'
                               : isOpen
                                 ? 'is-open'
                                 : 'is-locked'
-                        }`}
+                          }`}
                       >
                         <div className="live-exam-subject-row">
                           <div className="live-exam-row-subject">
@@ -966,9 +968,8 @@ export default function LiveExamPortal({
                                   {progress.totalQuestions} Answered
                                 </span>
                                 <span
-                                  className={`live-exam-timer-pill ${
-                                    secondsLeft <= 300 ? 'is-urgent' : ''
-                                  }`}
+                                  className={`live-exam-timer-pill ${secondsLeft <= 300 ? 'is-urgent' : ''
+                                    }`}
                                 >
                                   ⏱️ {formatCountdown(secondsLeft)}
                                 </span>
@@ -1168,9 +1169,8 @@ export default function LiveExamPortal({
                                           return (
                                             <label
                                               key={opt.key}
-                                              className={`live-exam-option-label ${
-                                                isChecked ? 'selected' : ''
-                                              }`}
+                                              className={`live-exam-option-label ${isChecked ? 'selected' : ''
+                                                }`}
                                             >
                                               <input
                                                 type="radio"

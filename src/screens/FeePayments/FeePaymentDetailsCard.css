@@ -13,6 +13,7 @@
   border-radius: 16px;
   padding: 22px 24px;
   margin-bottom: 20px;
+  min-width: 0;
 }
 
 /* Header Row */
@@ -23,6 +24,7 @@
   flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 12px;
+  min-width: 0;
 }
 
 .fp-details-title {
@@ -56,6 +58,7 @@
   background-color: #eff6ff;
   font-size: 0.8rem;
   color: #1e3a8a;
+  white-space: nowrap;
 }
 
 .fp-plan-type-pill strong {
@@ -63,7 +66,7 @@
 }
 
 /* ============================================================================
- * Single-Line High-Attention Fee Category Breakdown Strip (Guaranteed 1 Row)
+ * Single-Line High-Attention Fee Category Breakdown Strip
  * ============================================================================ */
 .cbc-fee-category-banner {
   margin: 0 0 20px;
@@ -74,6 +77,8 @@
   border-radius: 12px;
   box-shadow: 0 4px 14px -6px rgba(15, 23, 42, 0.1);
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   box-sizing: border-box;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -85,13 +90,14 @@
   flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 5px;
-  width: 100%;
+  gap: 6px;
+  width: max-content;
+  min-width: 100%;
 }
 
 .cbc-cat-free-row {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -99,7 +105,6 @@
 .cbc-cat-free-text {
   font-size: 0.85rem;
   color: #166534;
-  white-space: nowrap;
 }
 
 /* Course Tag */
@@ -235,7 +240,7 @@
 /* Progress Ring Card + 3 Executive KPI Stat Cards */
 .fp-kpi-overview-row {
   display: grid;
-  grid-template-columns: 132px 1fr;
+  grid-template-columns: 132px minmax(0, 1fr);
   gap: 16px;
   align-items: stretch;
   margin-bottom: 20px;
@@ -299,6 +304,7 @@
   font-size: 0.72rem;
   font-weight: 700;
   color: #475569;
+  text-align: center;
 }
 
 /* 3 KPI Stat Cards */
@@ -316,6 +322,7 @@
   justify-content: space-between;
   gap: 4px;
   border: 1px solid #e2e8f0;
+  min-width: 0;
 }
 
 .fp-kpi-box.is-total {
@@ -373,6 +380,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .fp-pay-btn {
@@ -431,6 +439,7 @@
   cursor: pointer;
   box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.08);
   transition: all 0.16s ease;
+  min-width: 0;
 }
 
 .fp-sem-card:hover {
@@ -459,6 +468,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  flex-wrap: wrap;
 }
 
 .fp-sem-card-name {
@@ -666,6 +676,7 @@
   font-family: inherit;
   cursor: pointer;
   transition: all 0.15s ease;
+  min-width: 0;
 }
 
 .cbc-pay-tab-btn:hover {
@@ -728,7 +739,7 @@
 /* Window 01: PhonePe / UPI QR Layout */
 .cbc-win-upi-layout {
   display: grid;
-  grid-template-columns: 260px 1fr;
+  grid-template-columns: 260px minmax(0, 1fr);
   gap: 24px;
   align-items: center;
 }
@@ -785,12 +796,14 @@
 .cbc-phonepe-qr-frame {
   position: relative;
   width: 192px;
+  max-width: 100%;
   height: 192px;
   margin: 0 auto 10px;
   padding: 8px;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   background-color: #ffffff;
+  box-sizing: border-box;
 }
 
 .cbc-phonepe-qr-img {
@@ -859,6 +872,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 12px 14px;
   border-radius: 12px;
@@ -879,6 +893,7 @@
   font-size: 1.02rem;
   font-weight: 800;
   color: #0f172a;
+  overflow-wrap: anywhere;
 }
 
 .cbc-copy-pill-btn {
@@ -892,6 +907,7 @@
   font-weight: 700;
   color: #1e293b;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .cbc-copy-pill-btn:hover {
@@ -945,7 +961,7 @@
 /* Window 02: Indian Bank Transfer Layout */
 .cbc-win-bank-layout {
   display: grid;
-  grid-template-columns: 1.3fr 1fr;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
   gap: 18px;
 }
 
@@ -954,6 +970,7 @@
   padding: 20px;
   background: linear-gradient(155deg, #0f172a 0%, #1e3a8a 100%);
   color: #ffffff;
+  min-width: 0;
 }
 
 .cbc-bank-navy-top {
@@ -981,6 +998,7 @@
   background-color: rgba(255, 255, 255, 0.14);
   font-size: 0.72rem;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .cbc-bank-spec-list {
@@ -996,6 +1014,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -1009,6 +1028,7 @@
 .cbc-bank-spec-row strong {
   font-size: 0.88rem;
   color: #ffffff;
+  overflow-wrap: anywhere;
 }
 
 .cbc-bank-spec-row strong.is-gold {
@@ -1032,12 +1052,14 @@
   font-size: 0.72rem;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .cbc-bank-side-cards {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 
 .cbc-bank-info-box {
@@ -1083,6 +1105,7 @@
   border-radius: 14px;
   border: 1px solid #e2e8f0;
   background-color: #f8fafc;
+  min-width: 0;
 }
 
 .cbc-online-card-actions {
@@ -1103,7 +1126,7 @@
   font-size: 0.78rem;
   font-weight: 800;
   text-decoration: none;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .cbc-email-outline-btn:hover {
@@ -1112,6 +1135,7 @@
 }
 
 @media (max-width: 960px) {
+
   .fp-kpi-overview-row,
   .fp-kpi-cards-grid {
     grid-template-columns: 1fr;
@@ -1123,6 +1147,10 @@
 }
 
 @media (max-width: 720px) {
+  .fp-details-card {
+    padding: 16px;
+  }
+
   .fp-semesters-grid,
   .cbc-pay-option-tabs,
   .cbc-win-upi-layout,

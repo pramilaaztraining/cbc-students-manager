@@ -1,8 +1,8 @@
 /* ==========================================================================
    MasterScoreSheet.css
    Year & Semester Grid Table UI (Zero Horizontal Scrollbars):
-   - Single-line Year & Semester filter pills
-   - Auto-fitting table layout (`table-layout: fixed; width: 100%`)
+   - Wrapping Year & Semester filter pills
+   - Full-width table layout with overflow protection
    - Clean wrapped subject headers + per-student PDF download buttons
    ========================================================================== */
 
@@ -36,6 +36,7 @@
 
 .master-score-title-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -135,29 +136,27 @@
   cursor: not-allowed;
 }
 
-/* Semester Filter Pills (Single Line) */
+/* Semester Filter Pills (Wrapping, No Horizontal Scrollbar) */
 .master-sem-pills-row {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   width: 100%;
-  overflow-x: auto;
 }
 
 .master-sem-pill {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 7px 12px;
+  padding: 7px 14px;
   border-radius: 999px;
   border: 1px solid #e2e8f0;
   background: #f8fafc;
   color: #475569;
   font-size: 0.78rem;
   font-weight: 700;
-  white-space: nowrap;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -189,6 +188,7 @@
 
 .master-sem-grid-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -266,10 +266,9 @@
   color: #475569;
 }
 
-/* 100%-Width Auto-Fit Grid Table (Zero Horizontal Scrollbar) */
+/* Full-Width Grid Table */
 .master-grid-table {
   width: 100%;
-  table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.82rem;
 }
@@ -278,8 +277,8 @@
   background: #f8fafc;
   color: #334155;
   font-weight: 800;
-  font-size: 0.75rem;
-  padding: 11px 8px;
+  font-size: 0.74rem;
+  padding: 10px 7px;
   border-bottom: 1px solid #e2e8f0;
   text-align: center;
   vertical-align: middle;
@@ -288,9 +287,9 @@
 }
 
 .master-grid-table thead th.col-student {
-  width: 21%;
+  width: 20%;
   text-align: left;
-  padding-left: 16px;
+  padding-left: 14px;
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }
@@ -303,8 +302,8 @@
 
 .master-grid-table thead th.col-subject {
   color: #0f172a;
-  font-size: 0.78rem;
-  line-height: 1.3;
+  font-size: 0.74rem;
+  line-height: 1.28;
 }
 
 .master-grid-table thead th.col-total {
@@ -321,11 +320,12 @@
 }
 
 .master-grid-table tbody td {
-  padding: 11px 8px;
+  padding: 10px 7px;
   border-bottom: 1px solid #f1f5f9;
   vertical-align: middle;
   text-align: center;
   word-wrap: break-word;
+  overflow-wrap: break-word;
 }
 
 .master-grid-table tbody tr:last-child td {
@@ -338,13 +338,13 @@
 
 .master-grid-table tbody td.cell-student {
   text-align: left;
-  padding-left: 16px;
+  padding-left: 14px;
 }
 
 .grid-stu-wrap {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -365,7 +365,7 @@
 .grid-stu-name {
   font-weight: 700;
   color: #0f172a;
-  font-size: 0.83rem;
+  font-size: 0.82rem;
   line-height: 1.3;
 }
 
@@ -394,9 +394,9 @@
 }
 
 .grid-score-pill {
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -459,4 +459,26 @@
   font-size: 0.75rem;
   color: #94a3b8;
   font-weight: 600;
+}
+
+.master-sem-grid-card>.portal-empty-message,
+.master-sem-grid-card>div:last-child {
+  border-radius: 0 0 12px 12px;
+}
+
+.master-sem-grid-card>.portal-msg {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+@media (max-width: 768px) {
+  .master-score-sheet-wrapper {
+    padding: 14px;
+  }
+
+  .master-score-search-input {
+    width: 100%;
+    min-width: 0;
+  }
 }

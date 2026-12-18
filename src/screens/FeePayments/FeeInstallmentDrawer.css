@@ -11,6 +11,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 
 .lms-pay-drawer-top {
@@ -65,7 +66,7 @@
 
 .lms-pay-drawer-grid {
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: 220px minmax(0, 1fr);
   gap: 22px;
   align-items: start;
 }
@@ -80,6 +81,7 @@
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   background: #f8fafc;
+  min-width: 0;
 }
 
 .lms-qr-preview img {
@@ -93,6 +95,7 @@
   margin: 0;
   font-size: 12px;
   color: #334155;
+  overflow-wrap: anywhere;
 }
 
 .lms-inst-form {
@@ -109,11 +112,13 @@
   font-size: 12px;
   font-weight: 700;
   color: #334155;
+  min-width: 0;
 }
 
 .lms-inst-form input,
 .lms-inst-form select {
   height: 38px;
+  max-width: 100%;
   padding: 0 11px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;

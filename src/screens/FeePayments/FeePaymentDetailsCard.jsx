@@ -195,18 +195,20 @@ export default function FeePaymentDetailsCard({
   const installmentsPerSem = Math.max(
     1,
     Number(feePlan?.installments_per_semester) ||
-      DEFAULT_INSTALLMENTS_PER_SEMESTER
+    DEFAULT_INSTALLMENTS_PER_SEMESTER
   );
-  const expectedInstallments =
-    activeSemIndex >= 0 ? installmentsPerSem : installmentsPerSem * 4;
+  const expectedInstallments = feeBreakdown.isFree
+    ? 0
+    : activeSemIndex >= 0
+      ? installmentsPerSem
+      : installmentsPerSem * 4;
   const completedInstallments =
     activeSemIndex >= 0
       ? paymentMetrics.countBySem[activeSemIndex]
       : paymentMetrics.totalInstallmentsCount;
-  const pendingInstallments = Math.max(
-    0,
-    expectedInstallments - completedInstallments
-  );
+  const pendingInstallments = feeBreakdown.isFree
+    ? 0
+    : Math.max(0, expectedInstallments - completedInstallments);
 
   const completionPercent = useMemo(() => {
     if (displayedTargetFee <= 0) return feeBreakdown.isFree ? 100 : 0;
@@ -221,11 +223,21 @@ export default function FeePaymentDetailsCard({
   const ringDashOffset =
     ringCircumference - (completionPercent / 100) * ringCircumference;
 
-  const studentDisplayName = selectedStudent
-    ? `${selectedStudent.title_prefix ? `${selectedStudent.title_prefix} ` : ''}${
-        selectedStudent.first_name || selectedStudent.name || ''
-      } ${selectedStudent.last_name || ''}`.trim()
-    : `${activeCourse} Course Fee Schedule`;
+  const studentDisplayName = useMemo(() => {
+    if (!selectedStudent) {
+      return `${activeCourse} Course Fee Schedule`;
+    }
+    const full = `${selectedStudent.title_prefix ? `${selectedStudent.title_prefix} ` : ''
+      }${selectedStudent.first_name ||
+      selectedStudent.firstName ||
+      selectedStudent.full_name ||
+      selectedStudent.name ||
+      ''
+      } ${selectedStudent.last_name || selectedStudent.lastName || ''}`
+      .replace(/\s+/g, ' ')
+      .trim();
+    return full || `${activeCourse} Course Fee Schedule`;
+  }, [selectedStudent, activeCourse]);
 
   const upiDeepLink = `upi://pay?pa=${encodeURIComponent(
     UPI_ID
@@ -493,16 +505,14 @@ export default function FeePaymentDetailsCard({
                 key={semNumber}
                 type="button"
                 onClick={() => onSelectSemester?.(String(semNumber))}
-                className={`fp-sem-card ${isCardSelected ? 'is-selected' : ''} ${
-                  semDue === 0 && semFee > 0 ? 'is-cleared' : ''
-                }`}
+                className={`fp-sem-card ${isCardSelected ? 'is-selected' : ''} ${semDue === 0 && semFee > 0 ? 'is-cleared' : ''
+                  }`}
               >
                 <div className="fp-sem-card-top">
                   <span className="fp-sem-card-name">Semester {semNumber}</span>
                   <span
-                    className={`fp-sem-due-badge ${
-                      semDue === 0 && semFee > 0 ? 'is-paid' : ''
-                    }`}
+                    className={`fp-sem-due-badge ${semDue === 0 && semFee > 0 ? 'is-paid' : ''
+                      }`}
                   >
                     {semDue === 0 && semFee > 0
                       ? '✓ Paid'
@@ -573,9 +583,8 @@ export default function FeePaymentDetailsCard({
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'upi'}
-                className={`cbc-pay-tab-btn ${
-                  activePayTab === 'upi' ? 'is-active' : ''
-                }`}
+                className={`cbc-pay-tab-btn ${activePayTab === 'upi' ? 'is-active' : ''
+                  }`}
                 onClick={() => setActivePayTab('upi')}
               >
                 <span className="cbc-pay-tab-num">01</span>
@@ -589,9 +598,8 @@ export default function FeePaymentDetailsCard({
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'bank'}
-                className={`cbc-pay-tab-btn ${
-                  activePayTab === 'bank' ? 'is-active' : ''
-                }`}
+                className={`cbc-pay-tab-btn ${activePayTab === 'bank' ? 'is-active' : ''
+                  }`}
                 onClick={() => setActivePayTab('bank')}
               >
                 <span className="cbc-pay-tab-num">02</span>
@@ -605,9 +613,8 @@ export default function FeePaymentDetailsCard({
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'online'}
-                className={`cbc-pay-tab-btn ${
-                  activePayTab === 'online' ? 'is-active' : ''
-                }`}
+                className={`cbc-pay-tab-btn ${activePayTab === 'online' ? 'is-active' : ''
+                  }`}
                 onClick={() => setActivePayTab('online')}
               >
                 <span className="cbc-pay-tab-num">03</span>

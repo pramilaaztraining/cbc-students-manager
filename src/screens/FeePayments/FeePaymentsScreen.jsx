@@ -51,10 +51,10 @@ function getStudentRollNumber(student) {
   if (!student) return '';
   return String(
     student.roll_number ||
-      student.roll_no ||
-      student.rollNumber ||
-      student.batch_roll_number ||
-      ''
+    student.roll_no ||
+    student.rollNumber ||
+    student.batch_roll_number ||
+    ''
   ).trim();
 }
 
@@ -105,14 +105,14 @@ function buildFeeStateFromSemesterRecords(records, courseName) {
   const rawPlan =
     totalFeeSum > 0
       ? {
-          academic_year: academicYear,
-          total_fee: totalFeeSum,
-          sem1_fee: semAmounts[1],
-          sem2_fee: semAmounts[2],
-          sem3_fee: semAmounts[3],
-          sem4_fee: semAmounts[4],
-          installments_per_semester: totalInstallmentsPerSem,
-        }
+        academic_year: academicYear,
+        total_fee: totalFeeSum,
+        sem1_fee: semAmounts[1],
+        sem2_fee: semAmounts[2],
+        sem3_fee: semAmounts[3],
+        sem4_fee: semAmounts[4],
+        installments_per_semester: totalInstallmentsPerSem,
+      }
       : null;
 
   return {
@@ -267,6 +267,7 @@ export default function FeePaymentsScreen({
 
   const feeFetchSeqRef = useRef(0);
   const isMountedRef = useRef(true);
+  const initializedSelfIdRef = useRef('');
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -276,14 +277,15 @@ export default function FeePaymentsScreen({
   }, []);
 
   useEffect(() => {
-    if (effectiveOwnStudent) {
-      if (effectiveOwnStudent.course) {
-        setSelectedCourse(effectiveOwnStudent.course);
-      }
-      if (effectiveOwnStudent.id) {
-        setSelectedStudentId(String(effectiveOwnStudent.id));
-      }
+    if (!effectiveOwnStudent?.id) return;
+    const idStr = String(effectiveOwnStudent.id);
+    if (initializedSelfIdRef.current === idStr) return;
+    initializedSelfIdRef.current = idStr;
+
+    if (effectiveOwnStudent.course) {
+      setSelectedCourse(effectiveOwnStudent.course);
     }
+    setSelectedStudentId(idStr);
   }, [effectiveOwnStudent]);
 
   const filteredStudents = useMemo(() => {
@@ -298,16 +300,6 @@ export default function FeePaymentsScreen({
   useEffect(() => {
     if (isSelfOnlyRole) return;
     if (filteredStudents.length === 0) {
-      const fallbackStudentWithCourse = accessibleStudents.find(
-        (s) =>
-          s?.course &&
-          String(s.course).trim().toLowerCase() !==
-            String(selectedCourse || '').trim().toLowerCase()
-      );
-      if (fallbackStudentWithCourse) {
-        setSelectedCourse(fallbackStudentWithCourse.course);
-        return;
-      }
       setSelectedStudentId('');
       return;
     }
@@ -317,13 +309,7 @@ export default function FeePaymentsScreen({
     if (!stillValid) {
       setSelectedStudentId(String(filteredStudents[0].id));
     }
-  }, [
-    isSelfOnlyRole,
-    filteredStudents,
-    accessibleStudents,
-    selectedCourse,
-    selectedStudentId,
-  ]);
+  }, [isSelfOnlyRole, filteredStudents, selectedStudentId]);
 
   const activeStudent = useMemo(() => {
     if (isSelfOnlyRole) return effectiveOwnStudent;
@@ -430,7 +416,8 @@ export default function FeePaymentsScreen({
   const safeInstallments = Array.isArray(installments) ? installments : [];
 
   const isCourseReadOnly =
-    Boolean(effectiveOwnStudent?.course) || COURSES.length <= 1;
+    (isSelfOnlyRole && Boolean(effectiveOwnStudent?.course)) ||
+    COURSES.length <= 1;
   const isStudentReadOnly = filteredStudents.length <= 1;
 
   return (
@@ -538,9 +525,8 @@ export default function FeePaymentsScreen({
               type="button"
               role="tab"
               aria-selected={selectedSemester === 'all'}
-              className={`fp-sem-tab ${
-                selectedSemester === 'all' ? 'is-active' : ''
-              }`}
+              className={`fp-sem-tab ${selectedSemester === 'all' ? 'is-active' : ''
+                }`}
               onClick={() => setSelectedSemester('all')}
             >
               All 4 Semesters
@@ -554,9 +540,8 @@ export default function FeePaymentsScreen({
                   type="button"
                   role="tab"
                   aria-selected={selectedSemester === semKey}
-                  className={`fp-sem-tab ${
-                    selectedSemester === semKey ? 'is-active' : ''
-                  }`}
+                  className={`fp-sem-tab ${selectedSemester === semKey ? 'is-active' : ''
+                    }`}
                   onClick={() => setSelectedSemester(semKey)}
                 >
                   Semester {semNum}

@@ -21,19 +21,19 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   findScheduleForSubject,
   formatCanonicalYearSemLabel,
+  formatCurrentIstTime,
   getEffectiveExamAnchorDate,
+  getIstDateTimeParts,
   getTodayDateString,
   isBtcCourse,
   isClosedHistoricalBatch,
   isUnassignedBatchValue,
+  isWithinActiveIstHours,
   normalizeScheduleDateIso,
   normalizeYearSemKey,
   validateCanEnableExam,
 } from './ExaminationHelpers';
 import './ExaminerBatchSchedule.css';
-
-const START_MINUTE_IST = 7 * 60; // 07:00 AM IST
-const END_MINUTE_IST = 6 * 60;   // 06:00 AM IST next day
 
 const BTC_SECTIONS = [
   {
@@ -64,42 +64,11 @@ const toCompactToken = (val) =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
 
-// Computes live IST clock text and whether student exam hours are active
-function getIstScheduleWindow(now = new Date()) {
-  const formatter = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Kolkata',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-  const parts = formatter.formatToParts(now);
-  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
-  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
-  const totalMinutes = hour * 60 + minute;
-
-  // Overnight active window: 7:00 AM – 6:00 AM IST (locked only 6:00 AM – 6:59 AM IST)
-  const isOpen =
-    totalMinutes >= START_MINUTE_IST || totalMinutes < END_MINUTE_IST;
-
-  const formattedIstTime = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Kolkata',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).format(now);
-
-  return {
-    isOpen,
-    formattedIstTime: `${formattedIstTime} IST`,
-  };
-}
-
 // Classifies BTC subjects into OT, LIFE_OF_CHRIST, or NT subsections
 const resolveBtcSectionKey = (sub) => {
   const raw = `${sub?.subject_key || ''} ${sub?.subject_name || ''}`.toLowerCase();
   const compact = toCompactToken(raw);
 
-  // Only Life of Christ & Evangelism belong to LIFE_OF_CHRIST; Synoptic Gospels belongs to NT
   if (
     compact.includes('lifeofchrist') ||
     compact.includes('christlife') ||
@@ -264,7 +233,14 @@ const ExaminerBatchSchedule = ({
     setScheduleSuccess('');
   }, [selectedDate, selectedBatch]);
 
-  const istWindow = useMemo(() => getIstScheduleWindow(now), [now]);
+  const istWindow = useMemo(() => {
+    const { hour, minute } = getIstDateTimeParts(now);
+    return {
+      isOpen: isWithinActiveIstHours(hour, minute),
+      formattedIstTime: formatCurrentIstTime(now),
+    };
+  }, [now]);
+
   const todayIso = getTodayDateString();
   const effectiveAnchorIso = getEffectiveExamAnchorDate(now);
   const normalizedSelectedDate = normalizeScheduleDateIso(
@@ -278,7 +254,6 @@ const ExaminerBatchSchedule = ({
   );
   const canEnableNow = enableCheck.allowed;
 
-  // Database-driven active BTC batches (excludes unassigned values and closed Batch 1–7)
   const activeBtcBatches = useMemo(() => {
     const batchSet = new Set(['ALL']);
     (Array.isArray(availableBatches) ? availableBatches : []).forEach((b) => {
@@ -295,7 +270,6 @@ const ExaminerBatchSchedule = ({
     [courses]
   );
 
-  // BTC-only controls (OT/NT sections & Target Batch selector)
   const isBtcSelected = useMemo(() => {
     if (selectedCourseUiKey === 'ALL') return false;
     const matched = individualCourses.find(
@@ -303,12 +277,11 @@ const ExaminerBatchSchedule = ({
     );
     return Boolean(
       matched?.usesBtcSubsections ||
-        isBtcCourse(matched?.track_key) ||
-        isBtcCourse(matched?.course_name)
+      isBtcCourse(matched?.track_key) ||
+      isBtcCourse(matched?.course_name)
     );
   }, [individualCourses, selectedCourseUiKey]);
 
-  // Reset batch and semester whenever course changes or batch becomes invalid
   useEffect(() => {
     if (!isBtcSelected && selectedBatch !== 'ALL') {
       setSelectedBatch('ALL');
@@ -324,7 +297,6 @@ const ExaminerBatchSchedule = ({
     }
   }, [activeBtcBatches, selectedBatch, setSelectedBatch]);
 
-  // Deduplicate sections per track using canonical Year/Sem key (skip semesters for BTC)
   const normalizedSectionsByTrack = useMemo(() => {
     const map = {};
     Object.entries(sectionsByTrack || {}).forEach(([tk, val]) => {
@@ -382,7 +354,6 @@ const ExaminerBatchSchedule = ({
     return map;
   }, [subjectsByTrack]);
 
-  // Deduplicated Year / Sem dropdown options (used ONLY for non-BTC courses)
   const availableSemesters = useMemo(() => {
     if (isBtcSelected) return [];
 
@@ -390,8 +361,8 @@ const ExaminerBatchSchedule = ({
     const targetCourses =
       selectedCourseUiKey === 'ALL'
         ? individualCourses.filter(
-            (c) => !c.usesBtcSubsections && !isBtcCourse(c.track_key)
-          )
+          (c) => !c.usesBtcSubsections && !isBtcCourse(c.track_key)
+        )
         : individualCourses.filter((c) => c.ui_key === selectedCourseUiKey);
 
     const registerSem = (rawLabel) => {
@@ -495,32 +466,32 @@ const ExaminerBatchSchedule = ({
 
         const groupedSections = isBtc
           ? [
-              {
-                section_key: 'btc_all',
-                badge_code: 'BTC',
-                label: 'Bible Training Course — All Subjects',
-                telugu_label: 'బైబిల్ శిక్షణా కోర్సు • అన్ని సబ్జెక్టులు',
-                items: trackSubjects.map(filterAndMapSubject).filter(Boolean),
-              },
-            ].filter((sec) => sec.items.length > 0)
+            {
+              section_key: 'btc_all',
+              badge_code: 'BTC',
+              label: 'Bible Training Course — All Subjects',
+              telugu_label: 'బైబిల్ శిక్షణా కోర్సు • అన్ని సబ్జెక్టులు',
+              items: trackSubjects.map(filterAndMapSubject).filter(Boolean),
+            },
+          ].filter((sec) => sec.items.length > 0)
           : trackSections
-              .map((sec) => {
-                const secCanonical = normalizeYearSemKey(sec.label);
-                return {
-                  ...sec,
-                  items: trackSubjects
-                    .filter(
-                      (sub) =>
-                        sub.section_key === sec.section_key ||
-                        normalizeYearSemKey(
-                          sub.semester || sub.section_label
-                        ) === secCanonical
-                    )
-                    .map(filterAndMapSubject)
-                    .filter(Boolean),
-                };
-              })
-              .filter((sec) => sec.items.length > 0);
+            .map((sec) => {
+              const secCanonical = normalizeYearSemKey(sec.label);
+              return {
+                ...sec,
+                items: trackSubjects
+                  .filter(
+                    (sub) =>
+                      sub.section_key === sec.section_key ||
+                      normalizeYearSemKey(
+                        sub.semester || sub.section_label
+                      ) === secCanonical
+                  )
+                  .map(filterAndMapSubject)
+                  .filter(Boolean),
+              };
+            })
+            .filter((sec) => sec.items.length > 0);
 
         if (!isBtc) {
           const unmappedSubjects = trackSubjects
@@ -623,8 +594,7 @@ const ExaminerBatchSchedule = ({
       }
 
       setScheduleSuccess(
-        `${String(subjectRecord.subject_name || '').toUpperCase()} ${
-          nextEnabled ? 'enabled' : 'disabled'
+        `${String(subjectRecord.subject_name || '').toUpperCase()} ${nextEnabled ? 'enabled' : 'disabled'
         } for ${normalizedSelectedDate}.`
       );
       await onRefreshSchedules?.();
@@ -656,9 +626,8 @@ const ExaminerBatchSchedule = ({
     return (
       <div
         key={rowToken}
-        className={`exam-schedule-row ${
-          exam.isEnabled ? 'exam-schedule-row--enabled' : ''
-        }`}
+        className={`exam-schedule-row ${exam.isEnabled ? 'exam-schedule-row--enabled' : ''
+          }`}
       >
         <div className="exam-subject-title-line">
           <strong>{String(exam.subject_name || '').toUpperCase()}</strong>
@@ -679,11 +648,10 @@ const ExaminerBatchSchedule = ({
 
         <div className="exam-schedule-actions">
           <span
-            className={`exam-status-chip ${
-              exam.isEnabled
+            className={`exam-status-chip ${exam.isEnabled
                 ? 'exam-status-chip--open'
                 : 'exam-status-chip--locked'
-            }`}
+              }`}
           >
             {exam.isEnabled
               ? 'Enabled (7:00 AM – 6:00 AM IST)'
@@ -694,13 +662,12 @@ const ExaminerBatchSchedule = ({
             type="button"
             disabled={isBusy || isEnableBlocked}
             aria-disabled={isBusy || isEnableBlocked}
-            className={`exam-toggle-btn ${
-              exam.isEnabled
+            className={`exam-toggle-btn ${exam.isEnabled
                 ? 'exam-toggle-btn--disable'
                 : isEnableBlocked
                   ? 'exam-toggle-btn--blocked'
                   : 'exam-toggle-btn--enable'
-            }`}
+              }`}
             onClick={() =>
               handleToggleExam(exam, courseGroup.isBtc, courseGroup)
             }
@@ -722,8 +689,8 @@ const ExaminerBatchSchedule = ({
 
   const batchDisplayLabel =
     !selectedBatch ||
-    selectedBatch === 'ALL' ||
-    isUnassignedBatchValue(selectedBatch)
+      selectedBatch === 'ALL' ||
+      isUnassignedBatchValue(selectedBatch)
       ? 'ALL BATCHES'
       : selectedBatch;
 
@@ -851,9 +818,8 @@ const ExaminerBatchSchedule = ({
               <button
                 key={sec.key}
                 type="button"
-                className={`live-exam-section-chip-btn tone-${sec.tone} ${
-                  isSelected ? 'active' : ''
-                }`}
+                className={`live-exam-section-chip-btn tone-${sec.tone} ${isSelected ? 'active' : ''
+                  }`}
                 onClick={() =>
                   setSelectedBtcSectionKey((prev) =>
                     prev === sec.key ? 'ALL' : sec.key
@@ -935,13 +901,13 @@ const ExaminerBatchSchedule = ({
                 {courseGroup.sections.map((sec) => {
                   const btcSubsections = courseGroup.isBtc
                     ? btcSectionsToRender
-                        .map((examSec) => ({
-                          ...examSec,
-                          items: sec.items.filter(
-                            (sub) => sub.btcSectionKey === examSec.key
-                          ),
-                        }))
-                        .filter((group) => group.items.length > 0)
+                      .map((examSec) => ({
+                        ...examSec,
+                        items: sec.items.filter(
+                          (sub) => sub.btcSectionKey === examSec.key
+                        ),
+                      }))
+                      .filter((group) => group.items.length > 0)
                     : [];
 
                   return (

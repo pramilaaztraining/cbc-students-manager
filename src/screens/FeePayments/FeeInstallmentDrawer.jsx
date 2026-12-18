@@ -187,7 +187,7 @@ export default function FeeInstallmentDrawer({
           status: formState.status || 'Paid',
           payment_date: formState.payment_date || getTodayIsoDate(),
           payment_mode: formState.payment_mode || 'PhonePe / UPI',
-          transaction_ref: formState.transaction_ref || '',
+          transaction_ref: String(formState.transaction_ref || '').trim(),
           recorded_by:
             currentUser?.full_name || currentUser?.email || 'Admin',
         }),
@@ -196,7 +196,7 @@ export default function FeeInstallmentDrawer({
       await onSaved?.();
     } catch (err) {
       if (isMountedRef.current) {
-        setFormError(err.message || 'Error while saving installment entry.');
+        setFormError(err?.message || 'Error while saving installment entry.');
       }
     } finally {
       if (isMountedRef.current) {
@@ -290,7 +290,7 @@ export default function FeeInstallmentDrawer({
               <input
                 type="number"
                 min="1"
-                step="0.01"
+                step="1"
                 required
                 value={formState.amount}
                 onChange={(e) =>

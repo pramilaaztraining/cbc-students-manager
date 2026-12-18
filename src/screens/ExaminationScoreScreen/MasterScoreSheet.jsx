@@ -7,26 +7,27 @@
  *                `M.Th` (`mth`) into individual selectable options (both
  *                backed by the `mdiv_mth` track in curriculum data), plus
  *                `BTC` and `ALL COURSES`.
+ *              - Populates the BTC Batch filter from `useBatches()` (`public.batches`),
+ *                passed `availableBatches`, and enrolled BTC students so batches
+ *                appear even when a selected course currently has 0 students.
  *              - Enforces BTC-only batch display: hides the Batch column,
  *                dropdown, table values, and PDF batch field for non-BTC
  *                courses and when viewing `ALL` courses.
- *              - Resiliently matches exam submissions by student ID, email,
- *                roll number, or normalized name, and matches subjects by key
- *                or normalized title.
- *              - Renders Year & Semester Grid Cards matching MasterScoreSheet.css
- *                with per-student PDF & Answer Sheet PDF downloads, plus a
- *                dedicated card for Faculty / Admin preview attempts.
+ *              - Displays `CourseEmptyMessage` (zero inline CSS) when no
+ *                students match the selected course/batch/search filter so staff
+ *                immediately see empty results without scanning blank grids.
  * ============================================================================
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { useBatches } from '../../context/BatchesContext';
+import { CourseEmptyMessage } from '../../components/PortalMessage';
 import {
   calculatePercentage,
   findSubmissionForSubject,
   formatCanonicalYearSemLabel,
   formatStudentFullName,
   isBtcCourse,
-  isClosedHistoricalBatch,
   isUnassignedBatchValue,
   normalizeYearSemKey,
   resolveCourseTrackKey,
@@ -47,6 +48,13 @@ const normalizeIdentifier = (val) =>
     .toLowerCase()
     .replace(/^(bro\.|sis\.|rev\.|pr\.|pastor)\s*/i, '')
     .replace(/\s+/g, ' ');
+
+const hasSameId = (leftId, rightId) => {
+  if (leftId == null || rightId == null) return false;
+  const l = String(leftId).trim();
+  const r = String(rightId).trim();
+  return Boolean(l && r && l === r);
+};
 
 // Expands combined degree tracks into individual selectable course options
 const expandCourseOptions = (
@@ -240,10 +248,13 @@ export default function MasterScoreSheet({
   subjectsByTrack = {},
   submissions = [],
   students = [],
+  availableBatches = [],
   selectedCourseTrack = 'btc',
   onCourseChange,
   onRefresh,
 }) {
+  const { activeBatches = [] } = useBatches() || {};
+
   const userRole = (
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
   ).toLowerCase();
@@ -290,7 +301,6 @@ export default function MasterScoreSheet({
     return activeTrack;
   }, [isStaff, studentProfile?.course, availableCourses, activeTrack]);
 
-  // Resolve exact matching option object without blindly substituting BTC when an option key is active
   const activeCourseObj = useMemo(() => {
     if (effectiveTrackKey === 'ALL') return null;
     return (
@@ -311,8 +321,8 @@ export default function MasterScoreSheet({
     effectiveTrackKey === 'ALL'
       ? 'All Courses'
       : (!isStaff && studentProfile?.course) ||
-        activeCourseObj?.course_name ||
-        effectiveTrackKey.toUpperCase();
+      activeCourseObj?.course_name ||
+      effectiveTrackKey.toUpperCase();
 
   const showBatchColumn =
     effectiveTrackKey !== 'ALL' &&
@@ -446,11 +456,7 @@ export default function MasterScoreSheet({
     );
 
     const studentSubs = submissions.filter((sub) => {
-      if (
-        studentProfile?.id != null &&
-        sub.student_id != null &&
-        String(sub.student_id).trim() === String(studentProfile.id).trim()
-      ) {
+      if (hasSameId(studentProfile?.id, sub.student_id)) {
         return true;
       }
       const subEmail = String(sub.email || sub.student_email || '')
@@ -586,15 +592,25 @@ export default function MasterScoreSheet({
     });
 
     const batchSet = new Set(['ALL']);
+    const registerBatch = (rawBatch) => {
+      const label =
+        typeof rawBatch === 'string' ? rawBatch : rawBatch?.batch_name;
+      const clean = String(label || '').trim();
+      if (
+        !clean ||
+        clean.toUpperCase() === 'ALL' ||
+        isUnassignedBatchValue(clean)
+      ) {
+        return;
+      }
+      batchSet.add(clean);
+    };
+
+    availableBatches.forEach(registerBatch);
+    activeBatches.forEach(registerBatch);
     courseStudents.forEach((stu) => {
       if (!isBtcCourse(stu.course)) return;
-      const rawBatch = String(stu.batch || '').trim();
-      if (
-        !isUnassignedBatchValue(rawBatch) &&
-        !isClosedHistoricalBatch(rawBatch)
-      ) {
-        batchSet.add(rawBatch);
-      }
+      registerBatch(stu.batch);
     });
 
     const availableBatchList = Array.from(batchSet);
@@ -638,11 +654,7 @@ export default function MasterScoreSheet({
       const stuNormName = normalizeIdentifier(formatStudentFullName(stu));
 
       const stuSubs = submissions.filter((sub) => {
-        if (
-          stu.id != null &&
-          sub.student_id != null &&
-          String(sub.student_id).trim() === String(stu.id).trim()
-        ) {
+        if (hasSameId(stu.id, sub.student_id)) {
           return true;
         }
         const subEmail = String(sub.email || sub.student_email || '')
@@ -776,16 +788,16 @@ export default function MasterScoreSheet({
       const gridStudents =
         effectiveTrackKey === 'ALL'
           ? records.filter((r) => {
-              const rOpt = matchCourseOptionForValue(
-                r.courseName,
-                availableCourses
-              );
-              if (rOpt && grid.optionKey) return rOpt === grid.optionKey;
-              return (
-                resolveCourseTrackKey(r.courseName, availableCourses) ===
-                grid.trackKey
-              );
-            })
+            const rOpt = matchCourseOptionForValue(
+              r.courseName,
+              availableCourses
+            );
+            if (rOpt && grid.optionKey) return rOpt === grid.optionKey;
+            return (
+              resolveCourseTrackKey(r.courseName, availableCourses) ===
+              grid.trackKey
+            );
+          })
           : records;
 
       const rows = gridStudents.map((rec) => {
@@ -832,6 +844,8 @@ export default function MasterScoreSheet({
     effectiveTrackKey,
     activeBaseTrackKey,
     courseDisplayName,
+    availableBatches,
+    activeBatches,
     searchTerm,
     showBatchColumn,
     selectedBatchFilter,
@@ -926,8 +940,8 @@ export default function MasterScoreSheet({
       email: rec.email !== '—' ? rec.email : '',
       batch:
         isBtcCourse(rec.courseName) &&
-        rec.batch !== '—' &&
-        !isUnassignedBatchValue(rec.batch)
+          rec.batch !== '—' &&
+          !isUnassignedBatchValue(rec.batch)
           ? rec.batch
           : '',
       courseName: rec.courseName || courseDisplayName,
@@ -1071,9 +1085,8 @@ export default function MasterScoreSheet({
         <div className="master-sem-pills-row">
           <button
             type="button"
-            className={`master-sem-pill ${
-              selectedSectionKey === 'ALL' ? 'active' : ''
-            }`}
+            className={`master-sem-pill ${selectedSectionKey === 'ALL' ? 'active' : ''
+              }`}
             onClick={() => setSelectedSectionKey('ALL')}
           >
             All Semesters ({trackSubjects.length})
@@ -1082,9 +1095,8 @@ export default function MasterScoreSheet({
             <button
               key={sec.normKey}
               type="button"
-              className={`master-sem-pill ${
-                selectedSectionKey === sec.key ? 'active' : ''
-              }`}
+              className={`master-sem-pill ${selectedSectionKey === sec.key ? 'active' : ''
+                }`}
               onClick={() => setSelectedSectionKey(sec.key)}
             >
               {sec.label}
@@ -1096,9 +1108,13 @@ export default function MasterScoreSheet({
       {!isStaff ? (
         <div className="master-year-sem-grids-stack">
           {studentReportData.groupedReport.length === 0 ? (
-            <div className="grid-pending">
-              No subjects found for {courseDisplayName}.
-            </div>
+            <CourseEmptyMessage
+              courseName={courseDisplayName}
+              batchName={showBatchColumn ? studentProfile?.batch || '' : ''}
+              semesterLabel={selectedSemesterLabel}
+              filteredCount={0}
+              onResetFilters={() => setSelectedSectionKey('ALL')}
+            />
           ) : (
             studentReportData.groupedReport.map((grp, idx) => (
               <div
@@ -1106,15 +1122,13 @@ export default function MasterScoreSheet({
                 className="master-sem-grid-card"
               >
                 <div
-                  className={`master-sem-grid-banner ${
-                    BANNER_TONES[idx % BANNER_TONES.length]
-                  }`}
+                  className={`master-sem-grid-banner ${BANNER_TONES[idx % BANNER_TONES.length]
+                    }`}
                 >
                   <div className="master-sem-grid-banner-left">
                     <span
-                      className={`master-sem-code-pill ${
-                        BANNER_TONES[idx % BANNER_TONES.length]
-                      }`}
+                      className={`master-sem-code-pill ${BANNER_TONES[idx % BANNER_TONES.length]
+                        }`}
                     >
                       {grp.semCode}
                     </span>
@@ -1148,9 +1162,8 @@ export default function MasterScoreSheet({
                         <td>
                           {item.score !== null ? (
                             <span
-                              className={`grid-score-pill ${
-                                item.percentage >= 40 ? 'pass' : 'low'
-                              }`}
+                              className={`grid-score-pill ${item.percentage >= 40 ? 'pass' : 'low'
+                                }`}
                             >
                               {item.score} / {item.totalMarks}
                             </span>
@@ -1221,9 +1234,18 @@ export default function MasterScoreSheet({
       ) : (
         <div className="master-year-sem-grids-stack">
           {masterRosterData.semesterGrids.length === 0 ? (
-            <div className="grid-pending">
-              No subjects configured for {courseDisplayName}.
-            </div>
+            <CourseEmptyMessage
+              courseName={courseDisplayName}
+              batchName={showBatchColumn ? selectedBatchFilter : ''}
+              semesterLabel={selectedSemesterLabel}
+              searchQuery={searchTerm}
+              filteredCount={0}
+              onResetFilters={() => {
+                setSelectedBatchFilter('ALL');
+                setSelectedSectionKey('ALL');
+                setSearchTerm('');
+              }}
+            />
           ) : (
             masterRosterData.semesterGrids.map((grid) => (
               <div key={grid.key} className="master-sem-grid-card">
@@ -1241,12 +1263,18 @@ export default function MasterScoreSheet({
                 </div>
 
                 {grid.rows.length === 0 ? (
-                  <div
-                    className="grid-pending"
-                    style={{ padding: '18px 16px' }}
-                  >
-                    No students enrolled in this course / batch filter.
-                  </div>
+                  <CourseEmptyMessage
+                    courseName={courseDisplayName}
+                    batchName={showBatchColumn ? selectedBatchFilter : ''}
+                    semesterLabel={selectedSemesterLabel}
+                    searchQuery={searchTerm}
+                    filteredCount={grid.rows.length}
+                    onResetFilters={() => {
+                      setSelectedBatchFilter('ALL');
+                      setSelectedSectionKey('ALL');
+                      setSearchTerm('');
+                    }}
+                  />
                 ) : (
                   <table className="master-grid-table">
                     <thead>
@@ -1257,9 +1285,8 @@ export default function MasterScoreSheet({
                         )}
                         {grid.subjects.map((sub) => (
                           <th
-                            key={`${grid.key}::${
-                              sub.subject_key || sub.subject_name
-                            }::${sub._globalSubIdx}`}
+                            key={`${grid.key}::${sub.subject_key || sub.subject_name
+                              }::${sub._globalSubIdx}`}
                             className="col-subject"
                           >
                             {sub.subject_name}
@@ -1307,9 +1334,8 @@ export default function MasterScoreSheet({
                               {sc.attempted ? (
                                 <div className="grid-score-cell">
                                   <span
-                                    className={`grid-score-pill ${
-                                      sc.percentage >= 40 ? 'pass' : 'low'
-                                    }`}
+                                    className={`grid-score-pill ${sc.percentage >= 40 ? 'pass' : 'low'
+                                      }`}
                                   >
                                     {sc.scoreText}
                                   </span>
@@ -1418,9 +1444,8 @@ export default function MasterScoreSheet({
                         <td className="cell-total">
                           <div className="grid-total-stack">
                             <span
-                              className={`grid-score-pill ${
-                                pct >= 40 ? 'pass' : 'low'
-                              }`}
+                              className={`grid-score-pill ${pct >= 40 ? 'pass' : 'low'
+                                }`}
                             >
                               {sVal}/{tVal} ({pct}%)
                             </span>

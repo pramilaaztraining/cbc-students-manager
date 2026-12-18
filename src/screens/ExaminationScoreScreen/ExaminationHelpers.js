@@ -4,7 +4,7 @@
  * @description Shared curriculum normalizers, canonical Year & Semester
  *              groupers, subject/schedule/submission matchers, 7:00 AM –
  *              6:00 AM IST exam availability & scheduling validation checks
- *              (locked 6:00 AM – 6:59 AM IST), completion checks, BTC-only
+ *              (locked 6:00 AM – 6:59 AM IST), completion checks, DB-driven
  *              batch helpers, and score/date utilities.
  * ============================================================================
  */
@@ -20,8 +20,18 @@ export const normalizeCourseKey = (val) => {
     .toUpperCase()
     .replace(/\s+/g, '');
   if (!compact) return '';
-  if (compact === 'M.MIN' || compact === 'M.DIV' || compact === 'M.MIN/M.DIV') {
+  if (
+    compact === 'M.MIN' ||
+    compact === 'M.DIV' ||
+    compact === 'M.MIN/M.DIV' ||
+    compact === 'MMIN' ||
+    compact === 'MDIV' ||
+    compact === 'MMINMDIV'
+  ) {
     return 'M.MIN/M.DIV';
+  }
+  if (compact === 'MTH' || compact === 'M.TH') {
+    return 'M.TH';
   }
   return compact;
 };
@@ -32,7 +42,7 @@ export const isBtcCourse = (courseOrTrack) => {
     .trim()
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '');
-  return compact === 'BTC';
+  return compact === 'BTC' || compact.includes('BIBLETRAINING');
 };
 
 // Identifies blank or placeholder batch values that are not real DB batches
@@ -49,15 +59,11 @@ export const isUnassignedBatchValue = (batchLabel) => {
   );
 };
 
-// Excludes historical closed batches (Batch 1 through Batch 7)
-export const isClosedHistoricalBatch = (batchLabel) => {
-  const match = String(batchLabel || '').trim().match(/^batch\s*(\d+)$/i);
-  if (!match) return false;
-  const num = Number(match[1]);
-  return num >= 1 && num <= 7;
-};
+// Batch visibility and closed state are now controlled in PostgreSQL `public.batches`.
+// Retained as a no-op helper for backward compatibility across callers.
+export const isClosedHistoricalBatch = () => false;
 
-// Appends batch info only for active BTC batches
+// Appends batch info only for non-empty BTC batches
 export const formatCourseWithOptionalBatch = (course, batch) => {
   const cleanCourse = String(course || '').trim();
   const cleanBatch = String(batch || '').trim();
@@ -112,6 +118,21 @@ export const getIstDateTimeParts = (now = new Date()) => {
   }
 };
 
+// Formats live IST clock string for display badges
+export const formatCurrentIstTime = (now = new Date()) => {
+  try {
+    const formatted = new Intl.DateTimeFormat('en-US', {
+      timeZone: COLLEGE_TIMEZONE,
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(now);
+    return `${formatted} IST`;
+  } catch {
+    return now.toLocaleTimeString();
+  }
+};
+
 // Returns today's YYYY-MM-DD date string in IST
 export const getTodayDateString = () => {
   return getIstDateTimeParts(new Date()).isoDate;
@@ -143,7 +164,11 @@ const shiftIsoDateDays = (isoDateStr, deltaDays) => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDateStr || '').trim());
   if (!match) return isoDateStr;
   const utcDate = new Date(
-    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + deltaDays)
+    Date.UTC(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]) + deltaDays
+    )
   );
   if (Number.isNaN(utcDate.getTime())) return isoDateStr;
   const y = utcDate.getUTCFullYear();
@@ -161,7 +186,7 @@ export const matchesScheduleDate = (rowDate, targetDate) => {
 };
 
 // True between 07:00 AM and 05:59 AM IST; false during the 06:00–06:59 AM lock window
-const isWithinActiveIstHours = (hour, minute) => {
+export const isWithinActiveIstHours = (hour, minute) => {
   const totalMinutes = hour * 60 + minute;
   const startTotalMinutes = EXAM_WINDOW_START_HOUR * 60; // 420 (07:00)
   const lockEndTotalMinutes = EXAM_WINDOW_END_HOUR * 60;  // 360 (06:00)
@@ -373,20 +398,20 @@ export const groupSubjectsByYearSemester = (subjects = []) => {
 export const buildCurriculumIndex = (rawData = {}) => {
   const courses = Array.isArray(rawData.courses)
     ? [...rawData.courses].sort(
-        (a, b) => (a.display_order || 0) - (b.display_order || 0)
-      )
+      (a, b) => (a.display_order || 0) - (b.display_order || 0)
+    )
     : [];
 
   const sections = Array.isArray(rawData.sections)
     ? [...rawData.sections].sort(
-        (a, b) => (a.display_order || 0) - (b.display_order || 0)
-      )
+      (a, b) => (a.display_order || 0) - (b.display_order || 0)
+    )
     : [];
 
   const subjects = Array.isArray(rawData.subjects)
     ? [...rawData.subjects].sort(
-        (a, b) => (a.display_order || 0) - (b.display_order || 0)
-      )
+      (a, b) => (a.display_order || 0) - (b.display_order || 0)
+    )
     : [];
 
   const sectionsByTrack = {};
@@ -467,19 +492,31 @@ export const resolveCourseTrackKey = (studentCourse, courses = []) => {
   return partial ? partial.track_key : courses[0].track_key;
 };
 
-export const matchesSubjectRecord = (rawSubjectName, subjectRecord) => {
-  const target = normalizeToken(rawSubjectName);
-  if (!target || !subjectRecord) return false;
+export const matchesSubjectRecord = (rawSubject, subjectRecord) => {
+  const candidates =
+    typeof rawSubject === 'object' && rawSubject !== null
+      ? [
+        rawSubject.subject,
+        rawSubject.subject_name,
+        rawSubject.subject_key,
+      ]
+      : [rawSubject];
 
-  if (normalizeToken(subjectRecord.subject_name) === target) return true;
-  if (normalizeToken(subjectRecord.subject_key) === target) return true;
-  if (
-    Array.isArray(subjectRecord.aliases) &&
-    subjectRecord.aliases.some((a) => normalizeToken(a) === target)
-  ) {
-    return true;
-  }
-  return false;
+  const normalizedTargets = candidates
+    .map((item) => normalizeToken(item))
+    .filter(Boolean);
+
+  if (normalizedTargets.length === 0 || !subjectRecord) return false;
+
+  const recordTokens = [
+    subjectRecord.subject_name,
+    subjectRecord.subject_key,
+    ...(Array.isArray(subjectRecord.aliases) ? subjectRecord.aliases : []),
+  ]
+    .map((item) => normalizeToken(item))
+    .filter(Boolean);
+
+  return normalizedTargets.some((target) => recordTokens.includes(target));
 };
 
 export const findScheduleForSubject = (
@@ -493,7 +530,7 @@ export const findScheduleForSubject = (
     : normalizeToken(batch || 'ALL');
   const matching = schedules.filter(
     (row) =>
-      matchesSubjectRecord(row.subject, subjectRecord) &&
+      matchesSubjectRecord(row, subjectRecord) &&
       (!targetDate || matchesScheduleDate(row.exam_date, targetDate))
   );
   if (!matching.length) return null;
@@ -509,8 +546,7 @@ export const findScheduleForSubject = (
 };
 
 export const findSubmissionForSubject = (submissions = [], subjectRecord) =>
-  submissions.find((sub) => matchesSubjectRecord(sub.subject, subjectRecord)) ||
-  null;
+  submissions.find((sub) => matchesSubjectRecord(sub, subjectRecord)) || null;
 
 export const formatStudentFullName = (student) => {
   if (!student) return '';
@@ -538,6 +574,7 @@ const ExaminationHelpers = {
   isClosedHistoricalBatch,
   formatCourseWithOptionalBatch,
   getIstDateTimeParts,
+  formatCurrentIstTime,
   getTodayDateString,
   normalizeScheduleDateIso,
   matchesScheduleDate,

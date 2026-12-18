@@ -11,6 +11,7 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+    min-width: 0;
 }
 
 .lms-overview-header {
@@ -43,6 +44,7 @@
 
 .lms-overview-search {
     width: 250px;
+    max-width: 100%;
     height: 38px;
     padding: 0 12px;
     border: 1px solid #cbd5e1;
@@ -79,6 +81,11 @@
     color: #1d4ed8;
 }
 
+.lms-export-pdf-btn:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+}
+
 .lms-export-pdf-btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -110,6 +117,11 @@
     color: #1d4ed8;
 }
 
+.lms-filter-pill:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+}
+
 .lms-filter-pill.active {
     background: #2563eb;
     border-color: #2563eb;
@@ -131,6 +143,7 @@
 /* Overview Table */
 .lms-overview-table-wrap {
     width: 100%;
+    max-width: 100%;
     overflow-x: auto;
     border: 1px solid #e2e8f0;
     border-radius: 12px;
@@ -201,6 +214,7 @@
     margin-top: 2px;
     font-size: 12px;
     color: #64748b;
+    overflow-wrap: anywhere;
 }
 
 .lms-course-tag {
@@ -211,6 +225,7 @@
     color: #1d4ed8;
     font-size: 12px;
     font-weight: 700;
+    white-space: nowrap;
 }
 
 .lms-batch-sub {
@@ -218,6 +233,7 @@
     margin-top: 3px;
     font-size: 12px;
     color: #64748b;
+    white-space: nowrap;
 }
 
 .lms-td-num {
@@ -278,6 +294,11 @@
     color: #1d4ed8;
 }
 
+.lms-row-select-btn:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+}
+
 .lms-overview-row.selected .lms-row-select-btn {
     background: #2563eb;
     border-color: #2563eb;
@@ -285,6 +306,10 @@
 }
 
 @media (max-width: 640px) {
+    .lms-overview-card {
+        padding: 16px;
+    }
+
     .lms-overview-actions {
         width: 100%;
     }

@@ -195,6 +195,20 @@ const getFormattedGeneratedTimestamp = () =>
     timeStyle: 'short',
   });
 
+// Sums accompanying family headcount (parents/spouse + sons/daughters/siblings)
+const calculateRowTotal = (stay = {}) => {
+  const parentCount = stay.family_parents
+    ? String(stay.family_parents)
+      .split(',')
+      .filter((s) => s.trim().length > 0).length
+    : 0;
+  const sons = Math.max(0, Number(stay.sons_count ?? stay.children_count) || 0);
+  const daughters = Math.max(0, Number(stay.daughters_count) || 0);
+  const brothers = Math.max(0, Number(stay.brothers_count) || 0);
+  const sisters = Math.max(0, Number(stay.sisters_count) || 0);
+  return parentCount + sons + daughters + brothers + sisters;
+};
+
 export default function StayCalendarScreen({
   formData,
   rows = [],
@@ -281,6 +295,9 @@ export default function StayCalendarScreen({
 
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [allStaysMap, setAllStaysMap] = useState({});
+  const allStaysMapRef = useRef(allStaysMap);
+  allStaysMapRef.current = allStaysMap;
+
   const [isLoadingStays, setIsLoadingStays] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [statusBanner, setStatusBanner] = useState(null);
@@ -502,20 +519,6 @@ export default function StayCalendarScreen({
     return `${days}d ${hours}h`;
   };
 
-  // Sums accompanying family headcount (parents/spouse + sons/daughters/siblings)
-  const calculateRowTotal = (stay = {}) => {
-    const parentCount = stay.family_parents
-      ? String(stay.family_parents)
-          .split(',')
-          .filter((s) => s.trim().length > 0).length
-      : 0;
-    const sons = Math.max(0, Number(stay.sons_count ?? stay.children_count) || 0);
-    const daughters = Math.max(0, Number(stay.daughters_count) || 0);
-    const brothers = Math.max(0, Number(stay.brothers_count) || 0);
-    const sisters = Math.max(0, Number(stay.sisters_count) || 0);
-    return parentCount + sons + daughters + brothers + sisters;
-  };
-
   // Load saved accommodation records for all students in the roster
   useEffect(() => {
     let active = true;
@@ -571,9 +574,9 @@ export default function StayCalendarScreen({
     }
     const parentsArr = data.family_parents
       ? String(data.family_parents)
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
       : [];
 
     setStayData({
@@ -590,8 +593,10 @@ export default function StayCalendarScreen({
 
   // Load and populate stay details when selecting a student
   const handleStudentSelect = useCallback(
-    async (studentId, cachedStaysMap = {}) => {
+    async (studentId, cachedStaysMap) => {
+      const lookupMap = cachedStaysMap || allStaysMapRef.current;
       setStatusBanner(null);
+
       if (!studentId) {
         if (isStudentLocked && activeStudentRecord) {
           setSelectedStudentId(activeStudentRecord.id);
@@ -603,8 +608,8 @@ export default function StayCalendarScreen({
       }
 
       setSelectedStudentId(studentId);
-      if (cachedStaysMap[studentId]) {
-        populateFormFromData(cachedStaysMap[studentId]);
+      if (lookupMap[studentId]) {
+        populateFormFromData(lookupMap[studentId]);
       } else {
         setStayData(INITIAL_STAY_STATE);
       }
@@ -641,13 +646,12 @@ export default function StayCalendarScreen({
     setRosterBatchFilter('ALL');
     setRosterSelectedStudentId(String(activeStudentRecord.id));
     if (String(selectedStudentId) !== String(activeStudentRecord.id)) {
-      handleStudentSelect(activeStudentRecord.id, allStaysMap);
+      handleStudentSelect(activeStudentRecord.id, allStaysMapRef.current);
     }
   }, [
     isStudentLocked,
     activeStudentRecord,
     selectedStudentId,
-    allStaysMap,
     handleStudentSelect,
   ]);
 
@@ -665,13 +669,12 @@ export default function StayCalendarScreen({
       (s) => String(s.id) === String(selectedStudentId)
     );
     if (!stillInFilteredList) {
-      handleStudentSelect('', allStaysMap);
+      handleStudentSelect('', allStaysMapRef.current);
     }
   }, [
     isStudentLocked,
     pickerFilteredStudents,
     selectedStudentId,
-    allStaysMap,
     handleStudentSelect,
   ]);
 
@@ -679,14 +682,14 @@ export default function StayCalendarScreen({
   const handleEvaluateClick = (row) => {
     if (isStudentLocked) {
       if (activeStudentRecord) {
-        handleStudentSelect(activeStudentRecord.id, allStaysMap);
+        handleStudentSelect(activeStudentRecord.id, allStaysMapRef.current);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     setPickerCourseFilter('ALL');
     setPickerBatchFilter('ALL');
-    handleStudentSelect(row.id, allStaysMap);
+    handleStudentSelect(row.id, allStaysMapRef.current);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -837,12 +840,13 @@ export default function StayCalendarScreen({
 
         if (!isMountedRef.current) return;
 
-        const mergedEntry = freshData || {
-          ...(allStaysMap[targetId] || {}),
-          ...payload,
-        };
-
-        setAllStaysMap((prev) => ({ ...prev, [targetId]: mergedEntry }));
+        setAllStaysMap((prev) => ({
+          ...prev,
+          [targetId]: freshData || {
+            ...(prev[targetId] || {}),
+            ...payload,
+          },
+        }));
 
         const savedRollNo = selectedStudentObj?.roll_no || 'Student';
         setStatusBanner({
@@ -1000,6 +1004,7 @@ export default function StayCalendarScreen({
     });
 
     return {
+      totalRows: searchedGridRows.length,
       campusStudents,
       familyMembers,
       totalHeadcount: campusStudents + familyMembers,
@@ -1012,6 +1017,22 @@ export default function StayCalendarScreen({
     const generatedOn = getFormattedGeneratedTimestamp();
     const stylesheetHref = getStayPrintStylesheetUrl();
 
+    const isFilteredView =
+      !isStudentLocked &&
+      (rosterCourseFilter !== 'ALL' ||
+        (showRosterBatchFilter && rosterBatchFilter !== 'ALL') ||
+        Boolean(rosterSelectedStudentId) ||
+        statusFilter !== 'all');
+
+    const printKpis = isFilteredView
+      ? {
+        totalStudents: filteredTotals.totalRows,
+        scheduledCount: filteredTotals.campusStudents,
+        totalFamily: filteredTotals.familyMembers,
+        grandHeadcount: filteredTotals.totalHeadcount,
+      }
+      : stats;
+
     const activeFilters = [
       !isStudentLocked
         ? rosterCourseFilter !== 'ALL'
@@ -1019,8 +1040,8 @@ export default function StayCalendarScreen({
           : 'Course: All Courses'
         : `Course: ${displayedStudentCourse}`,
       !isStudentLocked &&
-      isBtcCourse(rosterCourseFilter) &&
-      !isUnassignedBatchValue(rosterBatchFilter)
+        isBtcCourse(rosterCourseFilter) &&
+        !isUnassignedBatchValue(rosterBatchFilter)
         ? rosterBatchFilter !== 'ALL'
           ? `Batch: ${rosterBatchFilter}`
           : 'Batch: All Batches'
@@ -1034,12 +1055,12 @@ export default function StayCalendarScreen({
       searchedGridRows.length === 0
         ? `<tr><td colspan="13" class="text-center">No student records match the current filter.</td></tr>`
         : searchedGridRows
-            .map((row) => {
-              const stay = allStaysMap[row.id] || {};
-              const duration =
-                calculateDuration(stay.stay_start_date_time, stay.stay_end_date_time) ||
-                '—';
-              return `
+          .map((row) => {
+            const stay = allStaysMap[row.id] || {};
+            const duration =
+              calculateDuration(stay.stay_start_date_time, stay.stay_end_date_time) ||
+              '—';
+            return `
                 <tr>
                   <td><strong>${escapeHtml(row.roll_no)}</strong></td>
                   <td><strong>${escapeHtml(formatStudentFullName(row) || '—')}</strong></td>
@@ -1048,24 +1069,24 @@ export default function StayCalendarScreen({
                   <td>${escapeHtml(formatToDisplay(stay.stay_end_date_time))}</td>
                   <td>${escapeHtml(cleanTeluguText(stay.family_parents))}</td>
                   <td class="text-center">${escapeHtml(
-                    Math.max(0, Number(stay.sons_count ?? stay.children_count) || 0)
-                  )}</td>
+              Math.max(0, Number(stay.sons_count ?? stay.children_count) || 0)
+            )}</td>
                   <td class="text-center">${escapeHtml(
-                    Math.max(0, Number(stay.daughters_count) || 0)
-                  )}</td>
+              Math.max(0, Number(stay.daughters_count) || 0)
+            )}</td>
                   <td class="text-center">${escapeHtml(
-                    Math.max(0, Number(stay.brothers_count) || 0)
-                  )}</td>
+              Math.max(0, Number(stay.brothers_count) || 0)
+            )}</td>
                   <td class="text-center">${escapeHtml(
-                    Math.max(0, Number(stay.sisters_count) || 0)
-                  )}</td>
+              Math.max(0, Number(stay.sisters_count) || 0)
+            )}</td>
                   <td class="text-center"><strong>${calculateRowTotal(stay)}</strong></td>
                   <td class="text-center">${escapeHtml(duration)}</td>
                   <td>${escapeHtml(stay.stay_notes || '—')}</td>
                 </tr>
               `;
-            })
-            .join('');
+          })
+          .join('');
 
     const footerHtml =
       searchedGridRows.length > 0
@@ -1098,25 +1119,25 @@ export default function StayCalendarScreen({
               <div class="stay-print-kicker">CAMPUS ACCOMMODATION</div>
               <h1>CBC: Campus - Family Accommodation Summary</h1>
               <p class="stay-print-sub">Generated on ${escapeHtml(generatedOn)} &bull; ${escapeHtml(
-                activeFilters
-              )}</p>
+      activeFilters
+    )}</p>
             </div>
             <div class="stay-print-kpis">
               <div class="stay-print-kpi">
-                <span>Total Students</span>
-                <strong>${stats.totalStudents}</strong>
+                <span>${isFilteredView ? 'Filtered Students' : 'Total Students'}</span>
+                <strong>${printKpis.totalStudents}</strong>
               </div>
               <div class="stay-print-kpi is-blue">
                 <span>Scheduled Stays</span>
-                <strong>${stats.scheduledCount}</strong>
+                <strong>${printKpis.scheduledCount}</strong>
               </div>
               <div class="stay-print-kpi is-amber">
                 <span>Family Members</span>
-                <strong>${stats.totalFamily}</strong>
+                <strong>${printKpis.totalFamily}</strong>
               </div>
               <div class="stay-print-kpi is-emerald">
                 <span>Total Headcount</span>
-                <strong>${stats.grandHeadcount}</strong>
+                <strong>${printKpis.grandHeadcount}</strong>
               </div>
             </div>
           </div>
@@ -1324,7 +1345,7 @@ export default function StayCalendarScreen({
                     searchPlaceholder="Search Roll No, student name, or district..."
                     students={pickerFilteredStudents}
                     selectedStudentId={selectedStudentId}
-                    onSelectStudent={(id) => handleStudentSelect(id, allStaysMap)}
+                    onSelectStudent={(id) => handleStudentSelect(id, allStaysMapRef.current)}
                   />
                 </div>
 
@@ -1344,7 +1365,7 @@ export default function StayCalendarScreen({
                     <button
                       type="button"
                       className="stay-clear-btn"
-                      onClick={() => handleStudentSelect('', allStaysMap)}
+                      onClick={() => handleStudentSelect('', allStaysMapRef.current)}
                     >
                       Clear
                     </button>
@@ -1587,7 +1608,7 @@ export default function StayCalendarScreen({
                   <button
                     type="button"
                     className="stay-btn-secondary"
-                    onClick={() => handleStudentSelect('', allStaysMap)}
+                    onClick={() => handleStudentSelect('', allStaysMapRef.current)}
                   >
                     Cancel
                   </button>
@@ -1744,9 +1765,8 @@ export default function StayCalendarScreen({
           </div>
 
           <div
-            className={`stay-table-scroll ${
-              isStudentLocked ? 'stay-table-scroll--no-scroll' : ''
-            }`}
+            className={`stay-table-scroll ${isStudentLocked ? 'stay-table-scroll--no-scroll' : ''
+              }`}
           >
             <table className="stay-table">
               <thead>

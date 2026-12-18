@@ -325,6 +325,7 @@
 }
 
 @media (max-width: 560px) {
+
   .stay-picker-col--course,
   .stay-picker-col--batch {
     flex: 1 1 100%;
@@ -953,7 +954,8 @@
 
 .stay-table-scroll--no-scroll {
   max-height: none;
-  overflow: visible;
+  overflow-x: auto;
+  overflow-y: visible;
 }
 
 .stay-table {
