@@ -5,7 +5,7 @@
  *              tabs, elevated form controls, dashed upload dropzones, document
  *              preview & mismatch warning styling, Office Use panel styling,
  *              centered status/error popups, centered OK/No confirmation modal,
- *              and responsive mobile/tablet grids (no inline CSS).
+ *              and responsive mobile/tablet grids (zero inline CSS).
  * ============================================================================ */
 
 .sfs-page-wrapper {
@@ -1104,6 +1104,8 @@
   z-index: 10000;
   max-width: 540px;
   width: calc(100vw - 40px);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
   display: flex;
   align-items: flex-start;
   gap: 14px;

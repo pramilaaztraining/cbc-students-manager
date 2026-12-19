@@ -1,0 +1,277 @@
+/* ============================================================================
+ * @file src/screens/StudentDetail/DobDatePicker.css
+ * @description External stylesheet for DobDatePicker (zero inline CSS).
+ * ============================================================================ */
+
+.ddp-root {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.ddp-trigger-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding-right: 8px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 9px;
+  background-color: #ffffff;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ddp-trigger-wrap:hover:not(.is-disabled) {
+  border-color: #94a3b8;
+}
+
+.ddp-trigger-wrap.is-open,
+.ddp-trigger-wrap:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+.ddp-trigger-wrap.has-error {
+  border-color: #dc2626;
+  background-color: #fef2f2;
+}
+
+.ddp-trigger-wrap.is-disabled {
+  background-color: #f1f5f9;
+  cursor: not-allowed;
+}
+
+.ddp-trigger {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 6px 8px 13px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.ddp-trigger.has-value {
+  color: #0f172a;
+}
+
+.ddp-trigger:disabled {
+  cursor: not-allowed;
+}
+
+.ddp-trigger:focus {
+  outline: none;
+}
+
+.ddp-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ddp-calendar-icon {
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.ddp-clear-btn {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  background-color: #e2e8f0;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ddp-clear-btn:hover {
+  background-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.ddp-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 80;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: 12px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  background-color: #ffffff;
+  box-shadow: 0 18px 36px -8px rgba(15, 23, 42, 0.22);
+  box-sizing: border-box;
+}
+
+.ddp-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ddp-selectors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+
+.ddp-select {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 4px 8px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  background-color: #f8fafc;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ddp-select:focus {
+  outline: none;
+  border-color: #2563eb;
+}
+
+.ddp-year-select {
+  max-width: 96px;
+}
+
+.ddp-nav-btn {
+  appearance: none;
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: #1e293b;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ddp-nav-btn:hover {
+  border-color: #1e3a8a;
+  background-color: #eff6ff;
+  color: #1e3a8a;
+}
+
+.ddp-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+.ddp-weekday {
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #64748b;
+  padding: 4px 0;
+}
+
+.ddp-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+
+.ddp-cell-empty {
+  height: 34px;
+}
+
+.ddp-day-btn {
+  appearance: none;
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background-color: transparent;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.ddp-day-btn:hover:not(:disabled) {
+  background-color: #eff6ff;
+  color: #1e3a8a;
+}
+
+.ddp-day-btn.is-selected {
+  background-color: #1e3a8a;
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.ddp-day-btn:disabled {
+  color: #cbd5e1;
+  cursor: not-allowed;
+}
+
+.ddp-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.ddp-range-note {
+  font-size: 10.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.ddp-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ddp-footer-btn {
+  appearance: none;
+  padding: 5px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background-color: #f8fafc;
+  color: #334155;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ddp-footer-btn.is-primary {
+  background-color: #1e3a8a;
+  border-color: #1e3a8a;
+  color: #ffffff;
+}

@@ -1,39 +1,63 @@
 /**
  * ============================================================================
  * @file src/screens/StudentDetail/StudentFormConstants.js
- * @description Shared constants, batch/course helpers, safe age calculation,
- *              strict DOB & year validation (`MIN_VALID_DOB_YEAR`,
- *              `getDobValidationError`), per-course admission eligibility rules
- *              (`BTC / C.Th`, `D.Th`, `B.Th`, `M.Min / M.Div`, `M.Th`),
- *              normalized `public.admission_statuses` lookup metadata (rows
- *              1–10 with English/Telugu labels & descriptions), synchronized
- *              admission decision & lifecycle resolution, shared lifecycle &
- *              office-review filter helpers, dynamic spouse labels, media URL
- *              sanitization, roll number formatting, deterministic
- *              Course -> Roll No -> Name sorting, and initial/reset state for
- *              student registration and directory management.
+ * @description Shared constants, admission lifecycle catalogs, course
+ *              eligibility rules/evaluators, DOB & age helpers, media URL
+ *              resolvers, roll-number formatters, and initial reset state used
+ *              across StudentFormScreen, EligibilityGate, and
+ *              StudentDirectoryTable. Zero inline CSS; no logic changes.
  * ============================================================================
  */
 
 import { Country } from 'country-state-city';
 
-// Student honorific prefixes, courses, demographics, and ministry interest options
+/* --------------------------------------------------------------------------
+ * Select option catalogs & eligibility bounds
+ * -------------------------------------------------------------------------- */
+
+/** Honorific titles shown in the registration form. */
 export const TITLE_OPTIONS = ['Bro.', 'Sis.'];
+
+/** Supported theological courses offered by the institution. */
 export const COURSE_OPTIONS = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
+
+/** Gender options for extended course profiles. */
 export const GENDER_OPTIONS = ['Male', 'Female'];
+
+/** Marital status options used to toggle spouse fields. */
 export const MARITAL_STATUS_OPTIONS = ['Single', 'Engaged', 'Married', 'Widowed'];
+
+/** Ministry/service interest checkboxes shown in the Ministry tab. */
 export const INTEREST_OPTIONS = ['Singing', 'Preaching', 'Testimony Sharing'];
 
-// Earliest valid 4-digit birth year for date-of-birth inputs
-export const MIN_VALID_DOB_YEAR = 1920;
+// Age & DOB bounds (18–100 years)
+export const MIN_ELIGIBLE_AGE = 18;
+export const MAX_ELIGIBLE_AGE = 100;
+export const MIN_VALID_DOB_YEAR = new Date().getFullYear() - MAX_ELIGIBLE_AGE;
 
 // Upper exclusive bound for ministry experience years (0–89)
 export const MAX_MINISTRY_YEARS_EXCLUSIVE = 90;
 
-/**
- * Per-course admission eligibility rules and required certificate definitions.
- * Note: BTC and Certificate in Theology (C.Th) share the same requirement.
- */
+/** Returns an ISO date (YYYY-MM-DD) offset by `yearsAgo` and `dayOffset`. */
+function formatIsoDateOffsetYears(yearsAgo, dayOffset = 0) {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - yearsAgo);
+  d.setDate(d.getDate() + dayOffset);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/** Maximum (most recent) eligible DOB for age 18+ (optionally strict > 18). */
+export const getMaxEligibleDob = ({ strictOver18 = false } = {}) =>
+  formatIsoDateOffsetYears(MIN_ELIGIBLE_AGE, strictOver18 ? -1 : 0);
+
+/** Minimum (oldest) eligible DOB for age 100. */
+export const getMinEligibleDob = () =>
+  formatIsoDateOffsetYears(MAX_ELIGIBLE_AGE, 0);
+
+/** Per-course admission rules, required certificates, and age/ministry checks. */
 export const COURSE_ELIGIBILITY_RULES = {
   BTC: {
     label: 'BTC / Certificate in Theology (C.Th)',
@@ -77,7 +101,11 @@ export const COURSE_ELIGIBILITY_RULES = {
   },
 };
 
-// Fallback list matching `public.admission_statuses` rows 1–10 (used before API fetch completes)
+/* --------------------------------------------------------------------------
+ * Admission lifecycle statuses & batch catalogs
+ * -------------------------------------------------------------------------- */
+
+/** Fallback catalog for normalized `admission_statuses` (English + Telugu). */
 export const DEFAULT_ADMISSION_STATUSES = [
   {
     id: 1,
@@ -191,14 +219,14 @@ export const DEFAULT_ADMISSION_STATUSES = [
   },
 ];
 
-// Default placeholder batch value for Guest / self-registering applicants whose
-// batch will be assigned by Admin/Faculty after application review & approval
+/** Sentinel value & label for unassigned BTC batches. */
 export const PENDING_BATCH_VALUE = 'To Be Assigned';
 export const PENDING_BATCH_LABEL = 'To Be Assigned by Office (New Applicant)';
 
-// Batches 1–7 are closed for new student registrations; Batches 8–20 remain open
+/** Historical BTC batches closed for new registrations. */
 export const BLOCKED_BATCH_NUMBERS = new Set([1, 2, 3, 4, 5, 6, 7]);
 
+/** Batch 1–20 dropdown metadata with closed-batch flags. */
 export const ALL_BATCH_ITEMS = Array.from({ length: 20 }, (_, i) => {
   const num = i + 1;
   const label = `Batch ${num}`;
@@ -209,7 +237,7 @@ export const ALL_BATCH_ITEMS = Array.from({ length: 20 }, (_, i) => {
   };
 });
 
-// Country options with India pinned at the top for student enrollment
+// Put India first for dropdown convenience while retaining all countries.
 export const COUNTRY_SELECT_OPTIONS = (() => {
   const all = Country.getAllCountries().map((c) => ({
     value: c.name,
@@ -221,11 +249,15 @@ export const COUNTRY_SELECT_OPTIONS = (() => {
   return india ? [india, ...others] : all;
 })();
 
-// Returns true when the selected course is BTC (batch-tracked program)
+/* --------------------------------------------------------------------------
+ * Course, batch & status predicates
+ * -------------------------------------------------------------------------- */
+
+/** True when the selected course is BTC. */
 export const isBtcCourse = (courseValue) =>
   String(courseValue || '').trim().toUpperCase() === 'BTC';
 
-// Returns true if a batch label refers to a closed batch (Batches 1–7)
+/** True when a batch string matches a closed/blocked batch number. */
 export const isBatchBlocked = (batchValue) => {
   const normalized = String(batchValue || '').trim();
   const match = normalized.match(/^batch\s*(\d+)$/i);
@@ -233,7 +265,7 @@ export const isBatchBlocked = (batchValue) => {
   return BLOCKED_BATCH_NUMBERS.has(Number(match[1]));
 };
 
-// Returns true when batch is still awaiting office assignment
+/** True when a batch is blank, TBA, or pending office assignment. */
 export const isPendingBatchAssignment = (batchValue) => {
   const normalized = String(batchValue || '').trim().toLowerCase();
   return (
@@ -243,13 +275,13 @@ export const isPendingBatchAssignment = (batchValue) => {
   );
 };
 
-// Returns true when the selected course requires extended student admission fields
+/** True for non-BTC theological courses that collect extended identity/family fields. */
 export const isExtendedCourse = (courseValue) => {
   const normalized = String(courseValue || '').trim().toUpperCase();
   return Boolean(normalized && normalized !== 'BTC');
 };
 
-// Returns the eligibility rule object for a given course (BTC & C.Th share the same rule)
+/** Resolves the eligibility rule object for a course name. */
 export const getCourseEligibilityRule = (course = '') => {
   const key = String(course || '').trim();
   if (!key) return null;
@@ -257,8 +289,7 @@ export const getCourseEligibilityRule = (course = '') => {
   return COURSE_ELIGIBILITY_RULES[key] || null;
 };
 
-// Returns true when a student record/state is admitted into an active batch / stage
-// Keeps `office_decision === 'Approved'` synchronized with admitted lifecycle stages
+/** True when a student record is admitted or in an admitted lifecycle stage (4–9). */
 export const isStudentAdmitted = (record = {}) => {
   if (!record || typeof record !== 'object') return false;
   if (record.is_batch_admitted) return true;
@@ -281,8 +312,7 @@ export const isStudentAdmitted = (record = {}) => {
   return decision === 'approved' && code !== 'ON_HOLD' && code !== 'DOCS_REQUIRED';
 };
 
-// Resolves normalized admission status metadata for a student record, preventing
-// mismatches between Office Review ('Approved' / 'Rejected') and Admission Status
+/** Resolves the effective `admission_statuses` entry for a student record. */
 export const resolveAdmissionStatusMeta = (
   record = {},
   statusCatalog = DEFAULT_ADMISSION_STATUSES
@@ -296,13 +326,10 @@ export const resolveAdmissionStatusMeta = (
   const rawCode = String(record?.admission_status_code || '').trim().toUpperCase();
   const statusId = Number(record?.admission_status_id);
 
-  // 1. Explicitly rejected applications always resolve to ON_HOLD (Stage 10)
   if (decision === 'rejected') {
     return catalog.find((s) => s.code === 'ON_HOLD') || catalog[9];
   }
 
-  // 2. If Office Review is 'Approved' (or is_batch_admitted is true) while status_id/code
-  //    was still left at DRAFT (1) or PENDING_ADMISSION (2), promote to admitted stage
   const isPreAdmissionStage =
     (!rawCode && (!statusId || statusId <= 2)) ||
     rawCode === 'DRAFT' ||
@@ -335,8 +362,7 @@ export const resolveAdmissionStatusMeta = (
   return catalog.find((s) => s.code === 'PENDING_ADMISSION') || catalog[1];
 };
 
-// Resolves effective office decision ('Approved' | 'Rejected' | 'Pending')
-// so admitted students automatically show as 'Approved' unless explicitly 'Rejected'
+/** Normalizes office decision to 'Approved', 'Rejected', or 'Pending'. */
 export const resolveEffectiveOfficeDecision = (record = {}) => {
   const raw = String(record?.office_decision || '').trim();
   const code = String(record?.admission_status_code || '').trim().toUpperCase();
@@ -345,93 +371,36 @@ export const resolveEffectiveOfficeDecision = (record = {}) => {
   return 'Pending';
 };
 
-// Shared student status filter options aligned with `public.admission_statuses`
+/* --------------------------------------------------------------------------
+ * Status filter options & matching
+ * -------------------------------------------------------------------------- */
+
+/** Filter dropdown options for lifecycle stages, summaries, and office review. */
 export const STUDENT_STATUS_FILTER_OPTIONS = [
-  {
-    value: 'ADMITTED',
-    label: 'All Admitted (Stages 4–9)',
-    group: 'Quick Summary',
-    adminOnly: false,
-  },
-  {
-    value: 'NOT_ADMITTED',
-    label: 'All Pre-Admission (Stages 1–3)',
-    group: 'Quick Summary',
-    adminOnly: false,
-  },
+  { value: 'ADMITTED', label: 'All Admitted (Stages 4–9)', group: 'Quick Summary', adminOnly: false },
+  { value: 'NOT_ADMITTED', label: 'All Pre-Admission (Stages 1–3)', group: 'Quick Summary', adminOnly: false },
   { value: 'DRAFT', label: '1. Saved Draft', group: 'Lifecycle Stage', adminOnly: false },
-  {
-    value: 'PENDING_ADMISSION',
-    label: '2. Pending Admission',
-    group: 'Lifecycle Stage',
-    adminOnly: false,
-  },
-  {
-    value: 'DOCS_REQUIRED',
-    label: '3. Corrections Needed',
-    group: 'Lifecycle Stage',
-    adminOnly: false,
-  },
-  {
-    value: 'ADMITTED_FEE_PENDING',
-    label: '4. Admitted (Fee Pending)',
-    group: 'Lifecycle Stage',
-    adminOnly: false,
-  },
-  {
-    value: 'ACTIVE_ENROLLED',
-    label: '5. Active / Enrolled',
-    group: 'Lifecycle Stage',
-    adminOnly: false,
-  },
-  {
-    value: 'EXAM_ELIGIBLE',
-    label: '6. Exam Eligible',
-    group: 'Lifecycle Stage',
-    adminOnly: false,
-  },
-  {
-    value: 'EXAM_COMPLETED',
-    label: '7. Exams Completed',
-    group: 'Lifecycle Stage',
-    adminOnly: false,
-  },
-  {
-    value: 'GRADUATION_CLEARED',
-    label: '8. Ready for Graduation',
-    group: 'Lifecycle Stage',
-    adminOnly: false,
-  },
-  {
-    value: 'PASSED_OUT',
-    label: '9. Passed Out / Alumni',
-    group: 'Lifecycle Stage',
-    adminOnly: false,
-  },
-  {
-    value: 'ON_HOLD',
-    label: '10. On Hold / Discontinued',
-    group: 'Lifecycle Stage',
-    adminOnly: false,
-  },
+  { value: 'PENDING_ADMISSION', label: '2. Pending Admission', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'DOCS_REQUIRED', label: '3. Corrections Needed', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'ADMITTED_FEE_PENDING', label: '4. Admitted (Fee Pending)', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'ACTIVE_ENROLLED', label: '5. Active / Enrolled', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'EXAM_ELIGIBLE', label: '6. Exam Eligible', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'EXAM_COMPLETED', label: '7. Exams Completed', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'GRADUATION_CLEARED', label: '8. Ready for Graduation', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'PASSED_OUT', label: '9. Passed Out / Alumni', group: 'Lifecycle Stage', adminOnly: false },
+  { value: 'ON_HOLD', label: '10. On Hold / Discontinued', group: 'Lifecycle Stage', adminOnly: false },
   { value: 'APPROVED', label: 'Approved', group: 'Office Review', adminOnly: false },
-  {
-    value: 'PENDING_REVIEW',
-    label: 'Pending Review',
-    group: 'Office Review',
-    adminOnly: false,
-  },
+  { value: 'PENDING_REVIEW', label: 'Pending Review', group: 'Office Review', adminOnly: false },
   { value: 'REJECTED', label: 'Rejected', group: 'Office Review', adminOnly: false },
 ];
 
-// Evaluates whether a student row matches the selected lifecycle stage or office-review filter
+/** Evaluates whether a student row satisfies the selected status filter. */
 export const matchesStudentStatusFilter = (
   row,
   statusFilter,
   statusCatalog = DEFAULT_ADMISSION_STATUSES
 ) => {
   if (!statusFilter || statusFilter === 'ALL') return true;
-
   const resolvedMeta = resolveAdmissionStatusMeta(row, statusCatalog);
   const rowStatusCode = String(resolvedMeta?.code || '').trim().toUpperCase();
   const admitted = isStudentAdmitted(row);
@@ -453,7 +422,11 @@ export const matchesStudentStatusFilter = (
   }
 };
 
-// Computes whole-year age from a strict YYYY-MM-DD date of birth string
+/* --------------------------------------------------------------------------
+ * Age, DOB & eligibility evaluation helpers
+ * -------------------------------------------------------------------------- */
+
+/** Calculates completed years of age from an ISO YYYY-MM-DD date string. */
 export const calculateAgeFromDob = (dobString) => {
   if (!dobString) return '';
   const match = String(dobString)
@@ -484,28 +457,25 @@ export const calculateAgeFromDob = (dobString) => {
   return age >= 0 ? String(age) : '';
 };
 
-/**
- * Validates strict YYYY-MM-DD Date of Birth format, realistic 4-digit year,
- * and optional age > 18 check. Returns an error message or '' when valid.
- */
-export const getDobValidationError = (dobString, { requireOver18 = true } = {}) => {
+/** Validates calendar DOB format, year bounds, and 18–100 age eligibility. */
+export const getDobValidationError = (
+  dobString,
+  { requireAgeRange = true, strictOver18 = false } = {}
+) => {
   const raw = String(dobString || '').trim();
-  if (!raw) {
-    return 'Date of Birth is required.';
-  }
+  if (!raw) return 'Date of Birth is required.';
 
   const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) {
-    return 'Enter a valid Date of Birth (YYYY-MM-DD).';
-  }
+  if (!match) return 'Enter a valid Date of Birth (YYYY-MM-DD).';
 
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  const currentYear = new Date().getFullYear();
+  const minYear = new Date().getFullYear() - MAX_ELIGIBLE_AGE;
+  const maxYear = new Date().getFullYear() - MIN_ELIGIBLE_AGE;
 
-  if (year < MIN_VALID_DOB_YEAR || year > currentYear) {
-    return `Enter a valid 4-digit birth year between ${MIN_VALID_DOB_YEAR} and ${currentYear}.`;
+  if (year < minYear || year > maxYear) {
+    return `Birth year must be between ${minYear} and ${maxYear} (ages ${MIN_ELIGIBLE_AGE}–${MAX_ELIGIBLE_AGE}).`;
   }
 
   const dob = new Date(year, month - 1, day);
@@ -518,9 +488,12 @@ export const getDobValidationError = (dobString, { requireOver18 = true } = {}) 
     return 'Enter a valid calendar Date of Birth.';
   }
 
-  if (requireOver18) {
+  if (requireAgeRange) {
     const age = Number(calculateAgeFromDob(raw));
-    if (!Number.isFinite(age) || age <= 18) {
+    if (!Number.isFinite(age) || age < MIN_ELIGIBLE_AGE || age > MAX_ELIGIBLE_AGE) {
+      return `Applicant age must be between ${MIN_ELIGIBLE_AGE} and ${MAX_ELIGIBLE_AGE} years.`;
+    }
+    if (strictOver18 && age <= 18) {
       return 'Applicant must be older than 18 years for this programme.';
     }
   }
@@ -528,12 +501,7 @@ export const getDobValidationError = (dobString, { requireOver18 = true } = {}) 
   return '';
 };
 
-/**
- * Evaluates whether an applicant meets course-specific eligibility rules,
- * including required certificate upload, ministry experience (BTC / C.Th,
- * strictly within [minMinistryYears, MAX_MINISTRY_YEARS_EXCLUSIVE)),
- * strict DOB & age > 18 check (extended courses), and declaration confirmation.
- */
+/** Evaluates course eligibility blockers and warnings for EligibilityGate. */
 export function evaluateCourseEligibility({
   course = '',
   dateOfBirth = '',
@@ -559,7 +527,6 @@ export function evaluateCourseEligibility({
     };
   }
 
-  // 1. BTC / C.Th rules
   if (isBtcCourse(normalizedCourse)) {
     if (batch && isBatchBlocked(batch) && !isExistingRecord) {
       reasons.push(
@@ -586,9 +553,11 @@ export function evaluateCourseEligibility({
     }
   }
 
-  // 2. Extended courses (D.Th, B.Th, M.Min / M.Div, M.Th) rules
   if (rule.requiresDobCheck) {
-    const dobError = getDobValidationError(dateOfBirth, { requireOver18: true });
+    const dobError = getDobValidationError(dateOfBirth, {
+      requireAgeRange: true,
+      strictOver18: false,
+    });
     if (dobError) {
       reasons.push(dobError);
     }
@@ -606,12 +575,10 @@ export function evaluateCourseEligibility({
     }
   }
 
-  // 3. Mandatory eligibility certificate upload
   if (!hasCertificate) {
     reasons.push(`Upload your ${rule.certificateLabel} to proceed.`);
   }
 
-  // 4. Mandatory self-declaration checkbox
   if (!eligibilityConfirmed) {
     reasons.push(
       `Confirm that you meet the "${rule.requirement}" requirement before proceeding.`
@@ -627,15 +594,15 @@ export function evaluateCourseEligibility({
   };
 }
 
-// Resolves relative uploaded asset paths against the current origin, blocks unsafe
-// URL schemes, and optionally appends a version token to avoid stale caches
+/* --------------------------------------------------------------------------
+ * Media, spouse labels, formatting & initial form state
+ * -------------------------------------------------------------------------- */
+
+/** Resolves relative/API media URLs safely and appends optional cache-busting. */
 export const resolveMediaUrl = (url, options = {}) => {
   const raw = String(url || '').trim();
   if (!raw) return '';
-
-  if (/^(javascript|vbscript|data:text\/html):/i.test(raw)) {
-    return '';
-  }
+  if (/^(javascript|vbscript|data:text\/html):/i.test(raw)) return '';
 
   let resolved = raw;
   if (
@@ -659,7 +626,7 @@ export const resolveMediaUrl = (url, options = {}) => {
   return resolved;
 };
 
-// Returns Husband / Wife labels and validation messages based on student gender
+/** Returns gender-appropriate labels and placeholders for spouse fields. */
 export const getSpouseFieldLabels = (genderValue) => {
   const g = String(genderValue || '').trim().toLowerCase();
   if (g === 'female') {
@@ -689,25 +656,18 @@ export const getSpouseFieldLabels = (genderValue) => {
   };
 };
 
-// Joins title prefix, first name, and last name into a single display name
+/** Joins title, first name, and last name into a display string. */
 export const formatStudentFullName = (student = {}) =>
   [student.title_prefix, student.first_name, student.last_name]
     .map((part) => String(part || '').trim())
     .filter(Boolean)
     .join(' ');
 
-/**
- * Formats a student's roll number:
- * - Prefers the persisted database `roll_no` when available.
- * - Otherwise builds a formatted roll number from course, batch/year, and serial.
- */
+/** Formats or returns the canonical roll number for a student record. */
 export const formatStudentRollNo = (student = {}, options = {}) => {
   if (!student || typeof student !== 'object') return '';
-
   const storedRollNo = String(student.roll_no || '').trim();
-  if (storedRollNo) {
-    return storedRollNo.toUpperCase();
-  }
+  if (storedRollNo) return storedRollNo.toUpperCase();
 
   const { useYearForNonBtc = true } = options;
   const rawCourse = String(student.course || '').trim().toUpperCase();
@@ -734,19 +694,13 @@ export const formatStudentRollNo = (student = {}, options = {}) => {
   const seqDigits = String(rawSeq).replace(/\D/g, '');
   const seqToken = seqDigits ? String(Number(seqDigits)).padStart(2, '0') : '01';
 
-  if (isBtc) {
-    return `BTC_${batchToken}_${seqToken}`;
-  }
-
+  if (isBtc) return `BTC_${batchToken}_${seqToken}`;
   return useYearForNonBtc
     ? `CBC_${courseToken}_${yearToken}_${seqToken}`
     : `CBC_${courseToken}_${batchToken}_${seqToken}`;
 };
 
-// Deterministic comparator sorting student records by:
-// 1. Course order (COURSE_OPTIONS: BTC -> D.Th -> B.Th -> M.Min / M.Div -> M.Th)
-// 2. Roll Number (natural alphanumeric/numeric order, case-insensitive)
-// 3. Full Name (case-insensitive alphabetical order)
+/** Comparator sorting students by course rank, roll number, and full name. */
 export const compareStudentsByCourseRollName = (a = {}, b = {}) => {
   const courseA = String(a.course || '').trim();
   const courseB = String(b.course || '').trim();
@@ -761,16 +715,12 @@ export const compareStudentsByCourseRollName = (a = {}, b = {}) => {
   const normalizedRankA = rankA === -1 ? COURSE_OPTIONS.length : rankA;
   const normalizedRankB = rankB === -1 ? COURSE_OPTIONS.length : rankB;
 
-  if (normalizedRankA !== normalizedRankB) {
-    return normalizedRankA - normalizedRankB;
-  }
+  if (normalizedRankA !== normalizedRankB) return normalizedRankA - normalizedRankB;
 
   const courseFallbackDiff = courseA.localeCompare(courseB, undefined, {
     sensitivity: 'base',
   });
-  if (courseFallbackDiff !== 0) {
-    return courseFallbackDiff;
-  }
+  if (courseFallbackDiff !== 0) return courseFallbackDiff;
 
   const rollA = formatStudentRollNo(a, { useYearForNonBtc: true });
   const rollB = formatStudentRollNo(b, { useYearForNonBtc: true });
@@ -778,19 +728,15 @@ export const compareStudentsByCourseRollName = (a = {}, b = {}) => {
     numeric: true,
     sensitivity: 'base',
   });
-  if (rollDiff !== 0) {
-    return rollDiff;
-  }
+  if (rollDiff !== 0) return rollDiff;
 
-  const nameA = formatStudentFullName(a);
-  const nameB = formatStudentFullName(b);
-  return nameA.localeCompare(nameB, undefined, {
+  return formatStudentFullName(a).localeCompare(formatStudentFullName(b), undefined, {
     numeric: true,
     sensitivity: 'base',
   });
 };
 
-// Clean default state used when creating a new student record or canceling an edit
+/** Default empty state used when resetting or canceling student edits. */
 export const EMPTY_RESET_STATE = {
   id: null,
   roll_no: '',

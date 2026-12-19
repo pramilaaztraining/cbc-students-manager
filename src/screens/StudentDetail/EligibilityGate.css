@@ -3,6 +3,8 @@
  * @file src/screens/StudentDetail/EligibilityGate.css
  * @description External stylesheet for the pre-registration EligibilityGate
  *              component. Uses CSS classes exclusively (zero inline CSS).
+ *              Shared button styles like .sfs-clear-file-btn live in
+ *              StudentFormScreen.css.
  * ============================================================================
  */
 
@@ -146,23 +148,6 @@
   line-height: 1.45;
 }
 
-.sfs-clear-file-btn {
-  appearance: none;
-  padding: 7px 12px;
-  border-radius: 8px;
-  border: 1px solid #fca5a5;
-  background-color: #fef2f2;
-  color: #991b1b;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.sfs-clear-file-btn:hover {
-  background-color: #fee2e2;
-}
-
 .sfs-cert-preview-card {
   margin-top: 0.65rem;
   border: 1px solid #cbd5e1;
@@ -283,6 +268,16 @@
   padding-top: 0.5rem;
 }
 
+/* Hard-disable the gate CTA until all eligibility & document checks pass. */
+.sfs-eligibility-actions .sfs-submit-btn:disabled,
+.sfs-eligibility-actions .sfs-submit-btn.is-disabled-gate {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+  pointer-events: none;
+}
+
 .sfs-eligibility-age-badge {
   display: inline-flex;
   align-items: center;
@@ -308,6 +303,14 @@
   border-radius: 10px;
   font-size: 0.875rem;
   line-height: 1.5;
+}
+
+.sfs-eligibility-alert p {
+  margin: 0;
+}
+
+.sfs-eligibility-alert p + p {
+  margin-top: 0.35rem;
 }
 
 .sfs-eligibility-alert strong {
