@@ -6,7 +6,7 @@
  *              semi-transparent "CHRIST BIBLE COLLEGE (CBC)" watermark across
  *              every page, and supports in-app preview modals ("Read Online"),
  *              new-tab viewing, and clean-filename downloads. Also exports
- *              `applyJsPdfWatermark` for generated jsPDF reports.
+ *              `resolvePreviewSource` and `applyJsPdfWatermark`.
  * ============================================================================
  */
 
@@ -46,6 +46,49 @@ function stripControlCharacters(text) {
   return Array.from(String(text || ''))
     .map((char) => (char.charCodeAt(0) < 32 ? ' ' : char))
     .join('');
+}
+
+/**
+ * Detects whether a string is a valid fetchable URL, blob URI, or complete
+ * image/PDF data URI (rejecting truncated Base64 fragments like "2Q==").
+ *
+ * @param {string} rawSource
+ * @returns {{ ok: boolean, src?: string, kind?: 'url'|'pdf'|'image', reason?: string }}
+ */
+export function resolvePreviewSource(rawSource) {
+  const value = String(rawSource || '').trim();
+  if (!value) {
+    return { ok: false, reason: 'Empty file source.' };
+  }
+
+  if (/^(https?:\/\/|blob:|\/)/i.test(value)) {
+    const kind = /\.(png|jpe?g|webp|gif)(\?|#|$)/i.test(value)
+      ? 'image'
+      : /\.pdf(\?|#|$)/i.test(value)
+        ? 'pdf'
+        : 'url';
+    return { ok: true, src: value, kind };
+  }
+
+  if (/^data:(image\/[a-z0-9+.-]+|application\/pdf);base64,/i.test(value)) {
+    const [, base64Payload = ''] = value.split(',');
+    if (base64Payload.length < 32) {
+      return { ok: false, reason: 'File data is truncated or corrupted.' };
+    }
+    return {
+      ok: true,
+      src: value,
+      kind: value.toLowerCase().startsWith('data:application/pdf')
+        ? 'pdf'
+        : 'image',
+    };
+  }
+
+  // Raw base64 fragment (e.g. "2Q==") without a data URI prefix
+  return {
+    ok: false,
+    reason: `Invalid or truncated file format received from server (${value.slice(0, 12)}).`,
+  };
 }
 
 /**
@@ -95,7 +138,7 @@ function buildCandidateUrls(pdfUrl) {
   const withoutQuery = String(pdfUrl || '').split(/[?#]/)[0];
   const fileName = withoutQuery.split('/').pop();
 
-  if (fileName) {
+  if (fileName && !/^data:/i.test(String(pdfUrl || ''))) {
     const base = process.env.PUBLIC_URL || '';
     candidates.push(`${base}/books/${fileName}`);
     candidates.push(`${base}/documents/${fileName}`);

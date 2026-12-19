@@ -10,11 +10,12 @@
  *              AdminStudentFilterBar, formatted roll numbers, synchronized
  *              10-stage `public.admission_statuses` badges, masked synthetic
  *              guest emails, uploaded filenames beneath document buttons,
- *              watermarked in-app document viewer, and PDF export.
+ *              verified watermarked in-app document viewer (rejects SPA
+ *              index.html fallbacks), and PDF export.
  * ============================================================================
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import AdminStudentFilterBar from '../../components/common/AdminStudentFilterBar';
 import {
   ALL_BATCH_ITEMS,
@@ -77,6 +78,57 @@ const detectPreviewFileType = (url, fileName = '') => {
   return 'other';
 };
 
+/**
+ * Fetches a document and verifies it is not an HTML SPA fallback page before
+ * returning a safe Blob URL for inline preview.
+ */
+async function fetchVerifiedPreviewBlob(url, expectedType) {
+  const response = await fetch(url, { credentials: 'same-origin' });
+  if (!response.ok) {
+    return {
+      ok: false,
+      error: `Document could not be loaded (HTTP ${response.status}).`,
+    };
+  }
+
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('text/html')) {
+    return {
+      ok: false,
+      error:
+        'The server returned the website homepage instead of the document file. The file may be missing on the server or blocked by a routing rule.',
+    };
+  }
+
+  const blob = await response.blob();
+  if (!blob || blob.size === 0) {
+    return { ok: false, error: 'The document file is empty (0 bytes).' };
+  }
+
+  // Verify %PDF- header for PDF previews so renamed/HTML files are rejected
+  if (expectedType === 'pdf') {
+    const headerBytes = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
+    const headerText = new TextDecoder().decode(headerBytes);
+    if (headerText !== '%PDF-') {
+      return {
+        ok: false,
+        error:
+          'The file at this link is not a valid PDF document (header mismatch).',
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    blobUrl: URL.createObjectURL(blob),
+    detectedType: contentType.startsWith('image/')
+      ? 'image'
+      : contentType.includes('pdf')
+        ? 'pdf'
+        : expectedType,
+  };
+}
+
 export default function StudentDirectoryTable({
   rows = [],
   activeStudentId,
@@ -103,8 +155,27 @@ export default function StudentDirectoryTable({
   // In-app watermarked Document View Pane state
   const [previewDoc, setPreviewDoc] = useState(null);
   const [isDownloadingDoc, setIsDownloadingDoc] = useState(false);
+  const activePreviewBlobRef = useRef('');
 
   const safeRows = useMemo(() => (Array.isArray(rows) ? rows : []), [rows]);
+
+  // Revoke any active Blob URL when closing the viewer or unmounting
+  const closeDocumentViewer = useCallback(() => {
+    if (activePreviewBlobRef.current) {
+      URL.revokeObjectURL(activePreviewBlobRef.current);
+      activePreviewBlobRef.current = '';
+    }
+    setPreviewDoc(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (activePreviewBlobRef.current) {
+        URL.revokeObjectURL(activePreviewBlobRef.current);
+        activePreviewBlobRef.current = '';
+      }
+    };
+  }, []);
 
   // Clear optimistic overrides once fresh server `rows` arrive from parent state
   useEffect(() => {
@@ -132,24 +203,69 @@ export default function StudentDirectoryTable({
     if (!previewDoc) return undefined;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        setPreviewDoc(null);
+        closeDocumentViewer();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [previewDoc]);
+  }, [previewDoc, closeDocumentViewer]);
 
-  // Opens an uploaded document in the watermarked in-app View Pane
-  const openDocumentViewer = ({ title, url, fileName }) => {
+  /**
+   * Opens an uploaded document in the watermarked in-app View Pane after
+   * verifying the server actually returned a valid PDF or image (not index.html).
+   */
+  const openDocumentViewer = async ({ title, url, fileName }) => {
     if (!url) return;
     const resolvedName = fileName || extractUploadedFileName(url) || 'document';
-    const fileType = detectPreviewFileType(url, resolvedName);
+    const expectedType = detectPreviewFileType(url, resolvedName);
+
+    if (activePreviewBlobRef.current) {
+      URL.revokeObjectURL(activePreviewBlobRef.current);
+      activePreviewBlobRef.current = '';
+    }
+
     setPreviewDoc({
       title,
       url,
+      blobUrl: '',
       fileName: resolvedName,
-      fileType,
+      fileType: expectedType,
+      isLoading: true,
+      error: '',
     });
+
+    try {
+      const check = await fetchVerifiedPreviewBlob(url, expectedType);
+      if (!check.ok) {
+        setPreviewDoc((prev) =>
+          prev ? { ...prev, isLoading: false, error: check.error } : null
+        );
+        return;
+      }
+
+      activePreviewBlobRef.current = check.blobUrl;
+      setPreviewDoc((prev) =>
+        prev
+          ? {
+            ...prev,
+            isLoading: false,
+            blobUrl: check.blobUrl,
+            fileType: check.detectedType,
+            error: '',
+          }
+          : null
+      );
+    } catch {
+      setPreviewDoc((prev) =>
+        prev
+          ? {
+            ...prev,
+            isLoading: false,
+            error: 'Unable to fetch this document. Please check your connection.',
+          }
+          : null
+      );
+    }
   };
 
   // Downloads the currently viewed document when user clicks Download inside the pane
@@ -157,7 +273,8 @@ export default function StudentDirectoryTable({
     if (!previewDoc?.url || isDownloadingDoc) return;
     setIsDownloadingDoc(true);
     try {
-      const response = await fetch(previewDoc.url);
+      const targetUrl = previewDoc.blobUrl || previewDoc.url;
+      const response = await fetch(targetUrl);
       if (!response.ok) throw new Error('Download failed');
       const blob = await response.blob();
       const blobUrl = URL.createObjectURL(blob);
@@ -320,13 +437,13 @@ export default function StudentDirectoryTable({
         updatedRecord && typeof updatedRecord === 'object' && updatedRecord.id
           ? updatedRecord
           : {
-              ...payload,
-              admitted_at: row.admitted_at || new Date().toISOString(),
-              roll_no:
-                rowIsBtc && resolvedBatch && resolvedBatch !== row.batch
-                  ? formatStudentRollNo({ ...row, batch: resolvedBatch, roll_no: '' })
-                  : row.roll_no,
-            };
+            ...payload,
+            admitted_at: row.admitted_at || new Date().toISOString(),
+            roll_no:
+              rowIsBtc && resolvedBatch && resolvedBatch !== row.batch
+                ? formatStudentRollNo({ ...row, batch: resolvedBatch, roll_no: '' })
+                : row.roll_no,
+          };
 
       setOptimisticOverrides((prev) => ({
         ...prev,
@@ -452,8 +569,8 @@ export default function StudentDirectoryTable({
       : 'is-faculty-grid'
     : 'is-self-grid';
 
-  const safePdfIframeSrc = previewDoc?.url
-    ? `${previewDoc.url.split('#')[0]}#toolbar=0&navpanes=0`
+  const safePdfIframeSrc = previewDoc?.blobUrl
+    ? `${previewDoc.blobUrl}#toolbar=0&navpanes=0`
     : '';
 
   return (
@@ -658,13 +775,12 @@ export default function StudentDirectoryTable({
                 return (
                   <tr
                     key={row.id}
-                    className={`${
-                      Number(activeStudentId) === Number(row.id)
+                    className={`${Number(activeStudentId) === Number(row.id)
                         ? 'sfs-active-row'
                         : ''
-                    } ${isRowBusy ? 'sfs-row-busy' : ''}`}
+                      } ${isRowBusy ? 'sfs-row-busy' : ''}`}
                   >
-                    {/* 1. Consolidated Student Cell (Avatar + Roll No + Name + Meta) */}
+                    {/* 1. Consolidated Student Cell */}
                     <td className="sfs-cell-student">
                       <div className="sfs-student-identity">
                         {rowPhoto ? (
@@ -694,7 +810,7 @@ export default function StudentDirectoryTable({
                       </div>
                     </td>
 
-                    {/* 2. Consolidated Contact Cell (Phone + Masked Email) */}
+                    {/* 2. Consolidated Contact Cell */}
                     <td className="sfs-cell-contact">
                       <div className="sfs-nowrap sfs-bold">{row.phone || '—'}</div>
                       <div
@@ -717,7 +833,7 @@ export default function StudentDirectoryTable({
                       )}
                     </td>
 
-                    {/* 4. Synchronized Lifecycle Badge (English + Telugu) */}
+                    {/* 4. Synchronized Lifecycle Badge */}
                     <td className="sfs-cell-status">
                       <span
                         className={`sfs-status-pill variant-${statusVariant}`}
@@ -734,7 +850,7 @@ export default function StudentDirectoryTable({
                       )}
                     </td>
 
-                    {/* 5. Office Review (Admin & Faculty) */}
+                    {/* 5. Office Review */}
                     {canReviewAdmissions && (
                       <td className="sfs-cell-review">
                         <span
@@ -763,7 +879,7 @@ export default function StudentDirectoryTable({
                       )}
                     </td>
 
-                    {/* 7. Consolidated Documents Cell (ID Proof + Education Doc) */}
+                    {/* 7. Consolidated Documents Cell */}
                     <td className="sfs-cell-docs">
                       {idProofLink || educationDocLink ? (
                         <div className="sfs-docs-combined">
@@ -826,12 +942,11 @@ export default function StudentDirectoryTable({
                       )}
                     </td>
 
-                    {/* 8. Fixed-Slot Single-Line Actions Grid (Vertically Aligned Across All Courses) */}
+                    {/* 8. Fixed-Slot Single-Line Actions Grid */}
                     <td className="sfs-cell-actions">
                       <div className={`sfs-actions-inline-bar ${actionsGridModifier}`}>
                         {canReviewAdmissions && handleAdmitStudentToBatch && (
                           <>
-                            {/* Slot 1: Batch Selector for BTC, aligned placeholder for non-BTC */}
                             <div className="sfs-action-slot sfs-slot-batch">
                               {rowIsBtc ? (
                                 <select
@@ -871,7 +986,6 @@ export default function StudentDirectoryTable({
                               )}
                             </div>
 
-                            {/* Slot 2: Admit / Update */}
                             <div className="sfs-action-slot sfs-slot-admit">
                               <button
                                 type="button"
@@ -885,9 +999,8 @@ export default function StudentDirectoryTable({
                                     admitted
                                   )
                                 }
-                                className={`sfs-act-btn sfs-btn-admit ${
-                                  admitted ? 'is-admitted' : ''
-                                }`}
+                                className={`sfs-act-btn sfs-btn-admit ${admitted ? 'is-admitted' : ''
+                                  }`}
                                 title={
                                   rowIsBtc
                                     ? 'Admit or update BTC student batch'
@@ -898,7 +1011,6 @@ export default function StudentDirectoryTable({
                               </button>
                             </div>
 
-                            {/* Slot 3: Reject */}
                             <div className="sfs-action-slot sfs-slot-reject">
                               {!isRejected ? (
                                 <button
@@ -920,7 +1032,6 @@ export default function StudentDirectoryTable({
                           </>
                         )}
 
-                        {/* Slot 4: Edit */}
                         <div className="sfs-action-slot sfs-slot-edit">
                           <button
                             type="button"
@@ -933,7 +1044,6 @@ export default function StudentDirectoryTable({
                           </button>
                         </div>
 
-                        {/* Slot 5: Delete (Admin only) */}
                         {isAdmin && (
                           <div className="sfs-action-slot sfs-slot-delete">
                             <button
@@ -948,7 +1058,6 @@ export default function StudentDirectoryTable({
                           </div>
                         )}
 
-                        {/* Slot 6: PDF */}
                         <div className="sfs-action-slot sfs-slot-pdf">
                           <button
                             type="button"
@@ -972,7 +1081,7 @@ export default function StudentDirectoryTable({
         </table>
       </div>
 
-      {/* In-App Watermarked Document View Pane Modal (with optional Download button) */}
+      {/* In-App Watermarked Document View Pane Modal */}
       {previewDoc && (
         <div
           className="sfs-viewer-backdrop"
@@ -980,7 +1089,7 @@ export default function StudentDirectoryTable({
           aria-modal="true"
           aria-labelledby="sfs-viewer-title"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setPreviewDoc(null);
+            if (e.target === e.currentTarget) closeDocumentViewer();
           }}
         >
           <div className="sfs-viewer-pane">
@@ -998,14 +1107,14 @@ export default function StudentDirectoryTable({
                 <button
                   type="button"
                   onClick={handleDownloadPreviewedDoc}
-                  disabled={isDownloadingDoc}
+                  disabled={isDownloadingDoc || Boolean(previewDoc.error)}
                   className="sfs-viewer-download-btn"
                 >
                   {isDownloadingDoc ? 'Downloading...' : '⬇ Download'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPreviewDoc(null)}
+                  onClick={closeDocumentViewer}
                   className="sfs-viewer-close-btn"
                   aria-label="Close document preview"
                 >
@@ -1015,48 +1124,71 @@ export default function StudentDirectoryTable({
             </div>
 
             <div className="sfs-viewer-body">
-              {previewDoc.fileType === 'image' && (
-                <div className="sfs-viewer-media-stage">
-                  <img
-                    src={previewDoc.url}
-                    alt={previewDoc.fileName}
-                    className="sfs-viewer-image"
-                  />
-                  <div className="sfs-viewer-watermark" aria-hidden="true">
-                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                  </div>
-                </div>
-              )}
-
-              {previewDoc.fileType === 'pdf' && (
-                <div className="sfs-viewer-pdf-stage">
-                  <iframe
-                    src={safePdfIframeSrc}
-                    title={previewDoc.fileName}
-                    className="sfs-viewer-iframe"
-                  />
-                  <div className="sfs-viewer-watermark" aria-hidden="true">
-                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                    <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                  </div>
-                </div>
-              )}
-
-              {previewDoc.fileType === 'other' && (
+              {previewDoc.isLoading && (
                 <div className="sfs-viewer-fallback">
                   <p className="sfs-viewer-fallback-title">
-                    Inline preview is not available for this file format (
-                    {previewDoc.fileName}).
-                  </p>
-                  <p className="sfs-viewer-fallback-sub">
-                    Click <strong>Download</strong> above to save and open the file on
-                    your device.
+                    Loading document preview...
                   </p>
                 </div>
               )}
+
+              {!previewDoc.isLoading && previewDoc.error && (
+                <div className="sfs-viewer-fallback" role="alert">
+                  <p className="sfs-viewer-fallback-title">
+                    Preview unavailable
+                  </p>
+                  <p className="sfs-viewer-fallback-sub">{previewDoc.error}</p>
+                </div>
+              )}
+
+              {!previewDoc.isLoading &&
+                !previewDoc.error &&
+                previewDoc.fileType === 'image' && (
+                  <div className="sfs-viewer-media-stage">
+                    <img
+                      src={previewDoc.blobUrl || previewDoc.url}
+                      alt={previewDoc.fileName}
+                      className="sfs-viewer-image"
+                    />
+                    <div className="sfs-viewer-watermark" aria-hidden="true">
+                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                    </div>
+                  </div>
+                )}
+
+              {!previewDoc.isLoading &&
+                !previewDoc.error &&
+                previewDoc.fileType === 'pdf' && (
+                  <div className="sfs-viewer-pdf-stage">
+                    <iframe
+                      src={safePdfIframeSrc}
+                      title={previewDoc.fileName}
+                      className="sfs-viewer-iframe"
+                    />
+                    <div className="sfs-viewer-watermark" aria-hidden="true">
+                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                    </div>
+                  </div>
+                )}
+
+              {!previewDoc.isLoading &&
+                !previewDoc.error &&
+                previewDoc.fileType === 'other' && (
+                  <div className="sfs-viewer-fallback">
+                    <p className="sfs-viewer-fallback-title">
+                      Inline preview is not available for this file format (
+                      {previewDoc.fileName}).
+                    </p>
+                    <p className="sfs-viewer-fallback-sub">
+                      Click <strong>Download</strong> above to save and open the
+                      file on your device.
+                    </p>
+                  </div>
+                )}
             </div>
           </div>
         </div>

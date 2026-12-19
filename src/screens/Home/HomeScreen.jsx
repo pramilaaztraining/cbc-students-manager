@@ -24,7 +24,7 @@ const PRIMARY_BRANCH = {
 
 const OTHER_BRANCHES = [
   {
-    id: 'eebs-hindupur',
+    id: 'jcbc-hyderabad',
     badge: 'Branch 2',
     name: 'Jesus Christ Bible College (JCBC)',
     location: 'Hyderabad, Telangana',

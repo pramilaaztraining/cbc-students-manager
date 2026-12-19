@@ -51,8 +51,8 @@ const DEPARTMENT_CONTACTS = [
     href: 'https://maps.google.com/?q=Yesu+Kristhana+Prathana+Mandhira',
   },
   {
-    role: 'Hindupur Branch (EEBS) • హిందూపూర్ శాఖ',
-    value: 'Hindupur, Andhra Pradesh',
+    role: 'Jesus Christ Bible College (JCBC) • హైదరాబాద్ శాఖ',
+    value: 'Hyderabad, Telangana',
     href: 'tel:+918074852725',
   },
 ];

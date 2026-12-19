@@ -2,14 +2,16 @@
  * ============================================================================
  * @file src/hooks/usePdfPreviewModal.js
  * @description Reusable React hook that manages watermarked PDF preview modal
- *              state, busy-action locking, clean-filename downloads, and
- *              automatic `blob:` URL revocation on replacement, close, or
- *              component unmount.
+ *              state, busy-action locking, clean-filename downloads, source
+ *              validation (`resolvePreviewSource`), and automatic `blob:` URL
+ *              revocation on replacement, close, or component unmount.
  *
  * Updates in this revision:
- *  - Tracked active `blobUrl` and busy state in refs so unmount cleanup only
- *    revokes the active Blob URL once and `openOrDownloadWatermarkedPdf` stays
- *    referentially stable.
+ *  - Added `isMountedRef` guard to prevent state updates and revoke orphaned
+ *    Blob URLs if the host component unmounts during an async PDF operation.
+ *  - Validated `fileUrl` via `resolvePreviewSource` before initiating preview
+ *    or download requests to fail fast on truncated Base64 fragments (e.g.
+ *    "2Q==").
  * ============================================================================
  */
 
@@ -18,6 +20,7 @@ import {
   buildReadablePdfFileName,
   createWatermarkedPdfPreview,
   downloadPdfWithWatermark,
+  resolvePreviewSource,
 } from '../utils/pdfWatermark';
 
 /**
@@ -39,14 +42,17 @@ export default function usePdfPreviewModal() {
 
   const activeBlobUrlRef = useRef('');
   const isBusyRef = useRef(false);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
     activeBlobUrlRef.current = previewModalData?.blobUrl || '';
   }, [previewModalData]);
 
-  // Revoke any active Blob URL only when the host component unmounts
+  // Track mount lifecycle and revoke any active Blob URL on unmount
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (activeBlobUrlRef.current) {
         URL.revokeObjectURL(activeBlobUrlRef.current);
         activeBlobUrlRef.current = '';
@@ -76,7 +82,7 @@ export default function usePdfPreviewModal() {
    *
    * @param {object} options
    * @param {string} options.actionKey - Unique key to guard duplicate clicks
-   * @param {string} options.fileUrl - Relative or absolute PDF URL
+   * @param {string} options.fileUrl - Relative/absolute PDF URL or data URI
    * @param {boolean} options.isDownload - True to download, false to preview
    * @param {string} options.modalTitle - Primary title shown in the modal header
    * @param {string} [options.teluguTitle] - Optional Telugu subtitle in modal
@@ -97,6 +103,14 @@ export default function usePdfPreviewModal() {
     }) => {
       if (!fileUrl || isBusyRef.current) return;
 
+      const sourceCheck = resolvePreviewSource(fileUrl);
+      if (!sourceCheck.ok) {
+        setNoticeMessage(
+          sourceCheck.reason || 'This document source is invalid or unavailable.'
+        );
+        return;
+      }
+
       isBusyRef.current = true;
       setBusyActionKey(actionKey);
       setNoticeMessage('');
@@ -109,9 +123,10 @@ export default function usePdfPreviewModal() {
 
         if (isDownload) {
           const result = await downloadPdfWithWatermark(
-            fileUrl,
+            sourceCheck.src,
             readableFileName
           );
+          if (!isMountedRef.current) return;
           setNoticeMessage(
             result.ok
               ? `Downloaded "${readableFileName}" with the CHRIST BIBLE COLLEGE (CBC) watermark.`
@@ -120,7 +135,19 @@ export default function usePdfPreviewModal() {
           return;
         }
 
-        const result = await createWatermarkedPdfPreview(fileUrl, modalTitle);
+        const result = await createWatermarkedPdfPreview(
+          sourceCheck.src,
+          modalTitle
+        );
+
+        // If the component unmounted while fetching, immediately clean up the Blob URL
+        if (!isMountedRef.current) {
+          if (result?.blobUrl) {
+            URL.revokeObjectURL(result.blobUrl);
+          }
+          return;
+        }
+
         if (!result.ok) {
           setNoticeMessage(result.message);
           return;
@@ -141,7 +168,9 @@ export default function usePdfPreviewModal() {
         });
       } finally {
         isBusyRef.current = false;
-        setBusyActionKey('');
+        if (isMountedRef.current) {
+          setBusyActionKey('');
+        }
       }
     },
     []
