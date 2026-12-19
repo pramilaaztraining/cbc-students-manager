@@ -211,6 +211,44 @@
 }
 
 /* ============================================================================
+ * 2B. GALLERY CATEGORY TABS (Tab 1: Batches | Tab 2: Events & Celebrations)
+ * ============================================================================ */
+.batches-gallery-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.batches-gallery-tab-btn {
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.batches-gallery-tab-btn:hover {
+  border-color: #1e3a8a;
+  color: #1e3a8a;
+  background: #eff6ff;
+}
+
+.batches-gallery-tab-btn.is-active {
+  background: linear-gradient(135deg, #172554 0%, #1e3a8a 100%);
+  border-color: #1e3a8a;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(30, 58, 138, 0.22);
+}
+
+/* ============================================================================
  * 3. BATCH FOLDER CARDS GRID
  * ============================================================================ */
 .batch-folders-grid {
@@ -678,4 +716,50 @@
     height: clamp(230px, 52dvh, 420px);
     padding: 6px;
   }
+}
+
+.batches-city-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.batches-city-chip {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.batches-city-chip:hover {
+  border-color: #1e3a8a;
+  color: #1e3a8a;
+}
+
+.batches-city-chip.is-active {
+  background: #eff6ff;
+  border-color: #1e3a8a;
+  color: #1e3a8a;
+}
+
+.batch-empty-state {
+  padding: 36px 20px;
+  text-align: center;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+}
+
+.batch-empty-sub {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+  color: #64748b;
 }

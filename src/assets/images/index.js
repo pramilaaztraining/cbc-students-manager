@@ -185,6 +185,95 @@ function loadBatchesFromContext(context) {
     });
 }
 
+function resolveEventBucketKey(folderName, fileName) {
+  const hay = `${folderName} ${fileName}`.toLowerCase();
+  if (/bangalore|bengaluru|blr/.test(hay)) {
+    return 'pre-christmas-bangalore-2026';
+  }
+  if (/hyderabad|hyd|secunderabad/.test(hay)) {
+    return 'pre-christmas-hyderabad-2026';
+  }
+  if (/carol|outreach|mission/.test(hay)) {
+    return 'christmas-outreach-carols';
+  }
+  if (/convocation|graduation|portrait/.test(hay)) {
+    return 'annual-convocations-portraits';
+  }
+  return 'pre-christmas-bangalore-2026';
+}
+
+function loadEventsFromContext(context) {
+  const buckets = {
+    'pre-christmas-bangalore-2026': [],
+    'pre-christmas-hyderabad-2026': [],
+    'christmas-outreach-carols': [],
+    'annual-convocations-portraits': [],
+  };
+
+  if (context) {
+    context.keys().forEach((key) => {
+      if (!IMAGE_EXTENSIONS_REGEX.test(key)) return;
+      const match = key.match(/^\.\/([^/]+)\/(.+)$/);
+      const folderName = match ? match[1] : '';
+      const fileName = match ? match[2] : key;
+      const src = resolveAssetUrl(context(key));
+      if (!src) return;
+
+      const bucketKey = resolveEventBucketKey(folderName, fileName);
+      buckets[bucketKey].push({ fileName, src });
+    });
+  }
+
+  const definitions = [
+    {
+      id: 'pre-christmas-bangalore-2026',
+      subFolderId: 'pre-christmas-bangalore-2026',
+      city: 'bangalore',
+      badge: 'BANGALORE',
+      label: 'Pre-Christmas 2026 – Bangalore • బెంగళూరు',
+      heading: 'Pre-Christmas Celebration 2026 – Bangalore • బెంగళూరు',
+      description: 'Campus worship, carols, fellowship, and festive portraits.',
+    },
+    {
+      id: 'pre-christmas-hyderabad-2026',
+      subFolderId: 'pre-christmas-hyderabad-2026',
+      city: 'hyderabad',
+      badge: 'HYDERABAD',
+      label: 'Pre-Christmas 2026 – Hyderabad • హైదరాబాద్',
+      heading: 'Pre-Christmas Celebration 2026 – Hyderabad • హైదరాబాద్',
+      description: 'Fellowship gathering, worship, and Christmas celebrations.',
+    },
+    {
+      id: 'christmas-outreach-carols',
+      subFolderId: 'christmas-outreach-carols',
+      city: 'all',
+      badge: 'OUTREACH',
+      label: 'Christmas Outreach & Carols',
+      heading: 'Christmas Outreach & Carols',
+      description: 'Carol singing, village ministry, and community gift drives.',
+    },
+    {
+      id: 'annual-convocations-portraits',
+      subFolderId: 'annual-convocations-portraits',
+      city: 'all',
+      badge: 'ARCHIVE',
+      label: 'Annual Convocations & Batch Portraits',
+      heading: 'Annual Convocations & Highlights',
+      description: 'Special event highlights separate from Batch-Wise Pictures.',
+    },
+  ];
+
+  return definitions.map((def) => {
+    const sorted = buckets[def.id].sort((a, b) =>
+      a.fileName.localeCompare(b.fileName, undefined, { numeric: true })
+    );
+    return {
+      ...def,
+      images: sorted.map((item) => item.src),
+    };
+  });
+}
+
 function buildHeroBannerSlides(batches, defaultOathBanner) {
   const slides = [];
 
@@ -223,7 +312,19 @@ const batchContext = require.context(
   /\.(png|jpe?g|webp|gif)$/i
 );
 
+let eventsContext = null;
+try {
+  eventsContext = require.context(
+    './EventImages',
+    true,
+    /\.(png|jpe?g|webp|gif)$/i
+  );
+} catch {
+  eventsContext = null;
+}
+
 export let dynamicBatches = loadBatchesFromContext(batchContext);
+export let dynamicEvents = loadEventsFromContext(eventsContext);
 export let heroBannerSlides = buildHeroBannerSlides(dynamicBatches, heroBannerImage);
 
 if (module.hot) {
@@ -239,6 +340,15 @@ if (module.hot) {
       new CustomEvent('cbc-batches-updated', { detail: dynamicBatches })
     );
   });
+
+  if (eventsContext) {
+    module.hot.accept(eventsContext.id, () => {
+      dynamicEvents = loadEventsFromContext(eventsContext);
+      window.dispatchEvent(
+        new CustomEvent('cbc-events-updated', { detail: dynamicEvents })
+      );
+    });
+  }
 }
 
 export const leaderImages = {

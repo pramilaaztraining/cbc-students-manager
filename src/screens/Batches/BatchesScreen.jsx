@@ -1,34 +1,50 @@
 /**
  * ============================================================================
  * @file src/screens/Batches/BatchesScreen.jsx
- * @description Public "Batch-Wise Pictures" gallery screen for Christ Bible
- *              College (CBC), harmonized with Courses, Student Life,
- *              Contact Us, and Donate:
- *              - Full-bleed dark-navy hero banner + "Select a Batch Folder"
- *                thumbnail grid when browsing All Folders
- *              - Single dedicated "Batch Pictures" card when a folder is
- *                opened, featuring a sticky header bar (`← All Folders`,
- *                active batch title, folder dropdown switcher, and picture
- *                count pill) pinned cleanly below the site's sticky navbar so
- *                you can always return to All Folders or switch batches
- *              - Viewport-fitted presentation slide deck that automatically
- *                frames the full picture on screen whenever a folder or
- *                slide thumbnail is selected
+ * @description Public Gallery screen for Christ Bible College (CBC) with:
+ *               - Tab 1 (`batches`): Batch Portraits (isolated `dynamicBatches`)
+ *               - Tab 2 (`events`): Events & Celebrations (isolated `dynamicEvents`
+ *                 with city filter chips, empty-folder states & Drive video link)
  *
  * Architectural Standards:
- *  - Strictly zero inline CSS (no `style` attributes anywhere in JSX).
- *  - Strictly zero inline JSX arrow handlers (`data-*` attributes + memoized
- *    handlers used throughout).
+ *  - Zero inline CSS (`style` attributes).
+ *  - Zero inline JSX arrow handlers (`data-*` attributes + memoized handlers).
  * ============================================================================
  */
 
-import React, { useState, useEffect, useCallback, useRef, memo } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  memo,
+} from 'react';
 import './BatchesScreen.css';
 import { dynamicBatches } from '../../assets/images';
+import {
+  dynamicEvents as manifestEvents,
+  loadDynamicEvents,
+} from '../../assets/images/eventsManifest';
+
+const HYDERABAD_DRIVE_VIDEOS_URL =
+  'https://drive.google.com/drive/folders/1QBaLMvQlmCSw4aIqMuKdzSOEpK9A5bIb';
 
 const POSTER_COVER_PATTERN = /(poster|banner|flyer|brochure|cover)/i;
 const GRADUATION_COVER_PATTERN = /(graduation|grad|convocation|ceremony)/i;
 const WATERMARK_INDICES = [0, 1, 2, 3, 4, 5, 6, 7];
+
+const GALLERY_TABS = [
+  { id: 'batches', label: 'Batch Portraits' },
+  { id: 'events', label: 'Events & Celebrations' },
+];
+
+const EVENT_CITY_FILTERS = [
+  { id: 'all', label: 'All Events' },
+  { id: 'bangalore', label: 'Bangalore' },
+  { id: 'hyderabad', label: 'Hyderabad' },
+  { id: 'outreach', label: 'Outreach & Carols' },
+];
 
 function resolveImageSrc(src) {
   if (!src) return '';
@@ -36,24 +52,22 @@ function resolveImageSrc(src) {
   return src.url || src.src || src.default || '';
 }
 
-function getBatchFolderThumb(batch) {
-  if (!batch) return null;
+function getFolderThumb(folder) {
+  if (!folder) return null;
 
-  if (batch.posterImage) return resolveImageSrc(batch.posterImage);
-  if (batch.coverImage) return resolveImageSrc(batch.coverImage);
-  if (batch.graduationImage) return resolveImageSrc(batch.graduationImage);
+  if (folder.posterImage) return resolveImageSrc(folder.posterImage);
+  if (folder.coverImage) return resolveImageSrc(folder.coverImage);
+  if (folder.graduationImage) return resolveImageSrc(folder.graduationImage);
 
-  const images = Array.isArray(batch.images) ? batch.images : [];
+  const images = Array.isArray(folder.images) ? folder.images : [];
   if (images.length === 0) return null;
 
-  // 1. Prioritize poster / cover images first
   const posterMatch = images.find((item) => {
     const src = resolveImageSrc(item);
     return src && POSTER_COVER_PATTERN.test(decodeURIComponent(src));
   });
   if (posterMatch) return resolveImageSrc(posterMatch);
 
-  // 2. Fallback to graduation / ceremony photo
   const graduationMatch = images.find((item) => {
     const src = resolveImageSrc(item);
     return src && GRADUATION_COVER_PATTERN.test(decodeURIComponent(src));
@@ -62,7 +76,22 @@ function getBatchFolderThumb(batch) {
   return resolveImageSrc(graduationMatch || images[0]);
 }
 
-// Preload & decode an image off-screen so switching slides feels instant
+function matchesCityFilter(folder, cityFilter) {
+  if (!cityFilter || cityFilter === 'all') return true;
+  const city = String(folder.city || '').toLowerCase();
+  const id = String(folder.id || '').toLowerCase();
+  if (cityFilter === 'bangalore') {
+    return city === 'bangalore' || id.includes('bangalore');
+  }
+  if (cityFilter === 'hyderabad') {
+    return city === 'hyderabad' || id.includes('hyderabad');
+  }
+  if (cityFilter === 'outreach') {
+    return id.includes('outreach') || id.includes('carol');
+  }
+  return true;
+}
+
 const decodedCache = new Set();
 
 function preloadAndDecodeImage(src) {
@@ -74,16 +103,10 @@ function preloadAndDecodeImage(src) {
   if (typeof img.decode === 'function') {
     img
       .decode()
-      .then(() => {
-        decodedCache.add(src);
-      })
-      .catch(() => {
-        decodedCache.add(src);
-      });
+      .then(() => decodedCache.add(src))
+      .catch(() => decodedCache.add(src));
   } else {
-    img.onload = () => {
-      decodedCache.add(src);
-    };
+    img.onload = () => decodedCache.add(src);
   }
 }
 
@@ -156,12 +179,17 @@ const SorterThumbnail = memo(function SorterThumbnail({
   );
 });
 
-const BatchSlideDeck = memo(function BatchSlideDeck({
-  batch,
+const GallerySlideDeck = memo(function GallerySlideDeck({
+  folder,
   onEnsureViewerInFrame,
 }) {
-  const rawImages = Array.isArray(batch.images) ? batch.images : [];
-  const images = rawImages.map(resolveImageSrc).filter(Boolean);
+  const images = useMemo(
+    () =>
+      Array.isArray(folder.images)
+        ? folder.images.map(resolveImageSrc).filter(Boolean)
+        : [],
+    [folder.images]
+  );
 
   const [slideIndex, setSlideIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -172,7 +200,7 @@ const BatchSlideDeck = memo(function BatchSlideDeck({
     setSlideIndex(0);
     setIsPlaying(false);
     setShieldActive(false);
-  }, [batch.id, images.length]);
+  }, [folder.id, images.length]);
 
   const activeSrc = images[slideIndex] || '';
 
@@ -184,12 +212,9 @@ const BatchSlideDeck = memo(function BatchSlideDeck({
     setIsCurrentLoaded(decodedCache.has(activeSrc));
   }, [activeSrc]);
 
-  // Preload & decode adjacent slides ahead of time
   useEffect(() => {
     if (images.length <= 1) return;
-
-    const offsets = [1, -1, 2];
-    offsets.forEach((offset) => {
+    [1, -1, 2].forEach((offset) => {
       const idx = (slideIndex + offset + images.length) % images.length;
       preloadAndDecodeImage(images[idx]);
     });
@@ -240,17 +265,11 @@ const BatchSlideDeck = memo(function BatchSlideDeck({
     };
 
     const onKeyUp = (e) => {
-      if (e.key === 'PrintScreen') {
-        triggerShield();
-      }
+      if (e.key === 'PrintScreen') triggerShield();
     };
 
     const onVisibilityChange = () => {
-      if (document.hidden) {
-        setShieldActive(true);
-      } else {
-        setShieldActive(false);
-      }
+      setShieldActive(document.hidden);
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -282,7 +301,6 @@ const BatchSlideDeck = memo(function BatchSlideDeck({
     prevSlide();
   };
 
-  /** Starts or pauses the slideshow while keeping the sticky header bar visible. */
   const handleTogglePlayClick = () => {
     setShieldActive(false);
     setIsPlaying((prev) => {
@@ -315,10 +333,45 @@ const BatchSlideDeck = memo(function BatchSlideDeck({
   };
 
   if (images.length === 0) {
+    const isHyderabad = String(folder.id || '').includes('hyderabad');
+    const driveUrl = folder.driveUrl || (isHyderabad ? HYDERABAD_DRIVE_VIDEOS_URL : '');
+    const videos = Array.isArray(folder.videos) ? folder.videos : [];
+
     return (
-      <p className="batch-empty-note">
-        No pictures found in {batch.label || batch.heading || 'this batch'}.
-      </p>
+      <div className="batch-empty-state">
+        <p className="batch-empty-note">
+          Photos coming soon for {folder.label || folder.heading || 'this folder'}.
+        </p>
+        {folder.description && (
+          <span className="batch-empty-sub">{folder.description}</span>
+        )}
+        {driveUrl && (
+          <div className="batch-empty-actions">
+            <a
+              href={driveUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ppt-btn ppt-btn-primary"
+            >
+              Open Event Videos (Google Drive) ↗
+            </a>
+          </div>
+        )}
+        {videos.length > 0 && (
+          <div className="batch-videos-grid">
+            {videos.map((vid) => (
+              <div key={vid.src} className="batch-video-card">
+                <iframe
+                  src={vid.src}
+                  title={vid.title}
+                  loading="lazy"
+                  allowFullScreen
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     );
   }
 
@@ -340,7 +393,7 @@ const BatchSlideDeck = memo(function BatchSlideDeck({
         <div className="ppt-topbar">
           <div className="ppt-topbar-left">
             <span className="ppt-batch-badge">
-              {batch.label || batch.heading}
+              {folder.label || folder.heading}
             </span>
             {isPlaying && (
               <span className="ppt-protected-pill">
@@ -362,9 +415,9 @@ const BatchSlideDeck = memo(function BatchSlideDeck({
           )}
 
           <img
-            key={`${batch.id}-${slideIndex}-${activeSrc}`}
+            key={`${folder.id}-${slideIndex}-${activeSrc}`}
             src={activeSrc}
-            alt={`${batch.label || batch.heading} — Slide ${slideIndex + 1}`}
+            alt={`${folder.label || folder.heading} — Slide ${slideIndex + 1}`}
             loading="eager"
             decoding="async"
             fetchpriority="high"
@@ -387,11 +440,11 @@ const BatchSlideDeck = memo(function BatchSlideDeck({
         <div className="ppt-footer">
           <div className="ppt-caption">
             <strong>
-              {batch.label} — Picture {slideIndex + 1}
+              {folder.label} — Picture {slideIndex + 1}
             </strong>
             <span>
               {isPlaying
-                ? 'Slideshow active • Use the top bar anytime to switch batches or return to All Folders'
+                ? 'Slideshow active • Use the top bar anytime to switch folders'
                 : `Total in folder: ${images.length} ${images.length === 1 ? 'picture' : 'pictures'}`}
             </span>
           </div>
@@ -422,11 +475,10 @@ const BatchSlideDeck = memo(function BatchSlideDeck({
         </div>
       </div>
 
-      {/* Slide Sorter only for the currently selected batch */}
-      <div className="ppt-slide-sorter" aria-label={`${batch.heading} slides`}>
+      <div className="ppt-slide-sorter" aria-label={`${folder.heading} slides`}>
         {images.map((src, idx) => (
           <SorterThumbnail
-            key={`${batch.id}-slide-${idx}`}
+            key={`${folder.id}-slide-${idx}`}
             src={src}
             index={idx}
             isActive={idx === slideIndex}
@@ -440,29 +492,45 @@ const BatchSlideDeck = memo(function BatchSlideDeck({
 
 export default function BatchesScreen() {
   const [batches, setBatches] = useState(dynamicBatches);
-  const [selectedBatchId, setSelectedBatchId] = useState(null);
+  const [eventsSource, setEventsSource] = useState(manifestEvents);
+  const [activeTab, setActiveTab] = useState('batches');
+  const [cityFilter, setCityFilter] = useState('all');
+  const [selectedFolderId, setSelectedFolderId] = useState(null);
   const rootRef = useRef(null);
   const picturesViewRef = useRef(null);
 
   useEffect(() => {
-    setBatches(dynamicBatches);
-
     const handleBatchesUpdated = (e) => {
       const updated = e.detail || dynamicBatches;
       setBatches(updated);
-      setSelectedBatchId((prevId) =>
-        prevId && !updated.some((b) => String(b.id) === String(prevId))
-          ? null
-          : prevId
-      );
+      setSelectedFolderId((prevId) => {
+        if (!prevId || activeTab !== 'batches') return prevId;
+        return updated.some((b) => String(b.id) === String(prevId))
+          ? prevId
+          : null;
+      });
+    };
+
+    const handleEventsUpdated = (e) => {
+      const updated = Array.isArray(e.detail) ? e.detail : loadDynamicEvents();
+      setEventsSource(updated);
     };
 
     window.addEventListener('cbc-batches-updated', handleBatchesUpdated);
-    return () =>
+    window.addEventListener('cbc-events-updated', handleEventsUpdated);
+    return () => {
       window.removeEventListener('cbc-batches-updated', handleBatchesUpdated);
-  }, []);
+      window.removeEventListener('cbc-events-updated', handleEventsUpdated);
+    };
+  }, [activeTab]);
 
-  /** Scrolls the Batch Pictures card cleanly into view right below the site navbar. */
+  const isEventsTab = activeTab === 'events';
+
+  const visibleFolders = useMemo(() => {
+    if (!isEventsTab) return batches;
+    return eventsSource.filter((folder) => matchesCityFilter(folder, cityFilter));
+  }, [isEventsTab, batches, eventsSource, cityFilter]);
+
   const scrollViewerIntoFrame = useCallback(() => {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -474,15 +542,10 @@ export default function BatchesScreen() {
     });
   }, []);
 
-  /**
-   * Opens a batch folder by normalized string ID and scrolls cleanly to the
-   * Batch Pictures viewer card so its sticky `← All Folders` + batch heading
-   * bar and full picture remain visible right below the site navbar.
-   */
   const openFolderPictures = useCallback(
-    (batchId) => {
-      const normalizedId = batchId ? String(batchId) : null;
-      setSelectedBatchId(normalizedId);
+    (folderId) => {
+      const normalizedId = folderId ? String(folderId) : null;
+      setSelectedFolderId(normalizedId);
 
       if (normalizedId) {
         scrollViewerIntoFrame();
@@ -498,13 +561,28 @@ export default function BatchesScreen() {
     [scrollViewerIntoFrame]
   );
 
-  const handleBatchDropdownChange = (e) => {
+  const handleTabClick = (e) => {
+    const nextTab = e.currentTarget.getAttribute('data-tab');
+    if (!nextTab) return;
+    setActiveTab(nextTab);
+    setCityFilter('all');
+    setSelectedFolderId(null);
+  };
+
+  const handleCityFilterClick = (e) => {
+    const nextCity = e.currentTarget.getAttribute('data-city');
+    if (!nextCity) return;
+    setCityFilter(nextCity);
+    setSelectedFolderId(null);
+  };
+
+  const handleFolderDropdownChange = (e) => {
     openFolderPictures(e.target.value);
   };
 
   const handleFolderCardClick = (e) => {
-    const batchId = e.currentTarget.getAttribute('data-batch-id');
-    openFolderPictures(batchId);
+    const folderId = e.currentTarget.getAttribute('data-folder-id');
+    openFolderPictures(folderId);
   };
 
   const handleBackToAllFolders = useCallback(() => {
@@ -515,16 +593,14 @@ export default function BatchesScreen() {
     e.preventDefault();
   };
 
-  const activeBatch =
-    batches.find((batch) => String(batch.id) === String(selectedBatchId)) ||
-    null;
+  const activeFolder =
+    visibleFolders.find(
+      (folder) => String(folder.id) === String(selectedFolderId)
+    ) || null;
 
   return (
     <div ref={rootRef} className="batches-screen-root">
-      {/* ====================================================================
-          1. Full-Bleed Hero Banner (Shown on the All Folders overview)
-          ==================================================================== */}
-      {!activeBatch && (
+      {!activeFolder && (
         <header
           className="batches-hero-banner"
           aria-labelledby="cbc-batches-hero-heading"
@@ -533,44 +609,93 @@ export default function BatchesScreen() {
           <div className="batches-hero-inner">
             <div className="batches-hero-content">
               <span className="batches-hero-eyebrow">
-                BATCH GALLERY &amp; ALUMNI • బ్యాచ్ చిత్రాలు
+                CAMPUS ARCHIVE • ఫోటో గ్యాలరీ
               </span>
               <h1 id="cbc-batches-hero-heading" className="batches-hero-title">
-                Batch-Wise Pictures
+                CBC Photo Gallery
               </h1>
               <p className="batches-hero-tagline">
-                Graduation Convocations, Classroom Memories &amp; Ministry
-                Milestones
+                Batches, Pre-Christmas Gatherings &amp; Ministry Moments
               </p>
               <p className="batches-hero-subtitle">
-                Explore graduation ceremonies, group portraits, and shared
-                fellowship moments from every training batch at Christ Bible
-                College (CBC), Bangalore.
+                {isEventsTab
+                  ? 'Browse Pre-Christmas 2026 albums for Bangalore and Hyderabad, carol outreach, and convocation highlights.'
+                  : 'Explore graduation ceremonies, group portraits, and shared fellowship moments from every training batch at Christ Bible College (CBC), Bangalore.'}
               </p>
             </div>
           </div>
         </header>
       )}
 
-      {/* ====================================================================
-          2. Main Batch Folders Grid OR Dedicated Batch Pictures Viewer Card
-          ==================================================================== */}
       <div
         className={`batches-page-wrapper ${
-          activeBatch ? 'is-viewing-batch' : ''
+          activeFolder ? 'is-viewing-batch' : ''
         }`}
       >
-        {!activeBatch ? (
+        {!activeFolder ? (
           <div className="batches-intro-card">
+            <div
+              className="batches-gallery-tabs"
+              role="tablist"
+              aria-label="Gallery Categories"
+            >
+              {GALLERY_TABS.map((tab) => {
+                const selected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    data-tab={tab.id}
+                    onClick={handleTabClick}
+                    className={`batches-gallery-tab-btn ${selected ? 'is-active' : ''}`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {isEventsTab && (
+              <div
+                className="batches-city-filters"
+                role="group"
+                aria-label="Filter events by city or category"
+              >
+                {EVENT_CITY_FILTERS.map((chip) => {
+                  const active = cityFilter === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      data-city={chip.id}
+                      onClick={handleCityFilterClick}
+                      className={`batches-city-chip ${active ? 'is-active' : ''}`}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="batches-intro-top">
               <div>
                 <span className="batches-intro-tag">
-                  BATCH ARCHIVE • బ్యాచ్ ఫోల్డర్లు
+                  {isEventsTab
+                    ? 'EVENTS & CELEBRATIONS • వేడుకల ఫోల్డర్లు'
+                    : 'BATCH ARCHIVE • బ్యాచ్ ఫోల్డర్లు'}
                 </span>
-                <h2 className="batches-intro-title">Select a Batch Folder</h2>
+                <h2 className="batches-intro-title">
+                  {isEventsTab
+                    ? 'Select an Event Folder'
+                    : 'Select a Batch Folder'}
+                </h2>
                 <p className="batches-intro-desc">
-                  Click a batch folder or pick one from the dropdown to open its
-                  pictures.
+                  {isEventsTab
+                    ? 'Bangalore and Hyderabad Pre-Christmas albums are kept in separate folders.'
+                    : 'Click a batch folder or pick one from the dropdown to open its pictures.'}
                 </p>
               </div>
 
@@ -579,21 +704,23 @@ export default function BatchesScreen() {
                   htmlFor="batch-picture-select"
                   className="batch-select-label"
                 >
-                  Select Batch:
+                  {isEventsTab ? 'Select Event:' : 'Select Batch:'}
                 </label>
                 <select
                   id="batch-picture-select"
                   className="batch-select-dropdown"
                   value=""
-                  onChange={handleBatchDropdownChange}
+                  onChange={handleFolderDropdownChange}
                 >
                   <option value="">
-                    -- Open a Batch Folder ({batches.length}) --
+                    {isEventsTab
+                      ? `-- Open an Event Folder (${visibleFolders.length}) --`
+                      : `-- Open a Batch Folder (${visibleFolders.length}) --`}
                   </option>
-                  {batches.map((batch) => (
-                    <option key={batch.id} value={String(batch.id)}>
-                      {batch.label} (
-                      {Array.isArray(batch.images) ? batch.images.length : 0})
+                  {visibleFolders.map((folder) => (
+                    <option key={folder.id} value={String(folder.id)}>
+                      {folder.label} (
+                      {Array.isArray(folder.images) ? folder.images.length : 0})
                     </option>
                   ))}
                 </select>
@@ -603,19 +730,19 @@ export default function BatchesScreen() {
             <div
               className="batch-folders-grid"
               role="list"
-              aria-label="Batch folders"
+              aria-label={isEventsTab ? 'Event folders' : 'Batch folders'}
             >
-              {batches.map((batch) => {
-                const count = Array.isArray(batch.images)
-                  ? batch.images.length
+              {visibleFolders.map((folder) => {
+                const count = Array.isArray(folder.images)
+                  ? folder.images.length
                   : 0;
-                const thumbSrc = getBatchFolderThumb(batch);
+                const thumbSrc = getFolderThumb(folder);
 
                 return (
                   <button
-                    key={batch.id}
+                    key={folder.id}
                     type="button"
-                    data-batch-id={String(batch.id)}
+                    data-folder-id={String(folder.id)}
                     className="batch-folder-card"
                     onClick={handleFolderCardClick}
                     onContextMenu={blockCardAction}
@@ -635,12 +762,18 @@ export default function BatchesScreen() {
                       ) : (
                         <div className="batch-folder-thumb-empty">📁</div>
                       )}
-                      <span className="batch-folder-badge">OPEN FOLDER</span>
+                      <span className="batch-folder-badge">
+                        {count === 0
+                          ? 'COMING SOON'
+                          : folder.badge || 'OPEN FOLDER'}
+                      </span>
                     </div>
                     <div className="batch-folder-meta">
-                      <strong className="batch-folder-name">{batch.label}</strong>
+                      <strong className="batch-folder-name">{folder.label}</strong>
                       <span className="batch-folder-count">
-                        {count} {count === 1 ? 'picture' : 'pictures'}
+                        {count === 0
+                          ? 'Photos coming soon'
+                          : `${count} ${count === 1 ? 'picture' : 'pictures'}`}
                       </span>
                     </div>
                   </button>
@@ -651,11 +784,10 @@ export default function BatchesScreen() {
         ) : (
           <section
             ref={picturesViewRef}
-            key={String(activeBatch.id)}
+            key={`${activeTab}-${String(activeFolder.id)}`}
             className="batch-detail-card"
             aria-labelledby="cbc-active-batch-heading"
           >
-            {/* Sticky Header Bar pinned right below the site's sticky navbar */}
             <div className="batch-detail-header">
               <div className="batch-detail-title-group">
                 <button
@@ -669,35 +801,37 @@ export default function BatchesScreen() {
                   id="cbc-active-batch-heading"
                   className="batch-card-title"
                 >
-                  {activeBatch.heading || `${activeBatch.label} Pictures`}
+                  {activeFolder.heading || `${activeFolder.label} Pictures`}
                 </h2>
               </div>
 
               <div className="batch-detail-actions">
                 <select
-                  aria-label="Switch batch folder"
+                  aria-label={
+                    isEventsTab ? 'Switch event folder' : 'Switch batch folder'
+                  }
                   className="batch-select-dropdown"
-                  value={String(activeBatch.id)}
-                  onChange={handleBatchDropdownChange}
+                  value={String(activeFolder.id)}
+                  onChange={handleFolderDropdownChange}
                 >
-                  {batches.map((batch) => (
-                    <option key={batch.id} value={String(batch.id)}>
-                      {batch.label} (
-                      {Array.isArray(batch.images) ? batch.images.length : 0})
+                  {visibleFolders.map((folder) => (
+                    <option key={folder.id} value={String(folder.id)}>
+                      {folder.label} (
+                      {Array.isArray(folder.images) ? folder.images.length : 0})
                     </option>
                   ))}
                 </select>
                 <span className="batch-photo-pill">
-                  {Array.isArray(activeBatch.images)
-                    ? activeBatch.images.length
+                  {Array.isArray(activeFolder.images)
+                    ? activeFolder.images.length
                     : 0}{' '}
                   Pictures
                 </span>
               </div>
             </div>
 
-            <BatchSlideDeck
-              batch={activeBatch}
+            <GallerySlideDeck
+              folder={activeFolder}
               onEnsureViewerInFrame={scrollViewerIntoFrame}
             />
           </section>
