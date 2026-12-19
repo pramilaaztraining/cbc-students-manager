@@ -5,6 +5,9 @@
  *              Centralized Section Jump Coordinator & Lifecycle RBAC Guard.
  *
  *              Responsibilities:
+ *              - Fetches `public.admission_statuses` from `/api/admission-statuses`
+ *                on mount (with `DEFAULT_ADMISSION_STATUSES` as a safe fallback)
+ *                and passes `admissionStatuses` to `StudentFormScreen`.
  *              - Wraps the portal in `BatchesProvider` so changes made in the
  *                admin-only `adminBatches` screen (`AdminBatchesScreen`)
  *                propagate immediately across all other screens and dropdowns.
@@ -50,6 +53,7 @@ import AdmissionsPopup from './components/AdmissionsPopup';
 import CbcChatbot from './components/CbcChatbot';
 
 import {
+  DEFAULT_ADMISSION_STATUSES,
   EMPTY_RESET_STATE,
   PENDING_BATCH_VALUE,
   calculateAgeFromDob,
@@ -105,6 +109,9 @@ function jumpToPageTop() {
 function AppContent() {
   const { user: currentUser, token, login: authLogin, logout: authLogout } = useAuth();
 
+  const [admissionStatuses, setAdmissionStatuses] = useState(
+    DEFAULT_ADMISSION_STATUSES
+  );
   const [ownStudentRecord, setOwnStudentRecord] = useState(null);
   const [rows, setRows] = useState([]);
   const [formData, setFormData] = useState(EMPTY_RESET_STATE);
@@ -126,6 +133,27 @@ function AppContent() {
   const studentFetchIdRef = useRef(0);
 
   const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
+
+  // Load `public.admission_statuses` from the database once on mount
+  useEffect(() => {
+    let isMounted = true;
+    const loadAdmissionStatuses = async () => {
+      try {
+        const data = await apiFetch('/api/admission-statuses');
+        const list = Array.isArray(data) ? data : data?.data;
+        if (isMounted && Array.isArray(list) && list.length > 0) {
+          setAdmissionStatuses(list);
+        }
+      } catch (err) {
+        console.warn('Using fallback DEFAULT_ADMISSION_STATUSES:', err.message);
+      }
+    };
+
+    loadAdmissionStatuses();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Minimize the floating Admissions popup while inside manager or login screens
   useEffect(() => {
@@ -1440,6 +1468,7 @@ function AppContent() {
                       handleFileChange={handleFileChange}
                       handleChange={handleChange}
                       rows={scopedStudentRows}
+                      admissionStatuses={admissionStatuses}
                       handleEdit={(row) => handleEdit(row, 'creation')}
                       handleDelete={handleDelete}
                       handleAdmitStudentToBatch={handleAdmitStudentToBatch}

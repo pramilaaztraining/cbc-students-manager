@@ -4,7 +4,7 @@
  * @description Public Courses Offered screen for Christ Bible College (CBC):
  *  - Full-bleed dark-navy hero banner ("Academic Programmes @ CBC").
  *  - Single unified card section (`#courses-offered`) containing the header,
- *    meta badges, brochure poster trigger, status notice, and all 5 theology
+ *    meta badges, brochure poster trigger, status notice, and theology
  *    programmes (`BTC`, `D.Th`, `B.Th`, `M.Min / M.Div`, `M.Th`).
  *  - Opens watermarked prospectus PDFs inside the shared `PdfPreviewModal`
  *    with readable course/prospectus titles and triggers clean-filename PDF
@@ -23,10 +23,19 @@ import usePdfPreviewModal from '../../hooks/usePdfPreviewModal';
 
 const DOCS_BASE_URL = `${process.env.PUBLIC_URL}/documents`;
 
+/**
+ * Builds a public URL for a prospectus PDF under `/documents`.
+ *
+ * @param {string} fileName - Document file name.
+ * @returns {string}
+ */
 const buildDocUrl = (fileName) =>
   `${DOCS_BASE_URL}/${encodeURIComponent(fileName)}`;
 
-/** All 5 Christ Bible College theology programs. */
+/**
+ * Seeded Christ Bible College theology programs displayed on the public page.
+ * Keep course codes aligned with `public.courses` and `CurriculumContext`.
+ */
 const COURSES = [
   {
     number: 1,
@@ -271,7 +280,7 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
 
       {/* 2. Main Content Wrapper */}
       <div className="courses-screen-wrapper">
-        {/* Single Unified Card Section: Header + Meta Pills + All 5 Courses */}
+        {/* Single Unified Card Section: Header + Meta Pills + All Courses */}
         <section
           id="courses-offered"
           className="courses-unified-card"

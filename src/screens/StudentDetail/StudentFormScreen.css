@@ -2,15 +2,12 @@
  * @file StudentFormScreen.css
  * @description External stylesheet for StudentFormScreen with distinct visual
  *              section framing, shaded section headers, stepper-style section
- *              tabs, elevated form controls, dashed upload dropzones, Office Use
- *              panel styling, centered status/error popups, centered OK/No
- *              confirmation modal, and responsive mobile/tablet grids
- *              (no inline CSS).
+ *              tabs, elevated form controls, dashed upload dropzones, document
+ *              preview & mismatch warning styling, Office Use panel styling,
+ *              centered status/error popups, centered OK/No confirmation modal,
+ *              and responsive mobile/tablet grids (no inline CSS).
  * ============================================================================ */
 
-/* ============================================================================
- * 1. Page Wrapper & Unified Card Shell
- * ============================================================================ */
 .sfs-page-wrapper {
   max-width: 1220px;
   width: calc(100% - 48px);
@@ -28,9 +25,6 @@
   overflow: hidden;
 }
 
-/* ============================================================================
- * 2. Top Page Header Strip & Role Badge
- * ============================================================================ */
 .sfs-unified-top {
   display: flex;
   align-items: center;
@@ -91,11 +85,8 @@
   color: #92400e;
 }
 
-/* ============================================================================
- * 3. Inline Confirmation & Guest Welcome Strips
- * ============================================================================ */
 .sfs-inline-notice {
-  margin: 20px 28px 0;
+  margin: 20px 28px 18px;
   padding: 16px 20px;
   border-radius: 12px;
   display: flex;
@@ -235,9 +226,6 @@
   cursor: pointer;
 }
 
-/* ============================================================================
- * 4. Form Container & Mode Header Bar
- * ============================================================================ */
 .sfs-form-section {
   padding: 24px 28px 28px;
 }
@@ -290,9 +278,6 @@
   font-weight: 800;
 }
 
-/* ============================================================================
- * 5. Stepper-Style Section Navigation Tabs
- * ============================================================================ */
 .sfs-section-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -374,9 +359,6 @@
   font-weight: 800;
 }
 
-/* ============================================================================
- * 6. Distinct Category Section Cards & Shaded Section Headers
- * ============================================================================ */
 .sfs-category-card {
   background-color: #ffffff;
   border: 1.5px solid #cbd5e1;
@@ -425,9 +407,6 @@
   font-weight: 800;
 }
 
-/* ============================================================================
- * 7. Responsive Form Grids & Field Row Dividers
- * ============================================================================ */
 .sfs-grid-1,
 .sfs-grid-2,
 .sfs-grid-3,
@@ -452,12 +431,12 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.sfs-category-card>.sfs-grid-2+.sfs-grid-2,
-.sfs-category-card>.sfs-grid-2+.sfs-grid-3,
-.sfs-category-card>.sfs-grid-3+.sfs-grid-3,
-.sfs-category-card>.sfs-grid-3+.sfs-grid-4,
-.sfs-category-card>.sfs-grid-4+.sfs-grid-3,
-.sfs-category-card>.sfs-grid-4+.sfs-grid-2,
+.sfs-category-card > .sfs-grid-2 + .sfs-grid-2,
+.sfs-category-card > .sfs-grid-2 + .sfs-grid-3,
+.sfs-category-card > .sfs-grid-3 + .sfs-grid-3,
+.sfs-category-card > .sfs-grid-3 + .sfs-grid-4,
+.sfs-category-card > .sfs-grid-4 + .sfs-grid-3,
+.sfs-category-card > .sfs-grid-4 + .sfs-grid-2,
 .sfs-row-gap {
   margin-top: 18px;
   padding-top: 18px;
@@ -470,9 +449,6 @@
   border-bottom: 1px dashed #cbd5e1;
 }
 
-/* ============================================================================
- * 8. Form Labels, Inputs, Radio Groups, Hints & Error Text
- * ============================================================================ */
 .sfs-field {
   display: flex;
   flex-direction: column;
@@ -595,9 +571,6 @@
   color: #1e3a8a;
 }
 
-/* ============================================================================
- * 9. Dashed Upload Dropzones & Photo Preview
- * ============================================================================ */
 .sfs-upload-box {
   display: flex;
   align-items: center;
@@ -620,6 +593,14 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
+  width: 100%;
+}
+
+.sfs-upload-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .sfs-upload-btn {
@@ -639,11 +620,33 @@
   background-color: #1d4ed8;
 }
 
+.sfs-clear-file-btn {
+  appearance: none;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #fca5a5;
+  background-color: #fef2f2;
+  color: #991b1b;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sfs-clear-file-btn:hover {
+  background-color: #fee2e2;
+}
+
 .sfs-file-status {
   font-size: 12.5px;
   font-weight: 600;
   color: #475569;
   word-break: break-word;
+}
+
+.sfs-upload-format-hint {
+  font-size: 12px;
+  color: #64748b;
 }
 
 .sfs-photo-preview {
@@ -655,9 +658,42 @@
   flex-shrink: 0;
 }
 
-/* ============================================================================
- * 10. For Office Use Only Box (Admin Only)
- * ============================================================================ */
+.sfs-doc-warning {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background-color: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.sfs-doc-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.sfs-doc-preview-link {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e3a8a;
+  text-decoration: underline;
+}
+
+.sfs-doc-preview-frame {
+  width: 100%;
+  height: 220px;
+  margin-top: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background-color: #ffffff;
+}
+
 .sfs-office-use-box {
   margin-top: 22px;
   padding: 0 22px 22px;
@@ -697,9 +733,6 @@
   margin-bottom: 14px;
 }
 
-/* ============================================================================
- * 11. Bottom Step Navigation & Primary Submit Action Bar
- * ============================================================================ */
 .sfs-actions-row {
   display: flex;
   align-items: center;
@@ -799,14 +832,12 @@
 .sfs-inline-cta-btn:focus-visible,
 .sfs-inline-dismiss-btn:focus-visible,
 .sfs-upload-btn:focus-visible,
+.sfs-clear-file-btn:focus-visible,
 .sfs-checkbox-pill:focus-within {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
 
-/* ============================================================================
- * 12. Divider Between Form & Student Profile Directory Grid
- * ============================================================================ */
 .sfs-unified-grid-divider {
   padding: 8px 28px 28px;
   background-color: #f8fafc;
@@ -817,9 +848,6 @@
   margin-top: 16px;
 }
 
-/* ============================================================================
- * 13. Responsive Breakpoints (Tablet & Mobile)
- * ============================================================================ */
 @media (max-width: 1024px) {
   .sfs-grid-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -881,9 +909,6 @@
   }
 }
 
-/* ============================================================================
- * 14. Searchable Dropdown Select (.sfs-fselect — Country & State Fields)
- * ============================================================================ */
 .sfs-fselect {
   position: relative;
   display: block;
@@ -1058,9 +1083,6 @@
   text-align: center;
 }
 
-/* ============================================================================
- * 15. Centered Auto-Vanishing Popups & Custom OK / No Confirmation Modal
- * ============================================================================ */
 .sfs-grid-toast-backdrop {
   position: fixed;
   inset: 0;
@@ -1126,7 +1148,6 @@
   color: #b91c1c;
 }
 
-/* Custom Styled Confirmation Modal (OK / No) — replaces native window.confirm */
 .sdt-confirm-backdrop {
   position: fixed;
   inset: 0;

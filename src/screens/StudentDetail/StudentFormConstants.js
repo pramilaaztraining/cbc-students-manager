@@ -2,6 +2,9 @@
  * ============================================================================
  * @file src/screens/StudentDetail/StudentFormConstants.js
  * @description Shared constants, batch/course helpers, safe age calculation,
+ *              strict DOB & year validation (`MIN_VALID_DOB_YEAR`,
+ *              `getDobValidationError`), per-course admission eligibility rules
+ *              (`BTC / C.Th`, `D.Th`, `B.Th`, `M.Min / M.Div`, `M.Th`),
  *              normalized `public.admission_statuses` lookup metadata (rows
  *              1–10 with English/Telugu labels & descriptions), synchronized
  *              admission decision & lifecycle resolution, shared lifecycle &
@@ -20,6 +23,59 @@ export const COURSE_OPTIONS = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
 export const GENDER_OPTIONS = ['Male', 'Female'];
 export const MARITAL_STATUS_OPTIONS = ['Single', 'Engaged', 'Married', 'Widowed'];
 export const INTEREST_OPTIONS = ['Singing', 'Preaching', 'Testimony Sharing'];
+
+// Earliest valid 4-digit birth year for date-of-birth inputs
+export const MIN_VALID_DOB_YEAR = 1920;
+
+// Upper exclusive bound for ministry experience years (0–89)
+export const MAX_MINISTRY_YEARS_EXCLUSIVE = 90;
+
+/**
+ * Per-course admission eligibility rules and required certificate definitions.
+ * Note: BTC and Certificate in Theology (C.Th) share the same requirement.
+ */
+export const COURSE_ELIGIBILITY_RULES = {
+  BTC: {
+    label: 'BTC / Certificate in Theology (C.Th)',
+    requirement: '2 Years of Ministry Experience',
+    certificateLabel: 'Ministry Experience Certificate / Pastor Recommendation Letter',
+    requiresMinistryExperience: true,
+    minMinistryYears: 2,
+    requiresDobCheck: false,
+  },
+  'D.Th': {
+    label: 'Diploma in Theology (D.Th)',
+    requirement: '10th Class',
+    certificateLabel: '10th Class / SSC Pass Certificate',
+    requiresMinistryExperience: false,
+    minMinistryYears: 0,
+    requiresDobCheck: true,
+  },
+  'B.Th': {
+    label: 'Bachelor of Theology (B.Th)',
+    requirement: '12th Class / Diploma',
+    certificateLabel: '12th Class / Intermediate / Diploma Certificate',
+    requiresMinistryExperience: false,
+    minMinistryYears: 0,
+    requiresDobCheck: true,
+  },
+  'M.Min / M.Div': {
+    label: 'Master of Divinity (M.Min / M.Div)',
+    requirement: 'Degree / B.Th',
+    certificateLabel: 'Graduation Degree or B.Th Certificate',
+    requiresMinistryExperience: false,
+    minMinistryYears: 0,
+    requiresDobCheck: true,
+  },
+  'M.Th': {
+    label: 'Master of Theology (M.Th)',
+    requirement: 'M.A. / M.Sc. / M.Com. / M.Div',
+    certificateLabel: 'M.A. / M.Sc. / M.Com. / M.Div Certificate',
+    requiresMinistryExperience: false,
+    minMinistryYears: 0,
+    requiresDobCheck: true,
+  },
+};
 
 // Fallback list matching `public.admission_statuses` rows 1–10 (used before API fetch completes)
 export const DEFAULT_ADMISSION_STATUSES = [
@@ -193,6 +249,14 @@ export const isExtendedCourse = (courseValue) => {
   return Boolean(normalized && normalized !== 'BTC');
 };
 
+// Returns the eligibility rule object for a given course (BTC & C.Th share the same rule)
+export const getCourseEligibilityRule = (course = '') => {
+  const key = String(course || '').trim();
+  if (!key) return null;
+  if (isBtcCourse(key)) return COURSE_ELIGIBILITY_RULES.BTC;
+  return COURSE_ELIGIBILITY_RULES[key] || null;
+};
+
 // Returns true when a student record/state is admitted into an active batch / stage
 // Keeps `office_decision === 'Approved'` synchronized with admitted lifecycle stages
 export const isStudentAdmitted = (record = {}) => {
@@ -283,7 +347,6 @@ export const resolveEffectiveOfficeDecision = (record = {}) => {
 
 // Shared student status filter options aligned with `public.admission_statuses`
 export const STUDENT_STATUS_FILTER_OPTIONS = [
-  // Quick Summary Filters
   {
     value: 'ADMITTED',
     label: 'All Admitted (Stages 4–9)',
@@ -296,8 +359,6 @@ export const STUDENT_STATUS_FILTER_OPTIONS = [
     group: 'Quick Summary',
     adminOnly: false,
   },
-
-  // Exact `public.admission_statuses` Lifecycle Stages (1–10)
   { value: 'DRAFT', label: '1. Saved Draft', group: 'Lifecycle Stage', adminOnly: false },
   {
     value: 'PENDING_ADMISSION',
@@ -353,8 +414,6 @@ export const STUDENT_STATUS_FILTER_OPTIONS = [
     group: 'Lifecycle Stage',
     adminOnly: false,
   },
-
-  // Office Review Filters (Admin & Faculty)
   { value: 'APPROVED', label: 'Approved', group: 'Office Review', adminOnly: false },
   {
     value: 'PENDING_REVIEW',
@@ -424,6 +483,149 @@ export const calculateAgeFromDob = (dobString) => {
   }
   return age >= 0 ? String(age) : '';
 };
+
+/**
+ * Validates strict YYYY-MM-DD Date of Birth format, realistic 4-digit year,
+ * and optional age > 18 check. Returns an error message or '' when valid.
+ */
+export const getDobValidationError = (dobString, { requireOver18 = true } = {}) => {
+  const raw = String(dobString || '').trim();
+  if (!raw) {
+    return 'Date of Birth is required.';
+  }
+
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
+    return 'Enter a valid Date of Birth (YYYY-MM-DD).';
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const currentYear = new Date().getFullYear();
+
+  if (year < MIN_VALID_DOB_YEAR || year > currentYear) {
+    return `Enter a valid 4-digit birth year between ${MIN_VALID_DOB_YEAR} and ${currentYear}.`;
+  }
+
+  const dob = new Date(year, month - 1, day);
+  if (
+    Number.isNaN(dob.getTime()) ||
+    dob.getFullYear() !== year ||
+    dob.getMonth() !== month - 1 ||
+    dob.getDate() !== day
+  ) {
+    return 'Enter a valid calendar Date of Birth.';
+  }
+
+  if (requireOver18) {
+    const age = Number(calculateAgeFromDob(raw));
+    if (!Number.isFinite(age) || age <= 18) {
+      return 'Applicant must be older than 18 years for this programme.';
+    }
+  }
+
+  return '';
+};
+
+/**
+ * Evaluates whether an applicant meets course-specific eligibility rules,
+ * including required certificate upload, ministry experience (BTC / C.Th,
+ * strictly within [minMinistryYears, MAX_MINISTRY_YEARS_EXCLUSIVE)),
+ * strict DOB & age > 18 check (extended courses), and declaration confirmation.
+ */
+export function evaluateCourseEligibility({
+  course = '',
+  dateOfBirth = '',
+  batch = '',
+  ministryYears = '',
+  eligibilityConfirmed = false,
+  hasCertificate = false,
+  isExistingRecord = false,
+  qualifications = [],
+} = {}) {
+  const normalizedCourse = String(course || '').trim();
+  const rule = getCourseEligibilityRule(normalizedCourse);
+  const reasons = [];
+  const warnings = [];
+
+  if (!normalizedCourse || !rule) {
+    return {
+      status: 'idle',
+      eligible: false,
+      rule: null,
+      reasons: ['Select a programme to verify admission requirements.'],
+      warnings: [],
+    };
+  }
+
+  // 1. BTC / C.Th rules
+  if (isBtcCourse(normalizedCourse)) {
+    if (batch && isBatchBlocked(batch) && !isExistingRecord) {
+      reasons.push(
+        `${batch} is closed for new admissions. Choose an active batch (Batch 8–20) or allow office assignment.`
+      );
+    } else if (isPendingBatchAssignment(batch)) {
+      warnings.push('Batch will be assigned by the Admissions Office after review.');
+    }
+
+    const rawYears = String(ministryYears ?? '').trim();
+    const years = Number(rawYears);
+    if (rawYears === '' || !/^\d+$/.test(rawYears) || !Number.isFinite(years)) {
+      reasons.push(
+        `Enter your years of ministry experience (minimum ${rule.minMinistryYears} years required for BTC / C.Th).`
+      );
+    } else if (years < rule.minMinistryYears) {
+      reasons.push(
+        `Not eligible to proceed: You entered ${years} year(s) of ministry experience. BTC / C.Th requires at least ${rule.minMinistryYears} years.`
+      );
+    } else if (years >= MAX_MINISTRY_YEARS_EXCLUSIVE) {
+      reasons.push(
+        `Years of ministry experience must be less than ${MAX_MINISTRY_YEARS_EXCLUSIVE} years.`
+      );
+    }
+  }
+
+  // 2. Extended courses (D.Th, B.Th, M.Min / M.Div, M.Th) rules
+  if (rule.requiresDobCheck) {
+    const dobError = getDobValidationError(dateOfBirth, { requireOver18: true });
+    if (dobError) {
+      reasons.push(dobError);
+    }
+
+    const qualList = Array.isArray(qualifications) ? qualifications : [];
+    const hasCompletedQualification = qualList.some(
+      (item) =>
+        String(item?.degree || '').trim().length > 0 &&
+        /^(19|20)\d{2}$/.test(String(item?.year || '').trim())
+    );
+    if (!hasCompletedQualification) {
+      warnings.push(
+        'You will also enter your qualification details (Degree and Year) in the Education tab.'
+      );
+    }
+  }
+
+  // 3. Mandatory eligibility certificate upload
+  if (!hasCertificate) {
+    reasons.push(`Upload your ${rule.certificateLabel} to proceed.`);
+  }
+
+  // 4. Mandatory self-declaration checkbox
+  if (!eligibilityConfirmed) {
+    reasons.push(
+      `Confirm that you meet the "${rule.requirement}" requirement before proceeding.`
+    );
+  }
+
+  return {
+    status: reasons.length === 0 ? 'eligible' : 'ineligible',
+    eligible: reasons.length === 0,
+    rule,
+    reasons,
+    warnings,
+  };
+}
 
 // Resolves relative uploaded asset paths against the current origin, blocks unsafe
 // URL schemes, and optionally appends a version token to avoid stale caches
@@ -598,6 +800,7 @@ export const EMPTY_RESET_STATE = {
   email: '',
   course: '',
   batch: '',
+  ministry_experience_years: '',
   district: '',
   state: '',
   country: 'India',

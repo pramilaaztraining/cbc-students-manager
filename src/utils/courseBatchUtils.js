@@ -4,13 +4,14 @@
  * @description Single source of truth on the frontend for course and batch
  *              filtering, labels, and cached reads from `/api/curriculum`
  *              (`public.courses` / `public.course_subjects`) and `/api/batches`
- *              (`public.batches`). Delegates canonical course key and BTC
+ *              (`public.batches`). Delegates canonical course key and batch
  *              checks to `curriculumHelper.js`.
  *
  *              Batch Rule:
- *              Only `BTC` uses batches. Non-BTC courses (`D.Th`, `B.Th`,
- *              `M.Min / M.Div`, `M.Th`) ignore batch filters and exclude
- *              unassigned placeholders and closed/inactive batches.
+ *              Only batch-enabled courses (`BTC` by default, or courses with
+ *              `has_batches: true` in the catalog) use batches. Non-batch
+ *              courses ignore batch filters and exclude unassigned placeholders
+ *              and closed/inactive batches.
  * ============================================================================
  */
 
@@ -42,6 +43,24 @@ let inFlightCourseRequest = null;
 
 let cachedBatchCatalog = null;
 let inFlightBatchRequest = null;
+
+/**
+ * Clears the in-memory course catalog cache so the next `fetchDbCourses()`
+ * call re-reads `/api/curriculum` from the database.
+ */
+export const clearCourseCache = () => {
+  cachedCourseCatalog = null;
+  inFlightCourseRequest = null;
+};
+
+/**
+ * Clears the in-memory batch cache so the next `fetchDbBatches()` call queries
+ * `/api/batches` fresh (for example, after an admin creates or updates a batch).
+ */
+export const clearBatchCache = () => {
+  cachedBatchCatalog = null;
+  inFlightBatchRequest = null;
+};
 
 /**
  * Returns `true` when a batch value is empty, a placeholder dash, or an
@@ -110,15 +129,6 @@ export const isClosedHistoricalBatch = (batchOrObj, explicitStatus = '') => {
 };
 
 /**
- * Clears the in-memory batch cache so the next `fetchDbBatches()` call queries
- * `/api/batches` fresh (for example, after an admin creates or updates a batch).
- */
-export const clearBatchCache = () => {
-  cachedBatchCatalog = null;
-  inFlightBatchRequest = null;
-};
-
-/**
  * Determines whether a course is tuition-free using catalog metadata
  * (`is_tuition_free` or `tuition_fee === 0`), falling back to `isBtcCourse`.
  *
@@ -166,8 +176,8 @@ export const matchesCourseFilter = (recordCourse, filterVal) => {
 export const matchesSelectedCourse = matchesCourseFilter;
 
 /**
- * Checks whether a record's batch matches a selected batch filter. Non-BTC
- * records always match because non-BTC courses do not use batches.
+ * Checks whether a record's batch matches a selected batch filter. Non-batch
+ * records always match.
  *
  * @param {string} recordCourse
  * @param {string} recordBatch
@@ -389,8 +399,8 @@ export const fetchDbBatches = async ({ forceRefresh = false } = {}) => {
 };
 
 /**
- * Extracts sorted unique active batch names from BTC records and defaults,
- * excluding unassigned placeholders and closed historical batches.
+ * Extracts sorted unique active batch names from batch-enabled records and
+ * defaults, excluding unassigned placeholders and closed historical batches.
  *
  * @param {Array<object>} [records=[]]
  * @param {Array<string|object>} [defaultBatches=[]]
@@ -432,8 +442,8 @@ export const extractBtcBatches = (records = [], defaultBatches = []) => {
 };
 
 /**
- * Formats course and batch for BTC records (e.g., `"BTC • Batch 10"`), or
- * returns the course name alone when the course is non-BTC or unassigned.
+ * Formats course and batch for batch-enabled records (e.g., `"BTC • Batch 10"`),
+ * or returns the course name alone when non-batch or unassigned.
  *
  * @param {string} course
  * @param {string} batch
@@ -459,8 +469,8 @@ export const formatCourseAndBatch = (course, batch, separator = ' • ') => {
 export const formatCourseWithOptionalBatch = formatCourseAndBatch;
 
 /**
- * Returns the batch label for BTC records, or `nonBtcFallback` for non-BTC
- * courses or unassigned/closed batches.
+ * Returns the batch label for batch-enabled records, or `nonBtcFallback` for
+ * non-batch courses or unassigned/closed batches.
  *
  * @param {string} course
  * @param {string} batch

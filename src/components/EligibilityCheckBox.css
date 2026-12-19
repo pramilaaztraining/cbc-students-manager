@@ -1,0 +1,86 @@
+.cbc-elig-card {
+  margin-top: 14px;
+  padding: 16px 18px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cbc-elig-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cbc-elig-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.cbc-elig-summary {
+  margin: 3px 0 0;
+  font-size: 0.84rem;
+  color: #475569;
+}
+
+.cbc-elig-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cbc-elig-badge.is-ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.cbc-elig-badge.is-warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.cbc-elig-badge.is-override {
+  background: #e0e7ff;
+  color: #1e3a8a;
+}
+
+.cbc-elig-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cbc-elig-item,
+.cbc-elig-confirm,
+.cbc-elig-override {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 0.86rem;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.cbc-elig-confirm {
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
+  font-weight: 600;
+}
+
+.cbc-elig-override {
+  font-size: 0.82rem;
+  color: #1e3a8a;
+  font-weight: 600;
+}

@@ -8,9 +8,9 @@
  *              `mdiv_mmin`, and `mth`.
  *
  *              Batch Rule:
- *              Only `btc` uses batches (`has_batches: true`). Non-BTC tracks
- *              (`dth`, `bth`, `mdiv_mmin`, `mth`) do not use batches and
- *              return `has_batches: false`.
+ *              By default, only `btc` uses batches (`has_batches: true`), while
+ *              non-BTC tracks return `false` unless an explicit boolean
+ *              `has_batches` flag is provided on the course metadata object.
  * ============================================================================
  */
 
@@ -47,8 +47,9 @@ export const normalizeCourseKey = (val) => {
 };
 
 /**
- * Returns `true` ONLY when the course or metadata object represents `BTC`
- * (the only track that uses batches). Non-BTC tracks return `false`.
+ * Returns `true` when the course or metadata object uses batches.
+ * Honors an explicit boolean `has_batches` field on DB course objects and
+ * otherwise falls back to canonical `btc` matching.
  *
  * @param {string|object|null|undefined} courseOrTrack - Course string or object.
  * @returns {boolean}
@@ -70,7 +71,7 @@ export const isBtcCourse = (courseOrTrack) => {
 };
 
 /**
- * Semantic helper indicating whether a course uses batches (`btc` only).
+ * Semantic helper indicating whether a course uses batches.
  *
  * @param {string|object|null|undefined} courseOrTrack - Course string or object.
  * @returns {boolean}
@@ -156,7 +157,7 @@ export const doesCourseMatch = (courseObj, targetValue) => {
 };
 
 /**
- * Fetches courses, sections, subjects, and BTC batches from `/api/curriculum`
+ * Fetches courses, sections, subjects, and batches from `/api/curriculum`
  * (read-only against PostgreSQL `public.courses`, `public.course_sections`,
  * `public.course_subjects`, and `public.batches`) and normalizes `has_batches`.
  *
@@ -181,7 +182,10 @@ export const fetchNormalizedCurriculum = async (fetcher = apiFetch) => {
 
   const courses = (Array.isArray(data.courses) ? data.courses : []).map((c) => {
     const code = getCourseCode(c);
-    const hasBatches = isBtcCourse(c?.track_key || code);
+    const hasBatches =
+      typeof c?.has_batches === 'boolean'
+        ? c.has_batches
+        : isBtcCourse(c?.track_key || code);
     return {
       ...c,
       code,
