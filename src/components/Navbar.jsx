@@ -11,7 +11,8 @@
  *    `App.js` so every click snaps instantaneously (`behavior: 'instant'`) to
  *    the target heading with sticky-header clearance.
  *  - Immediately docks `AdmissionsPopup` into the top Navbar pill next to
- *    DONATE (`onMinimizeAdmissions`) whenever any menu item is clicked.
+ *    DONATE and minimizes `CbcChatbot` (`onMinimizePopups`) whenever any menu
+ *    item is clicked.
  *  - Strictly uses external CSS (`Navbar.css`) with zero inline styles and
  *    zero inline JSX arrow handlers.
  * ============================================================================
@@ -67,6 +68,7 @@ export default function Navbar({
   isAdmissionsMinimized = false,
   onMinimizeAdmissions,
   onExpandAdmissions,
+  onMinimizePopups,
 }) {
   const [isAboutMenuOpen, setIsAboutMenuOpen] = useState(false);
 
@@ -74,13 +76,15 @@ export default function Navbar({
   const isManagerActive = MANAGER_SCREENS.includes(activeScreen);
 
   /**
-   * Closes the ABOUT submenu, docks the Admissions notice pill, and routes
-   * through the centralized `onNavigate` coordinator in `App.js`.
+   * Closes the ABOUT submenu, minimizes both AdmissionsPopup and CbcChatbot,
+   * and routes through the centralized `onNavigate` coordinator in `App.js`.
    */
   const navigateTo = (screen, subPage = '', hash = '') => {
     setIsAboutMenuOpen(false);
 
-    if (typeof onMinimizeAdmissions === 'function') {
+    if (typeof onMinimizePopups === 'function') {
+      onMinimizePopups();
+    } else if (typeof onMinimizeAdmissions === 'function') {
       onMinimizeAdmissions();
     }
 

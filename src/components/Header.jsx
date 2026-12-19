@@ -6,7 +6,8 @@
  *              - Approved Students: All screens (1–4, 6)
  *              - Faculty: Screens (1–6) including Faculty Resources (5)
  *              - Admin: Screens (1–6) plus Admin-only Batches tab (7)
- *              - Clicking any tab immediately minimizes AdmissionsPopup into the top Navbar.
+ *              - Clicking any tab immediately minimizes AdmissionsPopup and
+ *                collapses CbcChatbot into its launcher pill.
  * ============================================================================
  */
 
@@ -21,6 +22,7 @@ export default function Header({
   isApproved = false,
   studentRecord = null,
   onMinimizeAdmissions,
+  onMinimizePopups,
 }) {
   const userRole = (
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
@@ -53,10 +55,12 @@ export default function Header({
   const canViewFeePayments = isStaff || isStudent || isGuest;
   const showPendingBanner = isStudent && !isStudentApproved;
 
-  // Minimize the floating Admissions notice and switch to the selected screen
+  // Minimize both floating popups and switch to the selected management screen
   const handleTabClick = (e) => {
     const screen = e.currentTarget.dataset.screen;
-    if (typeof onMinimizeAdmissions === 'function') {
+    if (typeof onMinimizePopups === 'function') {
+      onMinimizePopups();
+    } else if (typeof onMinimizeAdmissions === 'function') {
       onMinimizeAdmissions();
     }
     if (screen && typeof setActiveScreen === 'function') {

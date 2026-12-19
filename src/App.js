@@ -11,6 +11,9 @@
  *              - Wraps the portal in `BatchesProvider` so changes made in the
  *                admin-only `adminBatches` screen (`AdminBatchesScreen`)
  *                propagate immediately across all other screens and dropdowns.
+ *              - Coordinates minimizing both `AdmissionsPopup` and `CbcChatbot`
+ *                whenever any top-bar menu item, sub-tab, or footer link is
+ *                clicked or when entering manager/login screens.
  *              - Separates top-form inline confirmation banners (`source: 'form'`)
  *                from grid/action popups (`source: 'grid'`) and clears form
  *                banners when navigating away from the registration screen.
@@ -128,11 +131,21 @@ function AppContent() {
 
   const [calendarFilterDate, setCalendarFilterDate] = useState('');
   const [isAdmissionsMinimized, setIsAdmissionsMinimized] = useState(false);
+  // Monotonic trigger used to collapse CbcChatbot on menu/tab navigation
+  const [chatbotCloseSignal, setChatbotCloseSignal] = useState(0);
 
   // Monotonic counter used to discard out-of-order async student fetches
   const studentFetchIdRef = useRef(0);
 
   const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
+
+  /**
+   * Minimizes both the floating Admissions popup and the CBC Chatbot launcher.
+   */
+  const minimizeAllPopups = useCallback(() => {
+    setIsAdmissionsMinimized(true);
+    setChatbotCloseSignal((prev) => prev + 1);
+  }, []);
 
   // Load `public.admission_statuses` from the database once on mount
   useEffect(() => {
@@ -155,12 +168,12 @@ function AppContent() {
     };
   }, []);
 
-  // Minimize the floating Admissions popup while inside manager or login screens
+  // Minimize floating popups while inside manager or login screens
   useEffect(() => {
     if (isManagerScreen || activeScreen === 'login') {
-      setIsAdmissionsMinimized(true);
+      minimizeAllPopups();
     }
-  }, [isManagerScreen, activeScreen]);
+  }, [isManagerScreen, activeScreen, minimizeAllPopups]);
 
   // Clear inline registration confirmation banners when navigating to another screen
   useEffect(() => {
@@ -661,7 +674,7 @@ function AppContent() {
     setOwnStudentRecord(null);
     setSaveSuccessNotice(null);
     setGridErrorNotice(null);
-    setIsAdmissionsMinimized(true);
+    minimizeAllPopups();
     authLogin(user, activeToken);
 
     const chosenCourse = pendingApplicationCourse || '';
@@ -708,7 +721,7 @@ function AppContent() {
    */
   const handleOpenCourseApplicationForm = async (selectedCourse) => {
     const normalizedCourse = selectedCourse || '';
-    setIsAdmissionsMinimized(true);
+    minimizeAllPopups();
 
     if (currentUser) {
       if (normalizedCourse && !isEditing && !ownStudentRecord) {
@@ -764,8 +777,9 @@ function AppContent() {
   };
 
   /**
-   * Central navigation handler that enforces authentication and role screen
-   * permissions before queuing optional sub-page or hash scrolling.
+   * Central navigation handler that minimizes both floating popups, enforces
+   * authentication and role screen permissions, and queues optional sub-page
+   * or hash scrolling.
    *
    * @param {string|{ screen?: string, subPage?: string, hash?: string }} target
    */
@@ -780,7 +794,7 @@ function AppContent() {
       const subPage = config.subPage || '';
       const hash = config.hash || '';
 
-      setIsAdmissionsMinimized(true);
+      minimizeAllPopups();
 
       let resolvedScreen = requestedScreen;
       if (!PUBLIC_SCREENS.includes(requestedScreen) && !currentUser) {
@@ -797,7 +811,7 @@ function AppContent() {
       });
       setActiveScreen(resolvedScreen);
     },
-    [currentUser, canAccessScreen]
+    [currentUser, canAccessScreen, minimizeAllPopups]
   );
 
   const handleScreenChange = useCallback(
@@ -1367,6 +1381,7 @@ function AppContent() {
               isAdmissionsMinimized={isAdmissionsMinimized}
               onMinimizeAdmissions={() => setIsAdmissionsMinimized(true)}
               onExpandAdmissions={() => setIsAdmissionsMinimized(false)}
+              onMinimizePopups={minimizeAllPopups}
             />
             <FlashAnnouncement />
 
@@ -1420,6 +1435,7 @@ function AppContent() {
                 isApproved={isStudentApproved}
                 studentRecord={ownStudentRecord}
                 onMinimizeAdmissions={() => setIsAdmissionsMinimized(true)}
+                onMinimizePopups={minimizeAllPopups}
               />
             )}
           </div>
@@ -1593,7 +1609,7 @@ function AppContent() {
 
           <AdmissionsPopup
             onExploreCourses={() => {
-              setIsAdmissionsMinimized(true);
+              minimizeAllPopups();
               handleScreenChange('courses');
             }}
             isMinimized={isAdmissionsMinimized}
@@ -1604,11 +1620,13 @@ function AppContent() {
           <CbcChatbot
             currentUser={currentUser}
             authorizedApiFetch={authorizedApiFetch}
+            closeSignal={chatbotCloseSignal}
           />
 
           <Footer
             setActiveScreen={handleScreenChange}
             onNavigate={handleFooterNavigate}
+            onMinimizePopups={minimizeAllPopups}
           />
         </div>
       </BatchesProvider>

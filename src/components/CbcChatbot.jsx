@@ -2,9 +2,9 @@
  * @file src/components/CbcChatbot.jsx
  * @description Floating CBC Help Assistant Chatbot widget.
  * Positioned at the bottom-left so it never overlaps `FloatingSocialBar` (right edge)
- * or `AdmissionsPopup` (center/bottom-right). Calls `POST /api/chatbot` for live
- * role-aware PostgreSQL lookups and falls back gracefully to built-in FAQ replies
- * if the network or serverless endpoint is unreachable.
+ * or `AdmissionsPopup` (center/bottom-right). Supports both standalone state and
+ * controlled minimize/close triggers from `App.js` so menu navigation collapses
+ * the chat window immediately.
  */
 
 import React, { useState, useRef, useEffect } from 'react';
@@ -116,13 +116,19 @@ const getLocalFallbackReply = (message) => {
  * @param {Object|null} props.currentUser - Active logged-in user object (if authenticated)
  * @param {Function} [props.authorizedApiFetch] - Authenticated fetch wrapper injecting Bearer token
  * @param {Function} [props.onToggleOpen] - Optional callback notified when chat opens/closes
+ * @param {boolean} [props.isOpen] - Optional controlled open state from parent layout
+ * @param {Function} [props.onClose] - Optional callback invoked when minimized/closed
+ * @param {number} [props.closeSignal=0] - Incremented by parent on navigation to force-minimize
  */
 export default function CbcChatbot({
   currentUser,
   authorizedApiFetch,
   onToggleOpen,
+  isOpen: controlledIsOpen,
+  onClose,
+  closeSignal = 0,
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState(INITIAL_SUGGESTIONS);
@@ -135,14 +141,33 @@ export default function CbcChatbot({
   ]);
 
   const messagesEndRef = useRef(null);
+  const isControlled = typeof controlledIsOpen === 'boolean';
+  const isOpen = isControlled ? controlledIsOpen : internalOpen;
 
   /** Updates open/close state and notifies parent layout if provided */
   const handleToggleChat = (nextState) => {
-    setIsOpen(nextState);
+    if (!isControlled) {
+      setInternalOpen(nextState);
+    }
+    if (!nextState && typeof onClose === 'function') {
+      onClose();
+    }
     if (typeof onToggleOpen === 'function') {
       onToggleOpen(nextState);
     }
   };
+
+  // Minimize the chat window whenever the parent increments `closeSignal` (e.g., menu click)
+  useEffect(() => {
+    if (closeSignal <= 0) return;
+    setInternalOpen(false);
+    if (typeof onClose === 'function') {
+      onClose();
+    }
+    if (typeof onToggleOpen === 'function') {
+      onToggleOpen(false);
+    }
+  }, [closeSignal, onClose, onToggleOpen]);
 
   const handleCloseChat = () => {
     handleToggleChat(false);

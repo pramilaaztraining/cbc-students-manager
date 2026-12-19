@@ -68,14 +68,18 @@ const QUICK_LINKS = [
   { label: 'Support & Donate', screen: 'donate', subPage: '', hash: '' },
 ];
 
-export default function Footer({ setActiveScreen, onNavigate }) {
-  /** Routes Quick Link clicks through `onNavigate` for an instant section jump. */
+export default function Footer({ setActiveScreen, onNavigate, onMinimizePopups }) {
+  /** Minimizes floating popups and routes Quick Link clicks through `onNavigate`. */
   const handleFooterNavClick = (e) => {
     e.preventDefault();
     const index = Number(e.currentTarget.dataset.index);
     const link = QUICK_LINKS[index];
     e.currentTarget.blur();
     if (!link) return;
+
+    if (typeof onMinimizePopups === 'function') {
+      onMinimizePopups();
+    }
 
     if (typeof onNavigate === 'function') {
       onNavigate(link);
