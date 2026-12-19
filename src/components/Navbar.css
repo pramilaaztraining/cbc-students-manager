@@ -1,8 +1,9 @@
 /* ============================================================================
  * @file src/components/Navbar.css
  * @description Styles for the floating pill navigation bar, brand identity,
- *              nav links, hover-open/click-close dropdown menu, Donate/Admissions/
- *              Manager CTAs, and responsive tablet/mobile breakpoints.
+ *              nav links, hover-open/click-close dropdown menu, locked
+ *              student-only submenu badges, Donate/Admissions/Manager CTAs,
+ *              and responsive tablet/mobile breakpoints.
  * ============================================================================ */
 
 .floating-navbar-wrapper {
@@ -226,7 +227,7 @@
   box-shadow: 0 12px 24px -4px rgba(15, 23, 42, 0.16);
   padding: 6px 0;
   display: none;
-  min-width: 270px;
+  min-width: 290px;
   z-index: 1050;
 }
 
@@ -262,6 +263,36 @@
   background: #eff6ff;
   color: #1d4ed8;
   font-weight: 700;
+}
+
+/* Locked submenu styling for student-only resources (e.g., Digital Library) */
+.dropdown-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dropdown-link.is-locked-link {
+  color: #64748b;
+  background: #f8fafc;
+}
+
+.dropdown-link.is-locked-link:hover {
+  color: #1e3a8a;
+  background: #eff6ff;
+}
+
+.dropdown-lock-badge {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
 }
 
 /* ============================================================================

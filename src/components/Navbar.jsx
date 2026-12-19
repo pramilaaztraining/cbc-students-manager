@@ -10,6 +10,11 @@
  *  - Delegates all screen and section-anchor transitions to `onNavigate` from
  *    `App.js` so every click snaps instantaneously (`behavior: 'instant'`) to
  *    the target heading with sticky-header clearance.
+ *  - Keeps `CBC Digital Library • ఉచిత పుస్తకాలు` visible in `ABOUT ▾`:
+ *    - Before login: shows a `Login` lock badge, records `cbc-digital-library`
+ *      via `onRequestLibraryAfterLogin`, and routes to `login`.
+ *    - After login (when `canAccessDigitalLibrary` is true): unlocked and
+ *      navigates directly to `cbc-digital-library`.
  *  - Immediately docks `AdmissionsPopup` into the top Navbar pill next to
  *    DONATE and minimizes `CbcChatbot` (`onMinimizePopups`) whenever any menu
  *    item is clicked.
@@ -45,18 +50,21 @@ const ABOUT_MENU_ITEMS = [
     screen: 'leadership',
     subPage: 'church',
     hash: 'about-church',
+    requiresLogin: false,
   },
   {
     label: 'Our Leadership',
     screen: 'leadership',
     subPage: 'leadership',
     hash: 'our-leadership',
+    requiresLogin: false,
   },
   {
     label: 'CBC Digital Library • ఉచిత పుస్తకాలు',
     screen: 'cbc-digital-library',
     subPage: '',
     hash: '',
+    requiresLogin: true,
   },
 ];
 
@@ -65,6 +73,8 @@ export default function Navbar({
   setCurrentScreen,
   onNavigate,
   currentUser,
+  canAccessDigitalLibrary = false,
+  onRequestLibraryAfterLogin,
   isAdmissionsMinimized = false,
   onMinimizeAdmissions,
   onExpandAdmissions,
@@ -74,6 +84,7 @@ export default function Navbar({
 
   const isAboutActive = ABOUT_SCREENS.includes(activeScreen);
   const isManagerActive = MANAGER_SCREENS.includes(activeScreen);
+  const isLibraryUnlocked = Boolean(currentUser && canAccessDigitalLibrary);
 
   /**
    * Closes the ABOUT submenu, minimizes both AdmissionsPopup and CbcChatbot,
@@ -122,12 +133,25 @@ export default function Navbar({
     }
   };
 
-  /** Handles selection of an entry inside the ABOUT ▾ dropdown menu. */
+  /**
+   * Handles selection of an entry inside the ABOUT ▾ dropdown menu.
+   * When signed out and requesting Digital Library, queues the post-login
+   * destination before routing to `login`.
+   */
   const handleAboutMenuItemClick = (e) => {
     const idx = Number(e.currentTarget.dataset.index);
     const item = ABOUT_MENU_ITEMS[idx];
     e.currentTarget.blur();
     if (!item) return;
+
+    if (item.requiresLogin && !isLibraryUnlocked) {
+      if (!currentUser && typeof onRequestLibraryAfterLogin === 'function') {
+        onRequestLibraryAfterLogin(item.screen);
+      }
+      navigateTo(currentUser ? item.screen : 'login');
+      return;
+    }
+
     navigateTo(item.screen, item.subPage, item.hash);
   };
 
@@ -177,18 +201,14 @@ export default function Navbar({
             type="button"
             data-screen="home"
             onClick={handleScreenButtonClick}
-            className={`nav-item nav-btn-reset ${
-              activeScreen === 'home' ? 'active-nav-item' : ''
-            }`}
+            className={`nav-item nav-btn-reset ${activeScreen === 'home' ? 'active-nav-item' : ''}`}
           >
             HOME
           </button>
 
           {/* ABOUT ▾ Dropdown */}
           <div
-            className={`nav-dropdown-wrapper ${
-              isAboutMenuOpen ? 'is-open' : ''
-            }`}
+            className={`nav-dropdown-wrapper ${isAboutMenuOpen ? 'is-open' : ''}`}
             onMouseEnter={handleAboutMouseEnter}
             onMouseLeave={handleAboutMouseLeave}
           >
@@ -199,28 +219,39 @@ export default function Navbar({
               data-hash="about-church"
               onClick={handleScreenButtonClick}
               aria-expanded={isAboutMenuOpen}
-              className={`nav-item nav-btn-reset ${
-                isAboutActive ? 'active-nav-item' : ''
-              }`}
+              className={`nav-item nav-btn-reset ${isAboutActive ? 'active-nav-item' : ''}`}
             >
               ABOUT <span>▾</span>
             </button>
 
             <div className="nav-dropdown-menu" role="menu">
-              {ABOUT_MENU_ITEMS.map((item, idx) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  role="menuitem"
-                  data-index={idx}
-                  onClick={handleAboutMenuItemClick}
-                  className={`dropdown-link nav-btn-reset ${
-                    activeScreen === item.screen ? 'active-dropdown-link' : ''
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+              {ABOUT_MENU_ITEMS.map((item, idx) => {
+                const isLockedItem = item.requiresLogin && !isLibraryUnlocked;
+
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    role="menuitem"
+                    data-index={idx}
+                    onClick={handleAboutMenuItemClick}
+                    title={
+                      isLockedItem
+                        ? 'Sign in to access CBC Digital Library'
+                        : undefined
+                    }
+                    className={`dropdown-link nav-btn-reset ${activeScreen === item.screen ? 'active-dropdown-link' : ''
+                      } ${isLockedItem ? 'is-locked-link' : ''}`}
+                  >
+                    <span className="dropdown-link-row">
+                      <span>{item.label}</span>
+                      {isLockedItem && (
+                        <span className="dropdown-lock-badge">Login</span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -228,9 +259,7 @@ export default function Navbar({
             type="button"
             data-screen="courses"
             onClick={handleScreenButtonClick}
-            className={`nav-item nav-btn-reset ${
-              activeScreen === 'courses' ? 'active-nav-item' : ''
-            }`}
+            className={`nav-item nav-btn-reset ${activeScreen === 'courses' ? 'active-nav-item' : ''}`}
           >
             COURSES
           </button>
@@ -239,9 +268,7 @@ export default function Navbar({
             type="button"
             data-screen="batches"
             onClick={handleScreenButtonClick}
-            className={`nav-item nav-btn-reset ${
-              activeScreen === 'batches' ? 'active-nav-item' : ''
-            }`}
+            className={`nav-item nav-btn-reset ${activeScreen === 'batches' ? 'active-nav-item' : ''}`}
           >
             BATCHES
           </button>
@@ -250,9 +277,8 @@ export default function Navbar({
             type="button"
             data-screen="student-life"
             onClick={handleScreenButtonClick}
-            className={`nav-item nav-btn-reset ${
-              activeScreen === 'student-life' ? 'active-nav-item' : ''
-            }`}
+            className={`nav-item nav-btn-reset ${activeScreen === 'student-life' ? 'active-nav-item' : ''
+              }`}
           >
             STUDENT LIFE
           </button>
@@ -261,9 +287,7 @@ export default function Navbar({
             type="button"
             data-screen="contact"
             onClick={handleScreenButtonClick}
-            className={`nav-item nav-btn-reset ${
-              activeScreen === 'contact' ? 'active-nav-item' : ''
-            }`}
+            className={`nav-item nav-btn-reset ${activeScreen === 'contact' ? 'active-nav-item' : ''}`}
           >
             CONTACT
           </button>
@@ -272,9 +296,7 @@ export default function Navbar({
             type="button"
             data-screen="donate"
             onClick={handleScreenButtonClick}
-            className={`nav-donate-btn ${
-              activeScreen === 'donate' ? 'active-donate-btn' : ''
-            }`}
+            className={`nav-donate-btn ${activeScreen === 'donate' ? 'active-donate-btn' : ''}`}
           >
             DONATE
           </button>
@@ -295,9 +317,8 @@ export default function Navbar({
           <button
             type="button"
             onClick={handleManagerClick}
-            className={`nav-item nav-btn-reset nav-manager-btn ${
-              isManagerActive ? 'active-nav-item' : ''
-            }`}
+            className={`nav-item nav-btn-reset nav-manager-btn ${isManagerActive ? 'active-nav-item' : ''
+              }`}
           >
             CBC MANAGER
           </button>

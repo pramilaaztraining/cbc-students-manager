@@ -1,25 +1,32 @@
 /**
  * ============================================================================
  * @file src/utils/pdfWatermark.js
- * @description Fetches an existing PDF, dynamically loads `pdf-lib` on demand
- *              to keep the initial main bundle small, stamps a diagonal
- *              semi-transparent "CHRIST BIBLE COLLEGE (CBC)" watermark across
- *              every page, and supports in-app preview modals ("Read Online"),
- *              new-tab viewing, and clean-filename downloads. Also exports
- *              `resolvePreviewSource` and `applyJsPdfWatermark`.
+ * @description Client-side PDF retrieval, lazy `pdf-lib` watermarking, and
+ *              preview/download helpers for Christ Bible College (CBC).
+ *
+ * Responsibilities:
+ *  - Dynamically code-splits `pdf-lib` on demand so the initial bundle stays small.
+ *  - Fetches PDFs using `resolveApiUrl` and attaches Bearer auth from `api.js`
+ *    (with a `localStorage` fallback for environments that persist tokens).
+ *  - Stamps a diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark and footer on
+ *    every page, returning a short-lived Blob URL for modals, tabs, or downloads.
+ *  - Provides `resolvePreviewSource` (guards against truncated Base64) and
+ *    `applyJsPdfWatermark` (for client-generated `jsPDF` exports).
  * ============================================================================
  */
+
+import { resolveApiUrl, getMemoryAuthToken } from './api';
 
 const WATERMARK_TEXT = 'CHRIST BIBLE COLLEGE (CBC)';
 const UUID_ONLY_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.pdf)?$/i;
 
-/** Cached promise for lazy-loaded `pdf-lib` module. */
+/** Cached promise for lazy-loaded `pdf-lib` module to avoid duplicate imports. */
 let pdfLibModulePromise = null;
 
 /**
- * Lazily imports `pdf-lib` on demand so it is code-split out of the initial
- * main JavaScript bundle.
+ * Lazily imports `pdf-lib` under a dedicated webpack chunk.
+ * Resets the cached promise on failure so subsequent retries can recover.
  *
  * @returns {Promise<typeof import('pdf-lib')>}
  */
@@ -36,8 +43,8 @@ function loadPdfLib() {
 }
 
 /**
- * Strips ASCII control characters (`0x00`–`0x1F`) without triggering ESLint's
- * `no-control-regex` rule.
+ * Replaces ASCII control characters (`0x00`–`0x1F`) with spaces without
+ * triggering ESLint's `no-control-regex` rule.
  *
  * @param {string} text
  * @returns {string}
@@ -49,8 +56,37 @@ function stripControlCharacters(text) {
 }
 
 /**
- * Detects whether a string is a valid fetchable URL, blob URI, or complete
- * image/PDF data URI (rejecting truncated Base64 fragments like "2Q==").
+ * Resolves the active JWT from `api.js` memory first (matching `AuthContext`),
+ * falling back to `localStorage` if a deployment stores a token there.
+ *
+ * @returns {string}
+ */
+function getAuthToken() {
+  const memoryToken =
+    typeof getMemoryAuthToken === 'function'
+      ? String(getMemoryAuthToken() || '').trim()
+      : '';
+  if (memoryToken) return memoryToken;
+
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw =
+      window.localStorage.getItem('token') ||
+      window.localStorage.getItem('authToken') ||
+      window.localStorage.getItem('cbc_token') ||
+      '';
+    const trimmed = String(raw).trim();
+    return !trimmed || trimmed === 'null' || trimmed === 'undefined'
+      ? ''
+      : trimmed;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Validates and classifies a preview source (URL, Blob URL, or data URI),
+ * rejecting empty or truncated Base64 payloads.
  *
  * @param {string} rawSource
  * @returns {{ ok: boolean, src?: string, kind?: 'url'|'pdf'|'image', reason?: string }}
@@ -84,7 +120,6 @@ export function resolvePreviewSource(rawSource) {
     };
   }
 
-  // Raw base64 fragment (e.g. "2Q==") without a data URI prefix
   return {
     ok: false,
     reason: `Invalid or truncated file format received from server (${value.slice(0, 12)}).`,
@@ -92,8 +127,8 @@ export function resolvePreviewSource(rawSource) {
 }
 
 /**
- * Converts a title or filename into a clean, readable `.pdf` filename,
- * avoiding raw UUIDs or query strings.
+ * Builds a filesystem-safe, readable `.pdf` filename from a title or URL,
+ * replacing UUID-only segments with `fallbackBase`.
  *
  * @param {string} rawNameOrTitle - Book/course title or URL/filename
  * @param {string} [fallbackBase='CBC_Document'] - Fallback base name
@@ -127,18 +162,29 @@ export function buildReadablePdfFileName(
 }
 
 /**
- * Builds candidate URLs in case the PDF is stored under /documents/, /books/,
- * or the public root folder.
+ * Builds candidate URLs for PDF retrieval. Authenticated `/api/...` routes
+ * intentionally skip static `/books` and `/documents` fallbacks so auth errors
+ * are not masked.
  *
  * @param {string} pdfUrl - Source PDF path or URL
  * @returns {string[]}
  */
 function buildCandidateUrls(pdfUrl) {
-  const candidates = [pdfUrl];
-  const withoutQuery = String(pdfUrl || '').split(/[?#]/)[0];
+  const raw = String(pdfUrl || '').trim();
+  if (!raw) return [];
+
+  const resolvedPrimary = resolveApiUrl(raw);
+  const candidates = [resolvedPrimary];
+
+  // Do not fall back to unauthenticated static paths for API endpoints
+  if (/^\/api\//i.test(raw) || /\/api\//i.test(resolvedPrimary)) {
+    return candidates;
+  }
+
+  const withoutQuery = raw.split(/[?#]/)[0];
   const fileName = withoutQuery.split('/').pop();
 
-  if (fileName && !/^data:/i.test(String(pdfUrl || ''))) {
+  if (fileName && !/^data:/i.test(raw)) {
     const base = process.env.PUBLIC_URL || '';
     candidates.push(`${base}/books/${fileName}`);
     candidates.push(`${base}/documents/${fileName}`);
@@ -149,36 +195,46 @@ function buildCandidateUrls(pdfUrl) {
 }
 
 /**
- * Fetches the first reachable valid PDF from candidate paths.
- * Returns null when no valid PDF is found instead of throwing.
+ * Fetches the first reachable valid `%PDF-` buffer across candidate URLs.
+ * Tracks 401/403 responses so callers can surface an auth-specific message.
  *
  * @param {string} pdfUrl - Source PDF path or URL
- * @returns {Promise<ArrayBuffer|null>}
+ * @returns {Promise<{ buffer: ArrayBuffer|null, unauthorized: boolean }>}
  */
 async function fetchValidPdfBuffer(pdfUrl) {
   const candidates = buildCandidateUrls(pdfUrl);
+  const token = getAuthToken();
+  const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
+  let unauthorized = false;
 
   for (const url of candidates) {
     try {
-      const response = await fetch(url, { credentials: 'same-origin' });
+      const response = await fetch(url, {
+        credentials: 'same-origin',
+        headers,
+      });
+      if (response.status === 401 || response.status === 403) {
+        unauthorized = true;
+        continue;
+      }
       if (!response.ok) continue;
 
       const buffer = await response.arrayBuffer();
       const header = new TextDecoder().decode(new Uint8Array(buffer.slice(0, 5)));
       if (header === '%PDF-') {
-        return buffer;
+        return { buffer, unauthorized: false };
       }
     } catch {
-      // Try next candidate URL quietly
+      // Continue to next candidate URL if this attempt fails
     }
   }
 
-  return null;
+  return { buffer: null, unauthorized };
 }
 
 /**
- * Stamps "CHRIST BIBLE COLLEGE (CBC)" diagonally across every page of a PDF
- * and returns a Blob URL ready for in-app modal preview or downloading.
+ * Fetches a PDF, stamps the diagonal CBC watermark and footer on every page,
+ * and returns a Blob URL for in-app preview or download.
  *
  * @param {string} pdfUrl - Relative or absolute URL to the source PDF
  * @param {string} [documentTitle] - Optional readable title for PDF metadata
@@ -186,16 +242,15 @@ async function fetchValidPdfBuffer(pdfUrl) {
  */
 export async function createWatermarkedPdfPreview(pdfUrl, documentTitle = '') {
   try {
-    const [existingPdfBytes, pdfLib] = await Promise.all([
-      fetchValidPdfBuffer(pdfUrl),
-      loadPdfLib(),
-    ]);
+    const [{ buffer: existingPdfBytes, unauthorized }, pdfLib] =
+      await Promise.all([fetchValidPdfBuffer(pdfUrl), loadPdfLib()]);
 
     if (!existingPdfBytes) {
       return {
         ok: false,
-        message:
-          'This document is currently being updated by the CBC office. Please try again shortly or contact +91 8074852725.',
+        message: unauthorized
+          ? 'Your session expired or is not authorized for CBC Digital Library. Please sign in again.'
+          : 'This document is currently being updated by the CBC office. Please try again shortly or contact +91 8074852725.',
       };
     }
 
@@ -214,6 +269,7 @@ export async function createWatermarkedPdfPreview(pdfUrl, documentTitle = '') {
     const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     const pages = pdfDoc.getPages();
 
+    // Center the 35-degree diagonal watermark using trigonometric half-span offsets
     pages.forEach((page) => {
       const { width, height } = page.getSize();
       const fontSize = Math.max(22, Math.min(width, height) * 0.052);
@@ -263,7 +319,7 @@ export async function createWatermarkedPdfPreview(pdfUrl, documentTitle = '') {
 }
 
 /**
- * Opens a watermarked PDF in a new browser tab ("Read Online" / "View").
+ * Generates a watermarked PDF and opens it in a new browser tab.
  *
  * @param {string} pdfUrl - Relative or absolute URL to the source PDF
  * @param {string} [documentTitle] - Optional readable document title
@@ -281,8 +337,7 @@ export async function openPdfWithWatermark(pdfUrl, documentTitle = '') {
 }
 
 /**
- * Stamps "CHRIST BIBLE COLLEGE (CBC)" diagonally across every page of a PDF
- * and triggers a browser file download using a clean, readable filename.
+ * Generates a watermarked PDF and triggers a browser download with a clean name.
  *
  * @param {string} pdfUrl - Relative or absolute URL to the source PDF
  * @param {string} [downloadFileName] - Suggested title or filename for download
@@ -306,15 +361,13 @@ export async function downloadPdfWithWatermark(pdfUrl, downloadFileName) {
   link.click();
   document.body.removeChild(link);
 
-  // Keep the object URL alive for 60s so slow system viewers can open or save it
   setTimeout(() => URL.revokeObjectURL(result.blobUrl), 60000);
 
   return { ok: true };
 }
 
 /**
- * Stamps the diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark across all pages
- * of a jsPDF instance before saving.
+ * Stamps the diagonal CBC watermark across all pages of a `jsPDF` document.
  *
  * @param {import('jspdf').jsPDF} doc
  * @param {Function} [GStateClass] - Optional jsPDF `GState` constructor if imported externally

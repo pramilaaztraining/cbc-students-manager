@@ -11,7 +11,8 @@
  *              - Initializes PostgreSQL schema and seed data once per warm
  *                process via `ensureDbInitialized()`.
  *              - Dispatches requests to modular domain handlers under
- *                `./backend/*` and exposes `/api/health` and `/api/announcements`.
+ *                `./backend/*` (including JWT-protected digital library PDFs)
+ *                and exposes `/api/health` and `/api/announcements`.
  * ============================================================================
  */
 
@@ -39,6 +40,7 @@ const { handleCampusStayRoutes } = require('./backend/campusStay');
 const { handleExaminationRoutes } = require('./backend/examination');
 const { handleCurriculumRoutes } = require('./backend/curriculum');
 const { handleFacultyDocumentRoutes } = require('./backend/facultyDocuments');
+const { handleDigitalLibraryRoutes } = require('./backend/digitalLibrary');
 const { handleChatbotRoutes } = require('./backend/chatbot');
 const {
   getSemesterFees,
@@ -347,7 +349,7 @@ const sendFormattedError = (res, err) => {
 
   if (err?.code === 'LIMIT_FILE_SIZE') {
     const limitLabel =
-      err.field === 'aadhar_card'
+      err.field === 'supporting_document'
         ? '5 MB'
         : `${Math.round(MAX_BODY_BYTES / (1024 * 1024))} MB`;
     if (!res.headersSent) {
@@ -522,7 +524,8 @@ const requestHandler = async (req, res) => {
       return await Promise.resolve(getCourseCurriculum(req, res));
     }
 
-    // Domain-specific route handlers
+    // Domain-specific route handlers (JWT-checked library route runs before fallback 404)
+    if (await handleDigitalLibraryRoutes(req, res, url)) return;
     if (await handleBatchRoutes(req, res, url, parseBody)) return;
     if (await handleCurriculumRoutes(req, res, url)) return;
     if (await handleAuthRoutes(req, res, url, parseBody)) return;

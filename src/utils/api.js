@@ -3,9 +3,9 @@
  * @file src/utils/api.js
  * @description Shared HTTP API helper for CBC Manager Portal. Provides
  * `API_BASE_URL`, `resolveApiUrl`, `parseJsonSafely`, in-memory/storage auth
- * token helpers (`setMemoryAuthToken`, `clearMemoryAuthToken`), JSON/text
- * request helper (`apiFetch`), and binary/blob request helper (`apiFetchBlob`)
- * with automatic header merging.
+ * token helpers (`setMemoryAuthToken`, `clearMemoryAuthToken`,
+ * `getMemoryAuthToken`), JSON/text request helper (`apiFetch`), and binary/blob
+ * request helper (`apiFetchBlob`) with automatic header merging.
  * ============================================================================
  */
 
@@ -14,6 +14,20 @@ export const API_BASE_URL = String(process.env.REACT_APP_API_BASE_URL || '')
   .replace(/\/+$/, '');
 
 let memoryAuthToken = '';
+
+/**
+ * Checks whether `window.localStorage` is usable in the current environment.
+ *
+ * @returns {Storage|null}
+ */
+const getSafeLocalStorage = () => {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage || null;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Resolves a relative API path or full URL into a fetchable URL.
@@ -59,11 +73,14 @@ export const setMemoryAuthToken = (token) => {
   memoryAuthToken =
     !cleaned || cleaned === 'null' || cleaned === 'undefined' ? '' : cleaned;
 
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
+
   try {
     if (memoryAuthToken) {
-      window.localStorage.setItem('token', memoryAuthToken);
+      storage.setItem('token', memoryAuthToken);
     } else {
-      window.localStorage.removeItem('token');
+      storage.removeItem('token');
     }
   } catch {
     // Ignore storage quota or restricted-context errors
@@ -75,10 +92,13 @@ export const setMemoryAuthToken = (token) => {
  */
 export const clearMemoryAuthToken = () => {
   memoryAuthToken = '';
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
+
   try {
-    window.localStorage.removeItem('token');
-    window.localStorage.removeItem('authToken');
-    window.localStorage.removeItem('cbc_token');
+    storage.removeItem('token');
+    storage.removeItem('authToken');
+    storage.removeItem('cbc_token');
   } catch {
     // Ignore storage errors
   }
@@ -90,13 +110,17 @@ export const clearMemoryAuthToken = () => {
  *
  * @returns {string}
  */
-const getStoredToken = () => {
+export const getMemoryAuthToken = () => {
   if (memoryAuthToken) return memoryAuthToken;
+
+  const storage = getSafeLocalStorage();
+  if (!storage) return '';
+
   try {
     const raw =
-      window.localStorage.getItem('token') ||
-      window.localStorage.getItem('authToken') ||
-      window.localStorage.getItem('cbc_token') ||
+      storage.getItem('token') ||
+      storage.getItem('authToken') ||
+      storage.getItem('cbc_token') ||
       '';
     const trimmed = String(raw).trim();
     if (!trimmed || trimmed === 'null' || trimmed === 'undefined') {
@@ -189,7 +213,7 @@ const buildMergedHeaders = (callerHeaders, body, includeJsonContentType = true) 
   Object.assign(mergedMap, normalizeHeaders(callerHeaders));
 
   if (!mergedMap.authorization) {
-    const token = getStoredToken();
+    const token = getMemoryAuthToken();
     if (token) {
       mergedMap.authorization = `Bearer ${token}`;
     }

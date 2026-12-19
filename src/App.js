@@ -11,15 +11,13 @@
  *              - Wraps the portal in `BatchesProvider` so changes made in the
  *                admin-only `adminBatches` screen (`AdminBatchesScreen`)
  *                propagate immediately across all other screens and dropdowns.
+ *              - Preserves post-login destination requests (such as
+ *                `cbc-digital-library`) via `pendingScreenAfterLoginRef` so
+ *                signing in lands on the requested screen instead of forcing
+ *                `creation`.
  *              - Coordinates minimizing both `AdmissionsPopup` and `CbcChatbot`
  *                whenever any top-bar menu item, sub-tab, or footer link is
  *                clicked or when entering manager/login screens.
- *              - Separates top-form inline confirmation banners (`source: 'form'`)
- *                from grid/action popups (`source: 'grid'`) and clears form
- *                banners when navigating away from the registration screen.
- *              - Handles admissions, profile edits, and rejections cleanly for
- *                both `BTC` (with batches) and non-BTC courses (`D.Th`,
- *                `B.Th`, `M.Min / M.Div`, `M.Th`, which do not use batches).
  *              - Enforces role-based screen access across admin, faculty,
  *                registered student, and guest/anonymous sessions while
  *                guarding async fetches against stale session responses.
@@ -77,6 +75,7 @@ import { apiFetch } from './utils/api';
 import { clearBatchCache } from './utils/courseBatchUtils';
 import { isBtcCourse } from './utils/curriculumHelper';
 
+// Protected screens like `cbc-digital-library` are excluded so guests cannot open them directly
 const PUBLIC_SCREENS = [
   'home',
   'courses',
@@ -84,7 +83,6 @@ const PUBLIC_SCREENS = [
   'student-life',
   'contact',
   'leadership',
-  'cbc-digital-library',
   'donate',
   'login',
 ];
@@ -136,6 +134,8 @@ function AppContent() {
 
   // Monotonic counter used to discard out-of-order async student fetches
   const studentFetchIdRef = useRef(0);
+  // Stores a screen requested while signed out (e.g. `cbc-digital-library`)
+  const pendingScreenAfterLoginRef = useRef(null);
 
   const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
 
@@ -260,6 +260,11 @@ function AppContent() {
     ownStudentRecord?.can_take_exam || admissionStatusCode === 'EXAM_ELIGIBLE'
   );
 
+  // Digital Library is unlocked for any signed-in non-anonymous user
+  const canAccessDigitalLibrary = Boolean(
+    currentUser && !currentUser.is_anonymous
+  );
+
   /**
    * Evaluates whether the active user/role can view a given screen.
    * `adminBatches` is strictly limited to `admin` users.
@@ -271,6 +276,10 @@ function AppContent() {
     (screenName) => {
       if (PUBLIC_SCREENS.includes(screenName)) return true;
       if (!currentUser) return false;
+
+      if (screenName === 'cbc-digital-library') {
+        return canAccessDigitalLibrary;
+      }
 
       if (screenName === 'adminBatches') {
         return userRole === 'admin';
@@ -310,7 +319,14 @@ function AppContent() {
 
       return false;
     },
-    [currentUser, isStaffRole, userRole, canAccessStudentPortal, isStudentApproved]
+    [
+      currentUser,
+      canAccessDigitalLibrary,
+      isStaffRole,
+      userRole,
+      canAccessStudentPortal,
+      isStudentApproved,
+    ]
   );
 
   // Redirect to `'creation'` if the user loses access to the active screen (e.g. role change)
@@ -661,7 +677,8 @@ function AppContent() {
 
   /**
    * Initializes session state and registration defaults after login, OTP
-   * verification, or guest account creation.
+   * verification, or guest account creation, honoring any pending post-login
+   * screen request (e.g., `cbc-digital-library`).
    *
    * @param {object} user
    * @param {string|null} [jwtToken=null]
@@ -670,6 +687,9 @@ function AppContent() {
     if (!user) return;
     studentFetchIdRef.current += 1;
     const activeToken = jwtToken ? String(jwtToken).trim() : '';
+    const requestedPostLoginScreen = pendingScreenAfterLoginRef.current;
+    pendingScreenAfterLoginRef.current = null;
+
     setRows([]);
     setOwnStudentRecord(null);
     setSaveSuccessNotice(null);
@@ -692,8 +712,6 @@ function AppContent() {
         batch: isBtcCourse(chosenCourse) ? PENDING_BATCH_VALUE : '',
       });
       setGuestCourseWelcome({ course: chosenCourse });
-      setActiveScreen('creation');
-      jumpToPageTop();
     } else if (role === 'student') {
       setIsEditing(false);
       setGuestCourseWelcome(null);
@@ -704,13 +722,16 @@ function AppContent() {
         email: sanitizeStudentEmail(user?.email),
         first_name: user?.full_name || '',
       });
-      setActiveScreen('creation');
-      jumpToPageTop();
     } else {
       setGuestCourseWelcome(null);
-      setActiveScreen('creation');
-      jumpToPageTop();
     }
+
+    const canHonorRequestedScreen =
+      requestedPostLoginScreen === 'cbc-digital-library' &&
+      role !== 'anonymous';
+
+    setActiveScreen(canHonorRequestedScreen ? requestedPostLoginScreen : 'creation');
+    jumpToPageTop();
   };
 
   /**
@@ -798,6 +819,9 @@ function AppContent() {
 
       let resolvedScreen = requestedScreen;
       if (!PUBLIC_SCREENS.includes(requestedScreen) && !currentUser) {
+        if (requestedScreen === 'cbc-digital-library') {
+          pendingScreenAfterLoginRef.current = 'cbc-digital-library';
+        }
         resolvedScreen = 'login';
       } else if (currentUser && !canAccessScreen(requestedScreen)) {
         resolvedScreen = 'creation';
@@ -838,6 +862,7 @@ function AppContent() {
    */
   const handleLogout = () => {
     studentFetchIdRef.current += 1;
+    pendingScreenAfterLoginRef.current = null;
     authLogout();
     clearBatchCache();
     setOwnStudentRecord(null);
@@ -1378,6 +1403,10 @@ function AppContent() {
               setCurrentScreen={handleScreenChange}
               onNavigate={handleUnifiedNavigate}
               currentUser={currentUser}
+              canAccessDigitalLibrary={canAccessDigitalLibrary}
+              onRequestLibraryAfterLogin={(screen) => {
+                pendingScreenAfterLoginRef.current = screen || null;
+              }}
               isAdmissionsMinimized={isAdmissionsMinimized}
               onMinimizeAdmissions={() => setIsAdmissionsMinimized(true)}
               onExpandAdmissions={() => setIsAdmissionsMinimized(false)}
@@ -1463,7 +1492,17 @@ function AppContent() {
             ) : activeScreen === 'leadership' ? (
               <LeadershipScreen />
             ) : activeScreen === 'cbc-digital-library' ? (
-              <CbcBooksScreen />
+              canAccessDigitalLibrary ? (
+                <CbcBooksScreen canAccessLibrary={canAccessDigitalLibrary} />
+              ) : currentUser ? (
+                renderAccessDenied('Registered Students, Faculty, or Admin')
+              ) : (
+                <Login
+                  currentUser={currentUser}
+                  onLoginSuccess={handleLoginSuccess}
+                  pendingCourse={pendingApplicationCourse}
+                />
+              )
             ) : activeScreen === 'donate' ? (
               <DonateScreen />
             ) : activeScreen === 'login' ? (

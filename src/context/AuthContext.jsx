@@ -2,13 +2,24 @@
  * ============================================================================
  * @file src/context/AuthContext.jsx
  * @description In-memory authentication context for CBC Manager.
- *              Delegates token persistence cleanup to `src/utils/api.js`
+ *              Delegates token persistence cleanup/sync to `src/utils/api.js`
  *              (`setMemoryAuthToken` & `clearMemoryAuthToken`) so storage keys
  *              are managed in a single place.
+ *
+ * Updates in this revision:
+ *  - Removed the mount `useEffect` that called `clearAllAuthStorage()`, which
+ *    could wipe tokens/session state if the provider remounts or hydrates.
+ *  - Kept `login()` and `logout()` explicit and idempotent so `api.js` and
+ *    React state stay in sync.
  * ============================================================================
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+} from 'react';
 import { setMemoryAuthToken, clearMemoryAuthToken } from '../utils/api';
 
 const AuthContext = createContext(null);
@@ -33,10 +44,6 @@ export function AuthProvider({ children }) {
   // Keep auth strictly in memory so CBC Manager always asks to log in on reload
   const [user, setUser] = useState(null);
   const [token, setToken] = useState('');
-
-  useEffect(() => {
-    clearAllAuthStorage();
-  }, []);
 
   const login = useCallback((userData, jwtToken = '') => {
     clearAllAuthStorage();

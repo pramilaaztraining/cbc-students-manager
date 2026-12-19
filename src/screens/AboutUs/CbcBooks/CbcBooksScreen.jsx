@@ -1,21 +1,25 @@
 /**
  * ============================================================================
  * @file src/screens/AboutUs/CbcBooks/CbcBooksScreen.jsx
- * @description Public "CBC Digital Library • ఉచిత పుస్తకాలు" screen for free
- *              theological books, study guides, and Bible training resources.
- *              Uses the shared `usePdfPreviewModal` hook and `PdfPreviewModal`
- *              component for in-app watermarked PDF reading and clean-filename
- *              downloads. Contains zero inline CSS and zero inline JSX arrow
- *              handlers.
+ * @description Authenticated "CBC Digital Library • ఉచిత పుస్తకాలు" screen for
+ *              approved CBC students, faculty, and administrators. Uses the
+ *              shared `usePdfPreviewModal` hook and `PdfPreviewModal` component
+ *              for in-app watermarked PDF reading and clean-filename downloads.
+ *              Passes `token` and `authorizedApiFetch` so JWT/approval checks
+ *              are sent on every PDF request, and guarded client-side via
+ *              `canAccessLibrary`. Contains zero inline CSS and zero inline JSX
+ *              arrow handlers.
  * ============================================================================
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import './CbcBooksScreen.css';
 import PdfPreviewModal from '../../../components/PdfPreviewModal/PdfPreviewModal';
 import usePdfPreviewModal from '../../../hooks/usePdfPreviewModal';
+import { useAuth } from '../../../context/AuthContext';
+import { apiFetch } from '../../../utils/api';
 
-/** Catalog of free study handbooks and theological PDFs available in the library. */
+/** Catalog of free study handbooks and theological PDFs available to approved students. */
 const CBC_DIGITAL_BOOKS = [
   {
     id: 'btc-handbook-en',
@@ -27,7 +31,7 @@ const CBC_DIGITAL_BOOKS = [
     pages: '148 Pages',
     description:
       'Foundational doctrines of the Holy Bible, salvation, Christian living, and practical evangelism prepared for BTC students.',
-    downloadUrl: '/books/CBC_BTC_Handbook_English.pdf',
+    downloadUrl: '/api/library/books/btc-handbook-en/file',
   },
   {
     id: 'btc-handbook-te',
@@ -39,7 +43,7 @@ const CBC_DIGITAL_BOOKS = [
     pages: '162 Pages',
     description:
       'బైబిల్ ప్రాథమిక సిద్ధాంతాలు, రక్షణ, క్రైస్తవ జీవితం మరియు సువార్త పరిచర్యపై పూర్తి తెలుగు పాఠ్యపుస్తకం.',
-    downloadUrl: '/books/CBC_BTC_Handbook_Telugu.pdf',
+    downloadUrl: '/api/library/books/btc-handbook-te/file',
   },
   {
     id: 'ot-survey',
@@ -51,7 +55,7 @@ const CBC_DIGITAL_BOOKS = [
     pages: '112 Pages',
     description:
       'Book-by-book overview, historical timeline, key themes, and Christ-centered typology across the 39 Old Testament books.',
-    downloadUrl: '/books/CBC_Old_Testament_Survey.pdf',
+    downloadUrl: '/api/library/books/ot-survey/file',
   },
   {
     id: 'nt-survey',
@@ -63,7 +67,7 @@ const CBC_DIGITAL_BOOKS = [
     pages: '104 Pages',
     description:
       'Comprehensive study of the life of Christ, Acts of the Apostles, Pauline epistles, and New Testament church order.',
-    downloadUrl: '/books/CBC_New_Testament_Survey.pdf',
+    downloadUrl: '/api/library/books/nt-survey/file',
   },
   {
     id: 'evangelism-missions',
@@ -75,7 +79,7 @@ const CBC_DIGITAL_BOOKS = [
     pages: '84 Pages',
     description:
       'Practical field guide for sharing the Gospel, prayerful outreach, discipleship follow-up, and nurturing local congregations.',
-    downloadUrl: '/books/CBC_Evangelism_Missions_Telugu.pdf',
+    downloadUrl: '/api/library/books/evangelism-missions/file',
   },
   {
     id: 'homiletics-guide',
@@ -87,7 +91,7 @@ const CBC_DIGITAL_BOOKS = [
     pages: '96 Pages',
     description:
       'Step-by-step principles for sound scripture interpretation, expository outlining, and effective pulpit preaching.',
-    downloadUrl: '/books/CBC_Hermeneutics_Homiletics.pdf',
+    downloadUrl: '/api/library/books/homiletics-guide/file',
   },
 ];
 
@@ -103,7 +107,26 @@ const CATEGORIES = [
 /** Language filter dropdown options. */
 const LANGUAGES = ['All', 'English', 'Telugu', 'English & Telugu'];
 
-export default function CbcBooksScreen() {
+export default function CbcBooksScreen({
+  canAccessLibrary = false,
+  authorizedApiFetch: propAuthorizedApiFetch,
+}) {
+  const { token } = useAuth();
+
+  const authorizedApiFetch = useCallback(
+    (url, options = {}) => {
+      if (typeof propAuthorizedApiFetch === 'function') {
+        return propAuthorizedApiFetch(url, options);
+      }
+      const headers = {
+        ...(options.headers || {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      };
+      return apiFetch(url, { ...options, headers });
+    },
+    [propAuthorizedApiFetch, token]
+  );
+
   // Search and filter states
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -117,7 +140,7 @@ export default function CbcBooksScreen() {
     dismissNotice,
     closePreviewModal,
     openOrDownloadWatermarkedPdf,
-  } = usePdfPreviewModal();
+  } = usePdfPreviewModal({ token, authorizedApiFetch });
 
   // Memoized book list matching active search text, category, and language
   const filteredBooks = useMemo(() => {
@@ -136,6 +159,20 @@ export default function CbcBooksScreen() {
       return matchesCategory && matchesLanguage && matchesSearch;
     });
   }, [searchQuery, selectedCategory, selectedLanguage]);
+
+  if (!canAccessLibrary || !token) {
+    return (
+      <div className="cbc-books-page-wrapper">
+        <section className="cbc-books-empty-card">
+          <h3>Approved Student Login Required</h3>
+          <p>
+            CBC Digital Library resources are available only to approved CBC
+            students, faculty, and administrators.
+          </p>
+        </section>
+      </div>
+    );
+  }
 
   /** Updates the search query string as the user types. */
   const handleSearchChange = (e) => {
@@ -164,22 +201,27 @@ export default function CbcBooksScreen() {
 
   /**
    * Delegates "Read Online" or "Download PDF" clicks to the shared
-   * `usePdfPreviewModal` hook.
+   * `usePdfPreviewModal` hook after confirming library access and token.
    */
   const handleBookActionClick = async (e) => {
-    const fileUrl = e.currentTarget.getAttribute('href');
+    const baseUrl = e.currentTarget.getAttribute('href');
     const title = e.currentTarget.getAttribute('data-book-title') || '';
     const teluguTitle =
       e.currentTarget.getAttribute('data-book-telugu-title') || '';
     const bookId = e.currentTarget.getAttribute('data-book-id') || '';
     const isDownload = e.currentTarget.hasAttribute('download');
 
-    if (!fileUrl) return;
+    if (!baseUrl) return;
     e.preventDefault();
+    if (!canAccessLibrary || !token) return;
+
+    const separator = baseUrl.includes('?') ? '&' : '?';
+    const fileUrl = isDownload ? `${baseUrl}${separator}download=1` : baseUrl;
 
     await openOrDownloadWatermarkedPdf({
       actionKey: `${bookId}:${isDownload ? 'download' : 'read'}`,
       fileUrl,
+      headers: { Authorization: `Bearer ${token}` },
       isDownload,
       modalTitle: title,
       teluguTitle,
@@ -196,22 +238,22 @@ export default function CbcBooksScreen() {
         <div className="cbc-books-hero-top">
           <div>
             <span className="cbc-books-eyebrow">
-              FREE THEOLOGICAL RESOURCES • ఉచిత ఆత్మీయ పుస్తకాలు
+              STUDENT THEOLOGICAL RESOURCES • ఉచిత ఆత్మీయ పుస్తకాలు
             </span>
             <h1 className="cbc-books-title">
               CBC Digital Library • ఉచిత పుస్తకాలు
             </h1>
             <p className="cbc-books-subtitle">
-              Free Bible study handbooks, theological notes, and ministry
-              guides provided by Christ Bible College (CBC), Bangalore for
-              students, pastors, and believers.
+              Bible study handbooks, theological notes, and ministry guides
+              provided by Christ Bible College (CBC), Bangalore for approved
+              students and faculty.
             </p>
           </div>
           <div className="cbc-books-count-badge">
             <span className="cbc-books-count-number">
               {CBC_DIGITAL_BOOKS.length}
             </span>
-            <span className="cbc-books-count-label">Free Study Books</span>
+            <span className="cbc-books-count-label">Study Books</span>
           </div>
         </div>
 
@@ -248,9 +290,8 @@ export default function CbcBooksScreen() {
               type="button"
               data-category={category}
               onClick={handleCategoryClick}
-              className={`cbc-books-pill ${
-                selectedCategory === category ? 'is-active' : ''
-              }`}
+              className={`cbc-books-pill ${selectedCategory === category ? 'is-active' : ''
+                }`}
             >
               {category}
             </button>
