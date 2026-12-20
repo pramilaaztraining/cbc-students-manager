@@ -59,7 +59,7 @@ const poolConfig = process.env.DATABASE_URL
       port: Number(process.env.PGPORT || 5432),
       user: process.env.PGUSER || 'postgres',
       password: process.env.PGPASSWORD || 'postgres',
-      database: process.env.PGDATABASE || 'cbc_db',
+      database: process.env.PGDATABASE || 'cbc_normalised_db',
     };
 
 const pool = new Pool({
