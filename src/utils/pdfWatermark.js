@@ -422,4 +422,5 @@ export function applyJsPdfWatermark(doc, GStateClass) {
     });
     doc.restoreGraphicsState();
   }
+  
 }
