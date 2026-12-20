@@ -29,3 +29,7 @@ uploads/
 *.png
 *.gif
 *.webp
+# Local DB backups and SQL dumps
+backups/
+*.dump
+src/DB_Scripts/pg_dump.sql
