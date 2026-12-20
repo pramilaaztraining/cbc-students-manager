@@ -8,6 +8,12 @@
  *              - Fetches `public.admission_statuses` from `/api/admission-statuses`
  *                on mount (with `DEFAULT_ADMISSION_STATUSES` as a safe fallback)
  *                and passes `admissionStatuses` to `StudentFormScreen`.
+ *              - Enforces BTC vs. non-BTC course rules consistently across
+ *                hydration, form edits, submissions, admissions, and notices:
+ *                * BTC courses support batch assignment, pending-batch
+ *                  defaults for non-staff applicants, and batch admission flags.
+ *                * Non-BTC courses clear/omit `batch` (`''`) and force
+ *                  `is_batch_admitted: false` so batch metadata never leaks.
  *              - Wraps the portal in `BatchesProvider` so changes made in the
  *                admin-only `adminBatches` screen (`AdminBatchesScreen`)
  *                propagate immediately across all other screens and dropdowns.
@@ -24,6 +30,9 @@
  *              - Enforces role-based screen access across admin, faculty,
  *                registered student, and guest/anonymous sessions while
  *                guarding async fetches against stale session responses.
+ *              - Delegates destructive student record deletion confirmation to
+ *                `StudentDirectoryTable`'s `.sdt-confirm-*` modal so no
+ *                blocking `window.confirm` dialog is triggered.
  * ============================================================================
  */
 
@@ -102,10 +111,28 @@ const ADMITTED_LIFECYCLE_CODES = new Set([
 ]);
 
 /**
- * Scrolls the browser window immediately to the top-left of the viewport.
+ * Checks whether a batch string is a real assigned batch (not empty, `'ALL'`,
+ * or the `'To Be Assigned'` placeholder).
+ */
+function hasAssignedBatch(batch) {
+  const normalized = String(batch || '').trim();
+  if (!normalized) return false;
+  if (normalized.toUpperCase() === 'ALL') return false;
+  if (normalized.toLowerCase() === PENDING_BATCH_VALUE.toLowerCase()) return false;
+  return true;
+}
+
+/**
+ * Scrolls the browser window immediately to the top-left of the viewport,
+ * falling back to standard `scrollTo(0, 0)` on older WebViews that reject
+ * `behavior: 'instant'`.
  */
 function jumpToPageTop() {
-  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  try {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  } catch {
+    window.scrollTo(0, 0);
+  }
 }
 
 /**
@@ -127,7 +154,7 @@ function AppContent() {
   const [pendingApplicationCourse, setPendingApplicationCourse] = useState('');
   const [guestCourseWelcome, setGuestCourseWelcome] = useState(null);
 
-  // `source: 'form'` renders inline at top; `source: 'grid'` renders floating toast
+  // `source: 'form'` renders inline at top; `source: 'grid'` renders centered toast
   const [saveSuccessNotice, setSaveSuccessNotice] = useState(null);
   // Error banner/toast state for grid mutations and permission checks
   const [gridErrorNotice, setGridErrorNotice] = useState(null);
@@ -240,17 +267,13 @@ function AppContent() {
     ['PASSED_OUT', 'ON_HOLD'].includes(admissionStatusCode)
   );
 
-  // Batch assignment applies only when the student's course is BTC
+  // For BTC students, require an assigned batch; for non-BTC courses, batch eligibility is N/A.
   const isBatchAdmitted = Boolean(
     ownStudentRecord &&
     canAccessStudentPortal &&
     (ownStudentRecord.is_batch_admitted ||
       ADMITTED_LIFECYCLE_CODES.has(admissionStatusCode)) &&
-    (!isBtcCourse(ownStudentRecord.course) ||
-      (ownStudentRecord.batch &&
-        String(ownStudentRecord.batch).trim().toUpperCase() !== 'ALL' &&
-        String(ownStudentRecord.batch).trim().toLowerCase() !==
-        PENDING_BATCH_VALUE.toLowerCase()))
+    (!isBtcCourse(ownStudentRecord.course) || hasAssignedBatch(ownStudentRecord.batch))
   );
 
   const isStudentApproved = Boolean(
@@ -273,9 +296,6 @@ function AppContent() {
   /**
    * Evaluates whether the active user/role can view a given screen.
    * `adminBatches` is strictly limited to `admin` users.
-   *
-   * @param {string} screenName
-   * @returns {boolean}
    */
   const canAccessScreen = useCallback(
     (screenName) => {
@@ -355,10 +375,8 @@ function AppContent() {
   );
 
   /**
-   * Hydrates registration form state from an existing student row and normalizes
-   * `batch` to `''` for non-BTC courses.
-   *
-   * @param {object} existingStudent
+   * Hydrates registration form state from an existing student row and enforces
+   * BTC vs. non-BTC batch normalization (`''` for non-BTC courses).
    */
   const loadExistingProfileForEdit = useCallback((existingStudent) => {
     if (!existingStudent) return;
@@ -472,69 +490,76 @@ function AppContent() {
   }, []);
 
   /**
-   * Loads all student records for staff roles or the current user's own record
-   * for student/guest sessions, ignoring stale responses if a newer fetch starts.
+   * Loads student records for staff or the current user's own profile,
+   * ignoring stale async responses. Only hydrates the form for non-staff users
+   * when `hydrateForm` is explicitly requested so background refreshes do not
+   * clobber in-progress edits. Transient fetch errors preserve existing state.
    */
-  const fetchStudents = useCallback(async () => {
-    const fetchId = ++studentFetchIdRef.current;
+  const fetchStudents = useCallback(
+    async ({ hydrateForm = false } = {}) => {
+      const fetchId = ++studentFetchIdRef.current;
 
-    if (!currentUser) {
-      setRows([]);
-      setOwnStudentRecord(null);
-      return;
-    }
+      if (!currentUser) {
+        setRows([]);
+        setOwnStudentRecord(null);
+        return;
+      }
 
-    if (isStaffRole) {
+      if (isStaffRole) {
+        try {
+          const data = await authorizedApiFetch('/api/students');
+          if (fetchId !== studentFetchIdRef.current) return;
+          setRows(Array.isArray(data) ? [...data] : []);
+        } catch (err) {
+          if (fetchId !== studentFetchIdRef.current) return;
+          console.error('Error fetching students:', err);
+        }
+        return;
+      }
+
       try {
-        const data = await authorizedApiFetch('/api/students');
+        const data = await authorizedApiFetch('/api/students/me');
         if (fetchId !== studentFetchIdRef.current) return;
-        setRows(Array.isArray(data) ? [...data] : []);
+
+        const ownRecord =
+          data?.student ||
+          (Array.isArray(data?.students) && data.students.length > 0
+            ? data.students[0]
+            : null);
+
+        if (ownRecord) {
+          setOwnStudentRecord(ownRecord);
+          setRows([ownRecord]);
+          if (hydrateForm) {
+            loadExistingProfileForEdit(ownRecord);
+          }
+        } else {
+          setOwnStudentRecord(null);
+          setRows([]);
+        }
       } catch (err) {
         if (fetchId !== studentFetchIdRef.current) return;
-        console.error('Error fetching students:', err);
+        console.error('Error fetching own student profile:', err);
       }
-      return;
-    }
+    },
+    [currentUser, isStaffRole, authorizedApiFetch, loadExistingProfileForEdit]
+  );
 
-    try {
-      const data = await authorizedApiFetch('/api/students/me');
-      if (fetchId !== studentFetchIdRef.current) return;
-
-      const ownRecord =
-        data?.student ||
-        (Array.isArray(data?.students) && data.students.length > 0
-          ? data.students[0]
-          : null);
-
-      if (ownRecord) {
-        setOwnStudentRecord(ownRecord);
-        setRows([ownRecord]);
-        loadExistingProfileForEdit(ownRecord);
-      } else {
-        setOwnStudentRecord(null);
-        setRows([]);
-      }
-    } catch (err) {
-      if (fetchId !== studentFetchIdRef.current) return;
-      console.error('Error fetching own student profile:', err);
-    }
-  }, [currentUser, isStaffRole, authorizedApiFetch, loadExistingProfileForEdit]);
-
-  // Fetch student records on login/role change; clear state on logout
+  // Initial fetch on login/role change; clear records on logout
   useEffect(() => {
     if (currentUser) {
-      fetchStudents();
+      fetchStudents({ hydrateForm: !isStaffRole });
     } else {
       studentFetchIdRef.current += 1;
       setRows([]);
       setOwnStudentRecord(null);
     }
-  }, [currentUser, fetchStudents]);
+  }, [currentUser, isStaffRole, fetchStudents]);
 
   /**
    * Fetches and syncs the signed-in non-staff user's own student record.
-   *
-   * @returns {Promise<object|null>}
+   * Returns `null` on missing records or transient errors without clearing
+   * any already-loaded profile.
    */
   const lookupOwnProfile = useCallback(async () => {
     if (!currentUser || isStaffRole) return null;
@@ -560,11 +585,9 @@ function AppContent() {
 
   /**
    * Admits, updates batch/course, or rejects a student application (Admin only).
-   * Non-BTC courses omit batch assignment (`batch: ''`).
-   *
-   * @param {number|string} studentId
-   * @param {object} [admissionPayload={}]
-   * @returns {Promise<object|null>}
+   * Aligns `is_batch_admitted` with `courseIsBtc` (`courseIsBtc ? !isRejectAction : false`)
+   * so non-BTC courses never carry batch admission flags, and updates state
+   * optimistically without triggering a redundant full-table GET.
    */
   const handleAdmitStudentToBatch = async (studentId, admissionPayload = {}) => {
     if (userRole !== 'admin') {
@@ -592,12 +615,9 @@ function AppContent() {
 
     const cleanBatch = String(admissionPayload.batch ?? '').trim();
     const resolvedBatch = courseIsBtc
-      ? cleanBatch &&
-        cleanBatch.toLowerCase() !== PENDING_BATCH_VALUE.toLowerCase()
+      ? hasAssignedBatch(cleanBatch)
         ? cleanBatch
-        : existingRow.batch &&
-          String(existingRow.batch).trim().toLowerCase() !==
-          PENDING_BATCH_VALUE.toLowerCase()
+        : hasAssignedBatch(existingRow.batch)
           ? String(existingRow.batch).trim()
           : PENDING_BATCH_VALUE
       : '';
@@ -610,6 +630,7 @@ function AppContent() {
           batch: resolvedBatch,
           course: targetCourse || undefined,
           admit: !isRejectAction,
+          is_batch_admitted: courseIsBtc ? !isRejectAction : false,
           office_decision: isRejectAction ? 'Rejected' : 'Approved',
           office_reviewed_by:
             currentUser?.full_name ||
@@ -639,9 +660,7 @@ function AppContent() {
         )
       );
 
-      await fetchStudents();
-
-      if (String(formData.id) === String(studentId)) {
+      if (formData.id != null && String(formData.id) === String(studentId)) {
         loadExistingProfileForEdit(updatedStudent);
       }
 
@@ -684,9 +703,6 @@ function AppContent() {
    * Initializes session state and registration defaults after login, OTP
    * verification, or guest account creation, honoring any pending post-login
    * screen request (e.g., `cbc-digital-library`).
-   *
-   * @param {object} user
-   * @param {string|null} [jwtToken=null]
    */
   const handleLoginSuccess = (user, jwtToken = null) => {
     if (!user) return;
@@ -715,6 +731,7 @@ function AppContent() {
         ...EMPTY_RESET_STATE,
         course: chosenCourse,
         batch: isBtcCourse(chosenCourse) ? PENDING_BATCH_VALUE : '',
+        is_batch_admitted: false,
       });
       setGuestCourseWelcome({ course: chosenCourse });
     } else if (role === 'student') {
@@ -724,6 +741,7 @@ function AppContent() {
         ...EMPTY_RESET_STATE,
         course: chosenCourse,
         batch: isBtcCourse(chosenCourse) ? PENDING_BATCH_VALUE : '',
+        is_batch_admitted: false,
         email: sanitizeStudentEmail(user?.email),
         first_name: user?.full_name || '',
       });
@@ -742,8 +760,6 @@ function AppContent() {
   /**
    * Opens the application form pre-populated with a course, creating a guest
    * session automatically if the visitor is not yet authenticated.
-   *
-   * @param {string} selectedCourse
    */
   const handleOpenCourseApplicationForm = async (selectedCourse) => {
     const normalizedCourse = selectedCourse || '';
@@ -755,6 +771,9 @@ function AppContent() {
           ...prev,
           course: normalizedCourse,
           batch: isBtcCourse(normalizedCourse) ? PENDING_BATCH_VALUE : '',
+          is_batch_admitted: isBtcCourse(normalizedCourse)
+            ? prev.is_batch_admitted
+            : false,
         }));
         if (currentUser.is_anonymous) {
           setGuestCourseWelcome({ course: normalizedCourse });
@@ -790,6 +809,7 @@ function AppContent() {
         ...EMPTY_RESET_STATE,
         course: normalizedCourse,
         batch: isBtcCourse(normalizedCourse) ? PENDING_BATCH_VALUE : '',
+        is_batch_admitted: false,
       });
       setGuestCourseWelcome({ course: normalizedCourse });
       setActiveScreen('creation');
@@ -806,8 +826,6 @@ function AppContent() {
    * Central navigation handler that minimizes both floating popups, enforces
    * authentication and role screen permissions, and queues optional sub-page
    * or hash scrolling.
-   *
-   * @param {string|{ screen?: string, subPage?: string, hash?: string }} target
    */
   const handleUnifiedNavigate = useCallback(
     (target) => {
@@ -919,6 +937,8 @@ function AppContent() {
 
   /**
    * Handles passport photo and supporting document uploads into form state.
+   * Stores `File` objects directly so child screens can manage object URLs
+   * with unmount cleanup instead of bloating state with base64 strings.
    */
   const handleFileChange = (e, docType = null) => {
     const file = e.target.files?.[0];
@@ -939,26 +959,17 @@ function AppContent() {
       return;
     }
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setFormData((prev) => ({
-        ...prev,
-        photo: file,
-        photoLink: file.name,
-        photoUrl: reader.result,
-        photo_url: reader.result,
-      }));
-    };
-    reader.readAsDataURL(file);
+    setFormData((prev) => ({
+      ...prev,
+      photo: file,
+      photoLink: file.name,
+    }));
   };
 
   /**
    * Validates and submits student profile creation, draft saves, or updates,
-   * ensuring non-BTC submissions never carry a batch value.
-   *
-   * @param {Event} e
-   * @param {object|null} [customPayload=null]
-   * @returns {Promise<boolean>}
+   * explicitly clearing `batch` and `is_batch_admitted` for non-BTC submissions
+   * so stale batch flags cannot leak on partial updates.
    */
   const handleSubmit = async (e, customPayload = null) => {
     if (e && typeof e.preventDefault === 'function') {
@@ -976,12 +987,16 @@ function AppContent() {
         ? PENDING_BATCH_VALUE
         : String(targetData.batch || '').trim() || PENDING_BATCH_VALUE
       : '';
+    const resolvedIsBatchAdmitted = targetIsBtc
+      ? Boolean(targetData.is_batch_admitted)
+      : false;
     const cleanEmail = sanitizeStudentEmail(targetData.email);
 
     if (!isStaffRole && isStudentRecordReadOnly) {
-      alert(
-        `Your student profile is in read-only mode (${ownStudentRecord?.admission_status_en || 'Locked'}). Contact CBC administration for changes.`
-      );
+      setGridErrorNotice({
+        title: 'Read-Only Profile',
+        message: `Your student profile is in read-only mode (${ownStudentRecord?.admission_status_en || 'Locked'}). Contact CBC administration for changes.`,
+      });
       return false;
     }
 
@@ -991,7 +1006,10 @@ function AppContent() {
       ownStudentRecord &&
       Number(targetData.id) !== Number(ownStudentRecord.id)
     ) {
-      alert('Access denied: you can only edit your own student record.');
+      setGridErrorNotice({
+        title: 'Access Denied',
+        message: 'You can only edit your own student record.',
+      });
       return false;
     }
 
@@ -1014,9 +1032,11 @@ function AppContent() {
         !targetData.phone ||
         String(targetData.phone).replace(/\D/g, '').length < 7
       ) {
-        alert(
-          'Please enter at least First Name and a valid Phone Number (at least 7 digits) to save a draft.'
-        );
+        setGridErrorNotice({
+          title: 'Missing Draft Details',
+          message:
+            'Please enter at least First Name and a valid Phone Number (at least 7 digits) to save a draft.',
+        });
         return false;
       }
     } else if (
@@ -1030,9 +1050,11 @@ function AppContent() {
       !hasPhoto ||
       !hasDocument
     ) {
-      alert(
-        'Please fill in all mandatory fields: Title, First Name, Valid Phone Number (at least 7 digits), Course, District, Passport Photo, and Supporting Document.'
-      );
+      setGridErrorNotice({
+        title: 'Incomplete Application',
+        message:
+          'Please fill in all mandatory fields: Title, First Name, Valid Phone Number (at least 7 digits), Course, District, Passport Photo, and Supporting Document.',
+      });
       return false;
     }
 
@@ -1058,20 +1080,25 @@ function AppContent() {
               .join(' ')
               .trim();
 
-            alert(
-              `Student profile already exists for "${existingName}" with phone "${checkData.student.phone}" (ID: ${checkData.student.id}, Batch: ${checkData.student.batch || 'N/A'}).`
-            );
+            setGridErrorNotice({
+              title: 'Duplicate Student Record',
+              message: `Student profile already exists for "${existingName}" with phone "${checkData.student.phone}" (ID: ${checkData.student.id}, Batch: ${checkData.student.batch || 'N/A'}).`,
+            });
           } else if (checkData.student) {
             setOwnStudentRecord(checkData.student);
             setRows([checkData.student]);
             loadExistingProfileForEdit(checkData.student);
-            alert(
-              'Your existing saved profile was found and loaded into the form for editing.'
-            );
+            setGridErrorNotice({
+              title: 'Existing Profile Loaded',
+              message:
+                'Your existing saved profile was found and loaded into the form for editing.',
+            });
           } else {
-            alert(
-              'A student profile with this Full Name and Phone Number already exists. Please contact the CBC office if you need assistance.'
-            );
+            setGridErrorNotice({
+              title: 'Duplicate Student Record',
+              message:
+                'A student profile with this Full Name and Phone Number already exists. Please contact the CBC office if you need assistance.',
+            });
           }
           return false;
         }
@@ -1079,7 +1106,8 @@ function AppContent() {
 
       const extendedFields = {
         ...buildExtendedFieldsPayload(targetData),
-        ...(targetIsBtc ? {} : { batch: '', is_batch_admitted: false }),
+        batch: resolvedBatch,
+        is_batch_admitted: resolvedIsBatchAdmitted,
       };
       const officeUseFields = buildOfficeUsePayload(targetData, userRole);
 
@@ -1119,6 +1147,7 @@ function AppContent() {
         });
 
         fd.append('batch', resolvedBatch);
+        fd.append('is_batch_admitted', String(resolvedIsBatchAdmitted));
 
         if (targetData.photo instanceof File) {
           fd.append('photo', targetData.photo);
@@ -1154,6 +1183,7 @@ function AppContent() {
           ...extendedFields,
           ...officeUseFields,
           batch: resolvedBatch,
+          is_batch_admitted: resolvedIsBatchAdmitted,
           interest: targetData.interest || [],
           evaluations: Array.isArray(targetData.evaluations)
             ? targetData.evaluations
@@ -1175,6 +1205,9 @@ function AppContent() {
         ...savedRecord,
         course: resolvedSavedCourse,
         batch: savedIsBtc ? savedRecord.batch || resolvedBatch : '',
+        is_batch_admitted: savedIsBtc
+          ? Boolean(savedRecord.is_batch_admitted)
+          : false,
       };
 
       const studentFullName = [
@@ -1192,7 +1225,7 @@ function AppContent() {
         loadExistingProfileForEdit(normalizedSavedRecord);
         setGuestCourseWelcome(null);
       } else {
-        await fetchStudents();
+        await fetchStudents({ hydrateForm: false });
         setIsEditing(false);
         setFormData(EMPTY_RESET_STATE);
       }
@@ -1218,13 +1251,17 @@ function AppContent() {
         setOwnStudentRecord(err.data.existingStudent);
         setRows([err.data.existingStudent]);
         loadExistingProfileForEdit(err.data.existingStudent);
-        alert(
-          `${err.data.error || err.message}\n\nYour existing saved profile is displayed in the grid below and loaded into the form for editing.`
-        );
+        setGridErrorNotice({
+          title: 'Existing Profile Found',
+          message: `${err.data.error || err.message} Your existing saved profile is displayed in the grid below and loaded into the form for editing.`,
+        });
         return false;
       }
       console.error('Error saving student:', err);
-      alert(err.message || 'Error saving student.');
+      setGridErrorNotice({
+        title: 'Save Failed',
+        message: err.message || 'Error saving student.',
+      });
       return false;
     }
   };
@@ -1232,11 +1269,8 @@ function AppContent() {
   /**
    * Loads a student row into the editor and switches to the requested screen
    * after checking session and ownership permissions.
-   *
-   * @param {object} row
-   * @param {string} [targetScreen='creation']
    */
-  const handleEdit = async (row, targetScreen = 'creation') => {
+  const handleEdit = (row, targetScreen = 'creation') => {
     if (!row || typeof row !== 'object') return;
 
     if (!currentUser) {
@@ -1246,7 +1280,10 @@ function AppContent() {
     }
 
     if (!['admin', 'faculty', 'student', 'anonymous'].includes(userRole)) {
-      alert('You do not have permission to edit student records.');
+      setGridErrorNotice({
+        title: 'Permission Denied',
+        message: 'You do not have permission to edit student records.',
+      });
       return;
     }
 
@@ -1255,7 +1292,10 @@ function AppContent() {
       ownStudentRecord &&
       Number(row?.id) !== Number(ownStudentRecord.id)
     ) {
-      alert('Access denied: you can only view and edit your own record.');
+      setGridErrorNotice({
+        title: 'Access Denied',
+        message: 'You can only view and edit your own record.',
+      });
       return;
     }
 
@@ -1265,9 +1305,9 @@ function AppContent() {
   };
 
   /**
-   * Deletes a student record (Admin only) and triggers a grid confirmation toast.
-   *
-   * @param {number|string} id
+   * Deletes a student record (Admin only) after confirmation in
+   * `StudentDirectoryTable`'s `.sdt-confirm-*` modal, resets `formData` safely
+   * when the deleted row was actively loaded, and triggers a centered toast.
    */
   const handleDelete = async (id) => {
     if (userRole !== 'admin') {
@@ -1290,37 +1330,35 @@ function AppContent() {
         .trim()
       : `Student #${id}`;
 
-    if (window.confirm(`Are you sure you want to delete ${targetName} (ID: ${id})?`)) {
-      try {
-        await authorizedApiFetch(`/api/students/${id}`, { method: 'DELETE' });
-        await fetchStudents();
-        if (String(formData.id) === String(id)) {
-          setIsEditing(false);
-          setFormData(EMPTY_RESET_STATE);
-        }
-        setGridErrorNotice(null);
-        setSaveSuccessNotice({
-          source: 'grid',
-          type: 'deleted',
-          studentName: targetName,
-          course: targetStudent?.course || '',
-          batch: isBtcCourse(targetStudent?.course)
-            ? targetStudent?.batch || ''
-            : '',
-          rollNo: targetStudent
-            ? formatStudentRollNo(targetStudent, { useYearForNonBtc: true })
-            : String(id),
-          isGuest: false,
-        });
-      } catch (err) {
-        console.error('Error deleting student:', err);
-        setGridErrorNotice({
-          title: 'Delete Failed',
-          message:
-            err?.message ||
-            'Unable to delete this student record. Please try again.',
-        });
+    try {
+      await authorizedApiFetch(`/api/students/${id}`, { method: 'DELETE' });
+      setRows((prev) => prev.filter((r) => String(r.id) !== String(id)));
+      if (formData.id != null && String(formData.id) === String(id)) {
+        setIsEditing(false);
+        setFormData(EMPTY_RESET_STATE);
       }
+      setGridErrorNotice(null);
+      setSaveSuccessNotice({
+        source: 'grid',
+        type: 'deleted',
+        studentName: targetName,
+        course: targetStudent?.course || '',
+        batch: isBtcCourse(targetStudent?.course)
+          ? targetStudent?.batch || ''
+          : '',
+        rollNo: targetStudent
+          ? formatStudentRollNo(targetStudent, { useYearForNonBtc: true })
+          : `ID-${id}`,
+        isGuest: false,
+      });
+    } catch (err) {
+      console.error('Error deleting student:', err);
+      setGridErrorNotice({
+        title: 'Delete Failed',
+        message:
+          err?.message ||
+          'Unable to delete this student record. Please try again.',
+      });
     }
   };
 
@@ -1532,7 +1570,7 @@ function AppContent() {
                       handleEdit={(row) => handleEdit(row, 'creation')}
                       handleDelete={handleDelete}
                       handleAdmitStudentToBatch={handleAdmitStudentToBatch}
-                      onRefreshStudents={fetchStudents}
+                      onRefreshStudents={() => fetchStudents({ hydrateForm: false })}
                       setIsEditing={setIsEditing}
                       currentUser={currentUser}
                       lookupOwnProfile={lookupOwnProfile}
@@ -1596,7 +1634,7 @@ function AppContent() {
                   (canAccessScreen('stayCalendar') ? (
                     <StayCalendarScreen
                       rows={scopedStudentRows}
-                      refreshStudents={fetchStudents}
+                      refreshStudents={() => fetchStudents({ hydrateForm: false })}
                       handleEdit={handleEdit}
                       calendarFilterDate={calendarFilterDate}
                       setCalendarFilterDate={setCalendarFilterDate}

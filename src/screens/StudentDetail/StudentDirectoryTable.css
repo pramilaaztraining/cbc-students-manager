@@ -1,9 +1,10 @@
 /* ============================================================================
  * @file src/screens/StudentDetail/StudentDirectoryTable.css
  * @description Zero-scroll responsive table layout with fixed proportional
- *              columns and a fixed-track single-line Actions grid so every
- *              button (Batch, Admit/Update, Reject, Edit, Delete, PDF) stays
- *              cleanly contained and aligned across BTC and non-BTC courses.
+ *              columns (normalized to 100% for both 8-column admin/faculty and
+ *              7-column student/guest views), a fixed-track single-line Actions
+ *              grid with custom select arrows, `.sdt-confirm-*` confirmation
+ *              modal styles, and a watermarked in-app document viewer modal.
  * ============================================================================ */
 
 .sfs-directory-card {
@@ -76,12 +77,13 @@
   background: #1e40af;
 }
 
-/* Zero-Scroll Fixed-Proportion Table Container */
+/* Zero-Scroll Fixed-Proportion Table Container (isolated layout/style changes) */
 .sfs-table-scroll {
   width: 100%;
   overflow-x: auto;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
+  contain: layout style;
 }
 
 .sfs-table {
@@ -108,9 +110,9 @@
   border-bottom: 1px solid #1e293b;
 }
 
-/* Proportional Column Widths (8-Column Admin/Faculty View) */
+/* Proportional Column Widths (8-Column Admin/Faculty View = 100%) */
 .sfs-table.has-review-col .sfs-th-student {
-  width: 15.5%;
+  width: 15%;
 }
 
 .sfs-table.has-review-col .sfs-th-contact {
@@ -122,11 +124,11 @@
 }
 
 .sfs-table.has-review-col .sfs-th-status {
-  width: 12%;
+  width: 11.5%;
 }
 
 .sfs-table.has-review-col .sfs-th-review {
-  width: 7%;
+  width: 7.5%;
 }
 
 .sfs-table.has-review-col .sfs-th-location {
@@ -138,10 +140,10 @@
 }
 
 .sfs-table.has-review-col .sfs-th-actions {
-  width: 30.5%;
+  width: 31.5%;
 }
 
-/* Proportional Column Widths (7-Column Student/Guest View) */
+/* Proportional Column Widths (7-Column Student/Guest View = 100%) */
 .sfs-table.no-review-col .sfs-th-student {
   width: 20%;
 }
@@ -247,6 +249,7 @@
   object-fit: cover;
   border: 1px solid #cbd5e1;
   flex-shrink: 0;
+  background: #f1f5f9;
 }
 
 .sfs-table-avatar-fallback {
@@ -397,7 +400,7 @@
   border-color: #fca5a5;
 }
 
-/* 6. Location Cell */
+/* 6. Location Cell (line-clamp with overflow-wrap guard for long tokens) */
 .sfs-location-text {
   font-size: 0.76rem;
   color: #334155;
@@ -406,6 +409,7 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 /* 7. Documents Cell */
@@ -449,9 +453,7 @@
   white-space: nowrap;
 }
 
-/* ============================================================================
- * 8. Fixed-Track Single-Line Actions Grid (Cleanly Contained & Aligned)
- * ============================================================================ */
+/* 8. Fixed-Track Single-Line Actions Grid */
 .sfs-cell-actions {
   overflow: hidden;
 }
@@ -468,17 +470,14 @@
   border-radius: 8px;
 }
 
-/* 6 proportional columns for Admin: [Batch] [Admit/Update] [Reject] [Edit] [Delete] [PDF] */
 .sfs-actions-inline-bar.is-admin-grid {
-  grid-template-columns: 1.6fr 0.92fr 0.82fr 0.68fr 0.82fr 0.62fr;
+  grid-template-columns: 1.55fr 0.92fr 0.82fr 0.68fr 0.82fr 0.62fr;
 }
 
-/* 5 proportional columns for Faculty (no Delete): [Batch] [Admit/Update] [Reject] [Edit] [PDF] */
 .sfs-actions-inline-bar.is-faculty-grid {
   grid-template-columns: 1.7fr 0.96fr 0.86fr 0.72fr 0.66fr;
 }
 
-/* 2 proportional columns for Self-Profile (Student/Guest): [Edit] [PDF] */
 .sfs-actions-inline-bar.is-self-grid {
   grid-template-columns: 1fr 1fr;
 }
@@ -513,16 +512,24 @@
   height: 25px;
 }
 
+/* Custom chevron keeps compact grid selects from colliding with native arrows */
 .sfs-action-select {
+  appearance: none;
+  -webkit-appearance: none;
   width: 100%;
   min-width: 0;
   height: 25px;
   box-sizing: border-box;
-  padding: 0 14px 0 5px;
+  padding: 0 16px 0 6px;
   font-size: 0.69rem;
   font-weight: 600;
   color: #0f172a;
   background-color: #ffffff;
+  background-image: linear-gradient(45deg, transparent 50%, #64748b 50%),
+    linear-gradient(135deg, #64748b 50%, transparent 50%);
+  background-position: calc(100% - 9px) 10px, calc(100% - 5px) 10px;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
   border: 1px solid #cbd5e1;
   border-radius: 5px;
   cursor: pointer;
@@ -565,12 +572,12 @@
 .sfs-doc-link:focus-visible,
 .sfs-act-btn:focus-visible,
 .sfs-viewer-download-btn:focus-visible,
-.sfs-viewer-close-btn:focus-visible {
+.sfs-viewer-close-btn:focus-visible,
+.sdt-confirm-btn:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
 
-/* Admit / Update Primary Action */
 .sfs-btn-admit {
   background: #047857;
   border-color: #047857;
@@ -593,7 +600,6 @@
   border-color: #0369a1;
 }
 
-/* Reject Action */
 .sfs-btn-reject {
   background: #fff1f2;
   border-color: #fecdd3;
@@ -606,7 +612,6 @@
   color: #9f1239;
 }
 
-/* Edit Action */
 .sfs-btn-edit {
   background: #eff6ff;
   border-color: #bfdbfe;
@@ -619,7 +624,6 @@
   color: #1e40af;
 }
 
-/* Delete Action */
 .sfs-btn-delete {
   background: #ffffff;
   border-color: #fecaca;
@@ -632,7 +636,6 @@
   color: #b91c1c;
 }
 
-/* PDF Action */
 .sfs-btn-pdf {
   background: #ffffff;
   border-color: #cbd5e1;
@@ -645,20 +648,116 @@
   color: #0f172a;
 }
 
-/* Allow horizontal fallback only on narrow tablet/mobile viewports */
 @media (max-width: 1180px) {
   .sfs-table {
     min-width: 1140px;
   }
 }
 
-/* ============================================================================
- * Watermarked In-App Document Viewer Modal
- * ============================================================================ */
+/* Confirmation Modal (.sdt-confirm-*) — self-contained fallback styling */
+.sdt-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9997;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.sdt-confirm-modal {
+  width: 100%;
+  max-width: 420px;
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 20px 40px rgba(15, 23, 42, 0.25);
+  border: 1px solid #e2e8f0;
+}
+
+.sdt-confirm-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.sdt-confirm-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.sdt-confirm-icon.is-admit {
+  background: #dcfce7;
+  color: #047857;
+}
+
+.sdt-confirm-icon.is-reject,
+.sdt-confirm-icon.is-delete {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.sdt-confirm-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.sdt-confirm-message {
+  margin: 0 0 18px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: #334155;
+}
+
+.sdt-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.sdt-confirm-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 7px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.sdt-confirm-btn.is-no {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.sdt-confirm-btn.is-ok.is-admit {
+  background: #047857;
+  color: #ffffff;
+}
+
+.sdt-confirm-btn.is-ok.is-reject,
+.sdt-confirm-btn.is-ok.is-delete {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+/* Watermarked In-App Document Viewer Modal */
 .sfs-viewer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: 9998;
   background: rgba(15, 23, 42, 0.72);
   backdrop-filter: blur(2px);
   display: flex;

@@ -18,6 +18,8 @@
  *  - Isolated `student_status_history` inserts inside a `SAVEPOINT` via
  *    `appendStatusHistorySafely` so audit logging never aborts the main
  *    student transaction block (`25P02`).
+ *  - Aligned age eligibility validation to 18–100 inclusive (`ageVal < 18`)
+ *    and spouse_name requirement to `['Married', 'Widowed']`.
  * ============================================================================
  */
 
@@ -563,7 +565,7 @@ const normalizeExtendedFields = (data) => {
   const finalAge = derivedAge !== null ? derivedAge : fallbackAge;
 
   const maritalStatus = String(data.marital_status || '').trim();
-  const hasSpouse = ['Married', 'Engaged', 'Widowed'].includes(maritalStatus);
+  const hasSpouse = ['Married', 'Widowed'].includes(maritalStatus);
 
   const parsedChildren =
     data.children_count !== undefined &&
@@ -684,8 +686,8 @@ const validateStudentMandatoryFields = (
     }
     const derivedAge = calculateCompletedAge(dobRaw);
     const ageVal = derivedAge !== null ? derivedAge : Number(data.age);
-    if (!Number.isFinite(ageVal) || ageVal <= 18 || ageVal > 100) {
-      return 'Applicant age must be greater than 18 years based on Date of Birth.';
+    if (!Number.isFinite(ageVal) || ageVal < 18 || ageVal > 100) {
+      return 'Applicant age must be between 18 and 100 years based on Date of Birth.';
     }
     if (!String(data.mother_tongue || '').trim()) {
       return 'Mother Tongue is mandatory.';
@@ -725,10 +727,10 @@ const validateStudentMandatoryFields = (
       return 'Marital Status is mandatory.';
     }
     if (
-      ['Married', 'Engaged', 'Widowed'].includes(maritalStatus) &&
+      ['Married', 'Widowed'].includes(maritalStatus) &&
       !String(data.spouse_name || '').trim()
     ) {
-      return "Spouse's Name is mandatory when Marital Status is Married, Engaged, or Widowed.";
+      return "Spouse's Name is mandatory when Marital Status is Married or Widowed.";
     }
     if (!String(data.occupation || '').trim()) {
       return 'Your Occupation is mandatory.';

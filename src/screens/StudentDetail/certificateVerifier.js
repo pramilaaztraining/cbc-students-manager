@@ -1,29 +1,34 @@
 /**
  * ============================================================================
  * @file src/screens/StudentDetail/certificateVerifier.js
- * @description Client-side file hygiene, magic-byte validation, file-size
- *              formatting, and lightweight certificate content inspection used
- *              by EligibilityGate and StudentFormScreen.
+ * @description Client-side certificate and supporting-document verification
+ *              helpers. Performs file-size formatting, filename heuristic
+ *              checks, binary header (magic-byte) validation for PDF, PNG,
+ *              JPEG, and WebP containers, and lightweight PDF text/page
+ *              inspection prior to form submission.
  * ============================================================================
  */
 
 import { MAX_MINISTRY_YEARS_EXCLUSIVE } from './StudentFormConstants';
 
+// Re-export the ministry-experience ceiling so callers importing from the
+// verifier share a single source of truth with StudentFormConstants.
 export { MAX_MINISTRY_YEARS_EXCLUSIVE };
 
 /** Maximum allowed size for uploaded certificates and documents (10 MB). */
 export const MAX_CERTIFICATE_SIZE_BYTES = 10 * 1024 * 1024;
 
-/** Minimum byte size for image certificates to reduce thumbnail/blank uploads. */
+/** Minimum byte size for image certificates to catch thumbnails or blank files. */
 export const MIN_IMAGE_CERTIFICATE_BYTES = 25 * 1024;
 
-/** Maximum slice inspected when scanning PDF text streams (512 KB). */
+/** Maximum byte slice read when scanning PDF structure and text keywords (512 KB). */
 const PDF_SCAN_SLICE_BYTES = 512_000;
 
 /**
- * Formats byte counts into a human-readable size string.
- * @param {number} bytes
- * @returns {string}
+ * Formats a byte count into a human-readable file size string (B, KB, or MB).
+ *
+ * @param {number} bytes - Raw file size in bytes.
+ * @returns {string} Formatted size string, or an empty string if invalid/zero.
  */
 export function formatFileSize(bytes) {
   const num = Number(bytes);
@@ -34,8 +39,8 @@ export function formatFileSize(bytes) {
 }
 
 /**
- * Filename patterns matching posters, flyers, invoices, reports, or study notes
- * that should be flagged/blocked in place of official certificates.
+ * Filename patterns that commonly indicate non-certificate uploads (posters,
+ * invoices, study notes, exports, or screenshots).
  */
 export const JUNK_FILENAME_PATTERNS = [
   /stays[_-]?summary/i,
@@ -45,29 +50,51 @@ export const JUNK_FILENAME_PATTERNS = [
   /\b(minor\s*prophets|major\s*prophets|sermon|study[\s_-]*notes?|syllabus|textbook|commentary|devotional)\b/i,
 ];
 
-/** Keywords used to detect academic/degree context inside PDF text streams. */
+/**
+ * Keywords used to spot academic or theological credential text inside PDFs.
+ */
 const DEGREE_KEYWORDS = [
   /\b(degree|diploma|convocation|provisional|transcript|mark\s*sheet|marks\s*card)\b/i,
   /\b(university|college|board|institute|faculty|registrar|senate|controller\s+of\s+examinations)\b/i,
   /\b(b\.?a|b\.?sc|b\.?com|b\.?tech|b\.?e|m\.?a|m\.?sc|m\.?com|m\.?div|m\.?th|b\.?th|d\.?th)\b/i,
 ];
 
-// Magic-byte signatures for supported certificate formats.
+// Binary signatures (magic bytes) for supported upload formats.
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46]; // %PDF
-const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
-const JPEG_MAGIC = [0xff, 0xd8, 0xff];
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47]; // .PNG
+const JPEG_MAGIC = [0xff, 0xd8, 0xff]; // JPEG SOI marker
+const RIFF_MAGIC = [0x52, 0x49, 0x46, 0x46]; // RIFF (WebP container prefix)
+const WEBP_MAGIC = [0x57, 0x45, 0x42, 0x50]; // WEBP (offset 8 in RIFF header)
 
-/** Checks whether `bytes` starts with the given `signature`. */
-function startsWithBytes(bytes, signature) {
-  return signature.every((byte, idx) => bytes[idx] === byte);
+/**
+ * Checks whether a byte buffer contains `signature` starting at `offset`.
+ *
+ * @param {Uint8Array} bytes - Header bytes read from the file.
+ * @param {number[]} signature - Expected byte sequence.
+ * @param {number} [offset=0] - Starting index within `bytes`.
+ * @returns {boolean}
+ */
+function startsWithBytes(bytes, signature, offset = 0) {
+  if (bytes.length < offset + signature.length) return false;
+  return signature.every((byte, idx) => bytes[offset + idx] === byte);
 }
 
-/** Returns true when a filename matches non-certificate heuristics. */
+/**
+ * Returns true if a filename matches any known non-certificate pattern.
+ *
+ * @param {string} [name=''] - File name to test.
+ * @returns {boolean}
+ */
 export function isSuspiciousCertificateFilename(name = '') {
   return JUNK_FILENAME_PATTERNS.some((rx) => rx.test(String(name || '')));
 }
 
-/** Extracts the lowercase file extension without a leading dot, or ''. */
+/**
+ * Extracts the lowercase file extension (without leading dot) from a filename.
+ *
+ * @param {string} [name=''] - File name to parse.
+ * @returns {string}
+ */
 function getFileExtension(name = '') {
   const clean = String(name || '').trim();
   const dotIdx = clean.lastIndexOf('.');
@@ -76,11 +103,17 @@ function getFileExtension(name = '') {
 }
 
 /**
- * Inspects a File's size, magic bytes, extension match, filename hygiene,
- * and basic PDF metadata before allowing gate confirmation.
- * @param {File} file
- * @param {string} [requiredLabel='']
- * @returns {Promise<{status: 'ok'|'warning'|'error', reasons: string[], warnings: string[], signals: object}>}
+ * Inspects a selected certificate `File` for size limits, magic-byte/extension
+ * consistency, suspicious naming, and (for PDFs) page count and degree keywords.
+ *
+ * @param {File} file - Browser File instance to validate.
+ * @param {string} [requiredLabel=''] - Label of the expected document for diagnostics.
+ * @returns {Promise<{
+ *   status: 'ok' | 'warning' | 'error',
+ *   reasons: string[],
+ *   warnings: string[],
+ *   signals: Object
+ * }>}
  */
 export async function inspectCertificateFile(file, requiredLabel = '') {
   if (!(file instanceof File)) {
@@ -104,6 +137,7 @@ export async function inspectCertificateFile(file, requiredLabel = '') {
     requiredLabel,
   };
 
+  // Enforce basic non-empty and maximum size constraints.
   if (file.size === 0) {
     reasons.push('The uploaded file is empty (0 bytes).');
   }
@@ -113,7 +147,7 @@ export async function inspectCertificateFile(file, requiredLabel = '') {
     );
   }
 
-  // Verify magic bytes so renamed files cannot bypass format checks.
+  // Read the first 16 bytes to detect actual container type regardless of extension.
   let header = new Uint8Array(0);
   if (file.size > 0) {
     try {
@@ -124,14 +158,17 @@ export async function inspectCertificateFile(file, requiredLabel = '') {
     }
   }
 
-  if (header.length >= 4 && startsWithBytes(header, PDF_MAGIC)) {
+  if (startsWithBytes(header, PDF_MAGIC)) {
     signals.magicType = 'application/pdf';
-  } else if (header.length >= 4 && startsWithBytes(header, PNG_MAGIC)) {
+  } else if (startsWithBytes(header, PNG_MAGIC)) {
     signals.magicType = 'image/png';
-  } else if (header.length >= 3 && startsWithBytes(header, JPEG_MAGIC)) {
+  } else if (startsWithBytes(header, JPEG_MAGIC)) {
     signals.magicType = 'image/jpeg';
+  } else if (startsWithBytes(header, RIFF_MAGIC) && startsWithBytes(header, WEBP_MAGIC, 8)) {
+    signals.magicType = 'image/webp';
   }
 
+  // Verify that the file extension matches the detected binary signature.
   const ext = getFileExtension(file.name);
   if (ext === 'pdf' && signals.magicType !== 'application/pdf') {
     reasons.push('File extension is .pdf, but the file header is not a valid PDF.');
@@ -139,16 +176,20 @@ export async function inspectCertificateFile(file, requiredLabel = '') {
     reasons.push('File extension is .jpg/.jpeg, but the file header is not a valid JPEG.');
   } else if (ext === 'png' && signals.magicType !== 'image/png') {
     reasons.push('File extension is .png, but the file header is not a valid PNG.');
+  } else if (ext === 'webp' && signals.magicType !== 'image/webp') {
+    reasons.push('File extension is .webp, but the file header is not a valid WebP image.');
   } else if (signals.magicType === 'unknown' && file.size > 0) {
-    reasons.push('Unsupported file format. Upload a PDF, JPG, or PNG certificate.');
+    reasons.push('Unsupported file format. Upload a PDF, JPG, PNG, or WebP certificate.');
   }
 
+  // Flag filenames that look like non-certificate documents.
   if (isSuspiciousCertificateFilename(file.name)) {
     reasons.push(
       `Filename "${file.name}" looks like a poster, report, or study note rather than an official certificate.`
     );
   }
 
+  // Perform lightweight metadata/keyword checks for PDFs or size checks for images.
   if (signals.magicType === 'application/pdf') {
     try {
       const rawText = await file.slice(0, PDF_SCAN_SLICE_BYTES).text();

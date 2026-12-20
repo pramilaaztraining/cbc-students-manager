@@ -1,10 +1,11 @@
 /**
  * ============================================================================
  * @file AdminStudentFilterBar.jsx
- * @description Reusable Admin filter bar providing cascading Course, Batch,
- *              and Roll No / Student Name selection (without raw DB IDs)
- *              across admin screens. Courses come from `CurriculumContext`;
- *              batches come from `batches` or are derived from `students`.
+ * @description Reusable Admin filter bar providing cascading Course, active
+ *              BTC Batch, and Roll No / Student Name selection (without raw DB
+ *              IDs). Courses come from `CurriculumContext` with trailing
+ *              "Subjects" suffixes normalized; batches come from `batches` or
+ *              are derived from BTC student records.
  * ============================================================================
  */
 
@@ -23,6 +24,14 @@ import {
 } from '../../utils/courseBatchUtils';
 import StudentSearchSelect from './StudentSearchSelect';
 import './AdminStudentFilterBar.css';
+
+// Strip trailing "Subjects" wording so course dropdowns show program names
+function sanitizeCourseOptionLabel(rawLabel, code) {
+  const cleanLabel = String(rawLabel || code || '')
+    .replace(/\s*[-—–]?\s*subjects\s*$/i, '')
+    .trim();
+  return cleanLabel || String(code || '').trim();
+}
 
 export default function AdminStudentFilterBar({
   students = [],
@@ -48,14 +57,14 @@ export default function AdminStudentFilterBar({
     const list = [];
     (Array.isArray(courses) ? courses : []).forEach((c, idx) => {
       const code = getCourseCodeFromRecord(c);
-      const label = c.label || getCourseLabel(c);
-      const normKey = normalize(code || label);
+      const rawLabel = c.label || getCourseLabel(c);
+      const normKey = normalize(code || rawLabel);
       if (!normKey || seen.has(normKey)) return;
       seen.add(normKey);
       list.push({
         key: `course-${normKey}-${c.id ?? idx}`,
         value: code,
-        label,
+        label: sanitizeCourseOptionLabel(rawLabel, code),
       });
     });
     return list;
@@ -137,6 +146,7 @@ export default function AdminStudentFilterBar({
     );
   }, [showBatchDropdown, batches, courseFilteredStudents]);
 
+  // Reset stale batch filters whenever the active batch list no longer contains selectedBatch
   useEffect(() => {
     if (!showBatchDropdown) return;
     if (
@@ -146,7 +156,7 @@ export default function AdminStudentFilterBar({
         (opt) => opt.value.toLowerCase() === String(selectedBatch).trim().toLowerCase()
       )
     ) {
-      if (onBatchChange) onBatchChange('ALL');
+      onBatchChange?.('ALL');
     }
   }, [showBatchDropdown, batchOptions, selectedBatch, onBatchChange]);
 
@@ -162,15 +172,15 @@ export default function AdminStudentFilterBar({
 
   // Reset downstream batch and student selections whenever the course changes
   const handleCourseSelect = (nextCourse) => {
-    if (onCourseChange) onCourseChange(nextCourse);
-    if (onBatchChange) onBatchChange('ALL');
-    if (onStudentChange) onStudentChange(allowAllStudents ? 'ALL' : '');
+    onCourseChange?.(nextCourse);
+    onBatchChange?.('ALL');
+    onStudentChange?.(allowAllStudents ? 'ALL' : '');
   };
 
   // Reset student selection whenever the batch changes
   const handleBatchSelect = (nextBatch) => {
-    if (onBatchChange) onBatchChange(nextBatch);
-    if (onStudentChange) onStudentChange(allowAllStudents ? 'ALL' : '');
+    onBatchChange?.(nextBatch);
+    onStudentChange?.(allowAllStudents ? 'ALL' : '');
   };
 
   return (
@@ -237,7 +247,7 @@ export default function AdminStudentFilterBar({
           selectedStudentId={selectedStudentId}
           allowAllOption={allowAllStudents}
           onSelectStudent={(id) => {
-            if (onStudentChange) onStudentChange(id);
+            onStudentChange?.(id);
           }}
         />
       </div>

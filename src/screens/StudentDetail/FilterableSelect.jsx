@@ -2,7 +2,9 @@
  * ============================================================================
  * @file FilterableSelect.jsx
  * @description Accessible, searchable dropdown select component used for
- *              Country and State / Union Territory selection.
+ *              Country and State / Union Territory selection. Supports case-
+ *              insensitive value matching, one-click clearing, outside-click
+ *              dismissal, and Escape-key closing.
  * ============================================================================
  */
 
@@ -46,7 +48,7 @@ export default function FilterableSelect({
     );
   }, [options, searchTerm]);
 
-  // Reset search term and focus search input whenever the menu opens
+  // Reset search query and defer focus until the menu input mounts
   useEffect(() => {
     if (!isOpen) return undefined;
     setSearchTerm('');
@@ -56,7 +58,7 @@ export default function FilterableSelect({
     return () => clearTimeout(focusTimer);
   }, [isOpen]);
 
-  // Close dropdown on outside clicks or Escape key press
+  // Close dropdown on outside mousedown or Escape key press
   useEffect(() => {
     if (!isOpen) return undefined;
 

@@ -6,8 +6,9 @@
  *              numeric-only (digits 0–9) input for Years of Ministry Experience
  *              (BTC / C.Th), live age calculation & age 18–100 check via
  *              DobDatePicker for extended programmes, file/content verification
- *              via certificateVerifier.js, inline preview, checklist, and
- *              hard-disabled CTA until every condition is satisfied.
+ *              via certificateVerifier.js (including WebP), guaranteed blob-URL
+ *              cleanup on unmount, inline preview, checklist, and hard-disabled
+ *              CTA until every condition is satisfied.
  * ============================================================================
  */
 
@@ -34,14 +35,11 @@ import {
 } from './certificateVerifier';
 import './EligibilityGate.css';
 
-/** Maximum digits allowed for ministry experience years. */
 const MAX_MINISTRY_YEARS_DIGITS = 2;
-
-/** Delay before showing an attachment warning if a file picker selection fails. */
 const UPLOAD_ATTACH_TIMEOUT_MS = 300;
 
 const LAYMAN_UPLOAD_ISSUE_MESSAGE =
-  "We couldn't attach your file because the form didn't accept it cleanly—it may be empty, too large (over 10 MB), a poster, study note, or export rather than an official certificate, or blocked by the browser before saving. Please rename it simply (like certificate.pdf), upload a clear PDF, JPG, or PNG copy, confirm you see the preview, and try again.";
+  "We couldn't attach your file because the form didn't accept it cleanly—it may be empty, too large (over 10 MB), a poster, study note, or export rather than an official certificate, or blocked by the browser before saving. Please rename it simply (like certificate.pdf), upload a clear PDF, JPG, PNG, or WebP copy, confirm you see the preview, and try again.";
 
 const ALLOWED_NAVIGATION_KEYS = new Set([
   'Backspace',
@@ -57,7 +55,6 @@ const ALLOWED_NAVIGATION_KEYS = new Set([
   'End',
 ]);
 
-/** Strips non-digit characters and caps ministry years to 2 digits. */
 function sanitizeNumericOnly(rawValue) {
   return String(rawValue ?? '')
     .replace(/\D/g, '')
@@ -74,9 +71,6 @@ export default function EligibilityGate({
   onClearCertificate,
   onProceed,
 }) {
-  /* ------------------------------------------------------------------------
-   * Gate state (ministry years, confirmations, verification, blob URL)
-   * ------------------------------------------------------------------------ */
   const [ministryYears, setMinistryYears] = useState(() =>
     formData?.ministry_experience_years != null
       ? String(formData.ministry_experience_years)
@@ -92,7 +86,6 @@ export default function EligibilityGate({
   const [isInspectingCert, setIsInspectingCert] = useState(false);
   const [blobPreviewUrl, setBlobPreviewUrl] = useState('');
 
-  // Keep local ministry years aligned when parent pre-populates formData.
   useEffect(() => {
     const incoming = formData?.ministry_experience_years;
     const normalized =
@@ -100,9 +93,6 @@ export default function EligibilityGate({
     setMinistryYears((prev) => (prev === normalized ? prev : normalized));
   }, [formData?.ministry_experience_years]);
 
-  /* ------------------------------------------------------------------------
-   * Course rule & DOB bounds
-   * ------------------------------------------------------------------------ */
   const activeRule = useMemo(
     () => getCourseEligibilityRule(formData?.course),
     [formData?.course]
@@ -111,9 +101,6 @@ export default function EligibilityGate({
   const minEligibleDob = useMemo(() => getMinEligibleDob(), []);
   const maxEligibleDob = useMemo(() => getMaxEligibleDob(), []);
 
-  /* ------------------------------------------------------------------------
-   * Certificate inspection & preview URL lifecycle
-   * ------------------------------------------------------------------------ */
   const activeCertFile =
     formData?.education_document instanceof File
       ? formData.education_document
@@ -140,7 +127,13 @@ export default function EligibilityGate({
     return () => URL.revokeObjectURL(url);
   }, [activeCertFile]);
 
-  // Surface a helpful message if a file picker selection never attaches.
+  // Revoke any active preview blob URL when the gate unmounts.
+  useEffect(() => {
+    return () => {
+      if (blobPreviewUrl) URL.revokeObjectURL(blobPreviewUrl);
+    };
+  }, [blobPreviewUrl]);
+
   useEffect(() => {
     if (!pendingSelectionName || activeCertFile) return undefined;
     const timer = setTimeout(() => {
@@ -160,7 +153,6 @@ export default function EligibilityGate({
     Boolean(activeCertFile?.type?.startsWith('image/')) ||
     /\.(png|jpe?g|webp|gif)(\?|$)/i.test(previewUrl || activeCertFile?.name || '');
 
-  // Run client-side certificate verification whenever a new File is attached.
   useEffect(() => {
     let cancelled = false;
     if (!activeCertFile) {
@@ -197,9 +189,6 @@ export default function EligibilityGate({
     };
   }, [activeCertFile, activeRule?.certificateLabel]);
 
-  /* ------------------------------------------------------------------------
-   * Age, ministry years & course eligibility checks
-   * ------------------------------------------------------------------------ */
   const computedAgeStr = useMemo(() => {
     const fromDob = calculateAgeFromDob(formData?.date_of_birth);
     if (fromDob !== '') return fromDob;
@@ -276,7 +265,6 @@ export default function EligibilityGate({
   const hasCertHardError = certInspection?.status === 'error';
   const requiresPreviewCheck = hasCertificate && !isExistingRecord;
 
-  // Master gate: CTA stays disabled until every single condition is true.
   const isGateEligible = Boolean(
     activeRule &&
       eligibility.eligible &&
@@ -349,9 +337,6 @@ export default function EligibilityGate({
 
   const remainingChecklist = checklistItems.filter((item) => !item.done);
 
-  /* ------------------------------------------------------------------------
-   * Event handlers
-   * ------------------------------------------------------------------------ */
   const handleCourseSelect = (e) => {
     setEligibilityConfirmed(false);
     setPreviewConfirmed(false);
@@ -646,7 +631,7 @@ export default function EligibilityGate({
                   {certSizeLabel ? ` (${certSizeLabel})` : ''}
                 </span>
                 <span className="sfs-upload-format-hint">
-                  PDF, JPG, or PNG up to {formatFileSize(MAX_CERTIFICATE_SIZE_BYTES)} •
+                  PDF, JPG, PNG, or WebP up to {formatFileSize(MAX_CERTIFICATE_SIZE_BYTES)} •
                   Qualification details are entered on the Education tab
                 </span>
               </div>

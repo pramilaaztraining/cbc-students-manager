@@ -1,3 +1,8 @@
+/* ============================================================================
+ * @file StudentSelectDropdown.css
+ * @description Layout and focus styles for the `StudentSelectDropdown` wrapper.
+ * ============================================================================ */
+
 .student-select-group {
   position: relative;
   margin-bottom: 20px;

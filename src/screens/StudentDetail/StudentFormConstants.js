@@ -1,11 +1,11 @@
 /**
  * ============================================================================
  * @file src/screens/StudentDetail/StudentFormConstants.js
- * @description Shared constants, admission lifecycle catalogs, course
- *              eligibility rules/evaluators, DOB & age helpers, media URL
- *              resolvers, roll-number formatters, and initial reset state used
- *              across StudentFormScreen, EligibilityGate, and
- *              StudentDirectoryTable. Zero inline CSS; no logic changes.
+ * @description Shared constants, course display-name helpers, admission
+ *              lifecycle catalogs, course eligibility rules/evaluators, DOB &
+ *              age helpers, media URL resolvers, roll-number formatters, and
+ *              initial reset state used across StudentFormScreen,
+ *              EligibilityGate, and StudentDirectoryTable. Zero inline CSS.
  * ============================================================================
  */
 
@@ -20,6 +20,21 @@ export const TITLE_OPTIONS = ['Bro.', 'Sis.'];
 
 /** Supported theological courses offered by the institution. */
 export const COURSE_OPTIONS = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
+
+/** Clean course-name labels (without subject-list suffixes). */
+export const COURSE_DISPLAY_NAMES = {
+  BTC: 'BTC (Bible Training Course)',
+  'D.Th': 'Diploma in Theology (D.Th)',
+  'B.Th': 'Bachelor of Theology (B.Th)',
+  'M.Min / M.Div': 'Master of Divinity (M.Min / M.Div)',
+  'M.Th': 'Master of Theology (M.Th)',
+};
+
+/** Formats a course code to its display name only. */
+export const formatCourseNameOnly = (courseCode = '') => {
+  const key = String(courseCode || '').trim();
+  return COURSE_DISPLAY_NAMES[key] || key || '—';
+};
 
 /** Gender options for extended course profiles. */
 export const GENDER_OPTIONS = ['Male', 'Female'];
@@ -237,7 +252,7 @@ export const ALL_BATCH_ITEMS = Array.from({ length: 20 }, (_, i) => {
   };
 });
 
-// Put India first for dropdown convenience while retaining all countries.
+/** Country dropdown options with India pinned first. */
 export const COUNTRY_SELECT_OPTIONS = (() => {
   const all = Country.getAllCountries().map((c) => ({
     value: c.name,

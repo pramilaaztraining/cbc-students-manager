@@ -1,9 +1,10 @@
 /**
  * ============================================================================
- * CourseSubjectSelector — Reusable Database-Driven Dropdown Component
- * ============================================================================
- * Renders synchronized Course, Subject, and Year/Semester form fields populated
- * dynamically from `CurriculumContext` with zero hardcoded values.
+ * @file CourseSubjectSelector.jsx
+ * @description Database-driven Course, Subject, and Year/Semester selector
+ *              backed by `CurriculumContext`. Automatically resets dependent
+ *              fields on course changes and syncs Year/Semester when a matching
+ *              subject is picked.
  * ============================================================================
  */
 
@@ -34,6 +35,7 @@ export default function CourseSubjectSelector({
     getYearSemestersForCourse,
   } = useCurriculum();
 
+  // Deduplicate course entries by normalized code to prevent duplicate keys
   const courseOptions = useMemo(() => {
     const seen = new Set();
     const list = [];
@@ -64,9 +66,9 @@ export default function CourseSubjectSelector({
     [getYearSemestersForCourse, course]
   );
 
-  // Updates subject selection and auto-syncs the matching Year & Semester dropdown
+  // Update subject selection and auto-sync matching Year & Semester when available
   const handleSubjectChange = (nextSubjectName) => {
-    if (onSubjectChange) onSubjectChange(nextSubjectName);
+    onSubjectChange?.(nextSubjectName);
     if (onYearSemesterChange) {
       const matched = courseSubjects.find(
         (s) =>
@@ -90,9 +92,9 @@ export default function CourseSubjectSelector({
           value={course}
           disabled={loading}
           onChange={(e) => {
-            onCourseChange(e.target.value);
-            if (onSubjectChange) onSubjectChange('');
-            if (onYearSemesterChange) onYearSemesterChange('');
+            onCourseChange?.(e.target.value);
+            onSubjectChange?.('');
+            onYearSemesterChange?.('');
           }}
           required={required}
         >

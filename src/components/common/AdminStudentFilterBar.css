@@ -1,4 +1,9 @@
-/* Horizontal 3-column filter bar for Course, Batch, and Student selection */
+/* ============================================================================
+ * @file AdminStudentFilterBar.css
+ * @description Responsive 3-column filter bar layout for cascading Course,
+ *              BTC Batch, and Student search selection.
+ * ============================================================================ */
+
 .asfb-card {
   display: grid;
   grid-template-columns: minmax(140px, 1fr) minmax(150px, 1fr) minmax(280px, 2.4fr);

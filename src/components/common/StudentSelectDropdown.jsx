@@ -2,7 +2,9 @@
  * ============================================================================
  * @file StudentSelectDropdown.jsx
  * @description Searchable student dropdown wrapper used by Academic Evaluations
- *              and other screens accepting (rows, selectedStudentId, onStudentChange).
+ *              and other screens accepting `(rows, selectedStudentId,
+ *              onStudentChange)`. Delegates search and ARIA listbox behavior to
+ *              `StudentSearchSelect`.
  * ============================================================================
  */
 
@@ -31,9 +33,7 @@ export default function StudentSelectDropdown({
         students={Array.isArray(rows) ? rows : []}
         selectedStudentId={selectedStudentId}
         onSelectStudent={(id) => {
-          if (typeof onStudentChange === 'function') {
-            onStudentChange(id);
-          }
+          onStudentChange?.(id);
         }}
       />
     </div>

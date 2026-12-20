@@ -1093,7 +1093,7 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  animation: sfsToastFadeIn 0.2s ease-out;
+  animation: sfsToastFadeIn 0.15s ease-out;
 }
 
 .sfs-grid-toast {
@@ -1112,7 +1112,7 @@
   padding: 20px 22px;
   border-radius: 14px;
   box-shadow: 0 22px 48px rgba(15, 23, 42, 0.28);
-  animation: sfsCenterPopIn 0.22s ease-out;
+  animation: sfsCenterPopIn 0.16s ease-out;
 }
 
 .sfs-grid-toast.is-success {
@@ -1160,7 +1160,7 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  animation: sfsToastFadeIn 0.18s ease-out;
+  animation: sfsToastFadeIn 0.16s ease-out;
 }
 
 .sdt-confirm-modal {
@@ -1171,7 +1171,7 @@
   border-top: 5px solid #1e3a8a;
   padding: 22px 24px;
   box-shadow: 0 20px 44px rgba(15, 23, 42, 0.28);
-  animation: sdtPopIn 0.2s ease-out;
+  animation: sdtPopIn 0.18s ease-out;
 }
 
 .sdt-confirm-modal.is-admit {

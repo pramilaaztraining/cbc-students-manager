@@ -1,3 +1,9 @@
+/* ============================================================================
+ * @file StudentSearchSelect.css
+ * @description Combobox trigger, floating search menu, listbox option states,
+ *              and bilingual label overrides for `StudentSearchSelect`.
+ * ============================================================================ */
+
 .sss-wrapper {
   position: relative;
 }

@@ -1,3 +1,12 @@
+/**
+ * ============================================================================
+ * @file DocumentUploadField.jsx
+ * @description Reusable file-upload control with client-side size/type
+ *              validation (`validateSelectedFile`), inline error alerts, and
+ *              input reset on rejected files.
+ * ============================================================================
+ */
+
 import React, { useState } from 'react';
 import {
   validateSelectedFile,
@@ -15,6 +24,7 @@ export default function DocumentUploadField({
   const [fileError, setFileError] = useState('');
   const [selectedName, setSelectedName] = useState('');
 
+  // Validate selected file before notifying parent; reset input on failure
   const handleFileChange = (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) {
@@ -33,9 +43,7 @@ export default function DocumentUploadField({
 
     setFileError('');
     setSelectedName(file.name);
-    if (typeof onValidFileSelected === 'function') {
-      onValidFileSelected(name, file);
-    }
+    onValidFileSelected?.(name, file);
   };
 
   return (

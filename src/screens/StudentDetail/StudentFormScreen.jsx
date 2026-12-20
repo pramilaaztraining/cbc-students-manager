@@ -6,14 +6,15 @@
  *              EligibilityGate (course eligibility & certificate validation),
  *              section-tabbed form, DobDatePicker integration, normalized
  *              `admission_statuses` lifecycle controls, supporting document
- *              preview/warnings, and the role-scoped Student Profile table
- *              inside one clean card. Zero inline CSS.
+ *              preview/warnings, deduplicated `verifiedGridRows`, local
+ *              object-URL cleanup (`photoBlobUrl` & `docBlobUrl`), and the
+ *              role-scoped Student Profile table inside one clean card.
+ *              Zero inline CSS.
  * ============================================================================
  */
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { State } from 'country-state-city';
-import { API_BASE_URL } from '../../utils/api';
 import FilterableSelect from './FilterableSelect';
 import DobDatePicker from './DobDatePicker';
 import StudentDirectoryTable from './StudentDirectoryTable';
@@ -99,9 +100,11 @@ export default function StudentFormScreen({
   handleFileChange,
   handleChange,
   rows = [],
+  admissionStatuses = DEFAULT_ADMISSION_STATUSES,
   handleEdit,
   handleDelete,
   handleAdmitStudentToBatch,
+  onRefreshStudents,
   setIsEditing,
   currentUser,
   lookupOwnProfile,
@@ -133,7 +136,9 @@ export default function StudentFormScreen({
    * ------------------------------------------------------------------------ */
   const [eligibilityGateDismissed, setEligibilityGateDismissed] = useState(false);
   const [docPreviewOpen, setDocPreviewOpen] = useState(false);
+  // Temporary object URLs for local File previews (revoked on change/unmount).
   const [docBlobUrl, setDocBlobUrl] = useState('');
+  const [photoBlobUrl, setPhotoBlobUrl] = useState('');
 
   // Show the eligibility gate for new self-applicants until dismissed/passed.
   const showEligibilityGate =
@@ -162,29 +167,19 @@ export default function StudentFormScreen({
   }, [gridErrorNotice, onDismissGridError]);
 
   /* ------------------------------------------------------------------------
-   * Admission status catalog (fetched from API with static fallback)
+   * Admission status catalog (received from App.js with static fallback)
    * ------------------------------------------------------------------------ */
-  const [admissionStatuses, setAdmissionStatuses] = useState(DEFAULT_ADMISSION_STATUSES);
-
-  useEffect(() => {
-    let isMounted = true;
-    const base = (API_BASE_URL || '').replace(/\/+$/, '');
-    fetch(`${base}/api/admission-statuses`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (isMounted && Array.isArray(data) && data.length > 0) {
-          setAdmissionStatuses(data);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  const effectiveStatuses = useMemo(
+    () =>
+      Array.isArray(admissionStatuses) && admissionStatuses.length > 0
+        ? admissionStatuses
+        : DEFAULT_ADMISSION_STATUSES,
+    [admissionStatuses]
+  );
 
   const currentStatusMeta = useMemo(
-    () => resolveAdmissionStatusMeta(formData, admissionStatuses),
-    [formData, admissionStatuses]
+    () => resolveAdmissionStatusMeta(formData, effectiveStatuses),
+    [formData, effectiveStatuses]
   );
 
   const isBatchLockedForGuest = isGuestUser;
@@ -251,11 +246,7 @@ export default function StudentFormScreen({
   const sectionTabs = useMemo(() => {
     if (showExtendedCourseFields) {
       return [
-        {
-          key: 'course',
-          num: 1,
-          label: showBatchField ? '1. Course & Batch' : '1. Course',
-        },
+        { key: 'course', num: 1, label: showBatchField ? '1. Course & Batch' : '1. Course' },
         { key: 'personal', num: 2, label: '2. Personal & Identity' },
         { key: 'family', num: 3, label: '3. Family & Marital' },
         { key: 'address', num: 4, label: '4. Contact & Address' },
@@ -264,11 +255,7 @@ export default function StudentFormScreen({
       ];
     }
     return [
-      {
-        key: 'course',
-        num: 1,
-        label: showBatchField ? '1. Course & Batch' : '1. Course',
-      },
+      { key: 'course', num: 1, label: showBatchField ? '1. Course & Batch' : '1. Course' },
       { key: 'personal', num: 2, label: '2. Personal & Identity' },
       { key: 'address', num: 3, label: '3. Contact & Address' },
       { key: 'education', num: 4, label: '4. Education & Reference' },
@@ -334,7 +321,17 @@ export default function StudentFormScreen({
     formData.supporting_doc_url ||
     '';
 
-  // Manage object URL lifecycle for supporting document previews.
+  // Manage object URL lifecycles (revoking on replacement/unmount) for passport photo and document previews.
+  useEffect(() => {
+    if (!(formData.photo instanceof File)) {
+      setPhotoBlobUrl('');
+      return undefined;
+    }
+    const url = URL.createObjectURL(formData.photo);
+    setPhotoBlobUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [formData.photo]);
+
   useEffect(() => {
     if (!activeDocFile) {
       setDocBlobUrl('');
@@ -346,19 +343,26 @@ export default function StudentFormScreen({
     return () => URL.revokeObjectURL(url);
   }, [activeDocFile]);
 
-  // Filter out malformed/incomplete records before rendering the directory table.
+  // Deduplicate by id and filter out malformed/incomplete records before rendering the directory table.
   const verifiedGridRows = useMemo(() => {
     if (!Array.isArray(rows)) return [];
-    return rows.filter(
-      (r) =>
-        r &&
-        r.id !== null &&
-        r.id !== undefined &&
-        String(r.id).trim() !== '' &&
-        String(r.first_name || '').trim() !== '' &&
-        String(r.course || '').trim() !== '' &&
-        (isBtcCourse(r.course) ? String(r.batch || '').trim() !== '' : true)
-    );
+    const seenIds = new Set();
+    return rows.filter((r) => {
+      if (
+        !r ||
+        r.id === null ||
+        r.id === undefined ||
+        String(r.id).trim() === '' ||
+        String(r.first_name || '').trim() === '' ||
+        String(r.course || '').trim() === '' ||
+        (isBtcCourse(r.course) ? String(r.batch || '').trim() === '' : true)
+      ) {
+        return false;
+      }
+      if (seenIds.has(r.id)) return false;
+      seenIds.add(r.id);
+      return true;
+    });
   }, [rows]);
 
   /* ------------------------------------------------------------------------
@@ -392,14 +396,7 @@ export default function StudentFormScreen({
     ) {
       setFormData((prev) => ({ ...prev, batch: PENDING_BATCH_VALUE }));
     }
-  }, [
-    showBatchField,
-    isGuestUser,
-    userRole,
-    isExistingRecord,
-    formData.batch,
-    setFormData,
-  ]);
+  }, [showBatchField, isGuestUser, userRole, isExistingRecord, formData.batch, setFormData]);
 
   useEffect(() => {
     if (!formData.country || !formData.phone_country_code) {
@@ -444,11 +441,7 @@ export default function StudentFormScreen({
         office_decision_date: prev.office_decision_date || todayIso,
       }));
     }
-  }, [
-    formData.office_application_received,
-    formData.office_decision_date,
-    setFormData,
-  ]);
+  }, [formData.office_application_received, formData.office_decision_date, setFormData]);
 
   useEffect(() => {
     if (
@@ -476,19 +469,12 @@ export default function StudentFormScreen({
       didSanitizeNewEmailRef.current = true;
       setFormData((prev) => ({ ...prev, email: '' }));
     }
-  }, [
-    canManageDirectory,
-    isExistingRecord,
-    currentUser?.email,
-    formData.email,
-    setFormData,
-  ]);
+  }, [canManageDirectory, isExistingRecord, currentUser?.email, formData.email, setFormData]);
 
   /* ------------------------------------------------------------------------
    * Field & upload handlers
    * ------------------------------------------------------------------------ */
 
-  /** Clears a single field error key if present. */
   const clearFieldError = useCallback((fieldName) => {
     if (!fieldName) return;
     setErrors((prev) => {
@@ -499,7 +485,6 @@ export default function StudentFormScreen({
     });
   }, []);
 
-  /** Handles generic input/select changes and clears stale course/batch errors. */
   const onFieldChange = useCallback(
     (e) => {
       const fieldName = e.target?.name;
@@ -514,7 +499,6 @@ export default function StudentFormScreen({
     [clearFieldError, handleChange]
   );
 
-  /** Validates passport photo size and stamps office-use upload metadata. */
   const handlePhotoUploadChange = (e) => {
     const chosenFile = e.target?.files?.[0];
     if (chosenFile && chosenFile.size > MAX_CERTIFICATE_SIZE_BYTES) {
@@ -535,7 +519,6 @@ export default function StudentFormScreen({
     }
   };
 
-  /** Removes the selected/existing passport photo from form state. */
   const handleClearPhoto = useCallback(() => {
     clearFieldError('photo');
     setFormData((prev) => ({
@@ -548,7 +531,6 @@ export default function StudentFormScreen({
     }));
   }, [clearFieldError, setFormData]);
 
-  /** Validates supporting document size, resets preview, and delegates upload. */
   const handleDocumentUploadChange = (e) => {
     const chosenFile = e.target?.files?.[0];
     if (chosenFile && chosenFile.size > MAX_CERTIFICATE_SIZE_BYTES) {
@@ -564,7 +546,6 @@ export default function StudentFormScreen({
     handleFileChange(e, 'document');
   };
 
-  /** Clears uploaded/existing supporting document files and URLs. */
   const handleClearCertificate = useCallback(() => {
     clearFieldError('document');
     setDocPreviewOpen(false);
@@ -579,7 +560,6 @@ export default function StudentFormScreen({
     }));
   }, [clearFieldError, setFormData]);
 
-  /** Updates DOB and recalculates auto-derived age. */
   const handleDobChange = (e) => {
     const nextDob = e.target.value;
     const computedAge = calculateAgeFromDob(nextDob);
@@ -592,7 +572,6 @@ export default function StudentFormScreen({
     }));
   };
 
-  /** Updates country, resets state, and syncs default phone dial code. */
   const handleCountryChange = (val) => {
     const nextCountry = val || 'India';
     const dialEntry = resolveDialCodeEntry({ countryName: nextCountry });
@@ -606,7 +585,6 @@ export default function StudentFormScreen({
     }));
   };
 
-  /** Updates marital status and clears spouse fields when unmarried/engaged. */
   const handleMaritalStatusChange = (e) => {
     const nextStatus = e.target.value;
     const keepSpouse = ['Married', 'Widowed'].includes(nextStatus);
@@ -624,7 +602,6 @@ export default function StudentFormScreen({
    * Admin office-use lifecycle handlers
    * ------------------------------------------------------------------------ */
 
-  /** Syncs office decision radios with the corresponding admission lifecycle status. */
   const handleOfficeDecisionChange = (decisionValue) => {
     const todayStr = getTodayIsoDate();
     const targetCode =
@@ -635,7 +612,7 @@ export default function StudentFormScreen({
         : decisionValue === 'Rejected'
           ? 'ON_HOLD'
           : 'PENDING_ADMISSION';
-    const matchedStatus = admissionStatuses.find((s) => s.code === targetCode);
+    const matchedStatus = effectiveStatuses.find((s) => s.code === targetCode);
 
     setFormData((prev) => ({
       ...prev,
@@ -648,10 +625,9 @@ export default function StudentFormScreen({
     }));
   };
 
-  /** Syncs lifecycle status dropdown selection with office decision and exam flags. */
   const handleAdmissionStatusSelectChange = (e) => {
     const selectedId = Number(e.target.value);
-    const matchedStatus = admissionStatuses.find((s) => Number(s.id) === selectedId);
+    const matchedStatus = effectiveStatuses.find((s) => Number(s.id) === selectedId);
     if (!matchedStatus) return;
 
     const todayStr = getTodayIsoDate();
@@ -686,7 +662,6 @@ export default function StudentFormScreen({
    * Per-section & full-form validation
    * ------------------------------------------------------------------------ */
 
-  /** Validates fields belonging to a single tab section. */
   const getSectionErrors = useCallback(
     (sectionKey, data) => {
       const sectionErrs = {};
@@ -873,7 +848,6 @@ export default function StudentFormScreen({
    * Tab navigation & form submit
    * ------------------------------------------------------------------------ */
 
-  /** Validates the departing tab and switches to the requested tab key. */
   const handleSelectTab = (targetKey) => {
     if (targetKey === resolvedActiveTabKey) return;
 
@@ -894,7 +868,6 @@ export default function StudentFormScreen({
     setActiveTabKey(targetKey);
   };
 
-  /** Validates the current tab before advancing to the next section. */
   const handleNextTab = () => {
     const currentErrs = getSectionErrors(resolvedActiveTabKey, formData);
     setValidatedTabs((prev) => ({ ...prev, [resolvedActiveTabKey]: true }));
@@ -909,7 +882,6 @@ export default function StudentFormScreen({
     }
   };
 
-  /** Validates all sections, navigates to the first invalid tab, or submits. */
   const onFormSubmit = async (e) => {
     e.preventDefault();
     setSubmitAttempted(true);
@@ -970,7 +942,6 @@ export default function StudentFormScreen({
     }
   };
 
-  /** Toggles an interest checkbox pill in `formData.interest`. */
   const handleInterestToggle = (interestLabel) => {
     const currentInterests = Array.isArray(formData.interest) ? formData.interest : [];
     const exists = currentInterests.includes(interestLabel);
@@ -982,7 +953,6 @@ export default function StudentFormScreen({
     }));
   };
 
-  /** Exits edit mode and resets the form to defaults. */
   const handleCancelEdit = () => {
     setIsEditing(false);
     setSubmitAttempted(false);
@@ -1002,7 +972,6 @@ export default function StudentFormScreen({
     });
   };
 
-  /** Resets validation/tab state before opening a row in edit mode. */
   const handleEditRowAndResetTabs = (row) => {
     setErrors({});
     setSubmitAttempted(false);
@@ -1011,7 +980,6 @@ export default function StudentFormScreen({
     handleEdit(row);
   };
 
-  /** Forwards grid-level errors to the parent toast handler. */
   const handleGridActionError = useCallback(
     (errorPayload) => {
       if (typeof onTriggerGridError !== 'function') return;
@@ -1030,15 +998,20 @@ export default function StudentFormScreen({
   );
 
   /* ------------------------------------------------------------------------
-   * Derived preview metadata
+   * Derived preview metadata (prefers local File object URLs and photoLink fallback)
    * ------------------------------------------------------------------------ */
   const previewVersion = formData.updated_at || formData.id || '';
-  const photoPreviewSrc = resolveMediaUrl(formData.photoUrl || formData.photo_url, {
-    cacheBust: Boolean(
-      previewVersion && !(formData.photoUrl || '').startsWith('blob:')
-    ),
-    version: previewVersion,
-  });
+  const photoPreviewSrc =
+    photoBlobUrl ||
+    resolveMediaUrl(
+      formData.photoUrl || formData.photo_url || formData.photoLink,
+      {
+        cacheBust: Boolean(
+          previewVersion && !(formData.photoUrl || '').startsWith('blob:')
+        ),
+        version: previewVersion,
+      }
+    );
 
   const photoSizeLabel =
     formData.photo instanceof File ? formatFileSize(formData.photo.size) : '';
@@ -1081,7 +1054,6 @@ export default function StudentFormScreen({
 
   return (
     <div className="sfs-page-wrapper">
-      {/* Centered toast for grid-level updates/deletes */}
       {isGridToastNotice && (
         <aside
           className="sfs-grid-toast is-success"
@@ -1146,7 +1118,6 @@ export default function StudentFormScreen({
         </aside>
       )}
 
-      {/* Centered error toast for failed grid/save operations */}
       {gridErrorNotice && (
         <aside
           className="sfs-grid-toast is-error"
@@ -1201,7 +1172,6 @@ export default function StudentFormScreen({
           </span>
         </div>
 
-        {/* Inline confirmation banner after form submission */}
         {isTopSectionNotice && (
           <section
             className="sfs-inline-notice is-success"
@@ -1293,7 +1263,6 @@ export default function StudentFormScreen({
           </section>
         )}
 
-        {/* Guest welcome banner when arriving from a course CTA */}
         {isGuestUser && guestCourseWelcome && !isTopSectionNotice && (
           <section
             className="sfs-inline-notice is-guest"
@@ -1345,7 +1314,6 @@ export default function StudentFormScreen({
           </section>
         )}
 
-        {/* Step 0: Pre-registration eligibility & certificate check */}
         {showEligibilityGate && (
           <EligibilityGate
             formData={formData}
@@ -1368,7 +1336,6 @@ export default function StudentFormScreen({
           />
         )}
 
-        {/* Main tabbed registration / edit form */}
         {!showEligibilityGate && (
           <form
             noValidate
@@ -1443,7 +1410,6 @@ export default function StudentFormScreen({
               })}
             </div>
 
-            {/* Tab 1: Course & Batch */}
             {resolvedActiveTabKey === 'course' && (
               <section className="sfs-category-card">
                 <div className="sfs-category-header">
@@ -1536,7 +1502,6 @@ export default function StudentFormScreen({
               </section>
             )}
 
-            {/* Tab 2: Personal & Identity */}
             {resolvedActiveTabKey === 'personal' && (
               <section className="sfs-category-card">
                 <div className="sfs-category-header">
@@ -1751,7 +1716,6 @@ export default function StudentFormScreen({
               </section>
             )}
 
-            {/* Tab 3: Family & Marital (extended courses only) */}
             {resolvedActiveTabKey === 'family' && showExtendedCourseFields && (
               <section className="sfs-category-card">
                 <div className="sfs-category-header">
@@ -1878,7 +1842,6 @@ export default function StudentFormScreen({
               </section>
             )}
 
-            {/* Contact & Residential Address */}
             {resolvedActiveTabKey === 'address' && (
               <section className="sfs-category-card">
                 <div className="sfs-category-header">
@@ -2067,7 +2030,6 @@ export default function StudentFormScreen({
               </section>
             )}
 
-            {/* Education & Reference */}
             {resolvedActiveTabKey === 'education' && (
               <StudentEducationSection
                 sectionNumber={educationSectionNum}
@@ -2079,7 +2041,6 @@ export default function StudentFormScreen({
               />
             )}
 
-            {/* Ministry Interests, Verification Documents & Admin Office Use */}
             {resolvedActiveTabKey === 'ministry' && (
               <>
                 <section className="sfs-category-card">
@@ -2265,7 +2226,6 @@ export default function StudentFormScreen({
                   </div>
                 </section>
 
-                {/* Admin-only office review & lifecycle controls */}
                 {isAdmin && (
                   <div className="sfs-office-use-box">
                     <div className="sfs-office-use-header">
@@ -2370,7 +2330,7 @@ export default function StudentFormScreen({
                           onChange={handleAdmissionStatusSelectChange}
                           className="sfs-input"
                         >
-                          {admissionStatuses.map((st) => (
+                          {effectiveStatuses.map((st) => (
                             <option key={st.id} value={st.id}>
                               {st.step_order}. {st.label_en} • {st.label_te}
                               {st.can_take_exam ? ' (Exam Unlocked)' : ''}
@@ -2402,7 +2362,6 @@ export default function StudentFormScreen({
               </>
             )}
 
-            {/* Stepper navigation & submit actions */}
             <div className="sfs-actions-row">
               <div className="sfs-step-nav-group">
                 <button
@@ -2457,7 +2416,6 @@ export default function StudentFormScreen({
           </form>
         )}
 
-        {/* Role-scoped Student Profile directory table */}
         {showProfileGrid && (
           <div className="sfs-unified-grid-divider">
             <StudentDirectoryTable
@@ -2466,10 +2424,11 @@ export default function StudentFormScreen({
               canManageDirectory={canManageDirectory}
               isAdmin={isAdmin}
               formData={formData}
-              admissionStatuses={admissionStatuses}
+              admissionStatuses={effectiveStatuses}
               handleEdit={handleEditRowAndResetTabs}
               handleDelete={handleDelete}
               handleAdmitStudentToBatch={handleAdmitStudentToBatch}
+              onRefreshStudents={onRefreshStudents}
               onGridError={handleGridActionError}
               lookupOwnProfile={lookupOwnProfile}
             />

@@ -2,16 +2,21 @@
  * ============================================================================
  * @file src/hooks/useCourseBatchStudentFilter.js
  * @description Reusable Course -> Batch (BTC-only) -> Student filter hook.
- *              Fetches individual courses from PostgreSQL (`/api/curriculum`)
- *              and live active/open BTC batches from PostgreSQL (`/api/batches`),
- *              dynamically excluding any batch marked closed/inactive in the DB
- *              and hiding/clearing batch selection for non-BTC courses.
+ *              Loads courses from PostgreSQL (`/api/curriculum` via
+ *              `fetchDbCourses`, falling back to `STANDARD_COURSES` only if the
+ *              DB catalog is empty or unreachable) and live active/open BTC
+ *              batches from PostgreSQL (`/api/batches` via `fetchDbBatches`),
+ *              dynamically excluding closed/inactive batches and clearing batch
+ *              filters for non-BTC courses.
  *
  * Updates in this revision:
- *  - Reset `selectedBatch` to `'ALL'` whenever `!showBatchDropdown` so
- *    non-BTC course selections never retain a stale batch filter.
- *  - Passed `stu?.batch_status` into `matchesBatchFilter` so closed/inactive
- *    batch statuses are respected during student filtering.
+ *  - Added `formatCourseOption()` to strip leading placeholder dashes/prefixes
+ *    (e.g. "from --" or "--") and collapse duplicate `CODE — CODE` or
+ *    `CODE — CODE (Title)` strings for clean dropdown rendering.
+ *  - Exposed both `courseOptions` (string codes for backward compatibility)
+ *    and `courseCatalog` (`{ value, label }` entries for UI selects).
+ *  - Resets `selectedBatch` to `'ALL'` whenever `!showBatchDropdown` and
+ *    passes `stu?.batch_status` into `matchesBatchFilter()`.
  * ============================================================================
  */
 
@@ -20,6 +25,7 @@ import {
   STANDARD_COURSES,
   fetchDbCourses,
   fetchDbBatches,
+  normalizeCourseKey,
   isBtcCourse,
   isUnassignedBatchValue,
   isClosedHistoricalBatch,
@@ -29,23 +35,83 @@ import {
 } from '../utils/courseBatchUtils';
 import { getStudentBasicDetails } from '../utils/studentIdentityUtils';
 
+/**
+ * Strips leading dashes/placeholders and collapses redundant em-dash pairs
+ * (such as `D.Th — D.Th` or `BTC — BTC (Bible Training Course)`) into a
+ * single normalized `{ value, label }` option.
+ *
+ * @param {string|object} item - Course code string or catalog record.
+ * @returns {{ value: string, label: string } | null}
+ */
+function formatCourseOption(item) {
+  if (!item) return null;
+
+  const rawValue =
+    typeof item === 'string'
+      ? item
+      : item.code || item.course_name || item.course || item.track_key || '';
+
+  // Remove any accidental leading "from --" or dash-only prefix
+  const value = String(rawValue)
+    .replace(/^(?:from\s*)?[-—–]+\s*/i, '')
+    .trim();
+
+  if (!value || value.toUpperCase() === 'ALL') return null;
+
+  const rawLabel =
+    typeof item === 'object'
+      ? item.label || item.title || value
+      : value;
+
+  const cleanedLabel = String(rawLabel)
+    .replace(/^(?:from\s*)?[-—–]+\s*/i, '')
+    .replace(/\s*[-—–]?\s*subjects\s*$/i, '')
+    .trim();
+
+  // Collapse duplicate "CODE — CODE" or "CODE — CODE (Full Name)" labels
+  const pairMatch = cleanedLabel.match(/^([A-Za-z0-9./\s]+?)\s*[—–-]\s*(.+)$/);
+  if (pairMatch) {
+    const [, left, right] = pairMatch;
+    if (normalizeCourseKey(left) === normalizeCourseKey(value)) {
+      const rightClean = right.trim();
+      return {
+        value,
+        label:
+          normalizeCourseKey(rightClean) === normalizeCourseKey(value)
+            ? value
+            : rightClean,
+      };
+    }
+  }
+
+  return {
+    value,
+    label: cleanedLabel || value,
+  };
+}
+
 export function useCourseBatchStudentFilter({
   students = [],
   dbBtcBatches = [],
   initialCourse = 'ALL',
   includeBtc = true,
 } = {}) {
-  const [courseOptions, setCourseOptions] = useState(() =>
-    includeBtc
+  // Initial catalog uses STANDARD_COURSES until DB courses resolve
+  const [courseCatalog, setCourseCatalog] = useState(() => {
+    const fallbackNames = includeBtc
       ? [...STANDARD_COURSES]
-      : STANDARD_COURSES.filter((c) => !isBtcCourse(c))
-  );
+      : STANDARD_COURSES.filter((c) => !isBtcCourse(c));
+    return fallbackNames
+      .map(formatCourseOption)
+      .filter(Boolean);
+  });
   const [dbBatches, setDbBatches] = useState([]);
   const [selectedCourse, setSelectedCourse] = useState(initialCourse);
   const [selectedBatch, setSelectedBatch] = useState('ALL');
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const lastInitialCourseRef = useRef(initialCourse);
 
+  // Sync initialCourse prop updates when parent switches default scope
   useEffect(() => {
     if (lastInitialCourseRef.current !== initialCourse) {
       lastInitialCourseRef.current = initialCourse;
@@ -53,14 +119,34 @@ export function useCourseBatchStudentFilter({
     }
   }, [initialCourse]);
 
+  // Fetch DB-backed courses and active batches once per `includeBtc` setting
   useEffect(() => {
     let active = true;
 
-    fetchDbCourses({ includeBtc }).then(({ courseNames }) => {
-      if (!active || !Array.isArray(courseNames) || courseNames.length === 0) {
-        return;
+    fetchDbCourses({ includeBtc }).then(({ courseObjects, courseNames }) => {
+      if (!active) return;
+
+      const sourceList =
+        Array.isArray(courseObjects) && courseObjects.length > 0
+          ? courseObjects
+          : Array.isArray(courseNames)
+            ? courseNames
+            : [];
+
+      const seen = new Set();
+      const normalized = [];
+      sourceList.forEach((entry) => {
+        const opt = formatCourseOption(entry);
+        if (!opt) return;
+        const key = normalizeCourseKey(opt.value);
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        normalized.push(opt);
+      });
+
+      if (normalized.length > 0) {
+        setCourseCatalog(normalized);
       }
-      setCourseOptions(courseNames);
     });
 
     fetchDbBatches().then(({ batches }) => {
@@ -73,26 +159,37 @@ export function useCourseBatchStudentFilter({
     };
   }, [includeBtc]);
 
+  // Keep string array export for existing consumers expecting course codes
+  const courseOptions = useMemo(
+    () => courseCatalog.map((opt) => opt.value),
+    [courseCatalog]
+  );
+
+  // Batch dropdown is only active for batch-enabled courses (BTC by default)
   const showBatchDropdown = useMemo(
     () => isBtcCourse(selectedCourse),
     [selectedCourse]
   );
 
+  // Reset downstream batch and student selections when course changes
   useEffect(() => {
     setSelectedBatch((prev) => (prev !== 'ALL' ? 'ALL' : prev));
     setSelectedStudentId('');
   }, [selectedCourse]);
 
+  // Guard against stale batch filters on non-BTC courses
   useEffect(() => {
     if (!showBatchDropdown) {
       setSelectedBatch((prev) => (prev !== 'ALL' ? 'ALL' : prev));
     }
   }, [showBatchDropdown]);
 
+  // Clear selected student when batch filter changes
   useEffect(() => {
     setSelectedStudentId('');
   }, [selectedBatch]);
 
+  // Build deduplicated open BTC batch options from DB rows with student fallback
   const batchOptions = useMemo(() => {
     if (!showBatchDropdown) return [];
 
@@ -124,6 +221,7 @@ export function useCourseBatchStudentFilter({
     return ['ALL', ...activeBatches];
   }, [showBatchDropdown, students, dbBtcBatches, dbBatches]);
 
+  // Clear selectedBatch if it is no longer present in active batchOptions
   useEffect(() => {
     if (!showBatchDropdown) return;
     if (
@@ -136,6 +234,7 @@ export function useCourseBatchStudentFilter({
     }
   }, [showBatchDropdown, batchOptions, selectedBatch]);
 
+  // Filter students by selected course and BTC batch, then attach display identity
   const filteredStudents = useMemo(() => {
     return students
       .filter((stu) => {
@@ -158,6 +257,7 @@ export function useCourseBatchStudentFilter({
       }));
   }, [students, selectedCourse, selectedBatch]);
 
+  // Resolve full raw student record for the currently selected student ID
   const selectedStudent = useMemo(
     () =>
       filteredStudents.find(
@@ -168,6 +268,7 @@ export function useCourseBatchStudentFilter({
 
   return {
     courseOptions,
+    courseCatalog,
     selectedCourse,
     setSelectedCourse,
     showBatchDropdown,

@@ -1,9 +1,10 @@
 /**
  * ============================================================================
  * @file StudentSearchSelect.jsx
- * @description Searchable student dropdown with a non-editable trigger and an
- *              in-menu search box. Displays `Roll No — Student Name` without
- *              exposing raw database IDs, while still returning `student.id`.
+ * @description Searchable student dropdown with a non-editable combobox
+ *              trigger and an in-menu search input. Displays `Roll No — Full
+ *              Name (District)` without exposing raw database IDs, while still
+ *              returning `student.id` (or `'ALL'` when enabled).
  * ============================================================================
  */
 
@@ -53,7 +54,7 @@ export default function StudentSearchSelect({
     []
   );
 
-  // Format label as "Roll No — Full Name (District)" with no internal DB ID prefix
+  // Format option text as "Roll No — Full Name (District)" with no internal DB ID prefix
   const formatStudentOption = useCallback(
     (s) => {
       const rollNo = getRollNo(s);
@@ -121,14 +122,14 @@ export default function StudentSearchSelect({
   }, [isOpen]);
 
   const handleChoose = (id) => {
-    onSelectStudent(id);
+    onSelectStudent?.(id);
     setIsOpen(false);
     setSearchTerm('');
   };
 
   const handleClear = (e) => {
     e.stopPropagation();
-    onSelectStudent(allowAllOption ? 'ALL' : '');
+    onSelectStudent?.(allowAllOption ? 'ALL' : '');
     setSearchTerm('');
   };
 
@@ -142,7 +143,7 @@ export default function StudentSearchSelect({
         </label>
       )}
 
-      {/* Non-editable display trigger so filtering occurs inside the dropdown menu */}
+      {/* Non-editable combobox trigger so filtering occurs inside the dropdown menu */}
       <div
         id={inputId}
         role="combobox"
