@@ -1,4 +1,4 @@
-﻿BEGIN;
+BEGIN;
 
 CREATE INDEX IF NOT EXISTS idx_course_subjects_section_key
   ON public.course_subjects (section_key);

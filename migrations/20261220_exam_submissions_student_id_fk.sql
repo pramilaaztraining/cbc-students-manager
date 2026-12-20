@@ -1,4 +1,4 @@
-﻿BEGIN;
+BEGIN;
 
 DROP INDEX IF EXISTS public.uq_exam_submission_student_subject;
 
