@@ -11,6 +11,9 @@
  *              - Wraps the portal in `BatchesProvider` so changes made in the
  *                admin-only `adminBatches` screen (`AdminBatchesScreen`)
  *                propagate immediately across all other screens and dropdowns.
+ *              - Uses `'gallery'` for the public Photo Gallery (Batches & Events)
+ *                route to avoid confusion with the admin-only `adminBatches`
+ *                management screen.
  *              - Preserves post-login destination requests (such as
  *                `cbc-digital-library`) via `pendingScreenAfterLoginRef` so
  *                signing in lands on the requested screen instead of forcing
@@ -75,11 +78,13 @@ import { apiFetch } from './utils/api';
 import { clearBatchCache } from './utils/courseBatchUtils';
 import { isBtcCourse } from './utils/curriculumHelper';
 
-// Protected screens like `cbc-digital-library` are excluded so guests cannot open them directly
+// Protected screens like `cbc-digital-library` are excluded so guests cannot open them directly.
+// Uses `'gallery'` for the public Photo Gallery (Batches & Events) instead of `'batches'`
+// to avoid confusion with the admin-only `'adminBatches'` management screen.
 const PUBLIC_SCREENS = [
   'home',
   'courses',
-  'batches',
+  'gallery',
   'student-life',
   'contact',
   'leadership',
@@ -1483,7 +1488,7 @@ function AppContent() {
               <CoursesScreen
                 onOpenApplicationForm={handleOpenCourseApplicationForm}
               />
-            ) : activeScreen === 'batches' ? (
+            ) : activeScreen === 'gallery' ? (
               <BatchesScreen setCurrentScreen={handleScreenChange} />
             ) : activeScreen === 'student-life' ? (
               <StudentLifeScreen onNavigate={handleScreenChange} />
@@ -1666,6 +1671,11 @@ function AppContent() {
             setActiveScreen={handleScreenChange}
             onNavigate={handleFooterNavigate}
             onMinimizePopups={minimizeAllPopups}
+            currentUser={currentUser}
+            canAccessDigitalLibrary={canAccessDigitalLibrary}
+            onRequestLibraryAfterLogin={(screen) => {
+              pendingScreenAfterLoginRef.current = screen || null;
+            }}
           />
         </div>
       </BatchesProvider>

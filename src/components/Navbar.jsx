@@ -4,9 +4,11 @@
  * @description Top Floating Navigation Bar for Christ Bible College (CBC).
  *
  * Menu Order:
- *   HOME | ABOUT ▾ | COURSES | BATCHES | STUDENT LIFE | CONTACT | DONATE | [ADMISSIONS OPEN] | CBC MANAGER
+ *   HOME | ABOUT ▾ | COURSES | GALLERY | STUDENT LIFE | CONTACT | DONATE | [ADMISSIONS OPEN] | CBC MANAGER
  *
  * Key Behaviors:
+ *  - Uses `screen: 'gallery'` for the public Photo Gallery (Batches & Events)
+ *    to avoid confusion with the admin-only `adminBatches` management tab.
  *  - Delegates all screen and section-anchor transitions to `onNavigate` from
  *    `App.js` so every click snaps instantaneously (`behavior: 'instant'`) to
  *    the target heading with sticky-header clearance.
@@ -266,11 +268,11 @@ export default function Navbar({
 
           <button
             type="button"
-            data-screen="batches"
+            data-screen="gallery"
             onClick={handleScreenButtonClick}
-            className={`nav-item nav-btn-reset ${activeScreen === 'batches' ? 'active-nav-item' : ''}`}
+            className={`nav-item nav-btn-reset ${activeScreen === 'gallery' ? 'active-nav-item' : ''}`}
           >
-            BATCHES
+            GALLERY
           </button>
 
           <button

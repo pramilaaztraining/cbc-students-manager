@@ -2,8 +2,20 @@
  * ============================================================================
  * @file src/components/Footer.jsx
  * @description Global Institutional Footer for Christ Bible College (CBC).
- *              Uses external styling (`Footer.css`) and instant section anchor
- *              jumps (`behavior: 'instant'`).
+ *
+ *              Synchronized with `Navbar.jsx`:
+ *               HOME | ABOUT ▾ (About Our Church, Our Leadership, CBC Digital Library) |
+ *               COURSES | GALLERY | STUDENT LIFE | CONTACT | DONATE | CBC MANAGER
+ *
+ *              Uses `screen: 'gallery'` for the public Photo Gallery (Batches & Events)
+ *              to avoid confusion with the admin-only `adminBatches` management screen.
+ *
+ *              Architectural Standards:
+ *               - External styling only (`Footer.css`), zero inline styles.
+ *               - Zero inline JSX arrow handlers (`data-index` + named handler).
+ *               - Instant section anchor jumps (`behavior: 'instant'`).
+ *               - Minimizes floating popups (`AdmissionsPopup` & `CbcChatbot`)
+ *                 on every footer navigation click.
  * ============================================================================
  */
 
@@ -40,7 +52,10 @@ export const scrollToSectionWithRetry = (
   requestAnimationFrame(() => tryJump(attemptsLeft));
 };
 
-/** Institutional Quick Links matching Navbar routes and section anchors. */
+/**
+ * Institutional Quick Links matching every primary route and dropdown item
+ * in `Navbar.jsx` (including the `CBC Manager` portal entry).
+ */
 const QUICK_LINKS = [
   { label: 'Home', screen: 'home', subPage: '', hash: '' },
   {
@@ -60,16 +75,49 @@ const QUICK_LINKS = [
     screen: 'cbc-digital-library',
     subPage: '',
     hash: '',
+    requiresLogin: true,
   },
   { label: 'Courses & Syllabus', screen: 'courses', subPage: '', hash: '' },
-  { label: 'Academic Batches', screen: 'batches', subPage: '', hash: '' },
+  { label: 'Photo Gallery', screen: 'gallery', subPage: '', hash: '' },
   { label: 'Student Life', screen: 'student-life', subPage: '', hash: '' },
   { label: 'Contact & Admissions', screen: 'contact', subPage: '', hash: '' },
   { label: 'Support & Donate', screen: 'donate', subPage: '', hash: '' },
+  {
+    label: 'CBC Manager Portal',
+    screen: 'creation',
+    subPage: '',
+    hash: '',
+    isManagerPortal: true,
+  },
 ];
 
-export default function Footer({ setActiveScreen, onNavigate, onMinimizePopups }) {
-  /** Minimizes floating popups and routes Quick Link clicks through `onNavigate`. */
+/**
+ * Renders the global institutional footer with Brand Identity, Quick Links
+ * synced to `Navbar.jsx`, and Campus & Contact details.
+ *
+ * @param {{
+ *   setActiveScreen?: (screen: string) => void,
+ *   onNavigate?: (target: { screen: string, subPage?: string, hash?: string }) => void,
+ *   onMinimizePopups?: () => void,
+ *   currentUser?: object | null,
+ *   canAccessDigitalLibrary?: boolean,
+ *   onRequestLibraryAfterLogin?: (screen: string) => void,
+ * }} props
+ */
+export default function Footer({
+  setActiveScreen,
+  onNavigate,
+  onMinimizePopups,
+  currentUser = null,
+  canAccessDigitalLibrary = false,
+  onRequestLibraryAfterLogin,
+}) {
+  const isLibraryUnlocked = Boolean(currentUser && canAccessDigitalLibrary);
+
+  /**
+   * Minimizes floating popups, applies the same Digital Library / CBC Manager
+   * auth routing as `Navbar.jsx`, and dispatches navigation via `onNavigate`.
+   */
   const handleFooterNavClick = (e) => {
     e.preventDefault();
     const index = Number(e.currentTarget.dataset.index);
@@ -81,17 +129,34 @@ export default function Footer({ setActiveScreen, onNavigate, onMinimizePopups }
       onMinimizePopups();
     }
 
+    // Resolve target screen for protected links when props are supplied
+    let targetScreen = link.screen;
+    if (link.requiresLogin && !isLibraryUnlocked) {
+      if (!currentUser && typeof onRequestLibraryAfterLogin === 'function') {
+        onRequestLibraryAfterLogin(link.screen);
+      }
+      targetScreen = currentUser ? link.screen : 'login';
+    } else if (link.isManagerPortal && !currentUser) {
+      targetScreen = 'login';
+    }
+
+    const resolvedTarget = {
+      screen: targetScreen,
+      subPage: link.subPage,
+      hash: link.hash,
+    };
+
     if (typeof onNavigate === 'function') {
-      onNavigate(link);
+      onNavigate(resolvedTarget);
       return;
     }
 
-    if (typeof setActiveScreen === 'function' && link.screen) {
-      setActiveScreen(link.screen);
+    if (typeof setActiveScreen === 'function' && resolvedTarget.screen) {
+      setActiveScreen(resolvedTarget.screen);
     }
 
-    if (link.hash) {
-      scrollToSectionWithRetry(link.hash);
+    if (resolvedTarget.hash) {
+      scrollToSectionWithRetry(resolvedTarget.hash);
     } else {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
@@ -122,7 +187,7 @@ export default function Footer({ setActiveScreen, onNavigate, onMinimizePopups }
           </p>
         </div>
 
-        {/* Column 2: Quick Links */}
+        {/* Column 2: Quick Links (Synced with Navbar.jsx) */}
         <div className="footer-col">
           <h4 className="footer-col-heading">Quick Links</h4>
           <ul className="footer-links-list">
