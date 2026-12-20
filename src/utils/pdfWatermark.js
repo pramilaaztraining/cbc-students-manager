@@ -7,7 +7,11 @@
  * Responsibilities:
  *  - Dynamically code-splits `pdf-lib` on demand so the initial bundle stays small.
  *  - Fetches PDFs using `resolveApiUrl` and attaches Bearer auth from `api.js`
- *    (with a `localStorage` fallback for environments that persist tokens).
+ *    (with a `localStorage` fallback for environments that persist tokens) ONLY
+ *    for authenticated `/api/...` routes—never for public static PDFs.
+ *  - Prevents noisy 404 fallback spam and `:5000` port mismatches by serving
+ *    explicit `/documents/` or `/books/` static paths directly from `PUBLIC_URL`
+ *    (the frontend origin) instead of passing them through `resolveApiUrl`.
  *  - Stamps a diagonal "CHRIST BIBLE COLLEGE (CBC)" watermark and footer on
  *    every page, returning a short-lived Blob URL for modals, tabs, or downloads.
  *  - Provides `resolvePreviewSource` (guards against truncated Base64) and
@@ -162,9 +166,14 @@ export function buildReadablePdfFileName(
 }
 
 /**
- * Builds candidate URLs for PDF retrieval. Authenticated `/api/...` routes
- * intentionally skip static `/books` and `/documents` fallbacks so auth errors
- * are not masked.
+ * Builds candidate URLs for PDF retrieval.
+ *  - Authenticated `/api/...` routes are resolved through `resolveApiUrl` and
+ *    intentionally skip static `/books` and `/documents` fallbacks so auth
+ *    errors are not masked.
+ *  - Explicit `/documents/` or `/books/` static paths resolve directly against
+ *    `PUBLIC_URL` (the frontend origin) so they do not hit the backend API
+ *    port (`:5000`) and trigger a 404 before falling back.
+ *  - Bare filenames without a folder path fall back to `/documents/` and `/books/`.
  *
  * @param {string} pdfUrl - Source PDF path or URL
  * @returns {string[]}
@@ -172,6 +181,20 @@ export function buildReadablePdfFileName(
 function buildCandidateUrls(pdfUrl) {
   const raw = String(pdfUrl || '').trim();
   if (!raw) return [];
+
+  const withoutQuery = raw.split(/[?#]/)[0];
+  const fileName = withoutQuery.split('/').pop();
+  const base = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+
+  // Serve explicit static folders directly from the frontend origin (skip resolveApiUrl)
+  if (!/^data:/i.test(raw) && !/^https?:\/\//i.test(raw)) {
+    if (/\/documents\//i.test(withoutQuery)) {
+      return [`${base}/documents/${fileName}`];
+    }
+    if (/\/books\//i.test(withoutQuery)) {
+      return [`${base}/books/${fileName}`];
+    }
+  }
 
   const resolvedPrimary = resolveApiUrl(raw);
   const candidates = [resolvedPrimary];
@@ -181,14 +204,10 @@ function buildCandidateUrls(pdfUrl) {
     return candidates;
   }
 
-  const withoutQuery = raw.split(/[?#]/)[0];
-  const fileName = withoutQuery.split('/').pop();
-
   if (fileName && !/^data:/i.test(raw)) {
-    const base = process.env.PUBLIC_URL || '';
-    candidates.push(`${base}/books/${fileName}`);
+    // Only guess folders when given a bare filename
     candidates.push(`${base}/documents/${fileName}`);
-    candidates.push(`${base}/${fileName}`);
+    candidates.push(`${base}/books/${fileName}`);
   }
 
   return Array.from(new Set(candidates.filter(Boolean)));
@@ -196,6 +215,8 @@ function buildCandidateUrls(pdfUrl) {
 
 /**
  * Fetches the first reachable valid `%PDF-` buffer across candidate URLs.
+ * Attaches Bearer authorization ONLY for `/api/...` endpoints so public static
+ * PDFs under `/documents/` or `/books/` do not send unnecessary JWT headers.
  * Tracks 401/403 responses so callers can surface an auth-specific message.
  *
  * @param {string} pdfUrl - Source PDF path or URL
@@ -204,11 +225,14 @@ function buildCandidateUrls(pdfUrl) {
 async function fetchValidPdfBuffer(pdfUrl) {
   const candidates = buildCandidateUrls(pdfUrl);
   const token = getAuthToken();
-  const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
   let unauthorized = false;
 
   for (const url of candidates) {
     try {
+      const isApiEndpoint = /\/api\//i.test(url);
+      const headers =
+        isApiEndpoint && token ? { Authorization: `Bearer ${token}` } : undefined;
+
       const response = await fetch(url, {
         credentials: 'same-origin',
         headers,

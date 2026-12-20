@@ -4,6 +4,13 @@
  * @description Faculty-only document upload, PostgreSQL storage organized by
  *              Course & Year/Semester, authenticated binary download endpoint,
  *              and Nodemailer SMTP batch email distribution.
+ *
+ * Updates in this revision:
+ *  - Safely strips trailing `\r\n` in `parseMultipartFormData` so binary file
+ *    uploads are never truncated.
+ *  - Clarified in SMTP email body that direct `/api/.../download` links
+ *    require portal login (to avoid confusion with 401 in email clients).
+ *  - Returns `404` on `DELETE /api/faculty-documents/:id` when no row matches.
  * ============================================================================
  */
 
@@ -92,7 +99,10 @@ const parseMultipartFormData = (req) =>
           if (headerEndIdx === -1) continue;
 
           const headerBlock = trimmed.slice(0, headerEndIdx);
-          const bodyLatin1 = trimmed.slice(headerEndIdx + 4, trimmed.length - 2);
+          let bodyLatin1 = trimmed.slice(headerEndIdx + 4);
+          if (bodyLatin1.endsWith('\r\n')) {
+            bodyLatin1 = bodyLatin1.slice(0, -2);
+          }
 
           const nameMatch = headerBlock.match(/name="([^"]+)"/i);
           if (!nameMatch) continue;
@@ -360,8 +370,8 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
         doc.subject ? `• Subject: ${doc.subject}` : null,
         customMessage ? `\nNotes:\n${customMessage}` : null,
         '',
-        `Direct Download Link: ${downloadUrl}`,
-        attachFile ? '(The document is also attached to this email.)' : '',
+        `Portal Download Link (sign in required): ${downloadUrl}`,
+        attachFile ? '(The document is also attached directly to this email.)' : '',
         '',
         'Blessings,',
         fromName,
@@ -407,10 +417,13 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
         [docId]
       );
 
-      if (delRes.rows.length > 0) {
-        const diskPath = path.join(UPLOAD_DIR, delRes.rows[0].stored_filename);
-        await fs.promises.unlink(diskPath).catch(() => { });
+      if (delRes.rows.length === 0) {
+        sendJson(res, 404, { error: 'Document not found.' });
+        return true;
       }
+
+      const diskPath = path.join(UPLOAD_DIR, delRes.rows[0].stored_filename);
+      await fs.promises.unlink(diskPath).catch(() => { });
 
       sendJson(res, 200, { success: true });
       return true;

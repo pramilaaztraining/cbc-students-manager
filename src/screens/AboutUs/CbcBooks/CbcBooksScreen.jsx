@@ -6,9 +6,10 @@
  *              shared `usePdfPreviewModal` hook and `PdfPreviewModal` component
  *              for in-app watermarked PDF reading and clean-filename downloads.
  *              Passes `token` and `authorizedApiFetch` so JWT/approval checks
- *              are sent on every PDF request, and guarded client-side via
- *              `canAccessLibrary`. Contains zero inline CSS and zero inline JSX
- *              arrow handlers.
+ *              are sent strictly on authenticated `/api/library/books/...` PDF
+ *              requests (without static fallback retries), and guarded
+ *              client-side via `canAccessLibrary`. Contains zero inline CSS and
+ *              zero inline JSX arrow handlers.
  * ============================================================================
  */
 
@@ -118,9 +119,10 @@ export default function CbcBooksScreen({
       if (typeof propAuthorizedApiFetch === 'function') {
         return propAuthorizedApiFetch(url, options);
       }
+      const isApiEndpoint = /\/api\//i.test(String(url || ''));
       const headers = {
         ...(options.headers || {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(isApiEndpoint && token ? { Authorization: `Bearer ${token}` } : {}),
       };
       return apiFetch(url, { ...options, headers });
     },
@@ -202,6 +204,7 @@ export default function CbcBooksScreen({
   /**
    * Delegates "Read Online" or "Download PDF" clicks to the shared
    * `usePdfPreviewModal` hook after confirming library access and token.
+   * Ignores duplicate clicks while another PDF request is already in flight.
    */
   const handleBookActionClick = async (e) => {
     const baseUrl = e.currentTarget.getAttribute('href');
@@ -213,7 +216,7 @@ export default function CbcBooksScreen({
 
     if (!baseUrl) return;
     e.preventDefault();
-    if (!canAccessLibrary || !token) return;
+    if (!canAccessLibrary || !token || busyActionKey) return;
 
     const separator = baseUrl.includes('?') ? '&' : '?';
     const fileUrl = isDownload ? `${baseUrl}${separator}download=1` : baseUrl;
@@ -367,7 +370,9 @@ export default function CbcBooksScreen({
                     data-book-title={book.title}
                     data-book-telugu-title={book.teluguTitle}
                     onClick={handleBookActionClick}
-                    className="cbc-book-btn cbc-book-btn--read"
+                    aria-disabled={Boolean(busyActionKey)}
+                    className={`cbc-book-btn cbc-book-btn--read${isReading ? ' is-busy' : ''
+                      }`}
                   >
                     {isReading ? 'Opening...' : 'Read Online'}
                   </a>
@@ -378,7 +383,9 @@ export default function CbcBooksScreen({
                     data-book-title={book.title}
                     data-book-telugu-title={book.teluguTitle}
                     onClick={handleBookActionClick}
-                    className="cbc-book-btn cbc-book-btn--download"
+                    aria-disabled={Boolean(busyActionKey)}
+                    className={`cbc-book-btn cbc-book-btn--download${isDownloading ? ' is-busy' : ''
+                      }`}
                   >
                     {isDownloading ? 'Preparing...' : 'Download PDF'}
                   </a>

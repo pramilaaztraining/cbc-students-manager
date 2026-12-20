@@ -9,6 +9,8 @@
  *  - Opens watermarked prospectus PDFs inside the shared `PdfPreviewModal`
  *    with readable course/prospectus titles and triggers clean-filename PDF
  *    downloads via `usePdfPreviewModal`.
+ *  - Normalizes `PUBLIC_URL` and `/documents/` paths so static prospectus URLs
+ *    resolve cleanly without triggering fallback 404 retries.
  *  - Dark-navy Admissions & Registration Contact card grid.
  *  - Strictly uses external CSS (`CoursesScreen.css`) with zero inline styles
  *    and zero inline JSX arrow handlers.
@@ -21,16 +23,19 @@ import { cbcCoursesPoster } from '../../assets/images';
 import PdfPreviewModal from '../../components/PdfPreviewModal/PdfPreviewModal';
 import usePdfPreviewModal from '../../hooks/usePdfPreviewModal';
 
-const DOCS_BASE_URL = `${process.env.PUBLIC_URL}/documents`;
+const rawPublicUrl = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+const DOCS_BASE_URL = `${rawPublicUrl}/documents`;
 
 /**
- * Builds a public URL for a prospectus PDF under `/documents`.
+ * Builds a normalized public URL for a prospectus PDF under `/documents`.
  *
  * @param {string} fileName - Document file name.
  * @returns {string}
  */
-const buildDocUrl = (fileName) =>
-  `${DOCS_BASE_URL}/${encodeURIComponent(fileName)}`;
+const buildDocUrl = (fileName) => {
+  const cleanName = String(fileName || '').replace(/^\/+/, '');
+  return `${DOCS_BASE_URL}/${encodeURIComponent(cleanName)}`;
+};
 
 /**
  * Seeded Christ Bible College theology programs displayed on the public page.
@@ -49,7 +54,7 @@ const COURSES = [
     documents: [
       {
         label: 'BTC Syllabus / Guide',
-        fileName: 'CBC-Prospectus_New.pdf',
+        fileName: 'DOC-20261129-WA0012.pdf',
         downloadName: 'CBC_BTC-Prospectus.pdf',
         variant: 'secondary',
         isApplicationForm: false,
@@ -191,7 +196,7 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
 
   /**
    * Opens a watermarked prospectus PDF inside the in-app `PdfPreviewModal`
-   * with a readable title header.
+   * with a readable title header. Ignores duplicate clicks while busy.
    */
   const handleViewDocClick = async (e) => {
     e.preventDefault();
@@ -200,7 +205,7 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
     const courseTitle = e.currentTarget.dataset.courseTitle || '';
     const courseCode = e.currentTarget.dataset.courseCode || 'CBC';
     const downloadName = e.currentTarget.dataset.downloadName || docLabel;
-    if (!fileUrl) return;
+    if (!fileUrl || busyActionKey) return;
 
     await openOrDownloadWatermarkedPdf({
       actionKey: `view:${docLabel}`,
@@ -213,14 +218,17 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
     });
   };
 
-  /** Stamps diagonal CBC watermark across every page and triggers download. */
+  /**
+   * Stamps diagonal CBC watermark across every page and triggers download.
+   * Ignores duplicate clicks while another PDF request is in flight.
+   */
   const handleDownloadDocClick = async (e) => {
     e.preventDefault();
     const fileUrl = e.currentTarget.dataset.fileUrl || '';
     const downloadName = e.currentTarget.dataset.downloadName || '';
     const docLabel = e.currentTarget.dataset.docLabel || 'CBC Prospectus';
     const courseCode = e.currentTarget.dataset.courseCode || 'CBC';
-    if (!fileUrl) return;
+    if (!fileUrl || busyActionKey) return;
 
     await openOrDownloadWatermarkedPdf({
       actionKey: `download:${docLabel}`,
@@ -341,9 +349,8 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
             {COURSES.map((course) => (
               <div
                 key={course.number}
-                className={`course-item-box ${
-                  course.highlighted ? 'highlight-box' : ''
-                }`}
+                className={`course-item-box ${course.highlighted ? 'highlight-box' : ''
+                  }`}
               >
                 <div className="course-main-left">
                   <span className="course-number">{course.number}</span>
@@ -421,9 +428,8 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
                               data-course-title={course.title}
                               onClick={handleViewDocClick}
                               aria-disabled={Boolean(busyActionKey)}
-                              className={`doc-btn doc-btn--view${
-                                isViewing ? ' doc-btn--busy' : ''
-                              }`}
+                              className={`doc-btn doc-btn--view${isViewing ? ' doc-btn--busy' : ''
+                                }`}
                             >
                               {isViewing ? '⏳ Opening...' : '👁️ View'}
                             </a>
@@ -437,11 +443,10 @@ export default function CoursesScreen({ onOpenApplicationForm }) {
                               data-course-code={course.courseCode}
                               onClick={handleDownloadDocClick}
                               aria-disabled={Boolean(busyActionKey)}
-                              className={`doc-btn ${
-                                doc.variant === 'secondary'
+                              className={`doc-btn ${doc.variant === 'secondary'
                                   ? 'doc-btn--secondary'
                                   : 'doc-btn--download'
-                              }${isDownloading ? ' doc-btn--busy' : ''}`}
+                                }${isDownloading ? ' doc-btn--busy' : ''}`}
                             >
                               {isDownloading
                                 ? '⏳ Preparing...'

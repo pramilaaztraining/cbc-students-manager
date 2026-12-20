@@ -10,6 +10,10 @@
  *              - On-demand binary `Blob` fetching & image labeling for
  *                watermarked downloads and WhatsApp / Web Share
  *              - Batch SMTP email delivery to enrolled students
+ *
+ * Updates in this revision:
+ *  - Changed WhatsApp prefetch status banner from `error` to `info` so
+ *    normal file preparation does not appear as a failure.
  * ============================================================================
  */
 
@@ -262,7 +266,7 @@ export function useFacultyResourceActions({
           setStudents(data);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [isFacultyAllowed, loadDocuments, fetchWithAuth]);
 
   const uploadMultipleFilesForRow = useCallback(
@@ -295,9 +299,8 @@ export function useFacultyResourceActions({
 
       if (mountedRef.current) {
         if (oversizedNames.length > 0) {
-          const msg = `${oversizedNames.join(', ')} exceeded the ${MAX_FILE_SIZE_MB} MB limit and ${
-            oversizedNames.length === 1 ? 'was' : 'were'
-          } skipped.`;
+          const msg = `${oversizedNames.join(', ')} exceeded the ${MAX_FILE_SIZE_MB} MB limit and ${oversizedNames.length === 1 ? 'was' : 'were'
+            } skipped.`;
           setRowWarnings((prev) => ({ ...prev, [rowKey]: msg }));
         } else {
           setRowWarnings((prev) => {
@@ -687,7 +690,7 @@ export function useFacultyResourceActions({
         prefetchDocumentFiles(missingDocs);
         if (mountedRef.current) {
           setStatusBanner({
-            type: 'error',
+            type: 'info',
             text: 'Preparing files with titles & descriptions. Please click WhatsApp again in a moment.',
           });
         }
