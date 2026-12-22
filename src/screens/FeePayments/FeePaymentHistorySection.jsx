@@ -2,14 +2,13 @@
  * ============================================================================
  * @file src/screens/FeePayments/FeePaymentHistorySection.jsx
  * @description Renders the "Payment history & Schedule" card with Course Fee
- *              and Other fee category tabs, semester filtering (`semester` or
- *              `semester_number`), installment payment ledger table (`transaction_ref`
- *              / `transaction_id`), status indicator, and zero inline CSS.
+ *              and Other fee category tabs, semester filtering, installment
+ *              payment ledger table, and zero inline CSS.
  * ============================================================================
  */
 
 import React, { useState, useMemo } from 'react';
-import { formatCurrency } from './feeStructure';
+import { formatCurrency } from './feeUtils';
 import './FeePaymentHistorySection.css';
 
 const DATE_ONLY_REGEX = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/;
@@ -171,7 +170,8 @@ export default function FeePaymentHistorySection({
               <tbody>
                 {filteredRows.map((row, idx) => {
                   const semLabel = row.semester_number ?? row.semester;
-                  const amountValue = Number(row.amount_paid ?? row.amount ?? 0) || 0;
+                  const amountValue =
+                    Number(row.amount_paid ?? row.amount ?? 0) || 0;
                   return (
                     <tr key={row.id || `${row.payment_date || idx}-${idx}`}>
                       <td>{idx + 1}</td>

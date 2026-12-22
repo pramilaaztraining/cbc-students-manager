@@ -1,9 +1,8 @@
 /* ============================================================================
  * @file FeePaymentsScreen.css
- * @description Clean, unified single-group stylesheet for FeePaymentsScreen
- *              with a light, refined top header bar, read-only boxes for
- *              locked fields, segmented semester tabs, and seamless sections.
- *              (Zero Inline CSS)
+ * @description Stable, zero-shift unified stylesheet for FeePaymentsScreen.
+ *              Uses fixed grid tracks for the header so BTC vs non-BTC toggling
+ *              never shifts student details or cards. (Zero Inline CSS)
  * ============================================================================ */
 
 .fp-screen-container {
@@ -45,26 +44,26 @@
   min-width: 0;
 }
 
-/* Band 1: Clean, Simple Header Bar */
+/* Section 1: Fixed-Grid Header Bar (No horizontal/vertical jump on BTC toggle) */
 .fp-simple-header-band {
   padding: 18px 24px;
   background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
   border-bottom: 1px solid #e2e8f0;
   border-top: 4px solid #1d4ed8;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px;
-  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 20px;
+  min-height: 98px;
+  box-sizing: border-box;
 }
 
+/* Left: Student Identity Section */
 .fp-simple-title-group {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  flex: 1 1 320px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -74,49 +73,64 @@
   font-weight: 800;
   color: #0f172a;
   letter-spacing: -0.01em;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
 .fp-simple-roll-badge {
   display: inline-flex;
   align-items: center;
-  padding: 4px 12px;
+  min-height: 24px;
+  padding: 2px 10px;
   border-radius: 999px;
-  background-color: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1e3a8a;
-  font-size: 0.8rem;
-  font-weight: 800;
+  background-color: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+/* Right: Course & Batch Controls Section */
 .fp-simple-controls {
   display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.fp-course-stack {
+  display: grid;
+  grid-template-rows: 36px 36px;
+  row-gap: 8px;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  flex: 0 1 auto;
-  min-width: 0;
+  justify-items: end;
+  min-width: 176px;
 }
 
 .fp-simple-control-item {
-  display: flex;
+  display: grid;
+  grid-template-columns: 56px 112px;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  width: 100%;
 }
 
 .fp-simple-control-label {
   font-size: 0.78rem;
   font-weight: 700;
   color: #64748b;
+  text-align: right;
   white-space: nowrap;
 }
 
 .fp-simple-select {
   height: 36px;
-  max-width: 100%;
-  padding: 0 12px;
+  width: 100%;
+  padding: 0 10px;
   border: 1.5px solid #cbd5e1;
   border-radius: 9px;
   background-color: #ffffff;
@@ -134,13 +148,13 @@
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
-/* Read-only box rendered instead of a dropdown when value is locked/read-only */
 .fp-simple-readonly-box {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
-  max-width: 100%;
-  padding: 0 14px;
+  justify-content: center;
+  height: 36px;
+  width: 100%;
+  padding: 0 12px;
   border: 1.5px solid #cbd5e1;
   border-radius: 9px;
   background-color: #f8fafc;
@@ -152,7 +166,15 @@
   box-sizing: border-box;
 }
 
-/* Band 2: Segmented Semester Navigation Bar */
+.fp-simple-readonly-box.is-placeholder {
+  border-style: dashed;
+  border-color: #e2e8f0;
+  background-color: #f8fafc;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+/* Section 2: Segmented Semester Navigation Bar */
 .fp-group-semester-band {
   padding: 11px 24px;
   background-color: #f8fafc;
@@ -217,7 +239,7 @@
   white-space: nowrap;
 }
 
-/* Band 3 & Band 4: Seamless Internal Sections */
+/* Section 3 & Section 4: Separated Internal Cards */
 .fp-group-section-band {
   padding: 22px 24px;
   border-bottom: 1px solid #e2e8f0;
@@ -229,7 +251,6 @@
   background-color: #fcfdff;
 }
 
-/* Flatten inner card borders so all sections belong to one unified group */
 .fp-unified-group-card .fp-details-card,
 .fp-unified-group-card .fp-history-card {
   border: none;
@@ -265,7 +286,12 @@
     padding: 12px 12px 28px;
   }
 
-  .fp-simple-header-band,
+  .fp-simple-header-band {
+    grid-template-columns: 1fr;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
   .fp-group-semester-band,
   .fp-group-section-band {
     padding-left: 16px;
@@ -274,13 +300,20 @@
 
   .fp-simple-controls {
     width: 100%;
+    justify-content: stretch;
+    flex-direction: column;
+  }
+
+  .fp-course-stack {
+    width: 100%;
+    justify-items: stretch;
   }
 
   .fp-simple-control-item {
-    flex: 1 1 200px;
+    grid-template-columns: 76px minmax(0, 1fr);
   }
 
-  .fp-simple-select {
-    flex: 1 1 auto;
+  .fp-simple-control-label {
+    text-align: left;
   }
 }

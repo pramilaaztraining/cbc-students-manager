@@ -2,7 +2,11 @@
  * ============================================================================
  * @file src/screens/FeePayments/FeePaymentsScreen.jsx
  * @description Clean, unified Fee Payments screen for Tab 6 ("6. Fee Payments")
- *              with zero inline CSS.
+ *              with zero inline CSS. Uses a zero-shift header layout:
+ *              - Left: Student Name with Roll Number stacked underneath
+ *              - Right: Course selector with reserved BTC/non-BTC Batch slot
+ *              - Hides Pay & Record Installment actions for BTC (non-BTC only)
+ *              - Prevents admin fallbacks and empty-course options
  * ============================================================================
  */
 
@@ -11,15 +15,33 @@ import {
   COURSES,
   DEFAULT_INSTALLMENTS_PER_SEMESTER,
   SEMESTERS,
+  normalizeCourseKey,
   normalizeFeePlan,
   normalizeSemesterSplitRecords,
-} from './feeStructure';
+} from './feeUtils';
 import FeePaymentDetailsCard from './FeePaymentDetailsCard';
 import FeePaymentHistorySection from './FeePaymentHistorySection';
 import FeeInstallmentDrawer from './FeeInstallmentDrawer';
 import { getDisplayBatch, isBtcCourse } from '../../utils/courseBatchUtils';
 import { apiFetch } from '../../utils/api';
 import './FeePaymentsScreen.css';
+
+const COURSE_DISPLAY_LABELS = {
+  btc: 'BTC',
+  dth: 'D.Th',
+  bth: 'B.Th',
+  mth: 'M.Th',
+  mdiv: 'M.Div / M.Min',
+  mmin: 'M.Div / M.Min',
+  mdivmmin: 'M.Div / M.Min',
+};
+
+function formatCourseLabel(course) {
+  const trimmed = String(course || '').trim();
+  if (!trimmed) return '';
+  const key = normalizeCourseKey(trimmed);
+  return COURSE_DISPLAY_LABELS[key] || trimmed.toUpperCase();
+}
 
 function formatStudentDisplayName(student) {
   if (!student) return '';
@@ -51,10 +73,10 @@ function getStudentRollNumber(student) {
   if (!student) return '';
   return String(
     student.roll_number ||
-    student.roll_no ||
-    student.rollNumber ||
-    student.batch_roll_number ||
-    ''
+      student.roll_no ||
+      student.rollNumber ||
+      student.batch_roll_number ||
+      ''
   ).trim();
 }
 
@@ -90,12 +112,15 @@ function buildFeeStateFromSemesterRecords(records, courseName) {
       academicYear = rec.academic_year;
     }
 
-    const rowInstallments = Array.isArray(rec.installments) ? rec.installments : [];
+    const rowInstallments = Array.isArray(rec.installments)
+      ? rec.installments
+      : [];
     rowInstallments.forEach((inst) => {
       mergedInstallments.push({
         ...inst,
         semester: Number(inst.semester_number ?? inst.semester ?? semNum) || 1,
-        semester_number: Number(inst.semester_number ?? inst.semester ?? semNum) || 1,
+        semester_number:
+          Number(inst.semester_number ?? inst.semester ?? semNum) || 1,
         amount_paid: Number(inst.amount ?? inst.amount_paid ?? 0),
         transaction_id: inst.transaction_ref || inst.transaction_id || '',
       });
@@ -105,14 +130,14 @@ function buildFeeStateFromSemesterRecords(records, courseName) {
   const rawPlan =
     totalFeeSum > 0
       ? {
-        academic_year: academicYear,
-        total_fee: totalFeeSum,
-        sem1_fee: semAmounts[1],
-        sem2_fee: semAmounts[2],
-        sem3_fee: semAmounts[3],
-        sem4_fee: semAmounts[4],
-        installments_per_semester: totalInstallmentsPerSem,
-      }
+          academic_year: academicYear,
+          total_fee: totalFeeSum,
+          sem1_fee: semAmounts[1],
+          sem2_fee: semAmounts[2],
+          sem3_fee: semAmounts[3],
+          sem4_fee: semAmounts[4],
+          installments_per_semester: totalInstallmentsPerSem,
+        }
       : null;
 
   return {
@@ -244,56 +269,50 @@ export default function FeePaymentsScreen({
     effectiveOwnStudent,
   ]);
 
-  const [selectedCourse, setSelectedCourse] = useState(
-    () => effectiveOwnStudent?.course || currentUser?.course || 'B.Th'
-  );
-  const [selectedStudentId, setSelectedStudentId] = useState(() =>
-    effectiveOwnStudent?.id ? String(effectiveOwnStudent.id) : ''
-  );
+  const availableCourses = useMemo(() => {
+    const seen = new Map();
+    accessibleStudents.forEach((stu) => {
+      const rawCourse = String(stu?.course || '').trim();
+      if (!rawCourse) return;
+      const key = normalizeCourseKey(rawCourse);
+      if (!seen.has(key)) {
+        seen.set(key, rawCourse);
+      }
+    });
+    return Array.from(seen.values());
+  }, [accessibleStudents]);
+
+  const [selectedCourse, setSelectedCourse] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState('');
   const [selectedSemester, setSelectedSemester] = useState('all');
 
-  const [feePlan, setFeePlan] = useState(() =>
-    normalizeFeePlan(null, effectiveOwnStudent?.course || 'B.Th')
-  );
-  const [installments, setInstallments] = useState([]);
-  const [semesterFeeMap, setSemesterFeeMap] = useState({});
-  const [loadingFees, setLoadingFees] = useState(false);
-
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerPreset, setDrawerPreset] = useState({
-    semester: 1,
-    suggestedAmount: 0,
-  });
-
-  const feeFetchSeqRef = useRef(0);
-  const isMountedRef = useRef(true);
-  const initializedSelfIdRef = useRef('');
-
   useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!effectiveOwnStudent?.id) return;
-    const idStr = String(effectiveOwnStudent.id);
-    if (initializedSelfIdRef.current === idStr) return;
-    initializedSelfIdRef.current = idStr;
-
-    if (effectiveOwnStudent.course) {
-      setSelectedCourse(effectiveOwnStudent.course);
+    if (isSelfOnlyRole) {
+      setSelectedCourse(effectiveOwnStudent?.course || '');
+      setSelectedStudentId(
+        effectiveOwnStudent?.id ? String(effectiveOwnStudent.id) : ''
+      );
+      return;
     }
-    setSelectedStudentId(idStr);
-  }, [effectiveOwnStudent]);
+
+    if (availableCourses.length === 0) {
+      setSelectedCourse('');
+      setSelectedStudentId('');
+      return;
+    }
+
+    const courseStillExists = availableCourses.some(
+      (c) => normalizeCourseKey(c) === normalizeCourseKey(selectedCourse)
+    );
+    if (!courseStillExists) {
+      setSelectedCourse(availableCourses[0]);
+    }
+  }, [isSelfOnlyRole, effectiveOwnStudent, availableCourses, selectedCourse]);
 
   const filteredStudents = useMemo(() => {
-    if (!selectedCourse || selectedCourse === 'ALL') return accessibleStudents;
+    if (!selectedCourse) return accessibleStudents;
     return accessibleStudents.filter(
-      (s) =>
-        String(s.course || '').trim().toLowerCase() ===
-        String(selectedCourse).trim().toLowerCase()
+      (s) => normalizeCourseKey(s.course) === normalizeCourseKey(selectedCourse)
     );
   }, [accessibleStudents, selectedCourse]);
 
@@ -320,36 +339,65 @@ export default function FeePaymentsScreen({
     );
   }, [isSelfOnlyRole, effectiveOwnStudent, filteredStudents, selectedStudentId]);
 
+  const activeCourseValue = activeStudent?.course || selectedCourse || '';
+  const isBtcSelected = isBtcCourse(activeCourseValue);
+  const displayCourseLabel = formatCourseLabel(activeCourseValue);
+  const canManageCoursePayments = isStaffRole && !isBtcSelected;
+
   const activeStudentName = useMemo(
-    () =>
-      formatStudentDisplayName(activeStudent) ||
-      formatStudentDisplayName(currentUser) ||
-      (normalizedRole === 'anonymous' ? 'Guest Applicant' : ''),
-    [activeStudent, currentUser, normalizedRole]
+    () => formatStudentDisplayName(activeStudent),
+    [activeStudent]
   );
 
   const activeStudentRoll = useMemo(
-    () =>
-      getStudentRollNumber(activeStudent) ||
-      getStudentRollNumber(currentUser),
-    [activeStudent, currentUser]
+    () => getStudentRollNumber(activeStudent),
+    [activeStudent]
   );
 
-  const activeBatchLabel = useMemo(() => {
-    const course = activeStudent?.course || selectedCourse;
-    return isBtcCourse(course)
-      ? getDisplayBatch(course, activeStudent?.batch, '')
-      : '';
-  }, [activeStudent, selectedCourse]);
+  const activeBatchLabel = useMemo(
+    () =>
+      isBtcSelected
+        ? getDisplayBatch(activeCourseValue, activeStudent?.batch, '')
+        : '',
+    [isBtcSelected, activeCourseValue, activeStudent]
+  );
+
+  const [feePlan, setFeePlan] = useState(() =>
+    normalizeFeePlan(null, activeCourseValue)
+  );
+  const [installments, setInstallments] = useState([]);
+  const [semesterFeeMap, setSemesterFeeMap] = useState({});
+  const [loadingFees, setLoadingFees] = useState(false);
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerPreset, setDrawerPreset] = useState({
+    semester: 1,
+    suggestedAmount: 0,
+  });
+
+  const feeFetchSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isBtcSelected && drawerOpen) {
+      setDrawerOpen(false);
+    }
+  }, [isBtcSelected, drawerOpen]);
 
   const loadStudentFeeData = useCallback(async () => {
     const fetchSeq = ++feeFetchSeqRef.current;
-    const targetId = activeStudent?.id || currentUser?.studentId;
-    const activeCourseLabel = activeStudent?.course || selectedCourse;
+    const targetId = activeStudent?.id;
 
     if (!targetId) {
       if (!isMountedRef.current || fetchSeq !== feeFetchSeqRef.current) return;
-      setFeePlan(normalizeFeePlan(null, activeCourseLabel));
+      setFeePlan(normalizeFeePlan(null, activeCourseValue));
       setInstallments([]);
       setSemesterFeeMap({});
       setLoadingFees(false);
@@ -363,14 +411,14 @@ export default function FeePaymentsScreen({
       );
       if (!isMountedRef.current || fetchSeq !== feeFetchSeqRef.current) return;
       const records = Array.isArray(data?.records) ? data.records : [];
-      const built = buildFeeStateFromSemesterRecords(records, activeCourseLabel);
+      const built = buildFeeStateFromSemesterRecords(records, activeCourseValue);
 
       setFeePlan(built.feePlan);
       setInstallments(built.installments);
       setSemesterFeeMap(built.semesterFeeMap);
     } catch {
       if (!isMountedRef.current || fetchSeq !== feeFetchSeqRef.current) return;
-      setFeePlan(normalizeFeePlan(null, activeCourseLabel));
+      setFeePlan(normalizeFeePlan(null, activeCourseValue));
       setInstallments([]);
       setSemesterFeeMap({});
     } finally {
@@ -378,7 +426,7 @@ export default function FeePaymentsScreen({
         setLoadingFees(false);
       }
     }
-  }, [activeStudent, currentUser, selectedCourse, runApiFetch]);
+  }, [activeStudent, activeCourseValue, runApiFetch]);
 
   useEffect(() => {
     loadStudentFeeData();
@@ -399,13 +447,14 @@ export default function FeePaymentsScreen({
     () =>
       normalizeSemesterSplitRecords(
         feePlan,
-        activeStudent?.course || selectedCourse,
+        activeCourseValue,
         installments
       ),
-    [feePlan, activeStudent, selectedCourse, installments]
+    [feePlan, activeCourseValue, installments]
   );
 
   const handleOpenPayDrawer = (preset = {}) => {
+    if (isBtcSelected) return;
     setDrawerPreset({
       semester: preset.semester || 1,
       suggestedAmount: preset.suggestedAmount || 0,
@@ -414,11 +463,8 @@ export default function FeePaymentsScreen({
   };
 
   const safeInstallments = Array.isArray(installments) ? installments : [];
-
-  const isCourseReadOnly =
-    (isSelfOnlyRole && Boolean(effectiveOwnStudent?.course)) ||
-    COURSES.length <= 1;
-  const isStudentReadOnly = filteredStudents.length <= 1;
+  const hasAnyStudents = accessibleStudents.length > 0;
+  const courseOptions = availableCourses.length > 0 ? availableCourses : COURSES;
 
   return (
     <div className="fp-screen-container">
@@ -428,46 +474,32 @@ export default function FeePaymentsScreen({
         </div>
       )}
 
-      {isSelfOnlyRole && !effectiveOwnStudent && (
-        <div className="fp-guest-info-banner" role="status">
-          You are viewing the standard CBC course fee schedule. Save your
-          application in <strong>1. Student Details Creation</strong> to link
-          your personal installment history.
-        </div>
-      )}
-
-      <div className="fp-unified-group-card">
-        <div className="fp-simple-header-band">
-          <div className="fp-simple-title-group">
-            <h2 className="fp-simple-main-title">
-              {activeStudentName || 'Fee Payments'}
-            </h2>
-            {activeStudentRoll && (
-              <span className="fp-simple-roll-badge">
-                Roll No: {activeStudentRoll}
-              </span>
-            )}
-            {activeBatchLabel && (
-              <span className="fp-simple-roll-badge">
-                Batch: {activeBatchLabel}
-              </span>
-            )}
+      {!hasAnyStudents ? (
+        <div className="fp-unified-group-card">
+          <div className="fp-guest-info-banner" role="status">
+            {isSelfOnlyRole
+              ? 'No student profile is linked to your account yet. Save your application in 1. Student Details Creation to view fee details.'
+              : 'No student records are available for fee management yet.'}
           </div>
+        </div>
+      ) : (
+        <div className="fp-unified-group-card">
+          <div className="fp-simple-header-band">
+            <div className="fp-simple-title-group">
+              <h2 className="fp-simple-main-title">
+                {activeStudentName || 'Fee Payments'}
+              </h2>
+              {activeStudentRoll && (
+                <span className="fp-simple-roll-badge">
+                  Roll No: {activeStudentRoll}
+                </span>
+              )}
+            </div>
 
-          <div className="fp-simple-controls">
-            {isStaffRole && filteredStudents.length > 0 && (
-              <div className="fp-simple-control-item">
-                <span className="fp-simple-control-label">Student</span>
-                {isStudentReadOnly ? (
-                  <div
-                    className="fp-simple-readonly-box"
-                    title="Assigned Student"
-                  >
-                    {activeStudentRoll
-                      ? `${activeStudentName || 'Student'} (${activeStudentRoll})`
-                      : activeStudentName || 'Student'}
-                  </div>
-                ) : (
+            <div className="fp-simple-controls">
+              {isStaffRole && filteredStudents.length > 1 && (
+                <div className="fp-simple-control-item">
+                  <span className="fp-simple-control-label">Student</span>
                   <select
                     id="fp-student-select"
                     className="fp-simple-select"
@@ -485,115 +517,124 @@ export default function FeePaymentsScreen({
                       );
                     })}
                   </select>
-                )}
-              </div>
-            )}
-
-            <div className="fp-simple-control-item">
-              <span className="fp-simple-control-label">Course</span>
-              {isCourseReadOnly ? (
-                <div
-                  className="fp-simple-readonly-box"
-                  title="Course is assigned from student profile"
-                >
-                  {selectedCourse}
                 </div>
-              ) : (
-                <select
-                  id="fp-course-select"
-                  className="fp-simple-select"
-                  value={selectedCourse}
-                  onChange={(e) => {
-                    setSelectedCourse(e.target.value);
-                    setSelectedSemester('all');
-                  }}
-                >
-                  {COURSES.map((course) => (
-                    <option key={course} value={course}>
-                      {course}
-                    </option>
-                  ))}
-                </select>
               )}
+
+              <div className="fp-course-stack">
+                {isStaffRole && availableCourses.length > 1 && (
+                  <div className="fp-simple-control-item">
+                    <span className="fp-simple-control-label">Course</span>
+                    <select
+                      id="fp-course-select"
+                      className="fp-simple-select"
+                      value={selectedCourse}
+                      onChange={(e) => {
+                        setSelectedCourse(e.target.value);
+                        setSelectedSemester('all');
+                      }}
+                    >
+                      {courseOptions.map((course) => (
+                        <option key={course} value={course}>
+                          {formatCourseLabel(course)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="fp-simple-control-item fp-batch-subrow">
+                  <span className="fp-simple-control-label">Batch</span>
+                  <div
+                    className={`fp-simple-readonly-box ${
+                      activeBatchLabel ? '' : 'is-placeholder'
+                    }`}
+                    aria-hidden={!activeBatchLabel}
+                  >
+                    {activeBatchLabel || 'N/A'}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="fp-group-semester-band">
-          <div className="fp-semester-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={selectedSemester === 'all'}
-              className={`fp-sem-tab ${selectedSemester === 'all' ? 'is-active' : ''
+          <div className="fp-group-semester-band">
+            <div className="fp-semester-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selectedSemester === 'all'}
+                className={`fp-sem-tab ${
+                  selectedSemester === 'all' ? 'is-active' : ''
                 }`}
-              onClick={() => setSelectedSemester('all')}
-            >
-              All 4 Semesters
-            </button>
+                onClick={() => setSelectedSemester('all')}
+              >
+                All 4 Semesters
+              </button>
 
-            {SEMESTERS.map((semNum) => {
-              const semKey = String(semNum);
-              return (
-                <button
-                  key={semKey}
-                  type="button"
-                  role="tab"
-                  aria-selected={selectedSemester === semKey}
-                  className={`fp-sem-tab ${selectedSemester === semKey ? 'is-active' : ''
+              {SEMESTERS.map((semNum) => {
+                const semKey = String(semNum);
+                return (
+                  <button
+                    key={semKey}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedSemester === semKey}
+                    className={`fp-sem-tab ${
+                      selectedSemester === semKey ? 'is-active' : ''
                     }`}
-                  onClick={() => setSelectedSemester(semKey)}
-                >
-                  Semester {semNum}
-                </button>
-              );
-            })}
+                    onClick={() => setSelectedSemester(semKey)}
+                  >
+                    Semester {semNum}
+                  </button>
+                );
+              })}
+            </div>
+
+            <span className="fp-active-scope-pill">
+              {selectedSemester === 'all'
+                ? 'All 4 Semesters'
+                : `Semester ${selectedSemester}`}
+            </span>
           </div>
 
-          <span className="fp-active-scope-pill">
-            {activeStudent?.course || selectedCourse} •{' '}
-            {selectedSemester === 'all'
-              ? 'All 4 Semesters'
-              : `Semester ${selectedSemester}`}
-          </span>
-        </div>
+          <div className="fp-group-section-band">
+            <FeePaymentDetailsCard
+              selectedStudent={activeStudent}
+              selectedCourse={displayCourseLabel || activeCourseValue}
+              selectedSemester={selectedSemester}
+              onSelectSemester={setSelectedSemester}
+              feePlan={feePlan}
+              installments={safeInstallments}
+              onOpenPayDrawer={handleOpenPayDrawer}
+              canRecordPayments={canManageCoursePayments}
+              hideBatchBadge={Boolean(activeBatchLabel)}
+            />
+          </div>
 
-        <div className="fp-group-section-band">
-          <FeePaymentDetailsCard
-            selectedStudent={activeStudent}
-            selectedCourse={selectedCourse}
-            selectedSemester={selectedSemester}
-            onSelectSemester={setSelectedSemester}
-            feePlan={feePlan}
-            installments={safeInstallments}
-            onOpenPayDrawer={handleOpenPayDrawer}
-            canRecordPayments={isStaffRole}
-          />
+          <div className="fp-group-section-band is-last">
+            <FeePaymentHistorySection
+              selectedStudent={activeStudent}
+              student={activeStudent}
+              selectedCourse={displayCourseLabel || activeCourseValue}
+              course={displayCourseLabel || activeCourseValue}
+              selectedSemester={selectedSemester}
+              feePlan={feePlan}
+              semesterSplitRecords={semesterSplitRecords}
+              semesterSplits={semesterSplitRecords}
+              installments={safeInstallments}
+              payments={safeInstallments}
+              entries={safeInstallments}
+              records={safeInstallments}
+              loading={loadingFees}
+              canEdit={canManageCoursePayments}
+              onRefresh={loadStudentFeeData}
+              onOpenPayDrawer={handleOpenPayDrawer}
+            />
+          </div>
         </div>
+      )}
 
-        <div className="fp-group-section-band is-last">
-          <FeePaymentHistorySection
-            selectedStudent={activeStudent}
-            student={activeStudent}
-            selectedCourse={selectedCourse}
-            course={selectedCourse}
-            selectedSemester={selectedSemester}
-            feePlan={feePlan}
-            semesterSplitRecords={semesterSplitRecords}
-            semesterSplits={semesterSplitRecords}
-            installments={safeInstallments}
-            payments={safeInstallments}
-            entries={safeInstallments}
-            records={safeInstallments}
-            loading={loadingFees}
-            canEdit={isStaffRole}
-            onRefresh={loadStudentFeeData}
-            onOpenPayDrawer={handleOpenPayDrawer}
-          />
-        </div>
-      </div>
-
-      {isStaffRole && drawerOpen && (
+      {canManageCoursePayments && activeStudent && drawerOpen && (
         <div
           className="fp-drawer-backdrop"
           role="dialog"
@@ -606,10 +647,10 @@ export default function FeePaymentsScreen({
             onClick={(e) => e.stopPropagation()}
           >
             <FeeInstallmentDrawer
-              isAdmin={isStaffRole}
+              isAdmin={canManageCoursePayments}
               currentUser={currentUser}
               student={activeStudent}
-              course={activeStudent?.course || selectedCourse}
+              course={displayCourseLabel || activeCourseValue}
               defaultSemester={drawerPreset.semester}
               suggestedAmount={drawerPreset.suggestedAmount}
               feePlan={feePlan}

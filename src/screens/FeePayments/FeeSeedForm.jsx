@@ -2,20 +2,13 @@
  * ============================================================================
  * @file src/screens/FeePayments/FeeSeedForm.jsx
  * @description Admin 4-semester fee plan seed/update form with academic year
- *              picker and zero inline CSS. Defaults Total Course Fee to the
- *              CBC Rule total as readOnly, and unlocks editing when clicked
- *              so the admin can override and save.
+ *              picker and zero inline CSS. Uses DB-schedule-backed helpers from
+ *              feeUtils.js.
  * ============================================================================
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  APPLICATION_ADMISSION_FEE,
-  COURSE_MONTHS,
-  MONTHLY_TUITION_FEE,
-  getDefaultTotalFeeForCourse,
-  getGraduationCertFeeByCourse,
-} from './feeStructure';
+import { getScheduleBreakdown } from './feeUtils';
 import './FeeSeedForm.css';
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -33,6 +26,7 @@ const parseStartYearFromLabel = (label) => {
 export default function FeeSeedForm({
   student,
   activeCourseLabel,
+  courseSchedule = null,
   seedForm,
   setSeedForm,
   seedSemesterPreview = [],
@@ -47,7 +41,8 @@ export default function FeeSeedForm({
   const feeInputRef = useRef(null);
   const lastInitializedKeyRef = useRef('');
 
-  const cbcRuleTotal = getDefaultTotalFeeForCourse(activeCourseLabel);
+  const breakdown = getScheduleBreakdown(activeCourseLabel, courseSchedule);
+  const ruleTotal = breakdown.totalCourseFee;
 
   useEffect(() => {
     const contextKey = `${student?.id ?? 'none'}::${activeCourseLabel}::${isPlanInitialized}`;
@@ -59,12 +54,12 @@ export default function FeeSeedForm({
       ...prev,
       total_course_fee:
         prev?.total_course_fee !== '' &&
-          prev?.total_course_fee != null &&
-          isPlanInitialized
+        prev?.total_course_fee != null &&
+        isPlanInitialized
           ? prev.total_course_fee
-          : String(cbcRuleTotal),
+          : String(ruleTotal),
     }));
-  }, [student?.id, activeCourseLabel, isPlanInitialized, cbcRuleTotal, setSeedForm]);
+  }, [student?.id, activeCourseLabel, isPlanInitialized, ruleTotal, setSeedForm]);
 
   useEffect(() => {
     if (!showYearPicker) return undefined;
@@ -72,7 +67,9 @@ export default function FeeSeedForm({
     const parsedYear = parseStartYearFromLabel(seedForm?.academic_year);
     if (parsedYear !== null) {
       const clampedYear = Math.max(MIN_YEAR, Math.min(MAX_YEAR, parsedYear));
-      setYearPageStart(Math.max(MIN_YEAR, Math.min(MAX_YEAR - 9, clampedYear - 2)));
+      setYearPageStart(
+        Math.max(MIN_YEAR, Math.min(MAX_YEAR - 9, clampedYear - 2))
+      );
     }
 
     const handleClickOutside = (event) => {
@@ -111,12 +108,10 @@ export default function FeeSeedForm({
 
   const studentFullName = student
     ? [student.title_prefix, student.first_name, student.last_name]
-      .filter(Boolean)
-      .join(' ')
+        .filter(Boolean)
+        .join(' ')
     : '';
   const pageEndYear = Math.min(MAX_YEAR, yearPageStart + 9);
-  const certFee = getGraduationCertFeeByCourse(activeCourseLabel);
-  const tuitionTotal = MONTHLY_TUITION_FEE * COURSE_MONTHS;
   const safePreviewList = Array.isArray(seedSemesterPreview)
     ? seedSemesterPreview
     : [];
@@ -198,8 +193,9 @@ export default function FeeSeedForm({
                       <button
                         key={yr}
                         type="button"
-                        className={`lms-year-cell ${isSelected ? 'selected' : ''
-                          } ${isCurrent ? 'current' : ''}`}
+                        className={`lms-year-cell ${
+                          isSelected ? 'selected' : ''
+                        } ${isCurrent ? 'current' : ''}`}
                         onClick={() => {
                           setSeedForm({ ...seedForm, academic_year: acadLabel });
                           setShowYearPicker(false);
@@ -230,7 +226,9 @@ export default function FeeSeedForm({
             disabled={!student}
             readOnly={!isFeeEditable}
             className={
-              isFeeEditable ? 'lms-fee-input--editable' : 'lms-fee-input--readonly'
+              isFeeEditable
+                ? 'lms-fee-input--editable'
+                : 'lms-fee-input--readonly'
             }
             value={seedForm.total_course_fee}
             onClick={handleUnlockFeeInput}
@@ -242,7 +240,7 @@ export default function FeeSeedForm({
             title={
               isFeeEditable
                 ? 'Enter custom total fee and click Update 4-Semester Plan'
-                : 'Auto-calculated from CBC Rule. Click to edit.'
+                : 'Auto-calculated from schedule. Click to edit.'
             }
           />
         </label>
@@ -271,12 +269,12 @@ export default function FeeSeedForm({
       </div>
 
       <div className="lms-seed-rule-line">
-        CBC Rule ({activeCourseLabel}): App &amp; Admission Rs.{' '}
-        {APPLICATION_ADMISSION_FEE.toLocaleString('en-IN')} + Tuition (Rs.{' '}
-        {MONTHLY_TUITION_FEE}/mo × {COURSE_MONTHS}m = Rs.{' '}
-        {tuitionTotal.toLocaleString('en-IN')}) + Grad/Cert/Memo Rs.{' '}
-        {certFee.toLocaleString('en-IN')} ={' '}
-        <strong>Rs. {cbcRuleTotal.toLocaleString('en-IN')}/-</strong>
+        Schedule ({activeCourseLabel}): App &amp; Admission Rs.{' '}
+        {breakdown.applicationFee.toLocaleString('en-IN')} + Tuition (Rs.{' '}
+        {breakdown.monthlyTuitionFee}/mo × {breakdown.monthsCount}m = Rs.{' '}
+        {breakdown.totalTuitionFee.toLocaleString('en-IN')}) + Grad/Cert/Memo
+        Rs. {breakdown.graduationFee.toLocaleString('en-IN')} ={' '}
+        <strong>Rs. {ruleTotal.toLocaleString('en-IN')}/-</strong>
       </div>
 
       <div className="lms-seed-split-preview">
@@ -284,7 +282,9 @@ export default function FeeSeedForm({
         {safePreviewList.map((item) => (
           <span key={item.semester_number} className="lms-seed-split-chip">
             Sem {item.semester_number}:{' '}
-            <strong>Rs. {Number(item.amount || 0).toLocaleString('en-IN')}/-</strong>
+            <strong>
+              Rs. {Number(item.amount || 0).toLocaleString('en-IN')}/-
+            </strong>
           </span>
         ))}
       </div>

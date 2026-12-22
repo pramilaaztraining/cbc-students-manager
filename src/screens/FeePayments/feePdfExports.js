@@ -4,16 +4,12 @@
  * @description Printable PDF receipt and overview report generators for
  *              FeePaymentsScreen with centered diagonal "CHRIST BIBLE COLLEGE (CBC)"
  *              watermark on every printed page and zero inline CSS attributes.
+ *              Includes Batch strictly for BTC students.
  * ============================================================================
  */
 
-import {
-  getDisplayBatch,
-  isBtcCourse,
-} from '../../utils/courseBatchUtils';
-import {
-  getStudentBasicDetails,
-} from '../../utils/studentIdentityUtils';
+import { getDisplayBatch, isBtcCourse } from '../../utils/courseBatchUtils';
+import { getStudentBasicDetails } from '../../utils/studentIdentityUtils';
 
 const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
 
@@ -113,9 +109,13 @@ export function openInstallmentReceiptPdf({
     };
   }
 
-  const courseRowHtml = details.isBtc
-    ? `<tr><td class="label">Course &amp; Batch</td><td class="val">${escapeHtml(details.courseAndBatch)}</td></tr>`
-    : `<tr><td class="label">Course</td><td class="val">${escapeHtml(details.course)}</td></tr>`;
+  const batchValue = details.isBtc
+    ? getDisplayBatch(details.course, studentObj?.batch, '')
+    : '';
+  const batchRowHtml =
+    details.isBtc && batchValue
+      ? `<tr><td class="label">Batch</td><td class="val">${escapeHtml(batchValue)}</td></tr>`
+      : '';
 
   const rawPaymentDate = inst.payment_date || inst.created_at || '';
   const formattedPaymentDate = String(rawPaymentDate).slice(0, 10) || '—';
@@ -160,7 +160,8 @@ export function openInstallmentReceiptPdf({
     <table>
       <tr><td class="label">Student Name</td><td class="val">${escapeHtml(details.fullName)}</td></tr>
       <tr><td class="label">Roll No</td><td class="val">${escapeHtml(details.rollNumber)}</td></tr>
-      ${courseRowHtml}
+      <tr><td class="label">Course</td><td class="val">${escapeHtml(details.course)}</td></tr>
+      ${batchRowHtml}
       <tr><td class="label">Semester</td><td class="val">Semester ${escapeHtml(inst.semester_number)}</td></tr>
       <tr><td class="label">Installment</td><td class="val">Installment #${escapeHtml(inst.installment_no)} (${escapeHtml(inst.fee_category || 'Course Fee')})</td></tr>
       <tr><td class="label">Payment Date</td><td class="val">${escapeHtml(formattedPaymentDate)}</td></tr>
@@ -244,13 +245,21 @@ export function openFeeOverviewPdf({
             ? 'Pending'
             : 'Plan Not Set';
       const batchCellHtml = showBatchColumn
-        ? `<td>${escapeHtml(getDisplayBatch(details.course, row.batch || row.student?.batch))}</td>`
+        ? `<td>${escapeHtml(
+          isBtcCourse(details.course)
+            ? getDisplayBatch(
+              details.course,
+              row.batch || row.student?.batch,
+              '—'
+            )
+            : '—'
+        )}</td>`
         : '';
 
       return `<tr>
         <td>${idx + 1}</td>
-        <td>${escapeHtml(details.rollNumber)}</td>
         <td>${escapeHtml(details.fullName)}</td>
+        <td>${escapeHtml(details.rollNumber)}</td>
         <td>${escapeHtml(details.course)}</td>
         ${batchCellHtml}
         <td>${escapeHtml(details.phone)}</td>
@@ -310,8 +319,8 @@ export function openFeeOverviewPdf({
     <thead>
       <tr>
         <th>#</th>
-        <th>Roll No</th>
         <th>Student Name</th>
+        <th>Roll No</th>
         <th>Course</th>
         ${showBatchColumn ? '<th>Batch</th>' : ''}
         <th>Phone</th>

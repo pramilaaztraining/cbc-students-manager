@@ -2,17 +2,11 @@
  * ============================================================================
  * @file src/screens/FeePayments/FeePaymentDetailsCard.jsx
  * @description Complete Fee Payment Details component with zero inline CSS:
- *              - Color-coded high-attention fee category breakdown strip
- *                (Admission Rs. 1,000 + Tuition Rs. 10,000 [500/mo × 20 mos]
- *                + Graduation/Cert = Total Course Fee)
- *              - BTC-only Batch badge in header via courseBatchUtils
- *              - Filters out Pending/Failed installments so only Paid entries
- *                contribute to paid progress and balances
- *              - 3-column executive KPI stat cards (Total Course Fee, Paid
- *                Amount, and Balance Due with prominent Pay button)
- *              - Circular completion progress ring + 4 clickable Semester cards
- *                with individual mini progress bars
- *              - Floating 3-Option Payment Window Modal (UPI QR, Bank/DD, Online)
+ *              - Neutral "Payment Details — Course Fee Schedule" heading
+ *              - Stacked "Plan type:" above "All 4 Semesters" / "Semester N"
+ *              - Optional BTC Batch badge suppression when already in header
+ *              - Clean "TOTAL COURSE FEE" KPI eyebrow and 4 semester cards
+ *              - Hides Pay button & modal for BTC (non-BTC courses only)
  * ============================================================================
  */
 
@@ -20,13 +14,12 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   DEFAULT_INSTALLMENTS_PER_SEMESTER,
   LEGACY_FEE_TOTALS,
-  getCourseFeeBreakdown,
+  getScheduleBreakdown,
   splitTotalAcrossFourSemesters,
-} from './feeStructure';
+} from './feeUtils';
 import { getDisplayBatch, isBtcCourse } from '../../utils/courseBatchUtils';
 import './FeePaymentDetailsCard.css';
 
-// Official CBC Payment & Bank Transfer Constants
 const UPI_ID = 'cbc4abc@sbi';
 const UPI_PAYEE_NAME = 'BOLLE SURESH BABU';
 const INTERNATIONAL_EMAIL = 'STEPHENSURESHBABU01@GMAIL.COM';
@@ -53,6 +46,7 @@ export default function FeePaymentDetailsCard({
   installments = [],
   onOpenPayDrawer,
   canRecordPayments = false,
+  hideBatchBadge = false,
 }) {
   const [showPayModal, setShowPayModal] = useState(false);
   const [activePayTab, setActivePayTab] = useState('upi');
@@ -64,9 +58,7 @@ export default function FeePaymentDetailsCard({
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-      }
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
 
@@ -79,16 +71,23 @@ export default function FeePaymentDetailsCard({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showPayModal]);
 
-  const activeCourse = selectedStudent?.course || selectedCourse || 'B.Th';
+  const activeCourse = selectedStudent?.course || selectedCourse || 'BTC';
+  const isBtcSelected = isBtcCourse(activeCourse);
+  const displayCourse = isBtcSelected ? 'BTC' : activeCourse;
 
-  // Display Batch pill strictly for BTC students
-  const batchLabel = isBtcCourse(activeCourse)
+  useEffect(() => {
+    if (isBtcSelected && showPayModal) {
+      setShowPayModal(false);
+    }
+  }, [isBtcSelected, showPayModal]);
+
+  const batchLabel = isBtcSelected
     ? getDisplayBatch(activeCourse, selectedStudent?.batch, '')
     : '';
 
   const feeBreakdown = useMemo(
-    () => getCourseFeeBreakdown(activeCourse),
-    [activeCourse]
+    () => getScheduleBreakdown(displayCourse, feePlan),
+    [displayCourse, feePlan]
   );
 
   const effectiveTotalCourseFee = useMemo(() => {
@@ -111,7 +110,6 @@ export default function FeePaymentDetailsCard({
     const s3 = Number(feePlan?.sem3_fee) || 0;
     const s4 = Number(feePlan?.sem4_fee) || 0;
     const sumSems = s1 + s2 + s3 + s4;
-
     if (
       Number.isFinite(sumSems) &&
       sumSems > 0 &&
@@ -122,7 +120,6 @@ export default function FeePaymentDetailsCard({
     return splitTotalAcrossFourSemesters(effectiveTotalCourseFee);
   }, [feeBreakdown.isFree, feePlan, effectiveTotalCourseFee]);
 
-  // Aggregate only completed/Paid course-fee installments across all 4 semesters
   const paymentMetrics = useMemo(() => {
     const courseInstallments = (
       Array.isArray(installments) ? installments : []
@@ -157,18 +154,13 @@ export default function FeePaymentDetailsCard({
         remainingPool -= applied;
       }
     }
-    if (remainingPool > 0) {
-      paidBySem[3] += remainingPool;
-    }
-
-    const totalPaid = paidBySem.reduce((acc, v) => acc + v, 0);
-    const totalInstallmentsCount = courseInstallments.length;
+    if (remainingPool > 0) paidBySem[3] += remainingPool;
 
     return {
       paidBySem,
       countBySem,
-      totalPaid,
-      totalInstallmentsCount,
+      totalPaid: paidBySem.reduce((acc, v) => acc + v, 0),
+      totalInstallmentsCount: courseInstallments.length,
     };
   }, [installments, semesterTotals]);
 
@@ -181,12 +173,10 @@ export default function FeePaymentDetailsCard({
     activeSemIndex >= 0
       ? semesterTotals[activeSemIndex]
       : effectiveTotalCourseFee;
-
   const displayedPaidAmount =
     activeSemIndex >= 0
       ? paymentMetrics.paidBySem[activeSemIndex]
       : paymentMetrics.totalPaid;
-
   const displayedBalanceAmount = Math.max(
     0,
     displayedTargetFee - displayedPaidAmount
@@ -195,7 +185,7 @@ export default function FeePaymentDetailsCard({
   const installmentsPerSem = Math.max(
     1,
     Number(feePlan?.installments_per_semester) ||
-    DEFAULT_INSTALLMENTS_PER_SEMESTER
+      DEFAULT_INSTALLMENTS_PER_SEMESTER
   );
   const expectedInstallments = feeBreakdown.isFree
     ? 0
@@ -224,27 +214,22 @@ export default function FeePaymentDetailsCard({
     ringCircumference - (completionPercent / 100) * ringCircumference;
 
   const studentDisplayName = useMemo(() => {
-    if (!selectedStudent) {
-      return `${activeCourse} Course Fee Schedule`;
-    }
-    const full = `${selectedStudent.title_prefix ? `${selectedStudent.title_prefix} ` : ''
-      }${selectedStudent.first_name ||
+    if (!selectedStudent) return `${displayCourse} Course Fee Schedule`;
+    const full = `${selectedStudent.title_prefix ? `${selectedStudent.title_prefix} ` : ''}${
+      selectedStudent.first_name ||
       selectedStudent.firstName ||
       selectedStudent.full_name ||
+      selectedStudent.fullName ||
       selectedStudent.name ||
       ''
-      } ${selectedStudent.last_name || selectedStudent.lastName || ''}`
+    } ${selectedStudent.last_name || selectedStudent.lastName || ''}`
       .replace(/\s+/g, ' ')
       .trim();
-    return full || `${activeCourse} Course Fee Schedule`;
-  }, [selectedStudent, activeCourse]);
+    return full || `${displayCourse} Course Fee Schedule`;
+  }, [selectedStudent, displayCourse]);
 
-  const upiDeepLink = `upi://pay?pa=${encodeURIComponent(
-    UPI_ID
-  )}&pn=${encodeURIComponent(UPI_PAYEE_NAME)}&cu=INR`;
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${encodeURIComponent(
-    upiDeepLink
-  )}`;
+  const upiDeepLink = `upi://pay?pa=${encodeURIComponent(UPI_ID)}&pn=${encodeURIComponent(UPI_PAYEE_NAME)}&cu=INR`;
+  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${encodeURIComponent(upiDeepLink)}`;
 
   const handleCopyText = async (textValue, fieldKey) => {
     try {
@@ -279,15 +264,16 @@ export default function FeePaymentDetailsCard({
   };
 
   const handleOpenPaymentWindow = () => {
+    if (isBtcSelected || feeBreakdown.isFree) return;
     setActivePayTab('upi');
     setShowPayModal(true);
   };
 
   const handleProceedToRecordDrawer = () => {
     setShowPayModal(false);
-    if (onOpenPayDrawer) {
+    if (canRecordPayments && onOpenPayDrawer) {
       onOpenPayDrawer({
-        course: activeCourse,
+        course: displayCourse,
         semester: activeSemIndex >= 0 ? activeSemIndex + 1 : 1,
         suggestedAmount: displayedBalanceAmount,
       });
@@ -299,7 +285,7 @@ export default function FeePaymentDetailsCard({
       <div className="fp-details-header">
         <div>
           <h3 className="fp-details-title">
-            Payment Details — {activeCourse} Course Fee Schedule
+            Payment Details — Course Fee Schedule
           </h3>
           {feePlan?.academic_year && (
             <span className="fp-academic-year-sub">
@@ -309,28 +295,26 @@ export default function FeePaymentDetailsCard({
         </div>
 
         <div className="fp-details-header-badges">
-          {batchLabel && (
+          {!hideBatchBadge && batchLabel && (
             <span className="fp-plan-type-pill">
               Batch: <strong>{batchLabel}</strong>
             </span>
           )}
-          <span className="fp-plan-type-pill">
-            Plan type:{' '}
+          <div className="fp-plan-type-pill fp-plan-type-pill--stacked">
+            <span>Plan type:</span>
             <strong>
               {activeSemIndex >= 0
                 ? `Semester ${activeSemIndex + 1} Payment`
                 : 'All 4 Semesters'}
             </strong>
-          </span>
+          </div>
         </div>
       </div>
 
       <div className="cbc-fee-category-banner" role="note">
         {feeBreakdown.isFree ? (
           <div className="cbc-cat-free-row">
-            <span className="cbc-cat-course-tag">
-              {feeBreakdown.courseLabel}
-            </span>
+            <span className="cbc-cat-course-tag">{displayCourse}</span>
             <span className="cbc-cat-free-text">
               Admission, Tuition &amp; Study Books are{' '}
               <strong>100% Free (Rs. 0/-)</strong>
@@ -341,7 +325,6 @@ export default function FeePaymentDetailsCard({
             <span className="cbc-cat-course-tag">
               {feeBreakdown.courseLabel} Breakdown
             </span>
-
             <div className="cbc-cat-chip is-admission">
               <span className="cbc-cat-dot" aria-hidden="true" />
               <span className="cbc-cat-name">Admission</span>
@@ -349,11 +332,9 @@ export default function FeePaymentDetailsCard({
                 Rs. {feeBreakdown.applicationFee.toLocaleString('en-IN')}
               </strong>
             </div>
-
             <span className="cbc-cat-operator" aria-hidden="true">
               +
             </span>
-
             <div className="cbc-cat-chip is-tuition">
               <span className="cbc-cat-dot" aria-hidden="true" />
               <span className="cbc-cat-name">
@@ -364,11 +345,9 @@ export default function FeePaymentDetailsCard({
                 Rs. {feeBreakdown.totalTuitionFee.toLocaleString('en-IN')}
               </strong>
             </div>
-
             <span className="cbc-cat-operator" aria-hidden="true">
               +
             </span>
-
             <div className="cbc-cat-chip is-graduation">
               <span className="cbc-cat-dot" aria-hidden="true" />
               <span className="cbc-cat-name">Graduation / Cert</span>
@@ -376,11 +355,9 @@ export default function FeePaymentDetailsCard({
                 Rs. {feeBreakdown.graduationFee.toLocaleString('en-IN')}
               </strong>
             </div>
-
             <span className="cbc-cat-operator" aria-hidden="true">
               =
             </span>
-
             <div className="cbc-cat-total-pill">
               <span className="cbc-cat-total-label">Total</span>
               <strong className="cbc-cat-total-amt">
@@ -439,7 +416,7 @@ export default function FeePaymentDetailsCard({
             <span className="fp-kpi-eyebrow">
               {activeSemIndex >= 0
                 ? `SEMESTER ${activeSemIndex + 1} FEE`
-                : `TOTAL COURSE FEE (${activeCourse})`}
+                : 'TOTAL COURSE FEE'}
             </span>
             <strong className="fp-kpi-value">
               Rs. {displayedTargetFee.toLocaleString('en-IN')}/-
@@ -472,8 +449,7 @@ export default function FeePaymentDetailsCard({
                   {pendingInstallments} installment(s) pending
                 </span>
               </div>
-
-              {!feeBreakdown.isFree && (
+              {!isBtcSelected && !feeBreakdown.isFree && (
                 <button
                   type="button"
                   className="fp-pay-btn"
@@ -499,38 +475,36 @@ export default function FeePaymentDetailsCard({
                 ? Math.min(100, Math.round((semPaid / semFee) * 100))
                 : 0;
             const isCardSelected = activeSemIndex === idx;
-
             return (
               <button
                 key={semNumber}
                 type="button"
                 onClick={() => onSelectSemester?.(String(semNumber))}
-                className={`fp-sem-card ${isCardSelected ? 'is-selected' : ''} ${semDue === 0 && semFee > 0 ? 'is-cleared' : ''
-                  }`}
+                className={`fp-sem-card ${
+                  isCardSelected ? 'is-selected' : ''
+                } ${semDue === 0 && semFee > 0 ? 'is-cleared' : ''}`}
               >
                 <div className="fp-sem-card-top">
                   <span className="fp-sem-card-name">Semester {semNumber}</span>
                   <span
-                    className={`fp-sem-due-badge ${semDue === 0 && semFee > 0 ? 'is-paid' : ''
-                      }`}
+                    className={`fp-sem-due-badge ${
+                      semDue === 0 && semFee > 0 ? 'is-paid' : ''
+                    }`}
                   >
                     {semDue === 0 && semFee > 0
                       ? '✓ Paid'
                       : `Due: Rs. ${semDue.toLocaleString('en-IN')}`}
                   </span>
                 </div>
-
                 <div className="fp-sem-card-amount">
                   Rs. {semFee.toLocaleString('en-IN')}/-
                 </div>
-
                 <progress
                   className="fp-sem-mini-progress"
                   max="100"
                   value={semPercent}
                   aria-label={`Semester ${semNumber} ${semPercent}% paid`}
                 />
-
                 <div className="fp-sem-card-paid">
                   Paid: Rs. {semPaid.toLocaleString('en-IN')}/-
                 </div>
@@ -540,7 +514,7 @@ export default function FeePaymentDetailsCard({
         </div>
       )}
 
-      {showPayModal && (
+      {!isBtcSelected && showPayModal && (
         <div
           className="cbc-pay-modal-backdrop"
           role="dialog"
@@ -548,10 +522,7 @@ export default function FeePaymentDetailsCard({
           aria-label="Fee Payment Options Window"
           onClick={() => setShowPayModal(false)}
         >
-          <div
-            className="cbc-pay-window"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="cbc-pay-window" onClick={(e) => e.stopPropagation()}>
             <div className="cbc-pay-window-header">
               <div>
                 <span className="cbc-pay-window-kicker">
@@ -559,7 +530,6 @@ export default function FeePaymentDetailsCard({
                 </span>
                 <h4 className="cbc-pay-window-title">{studentDisplayName}</h4>
               </div>
-
               <div className="cbc-pay-window-header-right">
                 <div className="cbc-pay-due-chip">
                   <span>Balance Due</span>
@@ -583,8 +553,7 @@ export default function FeePaymentDetailsCard({
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'upi'}
-                className={`cbc-pay-tab-btn ${activePayTab === 'upi' ? 'is-active' : ''
-                  }`}
+                className={`cbc-pay-tab-btn ${activePayTab === 'upi' ? 'is-active' : ''}`}
                 onClick={() => setActivePayTab('upi')}
               >
                 <span className="cbc-pay-tab-num">01</span>
@@ -593,13 +562,11 @@ export default function FeePaymentDetailsCard({
                   <small>Instant India Scan &amp; Pay</small>
                 </span>
               </button>
-
               <button
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'bank'}
-                className={`cbc-pay-tab-btn ${activePayTab === 'bank' ? 'is-active' : ''
-                  }`}
+                className={`cbc-pay-tab-btn ${activePayTab === 'bank' ? 'is-active' : ''}`}
                 onClick={() => setActivePayTab('bank')}
               >
                 <span className="cbc-pay-tab-num">02</span>
@@ -608,13 +575,11 @@ export default function FeePaymentDetailsCard({
                   <small>NEFT • IMPS • Demand Draft</small>
                 </span>
               </button>
-
               <button
                 type="button"
                 role="tab"
                 aria-selected={activePayTab === 'online'}
-                className={`cbc-pay-tab-btn ${activePayTab === 'online' ? 'is-active' : ''
-                  }`}
+                className={`cbc-pay-tab-btn ${activePayTab === 'online' ? 'is-active' : ''}`}
                 onClick={() => setActivePayTab('online')}
               >
                 <span className="cbc-pay-tab-num">03</span>
@@ -637,7 +602,6 @@ export default function FeePaymentDetailsCard({
                     <div className="cbc-phonepe-scan-hint">
                       Scan &amp; Pay Using PhonePe or Any UPI App
                     </div>
-
                     <div className="cbc-phonepe-qr-frame">
                       <img
                         src={qrImageUrl}
@@ -646,16 +610,12 @@ export default function FeePaymentDetailsCard({
                       />
                       <span className="cbc-phonepe-qr-center-badge">पे</span>
                     </div>
-
                     <div className="cbc-phonepe-payee-caption">
                       {UPI_PAYEE_NAME}
                     </div>
                   </div>
-
                   <div className="cbc-win-upi-details">
-                    <span className="cbc-win-badge">
-                      QUICK INDIA UPI PAYMENT
-                    </span>
+                    <span className="cbc-win-badge">QUICK INDIA UPI PAYMENT</span>
                     <h5 className="cbc-win-heading">
                       Scan QR Code or Copy UPI ID
                     </h5>
@@ -667,7 +627,6 @@ export default function FeePaymentDetailsCard({
                       </strong>{' '}
                       (or your installment amount).
                     </p>
-
                     <div className="cbc-upi-id-panel">
                       <div>
                         <span className="cbc-upi-panel-label">
@@ -683,7 +642,6 @@ export default function FeePaymentDetailsCard({
                         {copiedField === 'upi' ? '✓ Copied' : 'Copy UPI ID'}
                       </button>
                     </div>
-
                     <div className="cbc-win-action-row">
                       <button
                         type="button"
@@ -692,7 +650,6 @@ export default function FeePaymentDetailsCard({
                       >
                         ⬇ Download QR Scanner
                       </button>
-
                       {canRecordPayments && onOpenPayDrawer && (
                         <button
                           type="button"
@@ -719,13 +676,11 @@ export default function FeePaymentDetailsCard({
                         NEFT / IMPS / RTGS
                       </span>
                     </div>
-
                     <div className="cbc-bank-spec-list">
                       <div className="cbc-bank-spec-row">
                         <span>ACCOUNT NAME</span>
                         <strong>{BANK_DETAILS.accountName}</strong>
                       </div>
-
                       <div className="cbc-bank-spec-row">
                         <span>ACCOUNT NUMBER</span>
                         <div className="cbc-bank-copy-group">
@@ -746,7 +701,6 @@ export default function FeePaymentDetailsCard({
                           </button>
                         </div>
                       </div>
-
                       <div className="cbc-bank-spec-row">
                         <span>IFSC CODE</span>
                         <div className="cbc-bank-copy-group">
@@ -764,14 +718,12 @@ export default function FeePaymentDetailsCard({
                           </button>
                         </div>
                       </div>
-
                       <div className="cbc-bank-spec-row">
                         <span>BANK &amp; BRANCH</span>
                         <strong>{BANK_DETAILS.bankBranch}</strong>
                       </div>
                     </div>
                   </div>
-
                   <div className="cbc-bank-side-cards">
                     <div className="cbc-bank-info-box">
                       <div className="cbc-bank-box-label">BANK ADDRESS</div>
@@ -781,7 +733,6 @@ export default function FeePaymentDetailsCard({
                         </div>
                       ))}
                     </div>
-
                     <div className="cbc-bank-info-box">
                       <div className="cbc-bank-box-label">
                         DEMAND DRAFT (DD)
@@ -793,7 +744,6 @@ export default function FeePaymentDetailsCard({
                         {BANK_DETAILS.ddPayee}
                       </strong>
                     </div>
-
                     {canRecordPayments && onOpenPayDrawer && (
                       <button
                         type="button"
@@ -818,7 +768,6 @@ export default function FeePaymentDetailsCard({
                       Fast and convenient fee payment via net banking,
                       debit/credit cards, and direct office installment entry.
                     </p>
-
                     <div className="cbc-online-card-actions">
                       <button
                         type="button"
@@ -835,7 +784,6 @@ export default function FeePaymentDetailsCard({
                       </button>
                     </div>
                   </div>
-
                   <div className="cbc-online-subcard">
                     <span className="cbc-win-badge is-amber">OUTSIDE INDIA</span>
                     <h5 className="cbc-win-heading">
@@ -846,7 +794,6 @@ export default function FeePaymentDetailsCard({
                       administrative team will guide you through the transfer
                       process.
                     </p>
-
                     <div className="cbc-online-card-actions">
                       <a
                         href={`mailto:${INTERNATIONAL_EMAIL}?subject=${encodeURIComponent(

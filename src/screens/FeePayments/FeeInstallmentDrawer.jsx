@@ -3,12 +3,7 @@
  * @file src/screens/FeePayments/FeeInstallmentDrawer.jsx
  * @description Payment drawer displaying PhonePe QR / SBI transfer details and
  *              the Staff (Admin / Faculty) installment entry form with
- *              authenticated PostgreSQL persistence and zero inline CSS:
- *              - Uses local calendar date (not UTC) for default payment_date.
- *              - Automatically seeds the student's 4-semester plan via
- *                `POST /api/fees/seed-4-semesters` if not yet initialized.
- *              - Records the installment via `POST /api/fees/installment` using
- *                the resolved `semester_fee_id` and active Bearer token.
+ *              authenticated PostgreSQL persistence and zero inline CSS.
  * ============================================================================
  */
 
@@ -18,7 +13,7 @@ import {
   DEFAULT_INSTALLMENTS_PER_SEMESTER,
   SEMESTERS,
   splitTotalAcrossFourSemesters,
-} from './feeStructure';
+} from './feeUtils';
 import { apiFetch } from '../../utils/api';
 import './FeeInstallmentDrawer.css';
 
