@@ -1,10 +1,12 @@
 /* ============================================================================
  * @file src/screens/StudentDetail/StudentDirectoryTable.css
  * @description Zero-scroll responsive table layout with fixed proportional
- *              columns (normalized to 100% for both 8-column admin/faculty and
- *              7-column student/guest views), a fixed-track single-line Actions
- *              grid with custom select arrows, `.sdt-confirm-*` confirmation
- *              modal styles, and a watermarked in-app document viewer modal.
+ *              columns (normalized to exactly 100% for both 8-column
+ *              admin/faculty and 7-column student/guest views), a fixed-track
+ *              single-line Actions grid with custom select arrows,
+ *              `.sfs-reset-filters-btn` empty-state reset styling, standard +
+ *              WebKit line clamping, `.sdt-confirm-*` confirmation modal
+ *              styles, and a watermarked in-app document viewer modal.
  * ============================================================================ */
 
 .sfs-directory-card {
@@ -77,6 +79,11 @@
   background: #1e40af;
 }
 
+/* Spacing helper for the empty-state Reset Filters button (no inline CSS). */
+.sfs-reset-filters-btn {
+  margin-top: 8px;
+}
+
 /* Zero-Scroll Fixed-Proportion Table Container (isolated layout/style changes) */
 .sfs-table-scroll {
   width: 100%;
@@ -110,7 +117,7 @@
   border-bottom: 1px solid #1e293b;
 }
 
-/* Proportional Column Widths (8-Column Admin/Faculty View = 100%) */
+/* Proportional Column Widths (8-Column Admin/Faculty View = 100% exactly) */
 .sfs-table.has-review-col .sfs-th-student {
   width: 15%;
 }
@@ -140,7 +147,7 @@
 }
 
 .sfs-table.has-review-col .sfs-th-actions {
-  width: 31.5%;
+  width: 31%;
 }
 
 /* Proportional Column Widths (7-Column Student/Guest View = 100%) */
@@ -400,13 +407,14 @@
   border-color: #fca5a5;
 }
 
-/* 6. Location Cell (line-clamp with overflow-wrap guard for long tokens) */
+/* 6. Location Cell (standard + WebKit line-clamp with overflow-wrap guard) */
 .sfs-location-text {
   font-size: 0.76rem;
   color: #334155;
   line-height: 1.3;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;

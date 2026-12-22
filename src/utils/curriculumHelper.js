@@ -4,52 +4,51 @@
  * @description Frontend helper for normalizing, reading, filtering, and
  *              grouping courses, sections, and subjects from `/api/curriculum`
  *              (`public.courses`, `public.course_sections`, and
- *              `public.course_subjects`) across tracks `btc`, `dth`, `bth`,
- *              `mdiv_mmin`, and `mth`.
+ *              `public.course_subjects`) driven by database metadata.
  *
- *              Batch Rule:
- *              By default, only `btc` uses batches (`has_batches: true`), while
- *              non-BTC tracks return `false` unless an explicit boolean
- *              `has_batches` flag is provided on the course metadata object.
+ *              Batch & Label Rules:
+ *              - Batch eligibility is driven strictly by DB course metadata
+ *                (`has_batches` boolean on course objects, or `track_key` /
+ *                `course_code` matching `btc` when no boolean flag is present).
+ *              - `getCourseLabel()` returns `course_name` / `code` by default
+ *                and only appends `title` when `{ includeTitle: true }` is passed.
  * ============================================================================
  */
 
 import { apiFetch } from './api';
 
 /**
- * Normalizes any course label, code, or track identifier into a canonical
- * lowercase track key (`btc`, `dth`, `bth`, `mdiv_mmin`, or `mth`).
+ * Normalizes a course label, code, or track identifier into a canonical
+ * lowercase key for comparison/grouping without hardcoding catalog rows.
  *
  * @param {string} val - Course name, code, or track string.
- * @returns {string} Canonical lowercase track key.
+ * @returns {string} Canonical lowercase key.
  */
 export const normalizeCourseKey = (val) => {
-  const alnum = String(val || '')
+  const cleaned = String(val || '')
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
 
-  if (!alnum) return '';
+  if (!cleaned) return '';
   if (
-    alnum === 'mmin' ||
-    alnum === 'mdiv' ||
-    alnum === 'mminmdiv' ||
-    alnum === 'mdivmmin' ||
-    alnum === 'mdivmth'
+    cleaned === 'm_min_m_div' ||
+    cleaned === 'm_div_m_min' ||
+    cleaned === 'mmin_mdiv' ||
+    cleaned === 'mdiv_mmin' ||
+    cleaned === 'mmin' ||
+    cleaned === 'mdiv'
   ) {
     return 'mdiv_mmin';
   }
-  if (alnum === 'mth') return 'mth';
-  if (alnum === 'dth') return 'dth';
-  if (alnum === 'bth') return 'bth';
-  if (alnum === 'btc') return 'btc';
-  return alnum;
+  return cleaned.replace(/_/g, '');
 };
 
 /**
- * Returns `true` when the course or metadata object uses batches.
- * Honors an explicit boolean `has_batches` field on DB course objects and
- * otherwise falls back to canonical `btc` matching.
+ * Returns `true` when the course or metadata object is batch-enabled in DB.
+ * Strictly honors boolean `has_batches` when provided; otherwise checks
+ * normalized `btc` identifier.
  *
  * @param {string|object|null|undefined} courseOrTrack - Course string or object.
  * @returns {boolean}
@@ -79,7 +78,7 @@ export const isBtcCourse = (courseOrTrack) => {
 export const courseHasBatches = (courseOrTrack) => isBtcCourse(courseOrTrack);
 
 /**
- * Extracts a clean course code or name from a string or course row.
+ * Extracts a clean `course_name` or code from a string or course row.
  *
  * @param {string|object|null|undefined} item - Course string or metadata object.
  * @returns {string}
@@ -93,14 +92,19 @@ export const getCourseCode = (item) => {
 };
 
 /**
- * Builds a display label for a course object, combining code and title when distinct.
+ * Builds a display label for a course object using `course_name` / `code` by
+ * default; optionally appends `title` when `{ includeTitle: true }` is set.
  *
  * @param {object|string|null|undefined} courseObj - Course object or string.
+ * @param {{ includeTitle?: boolean }} [options]
  * @returns {string}
  */
-export const getCourseLabel = (courseObj) => {
+export const getCourseLabel = (courseObj, { includeTitle = false } = {}) => {
   const code = getCourseCode(courseObj);
   if (!code) return '';
+  if (!includeTitle || typeof courseObj !== 'object' || !courseObj) {
+    return code;
+  }
   const title = String(courseObj?.title || '').trim();
   return title && title.toLowerCase() !== code.toLowerCase()
     ? `${code} — ${title}`
@@ -162,7 +166,7 @@ export const doesCourseMatch = (courseObj, targetValue) => {
  * `public.course_subjects`, and `public.batches`) and normalizes `has_batches`.
  *
  * @param {Function} [fetcher=apiFetch] - Fetch helper function.
- * @returns {Promise<{ courses: Array, sections: Array, subjects: Array, batches: Array }>}
+ * @returns {Promise<{ courses: Array, sections: Array, subjects: Array, batches: Array, btcBatches: Array }>}
  */
 export const fetchNormalizedCurriculum = async (fetcher = apiFetch) => {
   const callFetcher = typeof fetcher === 'function' ? fetcher : apiFetch;
@@ -199,6 +203,7 @@ export const fetchNormalizedCurriculum = async (fetcher = apiFetch) => {
     sections: Array.isArray(data.sections) ? data.sections : [],
     subjects: Array.isArray(data.subjects) ? data.subjects : [],
     batches: Array.isArray(data.batches) ? data.batches : [],
+    btcBatches: Array.isArray(data.btcBatches) ? data.btcBatches : [],
   };
 };
 
@@ -218,10 +223,10 @@ const filterByCourse = (items = [], courses = [], courseValue = 'ALL') => {
   const matchedCourses = courses.filter((c) => doesCourseMatch(c, courseValue));
   if (matchedCourses.length > 0) {
     const trackKeys = new Set(
-      matchedCourses.map((c) => normalizeCourseKey(c.track_key))
+      matchedCourses.map((c) => normalizeCourseKey(c.track_key || c.code))
     );
     return items.filter((item) =>
-      trackKeys.has(normalizeCourseKey(item?.track_key))
+      trackKeys.has(normalizeCourseKey(item?.track_key || item?.course_code))
     );
   }
 
@@ -308,12 +313,12 @@ export const buildStructuredSectionsForCourse = (
   if (courseSections.length > 0) {
     return courseSections.map((sec) => {
       const secKey = normalizeCourseKey(sec.section_key || sec.section_code);
-      const trackKey = normalizeCourseKey(sec.track_key);
+      const trackKey = normalizeCourseKey(sec.track_key || sec.course_code);
       return {
         ...sec,
         subjects: courseSubjects.filter(
           (sub) =>
-            normalizeCourseKey(sub.track_key) === trackKey &&
+            normalizeCourseKey(sub.track_key || sub.course_code) === trackKey &&
             normalizeCourseKey(sub.section_key || sub.section_code) === secKey
         ),
       };

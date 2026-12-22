@@ -1,3 +1,14 @@
+/**
+ * ============================================================================
+ * @file src/utils/courseEligibility.js
+ * @description Course eligibility checklist rules and normalized evaluator.
+ *              Uses `normalizeCourseKey` so aliases such as `M.Min / M.Div`,
+ *              `M.Div / M.Min`, and `mdiv_mmin` resolve consistently.
+ * ============================================================================
+ */
+
+import { normalizeCourseKey } from './curriculumHelper';
+
 export const COURSE_ELIGIBILITY_RULES = {
   BTC: {
     summary: 'Open to believers seeking foundational Bible training (100% free).',
@@ -23,7 +34,7 @@ export const COURSE_ELIGIBILITY_RULES = {
       { id: 'reference', label: 'Pastor / ministry leader recommendation available' },
     ],
   },
-  'M.Div / M.Min': {
+  'M.Min / M.Div': {
     summary: 'Master-level ministry & divinity track.',
     requirements: [
       { id: 'degree', label: 'Bachelor’s degree (or recognized theological diploma + experience)' },
@@ -40,7 +51,11 @@ export const COURSE_ELIGIBILITY_RULES = {
 };
 
 export function evaluateEligibility(course, checkedIds = []) {
-  const rule = COURSE_ELIGIBILITY_RULES[course];
+  const targetKey = normalizeCourseKey(course);
+  const matchedEntry = Object.entries(COURSE_ELIGIBILITY_RULES).find(
+    ([ruleCourse]) => normalizeCourseKey(ruleCourse) === targetKey
+  );
+  const rule = matchedEntry ? matchedEntry[1] : null;
   if (!rule) {
     return { status: 'unselected', missingCount: 0, totalCount: 0, rule: null };
   }

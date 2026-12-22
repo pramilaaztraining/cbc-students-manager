@@ -2,30 +2,12 @@
  * ============================================================================
  * @file backend/batches.js
  * @description Batch Management API backed by PostgreSQL `public.batches`.
- *
- * Endpoints:
- *  - GET    /api/batches                 (Active batches sorted numerically)
- *  - GET    /api/admin/batches           (Admin only: all batches sorted numerically)
- *  - POST   /api/admin/batches/next      (Admin only: auto-creates next batch > 20)
- *  - PATCH  /api/admin/batches/:id       (Admin only: toggle `is_active` or `is_closed`)
- *  - PUT    /api/admin/batches/:id       (Admin only: alias for PATCH)
- *
- * Updates in this revision:
- *  - Synchronizes `status` (`closed`, `inactive`, `open`) from the resulting
- *    `is_active` and `is_closed` booleans when toggling either flag alone.
  * ============================================================================
  */
 
 const { pool } = require('./db');
 const { authorizeRoles } = require('./auth');
 
-/**
- * Sends a JSON response safely if headers have not already been sent.
- *
- * @param {import('http').ServerResponse} res - HTTP response object.
- * @param {number} statusCode - HTTP status code.
- * @param {object} payload - Response body payload.
- */
 const sendJson = (res, statusCode, payload) => {
   if (!res.headersSent) {
     res.writeHead(statusCode, { 'Content-Type': 'application/json' });
@@ -35,12 +17,6 @@ const sendJson = (res, statusCode, payload) => {
 
 let batchesInitPromise = null;
 
-/**
- * Ensures `public.batches` exists with `is_active` and `is_closed` columns and
- * seeds Batch 1–20 idempotently.
- *
- * @returns {Promise<void>}
- */
 const ensureBatchesSchemaAndSeed = async () => {
   if (batchesInitPromise) {
     return batchesInitPromise;
@@ -54,6 +30,7 @@ const ensureBatchesSchemaAndSeed = async () => {
       await client.query(`
         CREATE TABLE IF NOT EXISTS public.batches (
           id SERIAL PRIMARY KEY,
+          course_id INTEGER REFERENCES public.courses(id) ON DELETE SET NULL,
           batch_code VARCHAR(40) NOT NULL UNIQUE,
           batch_name VARCHAR(100) NOT NULL,
           course_code VARCHAR(40),
@@ -69,6 +46,7 @@ const ensureBatchesSchemaAndSeed = async () => {
 
       await client.query(`
         ALTER TABLE public.batches
+          ADD COLUMN IF NOT EXISTS course_id INTEGER REFERENCES public.courses(id) ON DELETE SET NULL,
           ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE,
           ADD COLUMN IF NOT EXISTS is_closed BOOLEAN NOT NULL DEFAULT FALSE;
       `);
@@ -90,6 +68,26 @@ const ensureBatchesSchemaAndSeed = async () => {
         ON CONFLICT (batch_code) DO NOTHING;
       `);
 
+      // Backfill course_id and course_code for BTC batches when courses table is present
+      await client.query(`
+        DO $$
+        BEGIN
+          IF to_regclass('public.courses') IS NOT NULL THEN
+            UPDATE public.batches b
+            SET course_id = c.id
+            FROM public.courses c
+            WHERE b.course_id IS NULL
+              AND LOWER(TRIM(COALESCE(c.track_key, ''))) = 'btc';
+
+            UPDATE public.batches b
+            SET course_code = c.course_name
+            FROM public.courses c
+            WHERE b.course_id = c.id
+              AND (b.course_code IS NULL OR TRIM(b.course_code) = '');
+          END IF;
+        END $$;
+      `);
+
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
@@ -103,15 +101,6 @@ const ensureBatchesSchemaAndSeed = async () => {
   return batchesInitPromise;
 };
 
-/**
- * Handles `/api/batches` and `/api/admin/batches*` routes.
- *
- * @param {import('http').IncomingMessage} req - HTTP request object.
- * @param {import('http').ServerResponse} res - HTTP response object.
- * @param {URL} url - Parsed request URL.
- * @param {Function} parseBody - JSON body parser helper.
- * @returns {Promise<boolean>} True if handled.
- */
 const handleBatchRoutes = async (req, res, url, parseBody) => {
   const pathname = url.pathname;
   if (
@@ -124,11 +113,11 @@ const handleBatchRoutes = async (req, res, url, parseBody) => {
   try {
     await ensureBatchesSchemaAndSeed();
 
-    // 1. GET /api/batches (Returns active batches sorted numerically)
     if (pathname === '/api/batches' && req.method === 'GET') {
       const result = await pool.query(`
         SELECT
           id,
+          course_id,
           batch_code,
           batch_name,
           course_code,
@@ -146,7 +135,6 @@ const handleBatchRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 2. GET /api/admin/batches (Admin only — returns all batches sorted numerically)
     if (pathname === '/api/admin/batches' && req.method === 'GET') {
       const adminUser = authorizeRoles(req, res, 'admin');
       if (!adminUser) return true;
@@ -154,6 +142,7 @@ const handleBatchRoutes = async (req, res, url, parseBody) => {
       const result = await pool.query(`
         SELECT
           id,
+          course_id,
           batch_code,
           batch_name,
           course_code,
@@ -173,7 +162,6 @@ const handleBatchRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 3. POST /api/admin/batches/next (Admin only — auto-creates next batch > 20)
     if (pathname === '/api/admin/batches/next' && req.method === 'POST') {
       const adminUser = authorizeRoles(req, res, 'admin');
       if (!adminUser) return true;
@@ -198,10 +186,14 @@ const handleBatchRoutes = async (req, res, url, parseBody) => {
 
           const insertRes = await client.query(
             `INSERT INTO public.batches (
-               batch_code, batch_name, status, is_active, is_closed, created_at, updated_at
+               course_id, course_code, batch_code, batch_name, status, is_active, is_closed, created_at, updated_at
              )
-             VALUES ($1, $2, 'open', TRUE, FALSE, NOW(), NOW())
-             RETURNING id, batch_code, batch_name, course_code, status, start_date, is_active, is_closed, created_at, updated_at;`,
+             SELECT
+               c.id, c.course_name, $1, $2, 'open', TRUE, FALSE, NOW(), NOW()
+             FROM public.courses c
+             WHERE LOWER(TRIM(c.track_key)) = 'btc'
+             LIMIT 1
+             RETURNING id, course_id, course_code, batch_code, batch_name, status, start_date, is_active, is_closed, created_at, updated_at;`,
             [batchCode, batchName]
           );
 
@@ -223,16 +215,27 @@ const handleBatchRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // 4. PATCH / PUT /api/admin/batches/:id (Admin only — toggle active/closed)
     const idMatch = pathname.match(/^\/api\/admin\/batches\/(\d+)$/);
     if (idMatch && (req.method === 'PATCH' || req.method === 'PUT')) {
       const adminUser = authorizeRoles(req, res, 'admin');
       if (!adminUser) return true;
 
       const batchId = Number(idMatch[1]);
-      const body = await parseBody(req);
-      const hasActive = typeof body.is_active === 'boolean';
-      const hasClosed = typeof body.is_closed === 'boolean';
+      if (!Number.isSafeInteger(batchId) || batchId <= 0) {
+        sendJson(res, 400, { error: 'Invalid batch ID.' });
+        return true;
+      }
+
+      let body;
+      try {
+        body = await parseBody(req);
+      } catch {
+        sendJson(res, 400, { error: 'Invalid JSON request body.' });
+        return true;
+      }
+
+      const hasActive = typeof body?.is_active === 'boolean';
+      const hasClosed = typeof body?.is_closed === 'boolean';
 
       if (!hasActive && !hasClosed) {
         sendJson(res, 400, {
@@ -250,9 +253,17 @@ const handleBatchRoutes = async (req, res, url, parseBody) => {
         return true;
       }
 
-      const effectiveActive = hasActive ? body.is_active : Boolean(currentRes.rows[0].is_active);
-      const effectiveClosed = hasClosed ? body.is_closed : Boolean(currentRes.rows[0].is_closed);
-      const nextStatus = effectiveClosed ? 'closed' : !effectiveActive ? 'inactive' : 'open';
+      const effectiveActive = hasActive
+        ? body.is_active
+        : Boolean(currentRes.rows[0].is_active);
+      const effectiveClosed = hasClosed
+        ? body.is_closed
+        : Boolean(currentRes.rows[0].is_closed);
+      const nextStatus = effectiveClosed
+        ? 'closed'
+        : !effectiveActive
+          ? 'inactive'
+          : 'open';
 
       const updateRes = await pool.query(
         `UPDATE public.batches
@@ -261,7 +272,7 @@ const handleBatchRoutes = async (req, res, url, parseBody) => {
              status     = $3::text,
              updated_at = NOW()
          WHERE id = $4
-         RETURNING id, batch_code, batch_name, course_code, status, start_date, is_active, is_closed, created_at, updated_at;`,
+         RETURNING id, course_id, course_code, batch_code, batch_name, status, start_date, is_active, is_closed, created_at, updated_at;`,
         [effectiveActive, effectiveClosed, nextStatus, batchId]
       );
 

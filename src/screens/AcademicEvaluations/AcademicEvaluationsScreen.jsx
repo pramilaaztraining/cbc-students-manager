@@ -12,6 +12,8 @@
  *              - Delegates subject evaluation columns & devotion form to
  *                `SubjectEvaluationsForm` and the independent bottom student
  *                directory table to `StudentsDirectoryGrid`.
+ *              - Uploads PDF notes proofs via multipart object-storage endpoint
+ *                and strips base64 / proof_files from PUT /api/evaluations.
  * ============================================================================
  */
 
@@ -26,11 +28,10 @@ import {
 import { fetchNormalizedCurriculum } from '../../utils/curriculumHelper';
 import { getStudentBasicDetails } from '../../utils/studentIdentityUtils';
 import {
-  MAX_PROOF_FILE_MB,
-  MAX_PROOF_FILE_BYTES,
   compareAscending,
   clampPermissions,
   normalizeProofFiles,
+  validatePdfProofFile,
   isUnassignedBatchValue,
   filterAssignedBatches,
   buildAscendingCourseOptions,
@@ -290,6 +291,7 @@ export default function AcademicEvaluationsScreen({
             subject_key: key,
             subject_label: item.subject_label || '',
             notes: Boolean(item.notes),
+            notes_submitted: Boolean(item.notes_submitted ?? item.notes),
             classes: Boolean(item.classes),
             exam: Boolean(item.exam),
             exam_locked: Boolean(item.exam_locked),
@@ -429,6 +431,7 @@ export default function AcademicEvaluationsScreen({
         subject_key: subKey,
         subject_label: sub.subject_name,
         notes: false,
+        notes_submitted: false,
         classes: false,
         exam: false,
         exam_locked: false,
@@ -451,96 +454,115 @@ export default function AcademicEvaluationsScreen({
           subject_key: subKey,
           subject_label: sub.subject_name,
           [field]: nextValue,
+          ...(field === 'notes' ? { notes_submitted: Boolean(nextValue) } : {}),
         },
       };
     });
   }, []);
 
-  // Validates file size (<= 35 MB) and reads uploaded PDF/video proof files
-  const handleProofFilesUpload = useCallback((sub, fileList) => {
-    const selectedFiles = Array.from(fileList || []);
-    if (selectedFiles.length === 0) return;
+  // Validates PDF notes files (<= 25 MB, application/pdf, %PDF-) and uploads to
+  // object storage via multipart POST instead of reading base64 data URLs
+  const handleProofFilesUpload = useCallback(
+    async (sub, fileList) => {
+      const studentId = selectedStudentRecord?.id;
+      if (!studentId || !authorizedApiFetch) return;
 
-    const oversized = selectedFiles.filter(
-      (f) => f.size > MAX_PROOF_FILE_BYTES
-    );
-    const validFiles = selectedFiles.filter(
-      (f) => f.size <= MAX_PROOF_FILE_BYTES
-    );
+      const selectedFiles = Array.from(fileList || []);
+      if (selectedFiles.length === 0) return;
 
-    if (oversized.length > 0) {
-      alert(
-        `The following file(s) exceed the ${MAX_PROOF_FILE_MB} MB per-file limit and were skipped:\n• ${oversized
-          .map((f) => f.name)
-          .join('\n• ')}`
-      );
-    }
+      const errors = [];
+      const validFiles = [];
+      for (const file of selectedFiles) {
+        const check = await validatePdfProofFile(file);
+        if (check.ok) {
+          validFiles.push(file);
+        } else {
+          errors.push(check.reason);
+        }
+      }
 
-    if (validFiles.length === 0) return;
+      if (errors.length > 0) {
+        setSaveMessage({ type: 'error', text: errors.join(' | ') });
+      }
+      if (validFiles.length === 0) return;
 
-    const subKey = String(sub.subject_key || sub.subject_name).trim();
+      const subKey = String(sub.subject_key || sub.subject_name).trim();
+      const formData = new FormData();
+      formData.append('subject_key', subKey);
+      if (sub.id != null) {
+        formData.append('subject_id', String(sub.id));
+      }
+      validFiles.forEach((file) => {
+        formData.append('files', file);
+      });
 
-    Promise.all(
-      validFiles.map(
-        (file) =>
-          new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              resolve({
-                name: file.name,
-                url: typeof reader.result === 'string' ? reader.result : '',
-              });
-            };
-            reader.onerror = () => resolve(null);
-            reader.readAsDataURL(file);
-          })
-      )
-    ).then((loadedFiles) => {
-      const additions = loadedFiles.filter(Boolean);
-      if (additions.length === 0) return;
+      setSavingEval(true);
+      setSaveMessage({ type: '', text: '' });
 
-      setEvalBySubjectKey((prev) => {
-        const existing = prev[subKey] || {
-          subject_id: sub.id ?? null,
-          subject_key: subKey,
-          subject_label: sub.subject_name,
-          notes: false,
-          classes: false,
-          exam: false,
-          exam_locked: false,
-          permissions: '0',
-          proof_files: [],
-        };
-
-        const currentFiles = normalizeProofFiles(existing);
-        const mergedFiles = [...currentFiles];
-        additions.forEach((added) => {
-          const existingIdx = mergedFiles.findIndex(
-            (f) => f.name === added.name
-          );
-          if (existingIdx >= 0) {
-            mergedFiles[existingIdx] = added;
-          } else {
-            mergedFiles.push(added);
+      try {
+        const res = await authorizedApiFetch(
+          `/api/evaluations/${encodeURIComponent(studentId)}/proofs`,
+          {
+            method: 'POST',
+            body: formData,
           }
-        });
+        );
+        const data = await safeReadJson(res);
+        if (res?.ok === false) {
+          throw new Error(data?.error || 'Failed to upload PDF notes proof.');
+        }
 
-        return {
-          ...prev,
-          [subKey]: {
-            ...existing,
-            subject_id: sub.id ?? existing.subject_id,
+        const uploadedProofs = Array.isArray(data?.proofs) ? data.proofs : [];
+        setEvalBySubjectKey((prev) => {
+          const existing = prev[subKey] || {
+            subject_id: sub.id ?? null,
             subject_key: subKey,
             subject_label: sub.subject_name,
-            proof_files: mergedFiles,
-            video_file_name: mergedFiles.map((f) => f.name).join(', '),
-            proof_file_url: mergedFiles[0]?.url || '',
-            exam: true,
-          },
-        };
-      });
-    });
-  }, []);
+            notes: true,
+            notes_submitted: true,
+            classes: false,
+            exam: false,
+            exam_locked: false,
+            permissions: '0',
+            proof_files: [],
+          };
+
+          const currentFiles = normalizeProofFiles(existing);
+          const mergedFiles = normalizeProofFiles({
+            proof_files: [...currentFiles, ...uploadedProofs],
+          });
+
+          return {
+            ...prev,
+            [subKey]: {
+              ...existing,
+              subject_id: sub.id ?? existing.subject_id,
+              subject_key: subKey,
+              subject_label: sub.subject_name,
+              notes: true,
+              notes_submitted: true,
+              proof_files: mergedFiles,
+              video_file_name: mergedFiles.map((f) => f.name).join(', '),
+              proof_file_url: mergedFiles[0]?.url || '',
+            },
+          };
+        });
+
+        setSaveMessage({
+          type: 'success',
+          text: `Uploaded ${validFiles.length} PDF notes proof file(s) for ${sub.subject_name}.`,
+        });
+      } catch (err) {
+        setSaveMessage({
+          type: 'error',
+          text: err?.message || 'Unable to upload PDF notes proof.',
+        });
+      } finally {
+        setSavingEval(false);
+      }
+    },
+    [selectedStudentRecord?.id, authorizedApiFetch]
+  );
 
   // Removes a single attached proof file by index while keeping remaining files
   const handleRemoveSingleProofFile = useCallback((sub, fileIndex) => {
@@ -567,7 +589,8 @@ export default function AcademicEvaluationsScreen({
     setDevotionState((prev) => ({ ...prev, [field]: value }));
   }, []);
 
-  // Persists subject evaluations and morning devotion records to PostgreSQL
+  // Persists lightweight subject evaluation metadata (no base64/proof_files)
+  // and morning devotion records to PostgreSQL
   const handleSaveAll = async (e) => {
     e.preventDefault();
     const studentId = selectedStudentRecord?.id;
@@ -593,6 +616,7 @@ export default function AcademicEvaluationsScreen({
               subject_key: key,
               subject_label: sub.subject_name,
               notes: false,
+              notes_submitted: false,
               classes: false,
               exam: false,
               exam_locked: false,
@@ -607,12 +631,17 @@ export default function AcademicEvaluationsScreen({
 
       const evaluationsArray = Object.values(mergedByKey).map((item) => {
         const files = normalizeProofFiles(item);
+        const {
+          proof_files: _ignoredProofFiles,
+          proof_file_url: _ignoredProofUrl,
+          ...cleanItem
+        } = item;
         return {
-          ...item,
+          ...cleanItem,
           permissions: clampPermissions(item.permissions),
-          proof_files: files,
-          video_file_name: files.map((f) => f.name).join(', '),
-          proof_file_url: files[0]?.url || '',
+          notes_submitted: Boolean(item.notes || files.length > 0),
+          proof_file_name: files.map((f) => f.name).join(', '),
+          proof_count: files.length,
         };
       });
 
@@ -654,9 +683,15 @@ export default function AcademicEvaluationsScreen({
         );
       }
 
-      if (Array.isArray(evalData?.evaluations)) {
+      const returnedList = Array.isArray(evalData)
+        ? evalData
+        : Array.isArray(evalData?.evaluations)
+          ? evalData.evaluations
+          : null;
+
+      if (returnedList) {
         const refreshedMap = {};
-        evalData.evaluations.forEach((item) => {
+        returnedList.forEach((item) => {
           const key = String(item?.subject_key || '').trim();
           if (key) {
             const files = normalizeProofFiles(item);
@@ -868,7 +903,7 @@ export default function AcademicEvaluationsScreen({
                 Completed (Notes + Classes + Exam)
               </option>
               <option value="EXAM_WRITTEN">Exam Written</option>
-              <option value="PROOF_UPLOADED">PDF / Video Proof Uploaded</option>
+              <option value="PROOF_UPLOADED">Notes PDF Proof Uploaded</option>
               <option value="PENDING">Pending Evaluation</option>
             </select>
 

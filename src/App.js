@@ -6,8 +6,18 @@
  *
  *              Responsibilities:
  *              - Fetches `public.admission_statuses` from `/api/admission-statuses`
- *                on mount (with `DEFAULT_ADMISSION_STATUSES` as a safe fallback)
- *                and passes `admissionStatuses` to `StudentFormScreen`.
+ *                on mount, hydrates both React state (`admissionStatuses`) and
+ *                the runtime catalog via `setRuntimeAdmissionStatuses()` (with
+ *                `getAdmissionStatuses()` / `DEFAULT_ADMISSION_STATUSES` as a
+ *                safe fallback), and passes `admissionStatuses` to
+ *                `StudentFormScreen`.
+ *              - Resolves course values canonically (case-insensitively against
+ *                runtime/DB course options) during form hydration and admin
+ *                admission updates so `<select>` controls stay in sync.
+ *              - Enforces strict `admin`-only RBAC on admission/rejection
+ *                updates (`handleAdmitStudentToBatch`) and exposes
+ *                `canManageAdmissions` so non-admin roles (including `FACULTY`)
+ *                never mutate rows, caches, or status metadata.
  *              - Enforces BTC vs. non-BTC course rules consistently across
  *                hydration, form edits, submissions, admissions, and notices:
  *                * BTC courses support batch assignment, pending-batch
@@ -20,10 +30,11 @@
  *              - Uses `'gallery'` for the public Photo Gallery (Batches & Events)
  *                route to avoid confusion with the admin-only `adminBatches`
  *                management screen.
- *              - Preserves post-login destination requests (such as
- *                `cbc-digital-library`) via `pendingScreenAfterLoginRef` so
- *                signing in lands on the requested screen instead of forcing
- *                `creation`.
+ *              - Preserves post-login destination requests ONLY when navigating
+ *                directly to `cbc-digital-library` while signed out; clears any
+ *                stale `pendingScreenAfterLoginRef` value whenever navigating to
+ *                `login` (CBC MANAGER) or any other screen so CBC MANAGER logins
+ *                always land on `creation` (1. Student Details Creation).
  *              - Coordinates minimizing both `AdmissionsPopup` and `CbcChatbot`
  *                whenever any top-bar menu item, sub-tab, or footer link is
  *                clicked or when entering manager/login screens.
@@ -33,6 +44,18 @@
  *              - Delegates destructive student record deletion confirmation to
  *                `StudentDirectoryTable`'s `.sdt-confirm-*` modal so no
  *                blocking `window.confirm` dialog is triggered.
+ *
+ *              Scenario Updates:
+ *              - `handleSubmit` sends `PUT /api/students/${targetData.id}` when
+ *                updating an existing record (paired with the new backend route
+ *                in `backend/studentDetails.js`).
+ *              - Optional Email Fix: `handleSubmit` omits blank `email` on `PUT`
+ *                requests (both `FormData` and JSON) so updates without an email
+ *                never overwrite an existing email with `""` or `null`, and
+ *                sends `email: null` when creating a new record without one.
+ *              - Single Family Table: Hydrates and submits `father_name`,
+ *                `mother_name`, `spouse_name`, and `spouse_occupation` from
+ *                `student_family_members` projection fields.
  * ============================================================================
  */
 
@@ -70,8 +93,11 @@ import {
   EMPTY_RESET_STATE,
   PENDING_BATCH_VALUE,
   calculateAgeFromDob,
+  getAdmissionStatuses,
+  getCourseOptions,
   resolveEffectiveOfficeDecision,
   formatStudentRollNo,
+  setRuntimeAdmissionStatuses,
 } from './screens/StudentDetail/StudentFormConstants';
 import { normalizeQualifications } from './screens/StudentDetail/StudentEducationSection';
 import {
@@ -87,9 +113,6 @@ import { apiFetch } from './utils/api';
 import { clearBatchCache } from './utils/courseBatchUtils';
 import { isBtcCourse } from './utils/curriculumHelper';
 
-// Protected screens like `cbc-digital-library` are excluded so guests cannot open them directly.
-// Uses `'gallery'` for the public Photo Gallery (Batches & Events) instead of `'batches'`
-// to avoid confusion with the admin-only `'adminBatches'` management screen.
 const PUBLIC_SCREENS = [
   'home',
   'courses',
@@ -101,19 +124,85 @@ const PUBLIC_SCREENS = [
   'login',
 ];
 
-const ADMITTED_LIFECYCLE_CODES = new Set([
-  'ADMITTED_FEE_PENDING',
-  'ACTIVE_ENROLLED',
-  'EXAM_ELIGIBLE',
-  'EXAM_COMPLETED',
-  'GRADUATION_CLEARED',
-  'PASSED_OUT',
-]);
+function resolveCanonicalCourseValue(rawCourse) {
+  const trimmed = String(rawCourse || '').trim();
+  if (!trimmed) return '';
+  const options = getCourseOptions();
+  if (!Array.isArray(options) || options.length === 0) return trimmed;
 
-/**
- * Checks whether a batch string is a real assigned batch (not empty, `'ALL'`,
- * or the `'To Be Assigned'` placeholder).
- */
+  const exact = options.find((opt) => opt === trimmed);
+  if (exact) return exact;
+
+  const lower = trimmed.toLowerCase();
+  const ciMatch = options.find((opt) => String(opt).toLowerCase() === lower);
+  if (ciMatch) return ciMatch;
+
+  return trimmed;
+}
+
+function normalizeCourseForSelect(rawCourse, dbCourseOptions = []) {
+  const raw = String(rawCourse || '').trim();
+  if (!raw) return '';
+  const canonical = resolveCanonicalCourseValue(raw);
+  const candidates = [
+    ...getCourseOptions(),
+    ...(Array.isArray(dbCourseOptions)
+      ? dbCourseOptions.map((c) => c?.value || c?.code || c?.course_name || c)
+      : []),
+  ]
+    .map((v) => String(v || '').trim())
+    .filter(Boolean);
+
+  const exact = candidates.find((c) => c === canonical || c === raw);
+  if (exact) return exact;
+
+  const lower = canonical.toLowerCase();
+  const ci = candidates.find((c) => c.toLowerCase() === lower);
+  return ci || canonical;
+}
+
+function isAdmittedStatusRecord(record, admissionStatuses = []) {
+  if (!record) return false;
+  if (typeof record.is_admitted_state === 'boolean') {
+    return record.is_admitted_state;
+  }
+
+  const code = String(record.admission_status_code || '').trim().toUpperCase();
+  const statusObj = admissionStatuses.find(
+    (st) =>
+      (record.admission_status_id != null &&
+        Number(st.id) === Number(record.admission_status_id)) ||
+      (code && String(st.code || '').trim().toUpperCase() === code)
+  );
+
+  if (!statusObj) return false;
+  if (typeof statusObj.is_admitted_state === 'boolean') {
+    return statusObj.is_admitted_state;
+  }
+  if (Boolean(statusObj.can_take_exam)) return true;
+  if (Boolean(statusObj.is_terminal)) {
+    return !Boolean(statusObj.is_read_only) || Number(statusObj.step_order) >= 5;
+  }
+  return Number(statusObj.step_order) >= 4 && statusObj.badge_variant !== 'danger';
+}
+
+function isReadOnlyStatusRecord(record, admissionStatuses = []) {
+  if (!record) return false;
+  if (typeof record.is_read_only === 'boolean') {
+    return record.is_read_only;
+  }
+
+  const code = String(record.admission_status_code || '').trim().toUpperCase();
+  const statusObj = admissionStatuses.find(
+    (st) =>
+      (record.admission_status_id != null &&
+        Number(st.id) === Number(record.admission_status_id)) ||
+      (code && String(st.code || '').trim().toUpperCase() === code)
+  );
+
+  return Boolean(statusObj?.is_read_only);
+}
+
 function hasAssignedBatch(batch) {
   const normalized = String(batch || '').trim();
   if (!normalized) return false;
@@ -122,11 +211,6 @@ function hasAssignedBatch(batch) {
   return true;
 }
 
-/**
- * Scrolls the browser window immediately to the top-left of the viewport,
- * falling back to standard `scrollTo(0, 0)` on older WebViews that reject
- * `behavior: 'instant'`.
- */
 function jumpToPageTop() {
   try {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -135,16 +219,13 @@ function jumpToPageTop() {
   }
 }
 
-/**
- * Main authenticated/public workspace shell coordinating navigation, RBAC
- * screen guards, student/guest session state, and shared provider contexts.
- */
 function AppContent() {
   const { user: currentUser, token, login: authLogin, logout: authLogout } = useAuth();
 
-  const [admissionStatuses, setAdmissionStatuses] = useState(
-    DEFAULT_ADMISSION_STATUSES
-  );
+  const [admissionStatuses, setAdmissionStatuses] = useState(() => {
+    const runtimeRows = getAdmissionStatuses();
+    return runtimeRows.length > 0 ? runtimeRows : DEFAULT_ADMISSION_STATUSES;
+  });
   const [ownStudentRecord, setOwnStudentRecord] = useState(null);
   const [rows, setRows] = useState([]);
   const [formData, setFormData] = useState(EMPTY_RESET_STATE);
@@ -154,32 +235,23 @@ function AppContent() {
   const [pendingApplicationCourse, setPendingApplicationCourse] = useState('');
   const [guestCourseWelcome, setGuestCourseWelcome] = useState(null);
 
-  // `source: 'form'` renders inline at top; `source: 'grid'` renders centered toast
   const [saveSuccessNotice, setSaveSuccessNotice] = useState(null);
-  // Error banner/toast state for grid mutations and permission checks
   const [gridErrorNotice, setGridErrorNotice] = useState(null);
 
   const [calendarFilterDate, setCalendarFilterDate] = useState('');
   const [isAdmissionsMinimized, setIsAdmissionsMinimized] = useState(false);
-  // Monotonic trigger used to collapse CbcChatbot on menu/tab navigation
   const [chatbotCloseSignal, setChatbotCloseSignal] = useState(0);
 
-  // Monotonic counter used to discard out-of-order async student fetches
   const studentFetchIdRef = useRef(0);
-  // Stores a screen requested while signed out (e.g. `cbc-digital-library`)
   const pendingScreenAfterLoginRef = useRef(null);
 
   const isManagerScreen = !PUBLIC_SCREENS.includes(activeScreen);
 
-  /**
-   * Minimizes both the floating Admissions popup and the CBC Chatbot launcher.
-   */
   const minimizeAllPopups = useCallback(() => {
     setIsAdmissionsMinimized(true);
     setChatbotCloseSignal((prev) => prev + 1);
   }, []);
 
-  // Load `public.admission_statuses` from the database once on mount
   useEffect(() => {
     let isMounted = true;
     const loadAdmissionStatuses = async () => {
@@ -187,6 +259,7 @@ function AppContent() {
         const data = await apiFetch('/api/admission-statuses');
         const list = Array.isArray(data) ? data : data?.data;
         if (isMounted && Array.isArray(list) && list.length > 0) {
+          setRuntimeAdmissionStatuses(list);
           setAdmissionStatuses(list);
         }
       } catch (err) {
@@ -200,21 +273,18 @@ function AppContent() {
     };
   }, []);
 
-  // Minimize floating popups while inside manager or login screens
   useEffect(() => {
     if (isManagerScreen || activeScreen === 'login') {
       minimizeAllPopups();
     }
   }, [isManagerScreen, activeScreen, minimizeAllPopups]);
 
-  // Clear inline registration confirmation banners when navigating to another screen
   useEffect(() => {
     if (activeScreen !== 'creation' && saveSuccessNotice?.source === 'form') {
       setSaveSuccessNotice(null);
     }
   }, [activeScreen, saveSuccessNotice]);
 
-  // Run deferred sub-page or anchor section scrolling once the target screen mounts
   useEffect(() => {
     if (!pendingSectionNav) return;
 
@@ -250,6 +320,7 @@ function AppContent() {
   ).toLowerCase();
 
   const isStaffRole = userRole === 'admin' || userRole === 'faculty';
+  const canManageAdmissions = userRole === 'admin';
 
   const admissionStatusCode = String(
     ownStudentRecord?.admission_status_code || 'PENDING_ADMISSION'
@@ -262,53 +333,41 @@ function AppContent() {
       ? Boolean(ownStudentRecord.can_access_portal)
       : admissionStatusCode !== 'ON_HOLD';
 
-  const isStudentRecordReadOnly = Boolean(
-    ownStudentRecord?.is_read_only ||
-    ['PASSED_OUT', 'ON_HOLD'].includes(admissionStatusCode)
+  const isStudentRecordReadOnly = isReadOnlyStatusRecord(
+    ownStudentRecord,
+    admissionStatuses
   );
 
-  // For BTC students, require an assigned batch; for non-BTC courses, batch eligibility is N/A.
+  const isOwnStatusAdmitted = isAdmittedStatusRecord(
+    ownStudentRecord,
+    admissionStatuses
+  );
+
   const isBatchAdmitted = Boolean(
     ownStudentRecord &&
-    canAccessStudentPortal &&
-    (ownStudentRecord.is_batch_admitted ||
-      ADMITTED_LIFECYCLE_CODES.has(admissionStatusCode)) &&
-    (!isBtcCourse(ownStudentRecord.course) || hasAssignedBatch(ownStudentRecord.batch))
+      canAccessStudentPortal &&
+      (ownStudentRecord.is_batch_admitted || isOwnStatusAdmitted) &&
+      (!isBtcCourse(ownStudentRecord.course) || hasAssignedBatch(ownStudentRecord.batch))
   );
 
   const isStudentApproved = Boolean(
     ownStudentRecord &&
-    canAccessStudentPortal &&
-    (ADMITTED_LIFECYCLE_CODES.has(admissionStatusCode) ||
-      resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' ||
-      isBatchAdmitted)
+      canAccessStudentPortal &&
+      (isOwnStatusAdmitted ||
+        resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' ||
+        isBatchAdmitted)
   );
 
-  const canStudentTakeExam = Boolean(
-    ownStudentRecord?.can_take_exam || admissionStatusCode === 'EXAM_ELIGIBLE'
-  );
+  const canStudentTakeExam = Boolean(ownStudentRecord?.can_take_exam);
+  const canAccessDigitalLibrary = Boolean(currentUser && !currentUser.is_anonymous);
 
-  // Digital Library is unlocked for any signed-in non-anonymous user
-  const canAccessDigitalLibrary = Boolean(
-    currentUser && !currentUser.is_anonymous
-  );
-
-  /**
-   * Evaluates whether the active user/role can view a given screen.
-   * `adminBatches` is strictly limited to `admin` users.
-   */
   const canAccessScreen = useCallback(
     (screenName) => {
       if (PUBLIC_SCREENS.includes(screenName)) return true;
       if (!currentUser) return false;
 
-      if (screenName === 'cbc-digital-library') {
-        return canAccessDigitalLibrary;
-      }
-
-      if (screenName === 'adminBatches') {
-        return userRole === 'admin';
-      }
+      if (screenName === 'cbc-digital-library') return canAccessDigitalLibrary;
+      if (screenName === 'adminBatches') return userRole === 'admin';
 
       if (isStaffRole) {
         return [
@@ -354,7 +413,6 @@ function AppContent() {
     ]
   );
 
-  // Redirect to `'creation'` if the user loses access to the active screen (e.g. role change)
   useEffect(() => {
     if (!currentUser || PUBLIC_SCREENS.includes(activeScreen)) return;
     if (!canAccessScreen(activeScreen)) {
@@ -362,7 +420,6 @@ function AppContent() {
     }
   }, [currentUser, activeScreen, canAccessScreen]);
 
-  // Attaches the current session Bearer token to API requests
   const authorizedApiFetch = useCallback(
     (url, options = {}) => {
       const headers = {
@@ -374,10 +431,6 @@ function AppContent() {
     [token]
   );
 
-  /**
-   * Hydrates registration form state from an existing student row and enforces
-   * BTC vs. non-BTC batch normalization (`''` for non-BTC courses).
-   */
   const loadExistingProfileForEdit = useCallback((existingStudent) => {
     if (!existingStudent) return;
 
@@ -414,11 +467,10 @@ function AppContent() {
       ? String(existingStudent.office_decision_date).slice(0, 10)
       : '';
     const derivedAge = calculateAgeFromDob(formattedDob);
-    const resolvedCourse = existingStudent.course || '';
+    const resolvedCourse = normalizeCourseForSelect(existingStudent.course);
     const courseIsBtc = isBtcCourse(resolvedCourse);
-    const resolvedBatch = courseIsBtc
-      ? existingStudent.batch || PENDING_BATCH_VALUE
-      : '';
+    const rawBatch = String(existingStudent.batch || '').trim();
+    const resolvedBatch = courseIsBtc ? rawBatch || PENDING_BATCH_VALUE : '';
 
     setIsEditing(true);
     setFormData({
@@ -459,7 +511,7 @@ function AppContent() {
       spouse_occupation: existingStudent.spouse_occupation || '',
       children_count:
         existingStudent.children_count !== null &&
-          existingStudent.children_count !== undefined
+        existingStudent.children_count !== undefined
           ? String(existingStudent.children_count)
           : '0',
       occupation: existingStudent.occupation || '',
@@ -489,12 +541,6 @@ function AppContent() {
     });
   }, []);
 
-  /**
-   * Loads student records for staff or the current user's own profile,
-   * ignoring stale async responses. Only hydrates the form for non-staff users
-   * when `hydrateForm` is explicitly requested so background refreshes do not
-   * clobber in-progress edits. Transient fetch errors preserve existing state.
-   */
   const fetchStudents = useCallback(
     async ({ hydrateForm = false } = {}) => {
       const fetchId = ++studentFetchIdRef.current;
@@ -509,10 +555,21 @@ function AppContent() {
         try {
           const data = await authorizedApiFetch('/api/students');
           if (fetchId !== studentFetchIdRef.current) return;
-          setRows(Array.isArray(data) ? [...data] : []);
+          const list = Array.isArray(data)
+            ? data
+            : Array.isArray(data?.students)
+              ? data.students
+              : [];
+          setRows([...list]);
+          setGridErrorNotice(null);
         } catch (err) {
           if (fetchId !== studentFetchIdRef.current) return;
           console.error('Error fetching students:', err);
+          setGridErrorNotice({
+            title: 'Unable to Load Students',
+            message:
+              err?.message || 'Failed to load student directory from the server.',
+          });
         }
         return;
       }
@@ -530,6 +587,7 @@ function AppContent() {
         if (ownRecord) {
           setOwnStudentRecord(ownRecord);
           setRows([ownRecord]);
+          setGridErrorNotice(null);
           if (hydrateForm) {
             loadExistingProfileForEdit(ownRecord);
           }
@@ -540,12 +598,15 @@ function AppContent() {
       } catch (err) {
         if (fetchId !== studentFetchIdRef.current) return;
         console.error('Error fetching own student profile:', err);
+        setGridErrorNotice({
+          title: 'Unable to Load Profile',
+          message: err?.message || 'Failed to load your student profile.',
+        });
       }
     },
     [currentUser, isStaffRole, authorizedApiFetch, loadExistingProfileForEdit]
   );
 
-  // Initial fetch on login/role change; clear records on logout
   useEffect(() => {
     if (currentUser) {
       fetchStudents({ hydrateForm: !isStaffRole });
@@ -556,11 +617,6 @@ function AppContent() {
     }
   }, [currentUser, isStaffRole, fetchStudents]);
 
-  /**
-   * Fetches and syncs the signed-in non-staff user's own student record.
-   * Returns `null` on missing records or transient errors without clearing
-   * any already-loaded profile.
-   */
   const lookupOwnProfile = useCallback(async () => {
     if (!currentUser || isStaffRole) return null;
     try {
@@ -583,14 +639,8 @@ function AppContent() {
     }
   }, [currentUser, isStaffRole, authorizedApiFetch]);
 
-  /**
-   * Admits, updates batch/course, or rejects a student application (Admin only).
-   * Aligns `is_batch_admitted` with `courseIsBtc` (`courseIsBtc ? !isRejectAction : false`)
-   * so non-BTC courses never carry batch admission flags, and updates state
-   * optimistically without triggering a redundant full-table GET.
-   */
   const handleAdmitStudentToBatch = async (studentId, admissionPayload = {}) => {
-    if (userRole !== 'admin') {
+    if (!canManageAdmissions) {
       setGridErrorNotice({
         title: 'Permission Denied',
         message: 'Only Admin users can admit or reject student applications.',
@@ -600,9 +650,9 @@ function AppContent() {
 
     const existingRow =
       rows.find((r) => String(r.id) === String(studentId)) || {};
-    const targetCourse = String(
+    const targetCourse = normalizeCourseForSelect(
       admissionPayload.course ?? existingRow.course ?? ''
-    ).trim();
+    );
     const courseIsBtc = isBtcCourse(targetCourse);
     const isRejectAction =
       admissionPayload.admit === false ||
@@ -622,6 +672,12 @@ function AppContent() {
           : PENDING_BATCH_VALUE
       : '';
 
+    const fallbackStatusCode = isRejectAction
+      ? 'ON_HOLD'
+      : courseIsBtc
+        ? 'ACTIVE_ENROLLED'
+        : 'ADMITTED_FEE_PENDING';
+
     try {
       const data = await authorizedApiFetch(`/api/students/${studentId}/admit`, {
         method: 'PUT',
@@ -640,14 +696,51 @@ function AppContent() {
         }),
       });
 
+      const apiStudent = data?.student || {};
+      const desiredStatusCode = String(
+        apiStudent.admission_status_code ??
+          admissionPayload.admission_status_code ??
+          fallbackStatusCode
+      )
+        .trim()
+        .toUpperCase();
+
+      const matchedStatus =
+        admissionStatuses.find(
+          (s) => String(s.code || '').trim().toUpperCase() === desiredStatusCode
+        ) || null;
+
       const updatedStudent = {
-        ...(data?.student || { ...existingRow, ...admissionPayload }),
-        course: (data?.student?.course ?? targetCourse) || existingRow.course,
-        batch: courseIsBtc ? data?.student?.batch ?? resolvedBatch : '',
+        ...existingRow,
+        ...admissionPayload,
+        ...apiStudent,
+        course: normalizeCourseForSelect(
+          (apiStudent.course ?? targetCourse) || existingRow.course
+        ),
+        batch: courseIsBtc
+          ? (apiStudent.batch ?? resolvedBatch) || PENDING_BATCH_VALUE
+          : '',
         is_batch_admitted: courseIsBtc ? !isRejectAction : false,
         office_decision:
-          data?.student?.office_decision ||
+          apiStudent.office_decision ||
           (isRejectAction ? 'Rejected' : 'Approved'),
+        admission_status_id:
+          apiStudent.admission_status_id ??
+          matchedStatus?.id ??
+          existingRow.admission_status_id ??
+          null,
+        admission_status_code:
+          apiStudent.admission_status_code ??
+          matchedStatus?.code ??
+          desiredStatusCode,
+        admission_status_en:
+          apiStudent.admission_status_en ??
+          matchedStatus?.label_en ??
+          existingRow.admission_status_en,
+        admission_status_te:
+          apiStudent.admission_status_te ??
+          matchedStatus?.label_te ??
+          existingRow.admission_status_te,
       };
 
       clearBatchCache();
@@ -699,11 +792,6 @@ function AppContent() {
     }
   };
 
-  /**
-   * Initializes session state and registration defaults after login, OTP
-   * verification, or guest account creation, honoring any pending post-login
-   * screen request (e.g., `cbc-digital-library`).
-   */
   const handleLoginSuccess = (user, jwtToken = null) => {
     if (!user) return;
     studentFetchIdRef.current += 1;
@@ -718,7 +806,7 @@ function AppContent() {
     minimizeAllPopups();
     authLogin(user, activeToken);
 
-    const chosenCourse = pendingApplicationCourse || '';
+    const chosenCourse = normalizeCourseForSelect(pendingApplicationCourse || '');
     if (chosenCourse) setPendingApplicationCourse('');
 
     const role = (
@@ -750,19 +838,14 @@ function AppContent() {
     }
 
     const canHonorRequestedScreen =
-      requestedPostLoginScreen === 'cbc-digital-library' &&
-      role !== 'anonymous';
+      requestedPostLoginScreen === 'cbc-digital-library' && role !== 'anonymous';
 
     setActiveScreen(canHonorRequestedScreen ? requestedPostLoginScreen : 'creation');
     jumpToPageTop();
   };
 
-  /**
-   * Opens the application form pre-populated with a course, creating a guest
-   * session automatically if the visitor is not yet authenticated.
-   */
   const handleOpenCourseApplicationForm = async (selectedCourse) => {
-    const normalizedCourse = selectedCourse || '';
+    const normalizedCourse = normalizeCourseForSelect(selectedCourse || '');
     minimizeAllPopups();
 
     if (currentUser) {
@@ -822,11 +905,6 @@ function AppContent() {
     }
   };
 
-  /**
-   * Central navigation handler that minimizes both floating popups, enforces
-   * authentication and role screen permissions, and queues optional sub-page
-   * or hash scrolling.
-   */
   const handleUnifiedNavigate = useCallback(
     (target) => {
       const config =
@@ -844,10 +922,15 @@ function AppContent() {
       if (!PUBLIC_SCREENS.includes(requestedScreen) && !currentUser) {
         if (requestedScreen === 'cbc-digital-library') {
           pendingScreenAfterLoginRef.current = 'cbc-digital-library';
+        } else {
+          pendingScreenAfterLoginRef.current = null;
         }
         resolvedScreen = 'login';
-      } else if (currentUser && !canAccessScreen(requestedScreen)) {
-        resolvedScreen = 'creation';
+      } else {
+        pendingScreenAfterLoginRef.current = null;
+        if (currentUser && !canAccessScreen(requestedScreen)) {
+          resolvedScreen = 'creation';
+        }
       }
 
       const allowSectionJump = resolvedScreen === requestedScreen;
@@ -880,9 +963,6 @@ function AppContent() {
     [handleUnifiedNavigate]
   );
 
-  /**
-   * Clears session state, cached batch lookups, and form/grid notices on logout.
-   */
   const handleLogout = () => {
     studentFetchIdRef.current += 1;
     pendingScreenAfterLoginRef.current = null;
@@ -900,10 +980,6 @@ function AppContent() {
     jumpToPageTop();
   };
 
-  /**
-   * Handles top-form field changes and clears `batch` / BTC admission state
-   * whenever a non-BTC course is chosen.
-   */
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => {
@@ -935,11 +1011,6 @@ function AppContent() {
     });
   };
 
-  /**
-   * Handles passport photo and supporting document uploads into form state.
-   * Stores `File` objects directly so child screens can manage object URLs
-   * with unmount cleanup instead of bloating state with base64 strings.
-   */
   const handleFileChange = (e, docType = null) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -966,11 +1037,6 @@ function AppContent() {
     }));
   };
 
-  /**
-   * Validates and submits student profile creation, draft saves, or updates,
-   * explicitly clearing `batch` and `is_batch_admitted` for non-BTC submissions
-   * so stale batch flags cannot leak on partial updates.
-   */
   const handleSubmit = async (e, customPayload = null) => {
     if (e && typeof e.preventDefault === 'function') {
       e.preventDefault();
@@ -1015,15 +1081,15 @@ function AppContent() {
 
     const hasPhoto = Boolean(
       targetData.photo instanceof File ||
-      targetData.photoUrl ||
-      targetData.photo_url ||
-      targetData.photoLink
+        targetData.photoUrl ||
+        targetData.photo_url ||
+        targetData.photoLink
     );
     const hasDocument = Boolean(
       targetData.aadhar_card instanceof File ||
-      targetData.aadhar_card_url ||
-      targetData.education_document instanceof File ||
-      targetData.education_doc_url
+        targetData.aadhar_card_url ||
+        targetData.education_document instanceof File ||
+        targetData.education_doc_url
     );
 
     if (isDraftSave) {
@@ -1106,6 +1172,10 @@ function AppContent() {
 
       const extendedFields = {
         ...buildExtendedFieldsPayload(targetData),
+        father_name: String(targetData.father_name || '').trim(),
+        mother_name: String(targetData.mother_name || '').trim(),
+        spouse_name: String(targetData.spouse_name || '').trim(),
+        spouse_occupation: String(targetData.spouse_occupation || '').trim(),
         batch: resolvedBatch,
         is_batch_admitted: resolvedIsBatchAdmitted,
       };
@@ -1130,7 +1200,10 @@ function AppContent() {
         fd.append('district', targetData.district || '');
         fd.append('phone', targetData.phone || '');
         fd.append('phone_country_code', targetData.phone_country_code || '+91');
-        fd.append('email', cleanEmail);
+        // Optional Email Fix: only append email on PUT when non-empty
+        if (!isUpdate || cleanEmail) {
+          fd.append('email', cleanEmail);
+        }
         fd.append('course', targetData.course || '');
         fd.append('interest', JSON.stringify(targetData.interest || []));
         if (isDraftSave) {
@@ -1176,7 +1249,8 @@ function AppContent() {
           district: targetData.district || '',
           phone: targetData.phone || '',
           phone_country_code: targetData.phone_country_code || '+91',
-          email: cleanEmail,
+          // Optional Email Fix: omit blank email on PUT; send null on POST
+          ...(cleanEmail ? { email: cleanEmail } : !isUpdate ? { email: null } : {}),
           course: targetData.course || '',
           save_as_draft: isDraftSave,
           ...(isDraftSave ? { status_code: 'DRAFT' } : {}),
@@ -1199,7 +1273,9 @@ function AppContent() {
         });
       }
 
-      const resolvedSavedCourse = savedRecord.course || targetData.course || '';
+      const resolvedSavedCourse = normalizeCourseForSelect(
+        savedRecord.course || targetData.course || ''
+      );
       const savedIsBtc = isBtcCourse(resolvedSavedCourse);
       const normalizedSavedRecord = {
         ...savedRecord,
@@ -1266,10 +1342,6 @@ function AppContent() {
     }
   };
 
-  /**
-   * Loads a student row into the editor and switches to the requested screen
-   * after checking session and ownership permissions.
-   */
   const handleEdit = (row, targetScreen = 'creation') => {
     if (!row || typeof row !== 'object') return;
 
@@ -1304,11 +1376,6 @@ function AppContent() {
     jumpToPageTop();
   };
 
-  /**
-   * Deletes a student record (Admin only) after confirmation in
-   * `StudentDirectoryTable`'s `.sdt-confirm-*` modal, resets `formData` safely
-   * when the deleted row was actively loaded, and triggers a centered toast.
-   */
   const handleDelete = async (id) => {
     if (userRole !== 'admin') {
       setGridErrorNotice({
@@ -1321,13 +1388,13 @@ function AppContent() {
     const targetStudent = rows.find((r) => String(r.id) === String(id));
     const targetName = targetStudent
       ? [
-        targetStudent.title_prefix,
-        targetStudent.first_name,
-        targetStudent.last_name,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .trim()
+          targetStudent.title_prefix,
+          targetStudent.first_name,
+          targetStudent.last_name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .trim()
       : `Student #${id}`;
 
     try {
@@ -1343,9 +1410,7 @@ function AppContent() {
         type: 'deleted',
         studentName: targetName,
         course: targetStudent?.course || '',
-        batch: isBtcCourse(targetStudent?.course)
-          ? targetStudent?.batch || ''
-          : '',
+        batch: isBtcCourse(targetStudent?.course) ? targetStudent?.batch || '' : '',
         rollNo: targetStudent
           ? formatStudentRollNo(targetStudent, { useYearForNonBtc: true })
           : `ID-${id}`,
@@ -1356,13 +1421,11 @@ function AppContent() {
       setGridErrorNotice({
         title: 'Delete Failed',
         message:
-          err?.message ||
-          'Unable to delete this student record. Please try again.',
+          err?.message || 'Unable to delete this student record. Please try again.',
       });
     }
   };
 
-  // Restrict non-staff roles to their own student record(s)
   const scopedStudentRows = useMemo(() => {
     if (isStaffRole) return rows;
     if (!currentUser) return [];
@@ -1370,12 +1433,13 @@ function AppContent() {
     const authUserId = Number(currentUser.userId || currentUser.id) || 0;
     const authEmail = String(currentUser.email || '').trim().toLowerCase();
 
+    if (!authUserId && !authEmail && !ownStudentRecord) {
+      return rows;
+    }
+
     const filtered = rows.filter((student) => {
       if (!student) return false;
-      if (
-        ownStudentRecord &&
-        Number(student.id) === Number(ownStudentRecord.id)
-      ) {
+      if (ownStudentRecord && Number(student.id) === Number(ownStudentRecord.id)) {
         return true;
       }
       if (authUserId > 0 && Number(student.created_by_user_id) === authUserId) {
@@ -1395,14 +1459,12 @@ function AppContent() {
     return ownStudentRecord ? [ownStudentRecord] : [];
   }, [isStaffRole, currentUser, rows, ownStudentRecord]);
 
-  // Collapse the floating Admissions popup when interacting with workspace content
   const handleManagerWorkspaceInteraction = () => {
     if (!isAdmissionsMinimized) {
       setIsAdmissionsMinimized(true);
     }
   };
 
-  // Fallback card rendered when a user attempts to open a restricted screen
   const renderAccessDenied = (requiredRolesLabel) => (
     <div className="cbc-access-denied-card">
       <h2 className="cbc-access-denied-title">Access Restricted</h2>
@@ -1567,6 +1629,7 @@ function AppContent() {
                       handleChange={handleChange}
                       rows={scopedStudentRows}
                       admissionStatuses={admissionStatuses}
+                      canManageAdmissions={canManageAdmissions}
                       handleEdit={(row) => handleEdit(row, 'creation')}
                       handleDelete={handleDelete}
                       handleAdmitStudentToBatch={handleAdmitStudentToBatch}
@@ -1721,9 +1784,6 @@ function AppContent() {
   );
 }
 
-/**
- * Top-level entry wrapper providing authentication context to the application.
- */
 export default function AppWithAuth() {
   return (
     <AuthProvider>

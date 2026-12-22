@@ -4,8 +4,9 @@
  * @description Client-side certificate and supporting-document verification
  *              helpers. Performs file-size formatting, filename heuristic
  *              checks, binary header (magic-byte) validation for PDF, PNG,
- *              JPEG, and WebP containers, and lightweight PDF text/page
- *              inspection prior to form submission.
+ *              JPEG, and WebP containers, and lightweight latin1-decoded PDF
+ *              text/page inspection (safe against invalid UTF-8 binary streams)
+ *              prior to form submission.
  * ============================================================================
  */
 
@@ -23,6 +24,9 @@ export const MIN_IMAGE_CERTIFICATE_BYTES = 25 * 1024;
 
 /** Maximum byte slice read when scanning PDF structure and text keywords (512 KB). */
 const PDF_SCAN_SLICE_BYTES = 512_000;
+
+/** Byte threshold below which PDFs without detectable degree keywords trigger a warning. */
+const PDF_LOW_TEXT_WARNING_BYTES = 150_000;
 
 /**
  * Formats a byte count into a human-readable file size string (B, KB, or MB).
@@ -52,11 +56,12 @@ export const JUNK_FILENAME_PATTERNS = [
 
 /**
  * Keywords used to spot academic or theological credential text inside PDFs.
+ * Optional trailing dots cover both dotted (B.Sc.) and plain (BSc) abbreviations.
  */
 const DEGREE_KEYWORDS = [
   /\b(degree|diploma|convocation|provisional|transcript|mark\s*sheet|marks\s*card)\b/i,
   /\b(university|college|board|institute|faculty|registrar|senate|controller\s+of\s+examinations)\b/i,
-  /\b(b\.?a|b\.?sc|b\.?com|b\.?tech|b\.?e|m\.?a|m\.?sc|m\.?com|m\.?div|m\.?th|b\.?th|d\.?th)\b/i,
+  /\b(b\.?a\.?|b\.?sc\.?|b\.?com\.?|b\.?tech\.?|b\.?e\.?|m\.?a\.?|m\.?sc\.?|m\.?com\.?|m\.?div\.?|m\.?th\.?|b\.?th\.?|d\.?th\.?)\b/i,
 ];
 
 // Binary signatures (magic bytes) for supported upload formats.
@@ -189,10 +194,12 @@ export async function inspectCertificateFile(file, requiredLabel = '') {
     );
   }
 
-  // Perform lightweight metadata/keyword checks for PDFs or size checks for images.
+  // Perform lightweight metadata/keyword checks for PDFs using latin1 decoding
+  // so compressed/binary streams never fail UTF-8 decoding.
   if (signals.magicType === 'application/pdf') {
     try {
-      const rawText = await file.slice(0, PDF_SCAN_SLICE_BYTES).text();
+      const buf = await file.slice(0, PDF_SCAN_SLICE_BYTES).arrayBuffer();
+      const rawText = new TextDecoder('latin1').decode(new Uint8Array(buf));
       const pageMatches = rawText.match(/\/Type\s*\/Page\b(?!s\b)/g);
       if (pageMatches) {
         signals.pageCount = pageMatches.length;
@@ -203,7 +210,10 @@ export async function inspectCertificateFile(file, requiredLabel = '') {
         .filter((rx) => rx.test(readableText))
         .map((rx) => rx.source);
 
-      if (signals.matchedDegreeKeywords.length === 0 && file.size < 150_000) {
+      if (
+        signals.matchedDegreeKeywords.length === 0 &&
+        file.size < PDF_LOW_TEXT_WARNING_BYTES
+      ) {
         warnings.push(
           'No standard degree/university keywords were detected in this PDF (it may be a scanned image; check the visual preview).'
         );

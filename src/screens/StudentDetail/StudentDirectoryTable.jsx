@@ -2,19 +2,11 @@
  * ============================================================================
  * @file src/screens/StudentDetail/StudentDirectoryTable.jsx
  * @description Renders the student directory table (full directory for Admin/
- *              Faculty; self-only profile card for Students/Guests) with:
- *              - Clean DB-backed course option labels passed to AdminStudentFilterBar
- *                (stripping leading dashes and duplicate `CODE — CODE` strings).
- *              - Single-pass memoized roll normalization, sorting, and precomputed
- *                row metadata (`indexedRows`) to keep grid filtering fast.
- *              - Optimistic UI overrides for inline admit/reject actions that
- *                reset cleanly when authoritative `rows` refresh.
- *              - Explicit Admin RBAC guards on inline admit/reject/delete actions
- *                before opening confirmation modals.
- *              - Verified blob-URL document preview (with `%PDF-` header check),
- *                `API_BASE_URL` fallback for relative media paths,
- *                browser-cacheable media URLs (`cacheBust: false`), and lazy/async
- *                avatar decoding.
+ *              Faculty; self-only profile card for Students/Guests). Supports
+ *              envelope-safe row normalization, database-driven course & batch
+ *              filters, stale-draft pruning when rows refresh/delete, manual
+ *              refresh, watermarked in-app document viewing with binary
+ *              verification, and zero inline CSS.
  * ============================================================================
  */
 
@@ -25,7 +17,8 @@ import { API_BASE_URL } from '../../utils/api';
 import {
   ALL_BATCH_ITEMS,
   DEFAULT_ADMISSION_STATUSES,
-  STUDENT_STATUS_FILTER_OPTIONS,
+  getBatchItems,
+  getStudentStatusFilterOptions,
   isBtcCourse,
   isBatchBlocked,
   isExtendedCourse,
@@ -45,7 +38,6 @@ import {
 } from './StudentDirectoryPdfExport';
 import './StudentDirectoryTable.css';
 
-/** Resolves media URLs via `resolveMediaUrl` with an `API_BASE_URL` fallback for relative paths. */
 const resolveDisplayMediaUrl = (rawUrl, options = {}) => {
   const resolved = resolveMediaUrl(rawUrl, options);
   if (resolved) return resolved;
@@ -55,21 +47,15 @@ const resolveDisplayMediaUrl = (rawUrl, options = {}) => {
   return base ? `${base}/${clean.replace(/^\/+/, '')}` : clean;
 };
 
-/** Resolves a student's roll number, falling back to enrollment year for non-BTC courses. */
 const resolveDisplayRollNo = (student = {}) =>
   formatStudentRollNo(student, { useYearForNonBtc: true }) || '—';
 
-/** Formats student email while masking synthetic anonymous placeholders. */
 const formatDisplayEmail = (rawEmail) => {
   const clean = String(rawEmail || '').trim();
   if (!clean || /^anon_/i.test(clean)) return '—';
   return clean;
 };
 
-/**
- * Normalizes a course code or DB curriculum record into a clean dropdown label,
- * removing leading `--` / `from --` prefixes and redundant `CODE — CODE` pairs.
- */
 const formatCleanCourseOptionLabel = (courseOrCode) => {
   if (!courseOrCode) return '';
   const code =
@@ -104,15 +90,12 @@ const formatCleanCourseOptionLabel = (courseOrCode) => {
   return cleaned || cleanCode;
 };
 
-/** Extracts a human-readable filename from an uploaded media URL or fallback label. */
 const extractUploadedFileName = (rawUrl, fallbackName = '') => {
   const cleanUrl = String(rawUrl || '').trim();
   if (!cleanUrl) return String(fallbackName || '').trim();
-
   const withoutQuery = cleanUrl.split('?')[0].split('#')[0];
   const lastSegment = withoutQuery.split('/').pop() || '';
   if (!lastSegment) return String(fallbackName || '').trim();
-
   try {
     return decodeURIComponent(lastSegment);
   } catch {
@@ -120,31 +103,61 @@ const extractUploadedFileName = (rawUrl, fallbackName = '') => {
   }
 };
 
-/** Classifies a document URL/filename into `'image'`, `'pdf'`, or `'other'`. */
 const detectPreviewFileType = (url, fileName = '') => {
   const target = `${String(fileName || '')} ${String(url || '').split('?')[0]}`.toLowerCase();
-  if (/\.(png|jpe?g|gif|webp|bmp|svg)(\b|$)/i.test(target)) {
-    return 'image';
-  }
-  if (/\.pdf(\b|$)/i.test(target)) {
-    return 'pdf';
-  }
+  if (/\.(png|jpe?g|gif|webp|bmp|svg)(\b|$)/i.test(target)) return 'image';
+  if (/\.pdf(\b|$)/i.test(target)) return 'pdf';
   return 'other';
 };
 
-/**
- * Fetches a document URL and validates its content-type/header (including
- * `%PDF-` signature checks) before creating an object URL for preview.
- */
-async function fetchVerifiedPreviewBlob(url, expectedType) {
-  const response = await fetch(url, { credentials: 'same-origin' });
-  if (!response.ok) {
+const resolveReconciledStatusMeta = (row, decision, admitted, admissionStatuses) => {
+  const baseMeta = resolveAdmissionStatusMeta(row, admissionStatuses);
+  const code = String(row?.admission_status_code || baseMeta?.code || '')
+    .trim()
+    .toUpperCase();
+  const isApprovedOffice = String(decision || '').trim().toLowerCase() === 'approved';
+
+  if (
+    (isApprovedOffice || admitted) &&
+    (!code || code === 'PENDING_ADMISSION' || code === 'DRAFT')
+  ) {
+    const targetCode = isExtendedCourse(row?.course)
+      ? 'ADMITTED_FEE_PENDING'
+      : 'ACTIVE_ENROLLED';
+    const matched = admissionStatuses.find(
+      (st) => String(st?.code || '').trim().toUpperCase() === targetCode
+    );
     return {
-      ok: false,
-      error: `Document could not be loaded (HTTP ${response.status}).`,
+      ...(baseMeta || {}),
+      code: matched?.code || targetCode,
+      label_en:
+        matched?.label_en ||
+        (isExtendedCourse(row?.course) ? 'Admitted (Fee Pending)' : 'Active / Enrolled'),
+      label_te: matched?.label_te || baseMeta?.label_te || '',
+      badge_variant: matched?.badge_variant || 'success',
+      description: matched?.description || baseMeta?.description || '',
     };
   }
 
+  return baseMeta;
+};
+
+function hasPdfSignature(bytes) {
+  return (
+    bytes.length >= 5 &&
+    bytes[0] === 0x25 && // %
+    bytes[1] === 0x50 && // P
+    bytes[2] === 0x44 && // D
+    bytes[3] === 0x46 && // F
+    bytes[4] === 0x2d // -
+  );
+}
+
+async function fetchVerifiedPreviewBlob(url, expectedType) {
+  const response = await fetch(url, { credentials: 'same-origin' });
+  if (!response.ok) {
+    return { ok: false, error: `Document could not be loaded (HTTP ${response.status}).` };
+  }
   const contentType = (response.headers.get('content-type') || '').toLowerCase();
   if (contentType.includes('text/html')) {
     return {
@@ -153,24 +166,19 @@ async function fetchVerifiedPreviewBlob(url, expectedType) {
         'The server returned the website homepage instead of the document file. The file may be missing on the server or blocked by a routing rule.',
     };
   }
-
   const blob = await response.blob();
   if (!blob || blob.size === 0) {
     return { ok: false, error: 'The document file is empty (0 bytes).' };
   }
-
   if (expectedType === 'pdf') {
+    if (blob.size < 5) {
+      return { ok: false, error: 'The file at this link is not a valid PDF document (header mismatch).' };
+    }
     const headerBytes = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
-    const headerText = new TextDecoder().decode(headerBytes);
-    if (headerText !== '%PDF-') {
-      return {
-        ok: false,
-        error:
-          'The file at this link is not a valid PDF document (header mismatch).',
-      };
+    if (!hasPdfSignature(headerBytes)) {
+      return { ok: false, error: 'The file at this link is not a valid PDF document (header mismatch).' };
     }
   }
-
   return {
     ok: true,
     blobUrl: URL.createObjectURL(blob),
@@ -196,12 +204,23 @@ export default function StudentDirectoryTable({
   onGridError,
   lookupOwnProfile,
 }) {
-  const { courses: dbCourses = [] } = useCurriculum();
+  const curriculum = useCurriculum?.() || {};
+  const rawCourses = curriculum.courses;
+  const rawBatches = curriculum.batches;
+
+  const dbCourses = useMemo(
+    () => (Array.isArray(rawCourses) ? rawCourses : []),
+    [rawCourses]
+  );
+  const dbBatches = useMemo(
+    () => (Array.isArray(rawBatches) ? rawBatches : []),
+    [rawBatches]
+  );
 
   const [admissionDrafts, setAdmissionDrafts] = useState({});
-  // Temporary row patches applied after inline admit/reject until authoritative rows arrive.
   const [optimisticOverrides, setOptimisticOverrides] = useState({});
   const [busyRowIds, setBusyRowIds] = useState({});
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState('ALL');
   const [batchFilter, setBatchFilter] = useState('ALL');
   const [courseFilter, setCourseFilter] = useState('ALL');
@@ -214,13 +233,18 @@ export default function StudentDirectoryTable({
   const [isDownloadingDoc, setIsDownloadingDoc] = useState(false);
   const activePreviewBlobRef = useRef('');
 
-  const safeRows = useMemo(() => (Array.isArray(rows) ? rows : []), [rows]);
+  const safeRows = useMemo(() => {
+    if (Array.isArray(rows)) return rows;
+    if (rows && Array.isArray(rows.students)) return rows.students;
+    if (rows && Array.isArray(rows.data)) return rows.data;
+    if (rows && Array.isArray(rows.rows)) return rows.rows;
+    return [];
+  }, [rows]);
 
-  // Build deduplicated DB course options with clean labels (no "--" or duplicate pairs).
   const cleanDbCourseOptions = useMemo(() => {
     const seen = new Set();
     const list = [];
-    (Array.isArray(dbCourses) ? dbCourses : []).forEach((courseObj) => {
+    dbCourses.forEach((courseObj) => {
       const value = String(
         courseObj?.code || courseObj?.course_name || courseObj?.course || ''
       )
@@ -230,15 +254,30 @@ export default function StudentDirectoryTable({
       const key = value.toUpperCase();
       if (seen.has(key)) return;
       seen.add(key);
-      list.push({
-        value,
-        label: formatCleanCourseOptionLabel(courseObj),
-      });
+      list.push({ value, label: formatCleanCourseOptionLabel(courseObj) });
     });
     return list;
   }, [dbCourses]);
 
-  // Revoke any active preview blob URL and close the viewer modal.
+  const batchItems = useMemo(() => {
+    const runtimeItems =
+      typeof getBatchItems === 'function' ? getBatchItems(dbBatches) : null;
+    if (Array.isArray(runtimeItems) && runtimeItems.length > 0) {
+      return runtimeItems;
+    }
+    return ALL_BATCH_ITEMS;
+  }, [dbBatches]);
+
+  const statusFilterOptions = useMemo(() => {
+    if (typeof getStudentStatusFilterOptions === 'function') {
+      const runtimeOptions = getStudentStatusFilterOptions(admissionStatuses);
+      if (Array.isArray(runtimeOptions) && runtimeOptions.length > 0) {
+        return runtimeOptions;
+      }
+    }
+    return [];
+  }, [admissionStatuses]);
+
   const closeDocumentViewer = useCallback(() => {
     if (activePreviewBlobRef.current) {
       URL.revokeObjectURL(activePreviewBlobRef.current);
@@ -251,7 +290,6 @@ export default function StudentDirectoryTable({
     setConfirmModal(null);
   }, []);
 
-  // Cleanup preview blob URL on unmount.
   useEffect(() => {
     return () => {
       if (activePreviewBlobRef.current) {
@@ -261,33 +299,40 @@ export default function StudentDirectoryTable({
     };
   }, []);
 
-  // Clear local optimistic overrides whenever authoritative rows refresh so inline edits stay in sync.
   useEffect(() => {
     setOptimisticOverrides({});
-  }, [rows]);
+    const validIds = new Set(safeRows.map((r) => String(r.id)));
+    setAdmissionDrafts((prev) => {
+      const next = {};
+      let changed = false;
+      Object.entries(prev).forEach(([id, draft]) => {
+        if (validIds.has(String(id))) {
+          next[id] = draft;
+        } else {
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [safeRows]);
 
   const mergedRows = useMemo(() => {
     const overrideKeys = Object.keys(optimisticOverrides);
     if (overrideKeys.length === 0) return safeRows;
-    return safeRows.map((row) =>
-      optimisticOverrides[row.id]
-        ? { ...row, ...optimisticOverrides[row.id] }
-        : row
-    );
+    return safeRows.map((row) => {
+      const override = optimisticOverrides[String(row.id)];
+      return override ? { ...row, ...override } : row;
+    });
   }, [safeRows, optimisticOverrides]);
 
-  // Reset student dropdown selection when status filter changes.
   useEffect(() => {
     setSelectedStudentId('ALL');
   }, [statusFilter]);
 
-  // Keyboard Escape handlers for viewer and confirmation modals.
   useEffect(() => {
     if (!previewDoc) return undefined;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        closeDocumentViewer();
-      }
+      if (e.key === 'Escape') closeDocumentViewer();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -296,13 +341,21 @@ export default function StudentDirectoryTable({
   useEffect(() => {
     if (!confirmModal) return undefined;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !busyRowIds[confirmModal.rowId]) {
-        closeConfirmModal();
-      }
+      if (e.key === 'Escape' && !busyRowIds[confirmModal.rowId]) closeConfirmModal();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [confirmModal, busyRowIds, closeConfirmModal]);
+
+  const handleManualRefresh = async () => {
+    if (typeof onRefreshStudents !== 'function' || isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await onRefreshStudents();
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   const openDocumentViewer = async ({ title, url, fileName }) => {
     if (!url) return;
@@ -327,12 +380,9 @@ export default function StudentDirectoryTable({
     try {
       const check = await fetchVerifiedPreviewBlob(url, expectedType);
       if (!check.ok) {
-        setPreviewDoc((prev) =>
-          prev ? { ...prev, isLoading: false, error: check.error } : null
-        );
+        setPreviewDoc((prev) => (prev ? { ...prev, isLoading: false, error: check.error } : null));
         return;
       }
-
       activePreviewBlobRef.current = check.blobUrl;
       setPreviewDoc((prev) =>
         prev
@@ -362,19 +412,26 @@ export default function StudentDirectoryTable({
     if (!previewDoc?.url || isDownloadingDoc) return;
     setIsDownloadingDoc(true);
     try {
-      const targetUrl = previewDoc.blobUrl || previewDoc.url;
-      const response = await fetch(targetUrl);
+      const fileName = previewDoc.fileName || 'document';
+      if (previewDoc.blobUrl) {
+        const link = document.createElement('a');
+        link.href = previewDoc.blobUrl;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        return;
+      }
+      const response = await fetch(previewDoc.url, { credentials: 'same-origin' });
       if (!response.ok) throw new Error('Download failed');
       const blob = await response.blob();
       const blobUrl = URL.createObjectURL(blob);
-
       const link = document.createElement('a');
       link.href = blobUrl;
-      link.download = previewDoc.fileName || 'document';
+      link.download = fileName;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-
       setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
     } catch {
       const fallbackLink = document.createElement('a');
@@ -391,46 +448,43 @@ export default function StudentDirectoryTable({
   };
 
   const handleAdmissionDraftChange = (row, field, value) => {
+    const key = String(row.id);
     setAdmissionDrafts((prev) => ({
       ...prev,
-      [row.id]: {
-        batch:
-          prev[row.id]?.batch ?? (isBatchBlocked(row.batch) ? '' : row.batch ?? ''),
-        course: prev[row.id]?.course ?? row.course ?? '',
+      [key]: {
+        batch: prev[key]?.batch ?? (isBatchBlocked(row.batch) ? '' : row.batch ?? ''),
+        course: prev[key]?.course ?? row.course ?? '',
         [field]: value,
       },
     }));
   };
 
-  // Single sorted & roll-normalized list shared by the filter bar and table.
   const sortedMergedRows = useMemo(
     () =>
       [...mergedRows]
         .sort(compareStudentsByCourseRollName)
-        .map((row) => ({
-          ...row,
-          roll_no: resolveDisplayRollNo(row),
-        })),
+        .map((row) => ({ ...row, roll_no: resolveDisplayRollNo(row) })),
     [mergedRows]
   );
 
-  // Precompute normalized filter keys and display strings once per row.
   const indexedRows = useMemo(
     () =>
-      sortedMergedRows.map((row) => ({
-        row,
-        normBatch: String(row.batch || '').trim().toUpperCase(),
-        normCourse: String(row.course || '').trim().toUpperCase(),
-        rowIsBtc: isBtcCourse(row.course),
-        admitted: isStudentAdmitted(row),
-        statusMeta: resolveAdmissionStatusMeta(row, admissionStatuses),
-        decision: resolveEffectiveOfficeDecision(row),
-        fullName: formatStudentFullName(row),
-        displayEmail: formatDisplayEmail(row.email),
-        locationLabel: [row.district, row.city, row.state]
-          .filter(Boolean)
-          .join(', '),
-      })),
+      sortedMergedRows.map((row) => {
+        const decision = resolveEffectiveOfficeDecision(row, admissionStatuses);
+        const admitted = isStudentAdmitted(row, admissionStatuses);
+        return {
+          row,
+          normBatch: String(row.batch || '').trim().toUpperCase(),
+          normCourse: String(row.course || '').trim().toUpperCase(),
+          rowIsBtc: isBtcCourse(row.course),
+          admitted,
+          statusMeta: resolveReconciledStatusMeta(row, decision, admitted, admissionStatuses),
+          decision,
+          fullName: formatStudentFullName(row),
+          displayEmail: formatDisplayEmail(row.email),
+          locationLabel: [row.district, row.city, row.state].filter(Boolean).join(', '),
+        };
+      }),
     [sortedMergedRows, admissionStatuses]
   );
 
@@ -448,9 +502,7 @@ export default function StudentDirectoryTable({
       if (applyBatchFilter && rowBatch !== normBatch) return false;
       if (normCourse !== 'ALL' && rowCourse !== normCourse) return false;
       if (!matchesStudentStatusFilter(row, statusFilter, admissionStatuses)) return false;
-      if (hasSelectedStudent && String(row.id) !== String(selectedStudentId)) {
-        return false;
-      }
+      if (hasSelectedStudent && String(row.id) !== String(selectedStudentId)) return false;
       return true;
     });
   }, [
@@ -468,13 +520,7 @@ export default function StudentDirectoryTable({
     [displayedRows]
   );
 
-  const onClickInlineAdmit = (
-    row,
-    rowIsBtc,
-    draftBatch,
-    draftCourse,
-    isAlreadyAdmitted
-  ) => {
+  const onClickInlineAdmit = (row, rowIsBtc, draftBatch, draftCourse, isAlreadyAdmitted) => {
     if (!isAdmin) {
       onGridError?.({
         title: 'Permission Denied',
@@ -493,10 +539,18 @@ export default function StudentDirectoryTable({
     const fullName = formatStudentFullName(row) || 'this student';
     const rollNo = resolveDisplayRollNo(row);
     const actionLabel = isAlreadyAdmitted ? 'Update' : 'Admit';
+
+    if (rowIsBtc && !resolvedBatch) {
+      onGridError?.({
+        title: 'Batch Required',
+        message: `Please select an active batch before admitting ${fullName} (${rollNo}).`,
+      });
+      return;
+    }
+
+    const courseLabel = formatCourseNameOnly(String(targetCourse));
     const programLabel =
-      rowIsBtc && resolvedBatch
-        ? `${targetCourse} (${resolvedBatch})`
-        : formatCourseNameOnly(targetCourse);
+      rowIsBtc && resolvedBatch ? `${courseLabel} (${resolvedBatch})` : courseLabel;
 
     setConfirmModal({
       rowId: row.id,
@@ -512,12 +566,11 @@ export default function StudentDirectoryTable({
         const matchedStatus = admissionStatuses.find((s) => s.code === targetStatusCode);
 
         const payload = {
-          batch: rowIsBtc ? resolvedBatch || null : null,
+          batch: rowIsBtc ? resolvedBatch : null,
           course: targetCourse,
           is_batch_admitted: rowIsBtc,
           office_decision: 'Approved',
-          admission_status_id:
-            matchedStatus?.id ?? (isExtendedCourse(targetCourse) ? 4 : 5),
+          admission_status_id: matchedStatus?.id ?? null,
           admission_status_code: targetStatusCode,
         };
 
@@ -544,11 +597,10 @@ export default function StudentDirectoryTable({
                       : row.roll_no,
                 };
 
-          // Apply optimistic patch before background refresh clears overrides.
-          setOptimisticOverrides((prev) => ({ ...prev, [row.id]: nextPatch }));
+          setOptimisticOverrides((prev) => ({ ...prev, [String(row.id)]: nextPatch }));
           setAdmissionDrafts((prev) => {
             const next = { ...prev };
-            delete next[row.id];
+            delete next[String(row.id)];
             return next;
           });
 
@@ -587,7 +639,7 @@ export default function StudentDirectoryTable({
 
     const fullName = formatStudentFullName(row) || 'this student';
     const rollNo = resolveDisplayRollNo(row);
-    const courseLabel = formatCourseNameOnly(row.course);
+    const courseLabel = formatCourseNameOnly(String(row.course || ''));
 
     setConfirmModal({
       rowId: row.id,
@@ -603,7 +655,7 @@ export default function StudentDirectoryTable({
           course: row.course || '',
           is_batch_admitted: false,
           office_decision: 'Rejected',
-          admission_status_id: onHoldStatus?.id ?? 10,
+          admission_status_id: onHoldStatus?.id ?? null,
           admission_status_code: 'ON_HOLD',
         };
 
@@ -623,11 +675,10 @@ export default function StudentDirectoryTable({
               ? updatedRecord
               : payload;
 
-          // Apply optimistic patch before background refresh clears overrides.
-          setOptimisticOverrides((prev) => ({ ...prev, [row.id]: nextPatch }));
+          setOptimisticOverrides((prev) => ({ ...prev, [String(row.id)]: nextPatch }));
           setAdmissionDrafts((prev) => {
             const next = { ...prev };
-            delete next[row.id];
+            delete next[String(row.id)];
             return next;
           });
 
@@ -688,13 +739,13 @@ export default function StudentDirectoryTable({
     });
   };
 
-  const quickSummaryOptions = STUDENT_STATUS_FILTER_OPTIONS.filter(
+  const quickSummaryOptions = statusFilterOptions.filter(
     (opt) => opt.group === 'Quick Summary'
   );
-  const lifecycleStageOptions = STUDENT_STATUS_FILTER_OPTIONS.filter(
+  const lifecycleStageOptions = statusFilterOptions.filter(
     (opt) => opt.group === 'Lifecycle Stage'
   );
-  const officeReviewOptions = STUDENT_STATUS_FILTER_OPTIONS.filter(
+  const officeReviewOptions = statusFilterOptions.filter(
     (opt) => opt.group === 'Office Review'
   );
 
@@ -711,6 +762,12 @@ export default function StudentDirectoryTable({
     ? `${previewDoc.blobUrl}#toolbar=0&navpanes=0`
     : '';
 
+  const hasActiveFilters =
+    courseFilter !== 'ALL' ||
+    batchFilter !== 'ALL' ||
+    statusFilter !== 'ALL' ||
+    selectedStudentId !== 'ALL';
+
   return (
     <div className="sfs-directory-card">
       <div className="sfs-directory-toolbar">
@@ -722,8 +779,7 @@ export default function StudentDirectoryTable({
           </h3>
           {!canManageDirectory && (
             <p className="sfs-directory-subnote">
-              Review your submitted profile below or click <strong>Edit</strong> to
-              make changes.
+              Review your submitted profile below or click <strong>Edit</strong> to make changes.
             </p>
           )}
         </div>
@@ -746,9 +802,7 @@ export default function StudentDirectoryTable({
                   setBatchFilter(nextBatch || 'ALL');
                   setSelectedStudentId('ALL');
                 }}
-                selectedStudentId={
-                  selectedStudentId === 'ALL' ? '' : selectedStudentId
-                }
+                selectedStudentId={selectedStudentId === 'ALL' ? '' : selectedStudentId}
                 onStudentChange={(id) => setSelectedStudentId(id || 'ALL')}
                 includeAllCourses={true}
                 includeAllBatches={true}
@@ -788,6 +842,18 @@ export default function StudentDirectoryTable({
               )}
             </select>
 
+            {typeof onRefreshStudents === 'function' && (
+              <button
+                type="button"
+                className="sfs-btn-edit"
+                disabled={isRefreshing}
+                onClick={handleManualRefresh}
+                title="Reload student records from database"
+              >
+                {isRefreshing ? 'Refreshing...' : 'Refresh'}
+              </button>
+            )}
+
             <button
               type="button"
               className="sfs-btn-download-pdf"
@@ -795,8 +861,7 @@ export default function StudentDirectoryTable({
                 downloadStudentDirectoryPdf({
                   rows: displayedStudentRows,
                   filters: {
-                    searchTerm:
-                      selectedStudentId === 'ALL' ? '' : String(selectedStudentId),
+                    searchTerm: selectedStudentId === 'ALL' ? '' : String(selectedStudentId),
                     batchFilter,
                     courseFilter,
                     statusFilter,
@@ -859,9 +924,27 @@ export default function StudentDirectoryTable({
             {displayedRows.length === 0 ? (
               <tr>
                 <td colSpan={totalColumns} className="sfs-empty-row">
-                  {canManageDirectory
-                    ? 'No student records found.'
-                    : 'No student profile saved yet. Fill out the form above and click "Save Student Details" (or enter your registered Phone Number and click "Find My Existing Record").'}
+                  <div>
+                    {canManageDirectory
+                      ? hasActiveFilters && safeRows.length > 0
+                        ? 'No student records match the selected filters.'
+                        : 'No student records found.'
+                      : 'No student profile saved yet. Fill out the form above and click "Save Student Details" (or enter your registered Phone Number and click "Find My Existing Record").'}
+                  </div>
+                  {canManageDirectory && hasActiveFilters && safeRows.length > 0 && (
+                    <button
+                      type="button"
+                      className="sfs-btn-edit sfs-reset-filters-btn"
+                      onClick={() => {
+                        setCourseFilter('ALL');
+                        setBatchFilter('ALL');
+                        setStatusFilter('ALL');
+                        setSelectedStudentId('ALL');
+                      }}
+                    >
+                      Reset Filters
+                    </button>
+                  )}
                 </td>
               </tr>
             ) : (
@@ -908,10 +991,9 @@ export default function StudentDirectoryTable({
                     isBatchBlocked(normalizedRowBatch) || isPlaceholderBatch
                       ? ''
                       : normalizedRowBatch;
-                  const draftBatch =
-                    admissionDrafts[row.id]?.batch ?? defaultDraftBatch;
-                  const draftCourse =
-                    admissionDrafts[row.id]?.course ?? row.course ?? '';
+                  const draftKey = String(row.id);
+                  const draftBatch = admissionDrafts[draftKey]?.batch ?? defaultDraftBatch;
+                  const draftCourse = admissionDrafts[draftKey]?.course ?? row.course ?? '';
                   const isRowBusy = Boolean(busyRowIds[row.id]);
                   const statusVariant =
                     statusMeta?.badge_variant || (admitted ? 'primary' : 'warning');
@@ -921,9 +1003,7 @@ export default function StudentDirectoryTable({
                     <tr
                       key={row.id}
                       className={`${
-                        Number(activeStudentId) === Number(row.id)
-                          ? 'sfs-active-row'
-                          : ''
+                        Number(activeStudentId) === Number(row.id) ? 'sfs-active-row' : ''
                       } ${isRowBusy ? 'sfs-row-busy' : ''}`}
                     >
                       <td className="sfs-cell-student">
@@ -1041,10 +1121,7 @@ export default function StudentDirectoryTable({
                                   View ID Proof
                                 </button>
                                 {idProofFileName && (
-                                  <span
-                                    className="sfs-doc-filename"
-                                    title={idProofFileName}
-                                  >
+                                  <span className="sfs-doc-filename" title={idProofFileName}>
                                     {idProofFileName}
                                   </span>
                                 )}
@@ -1068,10 +1145,7 @@ export default function StudentDirectoryTable({
                                   View Edu Doc
                                 </button>
                                 {educationDocFileName && (
-                                  <span
-                                    className="sfs-doc-filename"
-                                    title={educationDocFileName}
-                                  >
+                                  <span className="sfs-doc-filename" title={educationDocFileName}>
                                     {educationDocFileName}
                                   </span>
                                 )}
@@ -1091,28 +1165,22 @@ export default function StudentDirectoryTable({
                                 {rowIsBtc ? (
                                   <select
                                     value={draftBatch}
-                                    disabled={isRowBusy}
+                                    disabled={isRowBusy || !isAdmin}
                                     onChange={(e) =>
-                                      handleAdmissionDraftChange(
-                                        row,
-                                        'batch',
-                                        e.target.value
-                                      )
+                                      handleAdmissionDraftChange(row, 'batch', e.target.value)
                                     }
                                     className="sfs-action-select"
                                     aria-label={`Select batch for ${fullName}`}
-                                    title="Select Active Batch (Batch 8–20)"
+                                    title={isAdmin ? 'Select Active Batch' : 'Admin only'}
                                   >
                                     <option value="">Batch...</option>
-                                    {ALL_BATCH_ITEMS.map((b) => (
+                                    {batchItems.map((b) => (
                                       <option
                                         key={b.value}
                                         value={b.value}
                                         disabled={b.isBlocked}
                                       >
-                                        {b.isBlocked
-                                          ? `${b.label} (Closed)`
-                                          : b.label}
+                                        {b.isBlocked ? `${b.label} (Closed)` : b.label}
                                       </option>
                                     ))}
                                   </select>
@@ -1129,7 +1197,7 @@ export default function StudentDirectoryTable({
                               <div className="sfs-action-slot sfs-slot-admit">
                                 <button
                                   type="button"
-                                  disabled={isRowBusy}
+                                  disabled={isRowBusy || !isAdmin}
                                   onClick={() =>
                                     onClickInlineAdmit(
                                       row,
@@ -1143,9 +1211,11 @@ export default function StudentDirectoryTable({
                                     admitted ? 'is-admitted' : ''
                                   }`}
                                   title={
-                                    rowIsBtc
-                                      ? 'Admit or update BTC student batch'
-                                      : 'Approve & admit or update student'
+                                    !isAdmin
+                                      ? 'Admin only'
+                                      : rowIsBtc
+                                        ? 'Admit or update BTC student batch'
+                                        : 'Approve & admit or update student'
                                   }
                                 >
                                   {admitted ? 'Update' : 'Admit'}
@@ -1156,18 +1226,15 @@ export default function StudentDirectoryTable({
                                 {!isRejected ? (
                                   <button
                                     type="button"
-                                    disabled={isRowBusy}
+                                    disabled={isRowBusy || !isAdmin}
                                     onClick={() => onClickInlineReject(row)}
                                     className="sfs-act-btn sfs-btn-reject"
-                                    title="Reject / Place On Hold"
+                                    title={isAdmin ? 'Reject / Place On Hold' : 'Admin only'}
                                   >
                                     Reject
                                   </button>
                                 ) : (
-                                  <span
-                                    className="sfs-slot-placeholder"
-                                    aria-hidden="true"
-                                  />
+                                  <span className="sfs-slot-placeholder" aria-hidden="true" />
                                 )}
                               </div>
                             </>
@@ -1314,9 +1381,7 @@ export default function StudentDirectoryTable({
             <div className="sfs-viewer-body">
               {previewDoc.isLoading && (
                 <div className="sfs-viewer-fallback">
-                  <p className="sfs-viewer-fallback-title">
-                    Loading document preview...
-                  </p>
+                  <p className="sfs-viewer-fallback-title">Loading document preview...</p>
                 </div>
               )}
 
@@ -1366,12 +1431,10 @@ export default function StudentDirectoryTable({
                 previewDoc.fileType === 'other' && (
                   <div className="sfs-viewer-fallback">
                     <p className="sfs-viewer-fallback-title">
-                      Inline preview is not available for this file format (
-                      {previewDoc.fileName}).
+                      Inline preview is not available for this file format ({previewDoc.fileName}).
                     </p>
                     <p className="sfs-viewer-fallback-sub">
-                      Click <strong>Download</strong> above to save and open the
-                      file on your device.
+                      Click <strong>Download</strong> above to save and open the file on your device.
                     </p>
                   </div>
                 )}

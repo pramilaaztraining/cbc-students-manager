@@ -5,8 +5,8 @@
  *              - Multi-column Subject Evaluations (3 columns for BTC: Old
  *                Testament, New Testament, Life of Christ; 2 columns for
  *                Year & Semester tracks).
- *              - 0–20 Permissions input clamping and multiple PDF/Video proof
- *                file uploads (up to 35 MB per file).
+ *              - 0–20 Permissions input clamping and multiple PDF notes proof
+ *                file uploads (up to 25 MB per file, stored externally).
  *              - Practical - Morning Devotion checkboxes and attendance score
  *                (clamped to 0–20).
  * ============================================================================
@@ -82,8 +82,9 @@ export default function SubjectEvaluationsForm({
         </div>
       ) : (
         <div
-          className={`ae-sections-columns-grid ${isBtcActive ? 'cols-3-btc' : 'cols-2-sem'
-            }`}
+          className={`ae-sections-columns-grid ${
+            isBtcActive ? 'cols-3-btc' : 'cols-2-sem'
+          }`}
         >
           {structuredSections.map((sec) => {
             const isCollapsed = Boolean(collapsedSections[sec.sectionKey]);
@@ -135,8 +136,9 @@ export default function SubjectEvaluationsForm({
                       return (
                         <div
                           key={`${sec.sectionKey}-${subKey}-${idx}`}
-                          className={`ae-subject-tile ${isComplete ? 'is-complete' : ''
-                            }`}
+                          className={`ae-subject-tile ${
+                            isComplete ? 'is-complete' : ''
+                          }`}
                         >
                           <div className="ae-subject-tile-top">
                             <span className="ae-subject-num">{idx + 1}.</span>
@@ -203,7 +205,7 @@ export default function SubjectEvaluationsForm({
                             </label>
                           </div>
 
-                          {/* Permissions Input & PDF/Video Proof Attachment */}
+                          {/* Permissions Input & PDF Notes Proof Attachment */}
                           <div className="ae-subject-bottom-row">
                             <label className="ae-perm-inline">
                               <span>Permissions (0–20):</span>
@@ -230,11 +232,12 @@ export default function SubjectEvaluationsForm({
                             </label>
 
                             <div className="ae-proof-inline">
+                              {/* Restrict notes proof picker to PDF files only */}
                               <input
                                 id={inputId}
                                 type="file"
                                 multiple
-                                accept=".pdf,application/pdf,video/*"
+                                accept=".pdf,application/pdf"
                                 className="ae-hidden-file-input"
                                 onChange={(e) => {
                                   if (e.target.files?.length) {
@@ -246,11 +249,11 @@ export default function SubjectEvaluationsForm({
                               <label
                                 htmlFor={inputId}
                                 className="ae-upload-proof-btn"
-                                title={`Upload single or multiple PDF/video proofs (max ${MAX_PROOF_FILE_MB} MB each)`}
+                                title={`Upload PDF notes proof (max ${MAX_PROOF_FILE_MB} MB each)`}
                               >
                                 {proofFiles.length > 0
-                                  ? `+ Add Files (${proofFiles.length})`
-                                  : '+ PDF / Video'}
+                                  ? `+ Add PDF (${proofFiles.length})`
+                                  : '+ Notes PDF'}
                               </label>
                             </div>
                           </div>
@@ -266,17 +269,25 @@ export default function SubjectEvaluationsForm({
                                   {pf.url ? (
                                     <a
                                       href={pf.url}
-                                      download={pf.name}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="ae-proof-link"
-                                      title="Open / Download uploaded exam proof"
+                                      title="Open uploaded PDF proof"
                                     >
                                       {pf.name}
                                     </a>
                                   ) : (
                                     <span className="ae-proof-name">
                                       {pf.name}
+                                    </span>
+                                  )}
+
+                                  {pf.size_bytes > 0 && (
+                                    <span className="ae-proof-meta">
+                                      {(pf.size_bytes / (1024 * 1024)).toFixed(
+                                        1
+                                      )}{' '}
+                                      MB
                                     </span>
                                   )}
 

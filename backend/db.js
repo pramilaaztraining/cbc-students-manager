@@ -2,20 +2,20 @@
  * ============================================================================
  * @file backend/db.js
  * @description PostgreSQL connection pool, upload directory resolution, and
- * idempotent database schema & seed initialization for the CBC portal.
+ * idempotent database schema & index initialization for the CBC portal.
  *
- * Highlights:
- *  - Creates and migrates `roles` (`can_browse_all`), `app_users`,
- *    `user_profiles`, `password_reset_otps`, `admission_statuses`, `students`,
- *    `student_status_history`, `student_devotions`, `student_stays`,
- *    `examination_scores`, `announcements`, fee tables, and normalized
- *    curriculum tables (`courses`, `course_sections`, `course_subjects`).
- *  - Uses explicit individual track keys (`btc`, `dth`, `bth`, `mdiv_mmin`, `mth`)
- *    and removes legacy `mdiv_mth` / `dth_bth` track entries.
- *  - Handles conflicts on BOTH `(track_key, subject_key)` and
- *    `(LOWER(TRIM(track_key)), LOWER(TRIM(subject_name)))` safely so existing
- *    subject keys such as `(dth, dth_y1_s1_1)` never throw `23505` / `409`
- *    during database initialization while preserving admin/faculty edits.
+ * Normalized Schema & Audit Updates:
+ *  - Consolidated family and marital details into a single normalized table
+ *    (`public.student_family_members`) and dropped the redundant
+ *    `public.student_family_profile` table after backfilling any legacy rows.
+ *  - Added lightweight audit & soft-delete columns (`updated_at`,
+ *    `updated_by_user_id`, `deleted_at`, `deleted_by_user_id`) and exported
+ *    `setAuditActor` for transaction-scoped `audit_logs` attribution.
+ *  - Fixed PostgreSQL `UPDATE ... FROM` `LEFT JOIN` scoping bug (`42P01`) on
+ *    `students.admission_status_id` backfill by using a correlated subquery.
+ *  - Optional Email Fix: Explicitly runs `ALTER TABLE public.students ALTER
+ *    COLUMN email DROP NOT NULL` inside `initDatabase()` so legacy databases
+ *    allow blank/`NULL` emails without throwing PostgreSQL error `23502`.
  * ============================================================================
  */
 
@@ -23,26 +23,22 @@ const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
 
-// Detect Vercel or AWS Lambda read-only serverless runtimes (/var/task)
 const isServerlessReadOnly = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
 );
 
-// Upload directory paths (local disk vs. serverless /tmp fallback)
 const UPLOADS_DIR = isServerlessReadOnly
   ? path.join('/tmp', 'uploads')
   : path.join(__dirname, '..', 'uploads');
 
 const STUDENTS_UPLOAD_DIR = path.join(UPLOADS_DIR, 'students');
 
-// Create upload folders safely without crashing on read-only filesystems
 try {
   fs.mkdirSync(STUDENTS_UPLOAD_DIR, { recursive: true });
 } catch (err) {
   console.warn('Skipping uploads directory creation on read-only filesystem:', err.message);
 }
 
-// Configure PostgreSQL connection pool with explicit connection & query timeouts
 const isProductionDb = Boolean(
   process.env.DATABASE_URL &&
   !process.env.DATABASE_URL.includes('localhost') &&
@@ -74,130 +70,49 @@ pool.on('error', (err) => {
   console.error('Unexpected PostgreSQL idle client error:', err.message);
 });
 
-const SEM_1_1 = 'First Year — First Semester';
-const SEM_1_2 = 'First Year — Second Semester';
-const SEM_2_1 = 'Second Year — First Semester';
-const SEM_2_2 = 'Second Year — Second Semester';
-
-const THEOLOGY_20_SUBJECTS_TEMPLATE = [
-  ['y1_s1', '1', 'Advan. O.T Survey', SEM_1_1, null, ['advan. o.t survey', 'advanced ot survey'], 1],
-  ['y1_s1', '2', 'Christian Leadership', SEM_1_1, null, ['christian leadership'], 2],
-  ['y1_s1', '3', 'Indian Christian Theology', SEM_1_1, null, ['indian christian theology'], 3],
-  ['y1_s1', '4', 'Personal Discipleship', SEM_1_1, null, ['personal discipleship'], 4],
-  ['y1_s1', '5', 'Church Planting & Missions', SEM_1_1, null, ['church planting & missions'], 5],
-  ['y1_s2', '6', 'Hermeneutics & Homiletics', SEM_1_2, null, ['hermeneutics & homiletics'], 6],
-  ['y1_s2', '7', 'Advanced N.T', SEM_1_2, null, ['advanced n.t', 'advanced nt'], 7],
-  ['y1_s2', '8', 'History of Israel & India', SEM_1_2, null, ['history of israel & india'], 8],
-  ['y1_s2', '9', 'Systematic Theology', SEM_1_2, null, ['systematic theology'], 9],
-  ['y1_s2', '10', 'Pastoral Theology', SEM_1_2, null, ['pastoral theology'], 10],
-  ['y2_s1', '11', 'Adv. Christian Education', SEM_2_1, null, ['adv. christian education', 'advanced christian education'], 11],
-  ['y2_s1', '12', 'World Religions', SEM_2_1, null, ['world religions'], 12],
-  ['y2_s1', '13', 'Christian Apologetics', SEM_2_1, null, ['christian apologetics'], 13],
-  ['y2_s1', '14', 'Research Methodology', SEM_2_1, null, ['research methodology'], 14],
-  ['y2_s1', '15', 'Christian Counseling', SEM_2_1, null, ['christian counseling'], 15],
-  ['y2_s2', '16', 'Modern Church History', SEM_2_2, null, ['modern church history'], 16],
-  ['y2_s2', '17', 'Children & Youth Ministry', SEM_2_2, null, ['children & youth ministry'], 17],
-  ['y2_s2', '18', 'Biblical Theology', SEM_2_2, null, ['biblical theology'], 18],
-  ['y2_s2', '19', 'Practical Preaching', SEM_2_2, null, ['practical preaching'], 19],
-  ['y2_s2', '20', 'Thesis Writing', SEM_2_2, null, ['thesis writing'], 20],
-];
-
-const buildTrackSubjects = (trackKey, prefix) =>
-  THEOLOGY_20_SUBJECTS_TEMPLATE.map(
-    ([sectionKey, suffix, subjectName, semester, creditHours, aliases, displayOrder]) => [
-      trackKey,
-      sectionKey,
-      `${prefix}_${sectionKey}_${suffix}`,
-      subjectName,
-      semester,
-      creditHours,
-      aliases,
-      displayOrder,
-    ]
-  );
-
-// Master seed subjects across btc, dth, bth, mdiv_mmin, and mth tracks
-const SEED_SUBJECTS = [
-  // BTC — Old Testament
-  ['btc', 'OLD_TESTAMENT', 'btc_ot_1', 'Pentateuch', 'Core', null, ['pentateuch'], 1],
-  ['btc', 'OLD_TESTAMENT', 'btc_ot_2', 'Historical Books', 'Core', null, ['historical_books', 'historical books'], 2],
-  ['btc', 'OLD_TESTAMENT', 'btc_ot_3', 'Major Prophets', 'Core', null, ['major_prophets', 'major prophets'], 3],
-  ['btc', 'OLD_TESTAMENT', 'btc_ot_4', 'Minor Prophets', 'Core', null, ['minor_prophets', 'minor prophets'], 4],
-  ['btc', 'OLD_TESTAMENT', 'btc_ot_5', 'Poetic Books', 'Core', null, ['poetic', 'poetic books'], 5],
-
-  // BTC — New Testament
-  ['btc', 'NEW_TESTAMENT', 'btc_nt_6', 'Synoptic Gospels & John', 'Core', null, ['synoptic', 'synoptic gospels', 'synoptic gospels & john'], 6],
-  ['btc', 'NEW_TESTAMENT', 'btc_nt_7', 'Acts & 13 Letters of Paul', 'Core', null, ['acts_letters', 'acts & letters', 'acts & 13 letters of paul'], 7],
-  ['btc', 'NEW_TESTAMENT', 'btc_nt_8', '8 General Letters & Revelation', 'Core', null, ['general_epistles', 'general epistles', 'revelation', '8 general letters & revelation'], 8],
-  ['btc', 'NEW_TESTAMENT', 'btc_nt_9', 'Apologetics', 'Core', null, ['apologetics'], 9],
-  ['btc', 'NEW_TESTAMENT', 'btc_nt_10', 'Homiletics', 'Core', null, ['homiletics'], 10],
-
-  // BTC — Life of Christ
-  ['btc', 'LIFE_OF_CHRIST', 'btc_loc_11', 'Life of Christ from History', 'Core', null, ['loc', 'life of christ', 'life of christ from history'], 11],
-  ['btc', 'LIFE_OF_CHRIST', 'btc_loc_12', 'Missions & Digital Evangelism', 'Core', null, ['evangelism', 'missions', 'missions & digital evangelism'], 12],
-
-  // D.Th (`dth`)
-  ...buildTrackSubjects('dth', 'dth'),
-
-  // B.Th (`bth`)
-  ...buildTrackSubjects('bth', 'bth'),
-
-  // M.Min / M.Div (`mdiv_mmin`)
-  ...buildTrackSubjects('mdiv_mmin', 'mdiv_mmin'),
-
-  // M.Th (`mth`)
-  ...buildTrackSubjects('mth', 'mth'),
-];
-
-const SEMESTER_TRACKS = ['dth', 'bth', 'mdiv_mmin', 'mth'];
-
-/**
- * Inserts a seed subject row safely without failing when either
- * `(track_key, subject_key)` or `(LOWER(TRIM(track_key)), LOWER(TRIM(subject_name)))`
- * already exists. Existing rows and admin/faculty edits are preserved.
- *
- * @param {object} client - Active PostgreSQL transaction client.
- * @param {Array} subjectTuple - `[trackKey, sectionKey, subjectKey, subjectName, semester, creditHours, aliases, displayOrder]`.
- */
-const upsertSeedSubjectSafely = async (
-  client,
-  [trackKey, sectionKey, subjectKey, subjectName, semester, creditHours, aliases, displayOrder]
-) => {
-  await client.query('SAVEPOINT sp_seed_subject');
-  try {
-    await client.query(
-      `
-        INSERT INTO public.course_subjects
-          (track_key, section_key, subject_key, subject_name, semester, credit_hours, aliases, display_order, is_active)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)
-        ON CONFLICT (track_key, subject_key) DO NOTHING;
-      `,
-      [trackKey, sectionKey, subjectKey, subjectName, semester, creditHours, aliases, displayOrder]
-    );
-    await client.query('RELEASE SAVEPOINT sp_seed_subject');
-  } catch (err) {
-    await client.query('ROLLBACK TO SAVEPOINT sp_seed_subject');
-    if (err?.code === '23505') {
-      // Another row in the same track already uses this `subject_name`
-      return;
-    }
-    throw err;
-  }
+const setAuditActor = async (client, userId) => {
+  const numericId = Number(userId);
+  const actorValue =
+    Number.isSafeInteger(numericId) && numericId > 0 ? String(numericId) : '';
+  await client.query(`SELECT set_config('app.current_user_id', $1, true)`, [
+    actorValue,
+  ]);
 };
 
-/**
- * Initializes all database tables, indexes, and reference seed data idempotently
- * inside a single PostgreSQL transaction.
- *
- * @returns {Promise<void>}
- */
+const ensureNormalizedStudentIndexes = async (client) => {
+  await client.query(`
+    DROP INDEX IF EXISTS public.idx_students_batch_roll_no_unique;
+    DROP INDEX IF EXISTS public.uq_students_course_batch_roll;
+    DROP INDEX IF EXISTS public.idx_students_batch;
+  `);
+
+  await client.query(`
+    CREATE INDEX IF NOT EXISTS idx_students_admission_status_id
+      ON public.students (admission_status_id);
+
+    CREATE INDEX IF NOT EXISTS idx_students_course_id
+      ON public.students (course_id)
+      WHERE course_id IS NOT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_students_batch_id
+      ON public.students (batch_id)
+      WHERE batch_id IS NOT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_students_created_by_user_id
+      ON public.students (created_by_user_id);
+
+    CREATE INDEX IF NOT EXISTS idx_students_deleted_at
+      ON public.students (deleted_at)
+      WHERE deleted_at IS NOT NULL;
+  `);
+};
+
 const initDatabase = async () => {
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
 
-    // 0. RBAC roles table with directory-wide browse flags
     await client.query(`
       CREATE TABLE IF NOT EXISTS roles (
         id SERIAL PRIMARY KEY,
@@ -223,7 +138,6 @@ const initDatabase = async () => {
         can_browse_all = EXCLUDED.can_browse_all;
     `);
 
-    // 1. Application users table
     await client.query(`
       CREATE TABLE IF NOT EXISTS app_users (
         id SERIAL PRIMARY KEY,
@@ -252,7 +166,6 @@ const initDatabase = async () => {
         AND LOWER(COALESCE(u.role, CASE WHEN u.is_anonymous THEN 'anonymous' ELSE 'student' END)) = r.name;
     `);
 
-    // Extended user profile table
     await client.query(`
       CREATE TABLE IF NOT EXISTS user_profiles (
         user_id INTEGER PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
@@ -262,7 +175,6 @@ const initDatabase = async () => {
       );
     `);
 
-    // Password reset OTP table
     await client.query(`
       CREATE TABLE IF NOT EXISTS password_reset_otps (
         email TEXT PRIMARY KEY,
@@ -275,7 +187,17 @@ const initDatabase = async () => {
       );
     `);
 
-    // 1B. Admission lifecycle statuses lookup table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS login_otps (
+        email TEXT PRIMARY KEY,
+        otp TEXT NOT NULL,
+        user_payload JSONB NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        expires_at BIGINT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS public.admission_statuses (
         id SERIAL PRIMARY KEY,
@@ -322,113 +244,162 @@ const initDatabase = async () => {
         is_terminal = EXCLUDED.is_terminal;
     `);
 
-    // 2. Core student profiles table
     await client.query(`
       CREATE TABLE IF NOT EXISTS students (
         id SERIAL PRIMARY KEY,
-        roll_no VARCHAR(50),
-        title_prefix VARCHAR(20),
-        first_name VARCHAR(100) NOT NULL,
-        last_name VARCHAR(100),
-        district VARCHAR(120),
-        phone VARCHAR(30),
-        email VARCHAR(255),
-        course VARCHAR(100),
-        batch VARCHAR(50),
+        first_name VARCHAR(255) NOT NULL,
+        last_name VARCHAR(255),
+        phone VARCHAR(50),
+        email VARCHAR(100),
+        photo_url TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        title_prefix VARCHAR(50),
+        aadhar_card_url TEXT,
+        education_doc_url TEXT,
+        created_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+        is_batch_admitted BOOLEAN DEFAULT FALSE,
+        admitted_at TIMESTAMP,
         date_of_birth DATE,
-        age INTEGER,
         mother_tongue VARCHAR(100),
         other_languages TEXT,
         gender VARCHAR(20),
-        permanent_address TEXT,
-        town VARCHAR(120),
-        city VARCHAR(120),
-        state VARCHAR(120),
-        country VARCHAR(100) DEFAULT 'India',
-        pin_code VARCHAR(20),
         nationality VARCHAR(100) DEFAULT 'Indian',
-        father_name VARCHAR(150),
-        mother_name VARCHAR(150),
-        marital_status VARCHAR(30),
-        spouse_name VARCHAR(150),
-        spouse_occupation VARCHAR(150),
-        children_count INTEGER DEFAULT 0,
         occupation VARCHAR(150),
-        qualifications JSONB DEFAULT '[]'::jsonb,
-        how_did_you_know_cbc VARCHAR(255),
-        office_application_received VARCHAR(150),
-        office_application_fee_received VARCHAR(150),
-        office_photograph_received VARCHAR(150),
-        office_reviewed_by VARCHAR(150),
-        office_decision VARCHAR(30) DEFAULT 'Pending',
-        office_decision_date DATE,
-        office_remarks TEXT,
+        how_did_you_know_cbc TEXT,
+        roll_no VARCHAR(50),
         admission_status_id INTEGER REFERENCES public.admission_statuses(id) ON UPDATE CASCADE ON DELETE RESTRICT,
         status_remarks TEXT DEFAULT '',
-        interest JSONB DEFAULT '[]'::jsonb,
-        evaluations JSONB DEFAULT '[]'::jsonb,
-        photo_url TEXT,
-        aadhar_card_url TEXT,
-        education_doc_url TEXT,
-        is_batch_admitted BOOLEAN DEFAULT FALSE,
-        admitted_at TIMESTAMP,
         graduated_at TIMESTAMP,
-        created_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        course_id INTEGER,
+        batch_id INTEGER,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+        deleted_at TIMESTAMPTZ,
+        deleted_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL
       );
     `);
 
-    // Idempotent column migrations for pre-existing `students` tables
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS roll_no VARCHAR(50);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS title_prefix VARCHAR(20);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS date_of_birth DATE;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS age INTEGER;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_tongue VARCHAR(100);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS other_languages TEXT;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS gender VARCHAR(20);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS permanent_address TEXT;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS town VARCHAR(120);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS city VARCHAR(120);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS state VARCHAR(120);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS country VARCHAR(100) DEFAULT 'India';`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS pin_code VARCHAR(20);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS nationality VARCHAR(100) DEFAULT 'Indian';`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS father_name VARCHAR(150);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_name VARCHAR(150);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS marital_status VARCHAR(30);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS spouse_name VARCHAR(150);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS spouse_occupation VARCHAR(150);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS children_count INTEGER DEFAULT 0;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS occupation VARCHAR(150);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS qualifications JSONB DEFAULT '[]'::jsonb;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS how_did_you_know_cbc VARCHAR(255);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_application_received VARCHAR(150);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_application_fee_received VARCHAR(150);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_photograph_received VARCHAR(150);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_reviewed_by VARCHAR(150);`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_decision VARCHAR(30) DEFAULT 'Pending';`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_decision_date DATE;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS office_remarks TEXT;`);
+    const studentColumns = [
+      'title_prefix VARCHAR(50)',
+      'aadhar_card_url TEXT',
+      'education_doc_url TEXT',
+      'created_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL',
+      'is_batch_admitted BOOLEAN DEFAULT FALSE',
+      'admitted_at TIMESTAMP',
+      'date_of_birth DATE',
+      'mother_tongue VARCHAR(100)',
+      'other_languages TEXT',
+      'gender VARCHAR(20)',
+      "nationality VARCHAR(100) DEFAULT 'Indian'",
+      'occupation VARCHAR(150)',
+      'how_did_you_know_cbc TEXT',
+      'roll_no VARCHAR(50)',
+      'admission_status_id INTEGER REFERENCES public.admission_statuses(id) ON UPDATE CASCADE ON DELETE RESTRICT',
+      "status_remarks TEXT DEFAULT ''",
+      'graduated_at TIMESTAMP',
+      'course_id INTEGER',
+      'batch_id INTEGER',
+      'updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+      'updated_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL',
+      'deleted_at TIMESTAMPTZ',
+      'deleted_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL',
+    ];
+    for (const colDef of studentColumns) {
+      await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS ${colDef};`);
+    }
+
+    // Optional Email Fix: drop any legacy NOT NULL constraint on students.email
     await client.query(`
-      ALTER TABLE students
-      ADD COLUMN IF NOT EXISTS admission_status_id INTEGER
-        REFERENCES public.admission_statuses(id) ON UPDATE CASCADE ON DELETE RESTRICT;
-    `);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS status_remarks TEXT DEFAULT '';`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS interest JSONB DEFAULT '[]'::jsonb;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS evaluations JSONB DEFAULT '[]'::jsonb;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS photo_url TEXT;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS aadhar_card_url TEXT;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS education_doc_url TEXT;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS is_batch_admitted BOOLEAN DEFAULT FALSE;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS admitted_at TIMESTAMP;`);
-    await client.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS graduated_at TIMESTAMP;`);
-    await client.query(`
-      ALTER TABLE students
-      ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL;
+      ALTER TABLE public.students
+      ALTER COLUMN email DROP NOT NULL;
     `);
 
-    // Backfill `admission_status_id` for existing rows without a status reference
+    // Single normalized family & marital table (replaces student_family_profile)
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS public.student_family_members (
+        id SERIAL PRIMARY KEY,
+        student_id INTEGER NOT NULL REFERENCES public.students(id) ON DELETE CASCADE,
+        relationship VARCHAR(30) NOT NULL,
+        full_name VARCHAR(150) NOT NULL DEFAULT '',
+        occupation VARCHAR(150) NOT NULL DEFAULT '',
+        marital_status VARCHAR(30),
+        children_count INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+        deleted_at TIMESTAMPTZ,
+        deleted_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL
+      );
+    `);
+
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_student_family_members_student_id
+        ON public.student_family_members (student_id);
+      CREATE INDEX IF NOT EXISTS idx_student_family_members_deleted_at
+        ON public.student_family_members (deleted_at)
+        WHERE deleted_at IS NOT NULL;
+    `);
+
+    // Backfill legacy student_family_profile rows if present, then drop redundant table
+    await client.query(`
+      DO $$
+      BEGIN
+        IF to_regclass('public.student_family_profile') IS NOT NULL THEN
+          INSERT INTO public.student_family_members (
+            student_id,
+            relationship,
+            full_name,
+            occupation,
+            marital_status,
+            children_count,
+            updated_at,
+            updated_by_user_id,
+            deleted_at,
+            deleted_by_user_id
+          )
+          SELECT
+            fp.student_id,
+            'marital_summary',
+            '',
+            '',
+            fp.marital_status,
+            COALESCE(fp.children_count, 0),
+            COALESCE(fp.updated_at, NOW()),
+            fp.updated_by_user_id,
+            fp.deleted_at,
+            fp.deleted_by_user_id
+          FROM public.student_family_profile fp
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM public.student_family_members fm
+            WHERE fm.student_id = fp.student_id
+              AND fm.relationship = 'marital_summary'
+              AND fm.deleted_at IS NULL
+          );
+
+          DROP TABLE public.student_family_profile CASCADE;
+        END IF;
+      END
+      $$;
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS public.student_office_reviews (
+        student_id INTEGER PRIMARY KEY REFERENCES public.students(id) ON DELETE CASCADE,
+        application_received VARCHAR(150),
+        application_fee_received VARCHAR(150),
+        photograph_received VARCHAR(150),
+        reviewed_by VARCHAR(150),
+        decision VARCHAR(30) NOT NULL DEFAULT 'Pending',
+        decision_date DATE,
+        remarks TEXT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+        deleted_at TIMESTAMPTZ,
+        deleted_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL
+      );
+    `);
+
     await client.query(`
       UPDATE students s
       SET admission_status_id = st.id
@@ -436,18 +407,22 @@ const initDatabase = async () => {
       WHERE s.admission_status_id IS NULL
         AND st.code = CASE
           WHEN COALESCE(s.is_batch_admitted, FALSE) = TRUE THEN 'ACTIVE_ENROLLED'
-          WHEN LOWER(COALESCE(s.office_decision, '')) = 'rejected' THEN 'ON_HOLD'
-          WHEN LOWER(COALESCE(s.office_decision, '')) = 'approved' THEN 'ACTIVE_ENROLLED'
+          WHEN LOWER(COALESCE((
+            SELECT r.decision
+            FROM public.student_office_reviews r
+            WHERE r.student_id = s.id
+          ), '')) = 'rejected' THEN 'ON_HOLD'
+          WHEN LOWER(COALESCE((
+            SELECT r.decision
+            FROM public.student_office_reviews r
+            WHERE r.student_id = s.id
+          ), '')) = 'approved' THEN 'ACTIVE_ENROLLED'
           ELSE 'PENDING_ADMISSION'
         END;
     `);
 
-    await client.query(`
-      CREATE INDEX IF NOT EXISTS idx_students_admission_status_id
-      ON public.students(admission_status_id);
-    `);
+    await ensureNormalizedStudentIndexes(client);
 
-    // Status transition audit history table
     await client.query(`
       CREATE TABLE IF NOT EXISTS public.student_status_history (
         id SERIAL PRIMARY KEY,
@@ -460,22 +435,6 @@ const initDatabase = async () => {
       );
     `);
 
-    // Unique index on (batch, roll_no) wrapped in a savepoint for legacy data safety
-    try {
-      await client.query('SAVEPOINT sp_roll_no_idx');
-      await client.query(`
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_students_batch_roll_no_unique
-        ON public.students (UPPER(TRIM(batch)), UPPER(TRIM(roll_no)))
-        WHERE roll_no IS NOT NULL AND TRIM(roll_no) <> ''
-          AND batch IS NOT NULL AND TRIM(batch) <> '';
-      `);
-      await client.query('RELEASE SAVEPOINT sp_roll_no_idx');
-    } catch (idxErr) {
-      await client.query('ROLLBACK TO SAVEPOINT sp_roll_no_idx');
-      console.warn('Non-blocking unique index warning on students:', idxErr.message);
-    }
-
-    // 3. Morning devotion tracking table
     await client.query(`
       CREATE TABLE IF NOT EXISTS public.student_devotions (
         id SERIAL PRIMARY KEY,
@@ -488,7 +447,27 @@ const initDatabase = async () => {
       );
     `);
 
-    // 4. Campus stay table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS public.student_evaluation_proofs (
+        id SERIAL PRIMARY KEY,
+        student_id INTEGER NOT NULL REFERENCES public.students(id) ON DELETE CASCADE,
+        subject_id INTEGER,
+        subject_key VARCHAR(160) NOT NULL,
+        storage_key TEXT NOT NULL,
+        file_url TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        mime_type VARCHAR(100) NOT NULL DEFAULT 'application/pdf',
+        size_bytes BIGINT NOT NULL DEFAULT 0,
+        uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT uq_eval_proofs_student_subject_file UNIQUE (student_id, subject_key, file_name)
+      );
+    `);
+
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_eval_proofs_student_id
+      ON public.student_evaluation_proofs(student_id);
+    `);
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS student_stays (
         id SERIAL PRIMARY KEY,
@@ -505,22 +484,20 @@ const initDatabase = async () => {
       );
     `);
 
-    // 5. Examination scores table
     await client.query(`
       CREATE TABLE IF NOT EXISTS examination_scores (
         id SERIAL PRIMARY KEY,
         student_id INTEGER REFERENCES students(id) ON DELETE CASCADE,
         student_email VARCHAR(255),
         student_name VARCHAR(200),
-        batch VARCHAR(50),
-        course VARCHAR(100),
+        batch_id INTEGER,
+        course_id INTEGER,
         scores JSONB DEFAULT '{}'::jsonb,
         total_marks NUMERIC(6, 2) DEFAULT 0,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
 
-    // 6. Announcements table
     await client.query(`
       CREATE TABLE IF NOT EXISTS announcements (
         id SERIAL PRIMARY KEY,
@@ -530,7 +507,6 @@ const initDatabase = async () => {
       );
     `);
 
-    // 7. Semester fees and installments tables
     await client.query(`
       CREATE TABLE IF NOT EXISTS student_semester_fees (
         id SERIAL PRIMARY KEY,
@@ -576,7 +552,6 @@ const initDatabase = async () => {
       ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'Paid';
     `);
 
-    // 8. Master curriculum hierarchy tables
     await client.query(`
       CREATE TABLE IF NOT EXISTS public.courses (
         id SERIAL PRIMARY KEY,
@@ -633,143 +608,9 @@ const initDatabase = async () => {
       ON public.courses (track_key);
     `);
 
-    // Remove discontinued `mdiv_mth` and `dth_bth` curriculum rows so only
-    // `btc`, `dth`, `bth`, `mdiv_mmin`, and `mth` remain.
-    await client.query(`
-      DELETE FROM public.course_subjects
-      WHERE LOWER(TRIM(track_key)) IN ('mdiv_mth', 'dth_bth');
-    `);
-
-    await client.query(`
-      DELETE FROM public.course_sections
-      WHERE LOWER(TRIM(track_key)) IN ('mdiv_mth', 'dth_bth');
-    `);
-
-    await client.query(`
-      DELETE FROM public.courses
-      WHERE LOWER(TRIM(track_key)) IN ('mdiv_mth', 'dth_bth');
-    `);
-
-    // Deduplicate subjects within each track before creating the unique index
-    await client.query(`
-      DELETE FROM public.course_subjects a
-      USING public.course_subjects b
-      WHERE a.id > b.id
-        AND LOWER(TRIM(a.track_key)) = LOWER(TRIM(b.track_key))
-        AND LOWER(TRIM(a.subject_name)) = LOWER(TRIM(b.subject_name));
-    `);
-
     await client.query(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_course_subjects_track_name_unique
       ON public.course_subjects (LOWER(TRIM(track_key)), LOWER(TRIM(subject_name)));
-    `);
-
-    // Seed courses for `btc`, `dth`, `bth`, `mdiv_mmin`, and `mth`
-    await client.query(`
-      INSERT INTO public.courses (track_key, course_name, title, subtitle, course_aliases, display_order, is_active)
-      VALUES
-        (
-          'btc',
-          'BTC',
-          'BTC (Bible Training Course)',
-          '12 Core Foundation Subjects',
-          ARRAY['btc', 'bible training course'],
-          1,
-          TRUE
-        ),
-        (
-          'dth',
-          'D.Th',
-          'D.Th Subjects',
-          'First Year & Second Year (First & Second Semester) — 20 Subjects',
-          ARRAY['d.th', 'dth', 'diploma in theology'],
-          2,
-          TRUE
-        ),
-        (
-          'bth',
-          'B.Th',
-          'B.Th Subjects',
-          'First Year & Second Year (First & Second Semester) — 20 Subjects',
-          ARRAY['b.th', 'bth', 'bachelor of theology'],
-          3,
-          TRUE
-        ),
-        (
-          'mdiv_mmin',
-          'M.Min / M.Div',
-          'M.Min / M.Div Subjects',
-          'First Year & Second Year (First & Second Semester) — 20 Subjects',
-          ARRAY['m.div', 'mdiv', 'm.min', 'm.min / m.div', 'm.div / m.min', 'mdiv_mmin', 'mmin_mdiv'],
-          4,
-          TRUE
-        ),
-        (
-          'mth',
-          'M.Th',
-          'M.Th Subjects',
-          'First Year & Second Year (First & Second Semester) — 20 Subjects',
-          ARRAY['m.th', 'mth', 'master of theology'],
-          5,
-          TRUE
-        )
-      ON CONFLICT (track_key) DO UPDATE SET
-        course_name = EXCLUDED.course_name,
-        title = EXCLUDED.title,
-        subtitle = EXCLUDED.subtitle,
-        course_aliases = EXCLUDED.course_aliases,
-        display_order = EXCLUDED.display_order,
-        is_active = TRUE;
-    `);
-
-    // Seed BTC sections
-    await client.query(`
-      INSERT INTO public.course_sections (track_key, section_key, badge_code, label, telugu_label, display_order)
-      VALUES
-        ('btc', 'OLD_TESTAMENT', 'OT', 'Old Testament', 'పాత నిబంధన', 1),
-        ('btc', 'NEW_TESTAMENT', 'NT', 'New Testament', 'కొత్త నిబంధన', 2),
-        ('btc', 'LIFE_OF_CHRIST', 'LOC', 'Life of Christ', 'క్రీస్తు జీవిత చరిత్ర', 3)
-      ON CONFLICT (track_key, section_key) DO UPDATE SET
-        badge_code = EXCLUDED.badge_code,
-        label = EXCLUDED.label,
-        telugu_label = EXCLUDED.telugu_label,
-        display_order = EXCLUDED.display_order;
-    `);
-
-    // Seed semester sections for `dth`, `bth`, `mdiv_mmin`, and `mth`
-    for (const trackKey of SEMESTER_TRACKS) {
-      await client.query(
-        `
-          INSERT INTO public.course_sections (track_key, section_key, badge_code, label, telugu_label, display_order)
-          VALUES
-            ($1, 'y1_s1', 'Y1-S1', 'First Year — First Semester', 'మొదటి సంవత్సరం • మొదటి సెమిస్టర్', 1),
-            ($1, 'y1_s2', 'Y1-S2', 'First Year — Second Semester', 'మొదటి సంవత్సరం • రెండవ సెమిస్టర్', 2),
-            ($1, 'y2_s1', 'Y2-S1', 'Second Year — First Semester', 'రెండవ సంవత్సరం • మొదటి సెమిస్టర్', 3),
-            ($1, 'y2_s2', 'Y2-S2', 'Second Year — Second Semester', 'రెండవ సంవత్సరం • రెండవ సెమిస్టర్', 4)
-          ON CONFLICT (track_key, section_key) DO UPDATE SET
-            badge_code = EXCLUDED.badge_code,
-            label = EXCLUDED.label,
-            telugu_label = EXCLUDED.telugu_label,
-            display_order = EXCLUDED.display_order;
-        `,
-        [trackKey]
-      );
-    }
-
-    // Insert missing seed subjects safely against both unique constraints
-    for (const subjectTuple of SEED_SUBJECTS) {
-      await upsertSeedSubjectSafely(client, subjectTuple);
-    }
-
-    // Remove unused legacy `core` BTC section if no subjects reference it
-    await client.query(`
-      DELETE FROM public.course_sections
-      WHERE track_key = 'btc'
-        AND section_key = 'core'
-        AND NOT EXISTS (
-          SELECT 1 FROM public.course_subjects
-          WHERE track_key = 'btc' AND section_key = 'core'
-        );
     `);
 
     await client.query('COMMIT');
@@ -788,6 +629,8 @@ const initDatabase = async () => {
 module.exports = {
   pool,
   initDatabase,
+  setAuditActor,
+  ensureNormalizedStudentIndexes,
   UPLOADS_DIR,
   STUDENTS_UPLOAD_DIR,
 };

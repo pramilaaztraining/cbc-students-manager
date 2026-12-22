@@ -7,12 +7,14 @@
  *              (BTC / C.Th), live age calculation & age 18–100 check via
  *              DobDatePicker for extended programmes, file/content verification
  *              via certificateVerifier.js (including WebP), guaranteed blob-URL
- *              cleanup on unmount, inline preview, checklist, and hard-disabled
- *              CTA until every condition is satisfied.
+ *              cleanup on unmount (ref-tracked to prevent double-revocation or
+ *              stale-closure leaks), inline preview with key-forced remounting
+ *              on file change, checklist, and hard-disabled CTA until every
+ *              condition is satisfied.
  * ============================================================================
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import DobDatePicker from './DobDatePicker';
 import {
   COURSE_OPTIONS,
@@ -35,7 +37,10 @@ import {
 } from './certificateVerifier';
 import './EligibilityGate.css';
 
-const MAX_MINISTRY_YEARS_DIGITS = 2;
+// Derived digit ceiling from MAX_MINISTRY_YEARS_EXCLUSIVE to avoid hardcoding lengths.
+const MAX_MINISTRY_YEARS_DIGITS = String(
+  Math.max(1, Number(MAX_MINISTRY_YEARS_EXCLUSIVE) - 1)
+).length;
 const UPLOAD_ATTACH_TIMEOUT_MS = 300;
 
 const LAYMAN_UPLOAD_ISSUE_MESSAGE =
@@ -55,6 +60,9 @@ const ALLOWED_NAVIGATION_KEYS = new Set([
   'End',
 ]);
 
+/**
+ * Strips all non-digit characters and caps length to MAX_MINISTRY_YEARS_DIGITS.
+ */
 function sanitizeNumericOnly(rawValue) {
   return String(rawValue ?? '')
     .replace(/\D/g, '')
@@ -65,6 +73,7 @@ export default function EligibilityGate({
   formData,
   isBatchLockedForGuest = false,
   isExistingRecord = false,
+  courseOptions = COURSE_OPTIONS,
   onFieldChange,
   onDobChange,
   onCertificateChange,
@@ -85,6 +94,8 @@ export default function EligibilityGate({
   const [certInspection, setCertInspection] = useState(null);
   const [isInspectingCert, setIsInspectingCert] = useState(false);
   const [blobPreviewUrl, setBlobPreviewUrl] = useState('');
+  // Tracks the active object URL across renders so unmount cleanup never relies on stale state.
+  const latestBlobUrlRef = useRef('');
 
   useEffect(() => {
     const incoming = formData?.ministry_experience_years;
@@ -115,25 +126,53 @@ export default function EligibilityGate({
     formData?.supporting_doc_url ||
     '';
 
+  // Reset confirmation checkboxes when switching between existing server documents.
+  useEffect(() => {
+    if (!activeCertFile && existingCertUrl) {
+      setPreviewConfirmed(false);
+      setEligibilityConfirmed(false);
+    }
+  }, [activeCertFile, existingCertUrl]);
+
+  // Manage object URL creation and deterministic revocation whenever the selected file changes.
   useEffect(() => {
     if (!activeCertFile) {
+      if (latestBlobUrlRef.current) {
+        URL.revokeObjectURL(latestBlobUrlRef.current);
+        latestBlobUrlRef.current = '';
+      }
       setBlobPreviewUrl('');
       return undefined;
     }
+
     setUploadAttachIssue('');
     setPendingSelectionName('');
     const url = URL.createObjectURL(activeCertFile);
+    if (latestBlobUrlRef.current) {
+      URL.revokeObjectURL(latestBlobUrlRef.current);
+    }
+    latestBlobUrlRef.current = url;
     setBlobPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
+
+    return () => {
+      URL.revokeObjectURL(url);
+      if (latestBlobUrlRef.current === url) {
+        latestBlobUrlRef.current = '';
+      }
+    };
   }, [activeCertFile]);
 
   // Revoke any active preview blob URL when the gate unmounts.
   useEffect(() => {
     return () => {
-      if (blobPreviewUrl) URL.revokeObjectURL(blobPreviewUrl);
+      if (latestBlobUrlRef.current) {
+        URL.revokeObjectURL(latestBlobUrlRef.current);
+        latestBlobUrlRef.current = '';
+      }
     };
-  }, [blobPreviewUrl]);
+  }, []);
 
+  // Surface a friendly error if the browser/parent fails to attach a selected file in time.
   useEffect(() => {
     if (!pendingSelectionName || activeCertFile) return undefined;
     const timer = setTimeout(() => {
@@ -153,6 +192,7 @@ export default function EligibilityGate({
     Boolean(activeCertFile?.type?.startsWith('image/')) ||
     /\.(png|jpe?g|webp|gif)(\?|$)/i.test(previewUrl || activeCertFile?.name || '');
 
+  // Run asynchronous binary-header and PDF keyword verification on newly selected files.
   useEffect(() => {
     let cancelled = false;
     if (!activeCertFile) {
@@ -211,7 +251,7 @@ export default function EligibilityGate({
 
   const trimmedYears = String(ministryYears ?? '').trim();
   const parsedYears = Number(trimmedYears);
-  const minRequiredYears = activeRule?.minMinistryYears ?? 2;
+  const minRequiredYears = activeRule?.minMinistryYears ?? 0;
 
   const hasInvalidMinistryYears =
     Boolean(activeRule?.requiresMinistryExperience) &&
@@ -345,7 +385,7 @@ export default function EligibilityGate({
     setGateBlockedMessage('');
     setUploadAttachIssue('');
     setPendingSelectionName('');
-    onFieldChange(e);
+    onFieldChange?.(e);
   };
 
   const handleDobInputChange = (e) => {
@@ -353,7 +393,7 @@ export default function EligibilityGate({
     setGateBlockedMessage('');
 
     if (!nextVal) {
-      onDobChange(e);
+      onDobChange?.(e);
       return;
     }
 
@@ -367,11 +407,11 @@ export default function EligibilityGate({
         formData.date_of_birth <= maxEligibleDob
           ? formData.date_of_birth
           : '';
-      onDobChange({ target: { name: 'date_of_birth', value: fallback } });
+      onDobChange?.({ target: { name: 'date_of_birth', value: fallback } });
       return;
     }
 
-    onDobChange(e);
+    onDobChange?.(e);
   };
 
   const handleMinistryYearsKeyDown = (e) => {
@@ -457,6 +497,10 @@ export default function EligibilityGate({
     });
   };
 
+  const resolvedCourseOptions = Array.isArray(courseOptions)
+    ? courseOptions
+    : COURSE_OPTIONS;
+
   return (
     <section
       className="sfs-category-card sfs-eligibility-gate"
@@ -482,13 +526,24 @@ export default function EligibilityGate({
             className="sfs-input"
           >
             <option value="">Select Course...</option>
-            {COURSE_OPTIONS.map((courseName) => (
-              <option key={courseName} value={courseName}>
-                {courseName === 'BTC'
-                  ? 'BTC / C.Th (Certificate in Theology)'
-                  : courseName}
-              </option>
-            ))}
+            {resolvedCourseOptions.map((courseItem) => {
+              const courseValue =
+                typeof courseItem === 'string'
+                  ? courseItem
+                  : courseItem?.code || courseItem?.value || '';
+              const courseLabel =
+                typeof courseItem === 'string'
+                  ? courseItem === 'BTC'
+                    ? 'BTC / C.Th (Certificate in Theology)'
+                    : courseItem
+                  : courseItem?.label || courseValue;
+              if (!courseValue) return null;
+              return (
+                <option key={courseValue} value={courseValue}>
+                  {courseLabel}
+                </option>
+              );
+            })}
           </select>
         </div>
 
@@ -545,7 +600,7 @@ export default function EligibilityGate({
               onKeyDown={handleMinistryYearsKeyDown}
               onPaste={handleMinistryYearsPaste}
               onChange={handleMinistryYearsChange}
-              placeholder="e.g., 2"
+              placeholder={`e.g., ${minRequiredYears}`}
               aria-invalid={Boolean(ministryYearsError)}
               className={`sfs-input ${ministryYearsError ? 'sfs-input-error' : ''}`}
             />
@@ -662,6 +717,7 @@ export default function EligibilityGate({
                 </div>
                 {isImagePreview && (
                   <img
+                    key={previewUrl}
                     src={previewUrl}
                     alt="Uploaded certificate preview"
                     className="sfs-cert-preview-img"
@@ -669,6 +725,7 @@ export default function EligibilityGate({
                 )}
                 {isPdfPreview && (
                   <iframe
+                    key={previewUrl}
                     src={previewUrl}
                     title="Uploaded certificate PDF preview"
                     className="sfs-cert-preview-frame"

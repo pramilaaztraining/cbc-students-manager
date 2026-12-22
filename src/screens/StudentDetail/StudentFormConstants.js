@@ -1,15 +1,191 @@
 /**
  * ============================================================================
  * @file src/screens/StudentDetail/StudentFormConstants.js
- * @description Shared constants, course display-name helpers, admission
- *              lifecycle catalogs, course eligibility rules/evaluators, DOB &
+ * @description Shared constants, runtime DB-backed catalog registries,
+ *              admission lifecycle helpers, course eligibility evaluators, DOB &
  *              age helpers, media URL resolvers, roll-number formatters, and
  *              initial reset state used across StudentFormScreen,
  *              EligibilityGate, and StudentDirectoryTable. Zero inline CSS.
+ *
+ *              Catalog Policy:
+ *              - Courses, course display names, batch eligibility, closed
+ *                batches, eligibility rules, and `public.admission_statuses`
+ *                are hydrated at runtime from PostgreSQL via setters rather
+ *                than hardcoded static tables.
+ *              - `ALL_BATCH_ITEMS` and `DEFAULT_ADMISSION_STATUSES` are kept
+ *                only as backward-compatible shims so existing imports compile
+ *                while migrating callers to runtime/context catalogs.
  * ============================================================================
  */
 
 import { Country } from 'country-state-city';
+import { API_BASE_URL } from '../../utils/api';
+
+/* --------------------------------------------------------------------------
+ * Runtime DB-backed catalog registries
+ * -------------------------------------------------------------------------- */
+
+let runtimeCourses = [];
+let runtimeCourseEligibilityRules = {};
+let runtimeClosedBatchKeys = new Set();
+let runtimeBatchItems = [];
+let runtimeAdmissionStatuses = [];
+
+const normalizeKey = (val) =>
+  String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+/** Registers live course rows from `public.courses` / `CurriculumContext`. */
+export const setRuntimeCourseCatalog = (courses = []) => {
+  runtimeCourses = Array.isArray(courses)
+    ? courses
+        .map((c, idx) => {
+          const courseName = String(
+            c?.course_name || c?.code || c?.course_code || c?.track_key || ''
+          ).trim();
+          if (!courseName) return null;
+          return {
+            code: String(c?.code || courseName).trim(),
+            course_name: courseName,
+            title: String(c?.title || '').trim(),
+            track_key: String(c?.track_key || '').trim(),
+            has_batches:
+              typeof c?.has_batches === 'boolean' ? c.has_batches : undefined,
+            sort_order:
+              typeof c?.sort_order === 'number' ? c.sort_order : idx,
+          };
+        })
+        .filter(Boolean)
+    : [];
+};
+
+/** Registers DB/API-driven eligibility rules keyed by course name or track_key. */
+export const setRuntimeEligibilityRules = (rules = {}) => {
+  runtimeCourseEligibilityRules =
+    rules && typeof rules === 'object' ? { ...rules } : {};
+};
+
+/** Registers batches from `public.batches` / `BatchesContext` and tracks closed keys. */
+export const setRuntimeBatchCatalog = (batches = []) => {
+  const closed = new Set();
+  const items = [];
+  const seen = new Set();
+
+  (Array.isArray(batches) ? batches : []).forEach((b) => {
+    if (!b || typeof b !== 'object') return;
+    const status = String(b.status || b.batch_status || '').trim().toLowerCase();
+    const isClosed =
+      b.is_closed === true ||
+      b.is_active === false ||
+      ['closed', 'inactive', 'archived', 'completed'].includes(status);
+
+    const label = String(
+      b.batch_name || b.batch || b.batch_code || b.name || ''
+    ).trim();
+
+    if (isClosed) {
+      [b.batch_name, b.batch, b.batch_code, b.name]
+        .map((v) => String(v || '').trim().toLowerCase())
+        .filter(Boolean)
+        .forEach((k) => closed.add(k));
+    }
+
+    if (label && !seen.has(label.toLowerCase())) {
+      seen.add(label.toLowerCase());
+      items.push({
+        value: label,
+        label,
+        isBlocked: isClosed,
+      });
+    }
+  });
+
+  runtimeClosedBatchKeys = closed;
+  runtimeBatchItems = items;
+  ALL_BATCH_ITEMS.splice(0, ALL_BATCH_ITEMS.length, ...items);
+};
+
+/** Registers live rows from PostgreSQL `public.admission_statuses`. */
+export const setRuntimeAdmissionStatuses = (statuses = []) => {
+  runtimeAdmissionStatuses = Array.isArray(statuses)
+    ? statuses
+        .filter((s) => s && typeof s === 'object')
+        .map((s, idx) => ({
+          ...s,
+          id: Number(s.id) || null,
+          code: String(s.code || '').trim().toUpperCase(),
+          label_en: String(s.label_en || s.label || s.code || '').trim(),
+          label_te: String(s.label_te || '').trim(),
+          description: String(s.description || '').trim(),
+          badge_variant: String(s.badge_variant || 'neutral').trim(),
+          step_order: Number(s.step_order ?? s.id ?? idx + 1),
+          can_access_portal: Boolean(s.can_access_portal),
+          can_take_exam: Boolean(s.can_take_exam),
+          is_read_only: Boolean(s.is_read_only),
+        }))
+        .sort((a, b) => a.step_order - b.step_order)
+    : [];
+
+  DEFAULT_ADMISSION_STATUSES.splice(
+    0,
+    DEFAULT_ADMISSION_STATUSES.length,
+    ...runtimeAdmissionStatuses
+  );
+};
+
+/** Returns the currently registered DB `admission_statuses` rows. */
+export const getAdmissionStatuses = () => runtimeAdmissionStatuses;
+
+/** Returns the currently registered DB batch items. */
+export const getBatchItems = () => runtimeBatchItems;
+
+const findRuntimeCourse = (courseValue) => {
+  const target = normalizeKey(courseValue);
+  if (!target) return null;
+  return (
+    runtimeCourses.find((c) =>
+      [c.course_name, c.code, c.track_key]
+        .map(normalizeKey)
+        .filter(Boolean)
+        .includes(target)
+    ) || null
+  );
+};
+
+const findStatusByCode = (catalog, code) => {
+  const target = String(code || '').trim().toUpperCase();
+  if (!target) return null;
+  return (
+    catalog.find((s) => String(s.code || '').trim().toUpperCase() === target) ||
+    null
+  );
+};
+
+const findStatusById = (catalog, id) => {
+  const numId = Number(id);
+  if (!Number.isInteger(numId) || numId <= 0) return null;
+  return catalog.find((s) => Number(s.id) === numId) || null;
+};
+
+const buildFallbackStatusMeta = (code, record = {}) => {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  return {
+    id: Number(record?.admission_status_id) || null,
+    code: normalizedCode,
+    label_en:
+      String(record?.admission_status_en || '').trim() ||
+      normalizedCode.replace(/_/g, ' '),
+    label_te: String(record?.admission_status_te || '').trim(),
+    badge_variant: 'neutral',
+    step_order: Number(record?.step_order) || 0,
+    can_access_portal: Boolean(record?.can_access_portal),
+    can_take_exam: Boolean(record?.can_take_exam),
+    is_read_only: Boolean(record?.is_read_only),
+  };
+};
 
 /* --------------------------------------------------------------------------
  * Select option catalogs & eligibility bounds
@@ -18,22 +194,19 @@ import { Country } from 'country-state-city';
 /** Honorific titles shown in the registration form. */
 export const TITLE_OPTIONS = ['Bro.', 'Sis.'];
 
-/** Supported theological courses offered by the institution. */
-export const COURSE_OPTIONS = ['BTC', 'D.Th', 'B.Th', 'M.Min / M.Div', 'M.Th'];
+/** Returns runtime DB course names; prefer `useCurriculum().courseOptions` in UI. */
+export const getCourseOptions = () =>
+  runtimeCourses.map((c) => c.course_name);
 
-/** Clean course-name labels (without subject-list suffixes). */
-export const COURSE_DISPLAY_NAMES = {
-  BTC: 'BTC (Bible Training Course)',
-  'D.Th': 'Diploma in Theology (D.Th)',
-  'B.Th': 'Bachelor of Theology (B.Th)',
-  'M.Min / M.Div': 'Master of Divinity (M.Min / M.Div)',
-  'M.Th': 'Master of Theology (M.Th)',
-};
+/** Empty default array kept for backward imports; hydrated via `setRuntimeCourseCatalog`. */
+export const COURSE_OPTIONS = [];
 
-/** Formats a course code to its display name only. */
+/** Formats a course code or name to its DB `course_name` only (no `title` suffix). */
 export const formatCourseNameOnly = (courseCode = '') => {
-  const key = String(courseCode || '').trim();
-  return COURSE_DISPLAY_NAMES[key] || key || '—';
+  const raw = String(courseCode || '').trim();
+  if (!raw) return '—';
+  const matched = findRuntimeCourse(raw);
+  return matched?.course_name || raw;
 };
 
 /** Gender options for extended course profiles. */
@@ -72,185 +245,28 @@ export const getMaxEligibleDob = ({ strictOver18 = false } = {}) =>
 export const getMinEligibleDob = () =>
   formatIsoDateOffsetYears(MAX_ELIGIBLE_AGE, 0);
 
-/** Per-course admission rules, required certificates, and age/ministry checks. */
-export const COURSE_ELIGIBILITY_RULES = {
-  BTC: {
-    label: 'BTC / Certificate in Theology (C.Th)',
-    requirement: '2 Years of Ministry Experience',
-    certificateLabel: 'Ministry Experience Certificate / Pastor Recommendation Letter',
-    requiresMinistryExperience: true,
-    minMinistryYears: 2,
-    requiresDobCheck: false,
-  },
-  'D.Th': {
-    label: 'Diploma in Theology (D.Th)',
-    requirement: '10th Class',
-    certificateLabel: '10th Class / SSC Pass Certificate',
-    requiresMinistryExperience: false,
-    minMinistryYears: 0,
-    requiresDobCheck: true,
-  },
-  'B.Th': {
-    label: 'Bachelor of Theology (B.Th)',
-    requirement: '12th Class / Diploma',
-    certificateLabel: '12th Class / Intermediate / Diploma Certificate',
-    requiresMinistryExperience: false,
-    minMinistryYears: 0,
-    requiresDobCheck: true,
-  },
-  'M.Min / M.Div': {
-    label: 'Master of Divinity (M.Min / M.Div)',
-    requirement: 'Degree / B.Th',
-    certificateLabel: 'Graduation Degree or B.Th Certificate',
-    requiresMinistryExperience: false,
-    minMinistryYears: 0,
-    requiresDobCheck: true,
-  },
-  'M.Th': {
-    label: 'Master of Theology (M.Th)',
-    requirement: 'M.A. / M.Sc. / M.Com. / M.Div',
-    certificateLabel: 'M.A. / M.Sc. / M.Com. / M.Div Certificate',
-    requiresMinistryExperience: false,
-    minMinistryYears: 0,
-    requiresDobCheck: true,
-  },
-};
+/** Runtime eligibility rules reference (hydrated via `setRuntimeEligibilityRules`). */
+export const COURSE_ELIGIBILITY_RULES = runtimeCourseEligibilityRules;
 
 /* --------------------------------------------------------------------------
- * Admission lifecycle statuses & batch catalogs
+ * Admission lifecycle statuses & batch sentinels
  * -------------------------------------------------------------------------- */
 
-/** Fallback catalog for normalized `admission_statuses` (English + Telugu). */
-export const DEFAULT_ADMISSION_STATUSES = [
-  {
-    id: 1,
-    code: 'DRAFT',
-    label_en: 'Saved Draft',
-    label_te: 'డ్రాఫ్ట్',
-    description: 'Application saved partially by applicant',
-    badge_variant: 'neutral',
-    step_order: 1,
-    can_take_exam: false,
-    is_read_only: false,
-  },
-  {
-    id: 2,
-    code: 'PENDING_ADMISSION',
-    label_en: 'Pending Admission',
-    label_te: 'అడ్మిషన్ పెండింగ్',
-    description: 'Submitted and awaiting admin document verification',
-    badge_variant: 'warning',
-    step_order: 2,
-    can_take_exam: false,
-    is_read_only: false,
-  },
-  {
-    id: 3,
-    code: 'DOCS_REQUIRED',
-    label_en: 'Corrections Needed',
-    label_te: 'సవరణ అవసరం',
-    description: 'Admin requested re-upload or correction of documents',
-    badge_variant: 'danger',
-    step_order: 3,
-    can_take_exam: false,
-    is_read_only: false,
-  },
-  {
-    id: 4,
-    code: 'ADMITTED_FEE_PENDING',
-    label_en: 'Admitted (Fee Pending)',
-    label_te: 'ఫీజు పెండింగ్',
-    description: 'Approved for paid course; awaiting 1st fee installment or waiver',
-    badge_variant: 'info',
-    step_order: 4,
-    can_take_exam: false,
-    is_read_only: false,
-  },
-  {
-    id: 5,
-    code: 'ACTIVE_ENROLLED',
-    label_en: 'Active / Enrolled',
-    label_te: 'చురుకైన విద్యార్థి',
-    description: 'Roll number active; attending classes, devotions, and evaluations',
-    badge_variant: 'primary',
-    step_order: 5,
-    can_take_exam: false,
-    is_read_only: false,
-  },
-  {
-    id: 6,
-    code: 'EXAM_ELIGIBLE',
-    label_en: 'Exam Eligible',
-    label_te: 'పరీక్షకు అర్హులు',
-    description: 'Attendance, notes, and fee dues cleared for semester exams',
-    badge_variant: 'success',
-    step_order: 6,
-    can_take_exam: true,
-    is_read_only: false,
-  },
-  {
-    id: 7,
-    code: 'EXAM_COMPLETED',
-    label_en: 'Exams Completed',
-    label_te: 'పరీక్షలు పూర్తయ్యాయి',
-    description: 'Semester exams submitted and scores locked',
-    badge_variant: 'info',
-    step_order: 7,
-    can_take_exam: false,
-    is_read_only: false,
-  },
-  {
-    id: 8,
-    code: 'GRADUATION_CLEARED',
-    label_en: 'Ready for Graduation',
-    label_te: 'పట్టాకు సిద్ధం',
-    description: 'All semesters passed and cleared for convocation',
-    badge_variant: 'purple',
-    step_order: 8,
-    can_take_exam: false,
-    is_read_only: false,
-  },
-  {
-    id: 9,
-    code: 'PASSED_OUT',
-    label_en: 'Passed Out / Alumni',
-    label_te: 'ఉత్తీర్ణులయ్యారు',
-    description: 'Graduated from college; portal switched to read-only alumni mode',
-    badge_variant: 'teal',
-    step_order: 9,
-    can_take_exam: false,
-    is_read_only: true,
-  },
-  {
-    id: 10,
-    code: 'ON_HOLD',
-    label_en: 'On Hold / Discontinued',
-    label_te: 'నిలిపివేయబడింది',
-    description: 'Enrollment paused or discontinued by administration',
-    badge_variant: 'muted',
-    step_order: 10,
-    can_take_exam: false,
-    is_read_only: true,
-  },
-];
+/**
+ * Backward-compatible shim for `DEFAULT_ADMISSION_STATUSES`; mutated in place
+ * by `setRuntimeAdmissionStatuses()` once DB rows load. Prefer `getAdmissionStatuses()`.
+ */
+export const DEFAULT_ADMISSION_STATUSES = [];
 
 /** Sentinel value & label for unassigned BTC batches. */
 export const PENDING_BATCH_VALUE = 'To Be Assigned';
 export const PENDING_BATCH_LABEL = 'To Be Assigned by Office (New Applicant)';
 
-/** Historical BTC batches closed for new registrations. */
-export const BLOCKED_BATCH_NUMBERS = new Set([1, 2, 3, 4, 5, 6, 7]);
-
-/** Batch 1–20 dropdown metadata with closed-batch flags. */
-export const ALL_BATCH_ITEMS = Array.from({ length: 20 }, (_, i) => {
-  const num = i + 1;
-  const label = `Batch ${num}`;
-  return {
-    value: label,
-    label,
-    isBlocked: BLOCKED_BATCH_NUMBERS.has(num),
-  };
-});
+/**
+ * Backward-compatible shim for `ALL_BATCH_ITEMS`; mutated in place by
+ * `setRuntimeBatchCatalog()` once DB batches load. Prefer `getBatchItems()`.
+ */
+export const ALL_BATCH_ITEMS = [];
 
 /** Country dropdown options with India pinned first. */
 export const COUNTRY_SELECT_OPTIONS = (() => {
@@ -268,16 +284,20 @@ export const COUNTRY_SELECT_OPTIONS = (() => {
  * Course, batch & status predicates
  * -------------------------------------------------------------------------- */
 
-/** True when the selected course is BTC. */
-export const isBtcCourse = (courseValue) =>
-  String(courseValue || '').trim().toUpperCase() === 'BTC';
+/** True when the course is batch-enabled per DB `has_batches` (or `btc` fallback). */
+export const isBtcCourse = (courseValue) => {
+  const matched = findRuntimeCourse(courseValue);
+  if (matched && typeof matched.has_batches === 'boolean') {
+    return matched.has_batches;
+  }
+  return normalizeKey(courseValue) === 'btc';
+};
 
-/** True when a batch string matches a closed/blocked batch number. */
+/** True when a batch is marked closed/inactive in the registered DB batch catalog. */
 export const isBatchBlocked = (batchValue) => {
-  const normalized = String(batchValue || '').trim();
-  const match = normalized.match(/^batch\s*(\d+)$/i);
-  if (!match) return false;
-  return BLOCKED_BATCH_NUMBERS.has(Number(match[1]));
+  const key = String(batchValue || '').trim().toLowerCase();
+  if (!key) return false;
+  return runtimeClosedBatchKeys.has(key);
 };
 
 /** True when a batch is blank, TBA, or pending office assignment. */
@@ -290,24 +310,40 @@ export const isPendingBatchAssignment = (batchValue) => {
   );
 };
 
-/** True for non-BTC theological courses that collect extended identity/family fields. */
+/** True for non-batch theological courses that collect extended identity/family fields. */
 export const isExtendedCourse = (courseValue) => {
-  const normalized = String(courseValue || '').trim().toUpperCase();
-  return Boolean(normalized && normalized !== 'BTC');
+  const normalized = normalizeKey(courseValue);
+  return Boolean(normalized && !isBtcCourse(courseValue));
 };
 
-/** Resolves the eligibility rule object for a course name. */
+/** Resolves the runtime eligibility rule object for a course name. */
 export const getCourseEligibilityRule = (course = '') => {
-  const key = String(course || '').trim();
-  if (!key) return null;
-  if (isBtcCourse(key)) return COURSE_ELIGIBILITY_RULES.BTC;
-  return COURSE_ELIGIBILITY_RULES[key] || null;
+  const target = normalizeKey(course);
+  if (!target) return null;
+  const entry = Object.entries(runtimeCourseEligibilityRules).find(
+    ([key]) => normalizeKey(key) === target
+  );
+  return entry ? entry[1] : null;
 };
 
-/** True when a student record is admitted or in an admitted lifecycle stage (4–9). */
-export const isStudentAdmitted = (record = {}) => {
+/** True when a student is admitted per DB `admission_statuses` flags/order or record flags. */
+export const isStudentAdmitted = (
+  record = {},
+  statusCatalog = runtimeAdmissionStatuses
+) => {
   if (!record || typeof record !== 'object') return false;
   if (record.is_batch_admitted) return true;
+
+  const catalog = Array.isArray(statusCatalog) ? statusCatalog : [];
+  const matched =
+    findStatusById(catalog, record.admission_status_id) ||
+    findStatusByCode(catalog, record.admission_status_code);
+
+  if (matched) {
+    if (matched.code === 'ON_HOLD' || matched.code === 'DOCS_REQUIRED') return false;
+    if (matched.can_access_portal || matched.is_read_only) return true;
+    if (matched.step_order >= 4 && matched.code !== 'ON_HOLD') return true;
+  }
 
   const code = String(record.admission_status_code || '').trim().toUpperCase();
   if (
@@ -327,54 +363,57 @@ export const isStudentAdmitted = (record = {}) => {
   return decision === 'approved' && code !== 'ON_HOLD' && code !== 'DOCS_REQUIRED';
 };
 
-/** Resolves the effective `admission_statuses` entry for a student record. */
+/** Resolves the effective `public.admission_statuses` entry for a student record. */
 export const resolveAdmissionStatusMeta = (
   record = {},
-  statusCatalog = DEFAULT_ADMISSION_STATUSES
+  statusCatalog = runtimeAdmissionStatuses
 ) => {
-  const catalog =
-    Array.isArray(statusCatalog) && statusCatalog.length > 0
-      ? statusCatalog
-      : DEFAULT_ADMISSION_STATUSES;
-
+  const catalog = Array.isArray(statusCatalog) ? statusCatalog : [];
   const decision = String(record?.office_decision || '').trim().toLowerCase();
   const rawCode = String(record?.admission_status_code || '').trim().toUpperCase();
-  const statusId = Number(record?.admission_status_id);
+  const matchedById = findStatusById(catalog, record?.admission_status_id);
+  const matchedByCode = findStatusByCode(catalog, rawCode);
+  const currentMeta = matchedById || matchedByCode;
 
   if (decision === 'rejected') {
-    return catalog.find((s) => s.code === 'ON_HOLD') || catalog[9];
+    return (
+      findStatusByCode(catalog, 'ON_HOLD') ||
+      buildFallbackStatusMeta('ON_HOLD', record)
+    );
   }
 
   const isPreAdmissionStage =
-    (!rawCode && (!statusId || statusId <= 2)) ||
-    rawCode === 'DRAFT' ||
-    rawCode === 'PENDING_ADMISSION';
+    !currentMeta ||
+    currentMeta.code === 'DRAFT' ||
+    currentMeta.code === 'PENDING_ADMISSION' ||
+    currentMeta.step_order <= 2;
 
   if ((decision === 'approved' || record?.is_batch_admitted) && isPreAdmissionStage) {
     const admittedCode = isExtendedCourse(record?.course)
       ? 'ADMITTED_FEE_PENDING'
       : 'ACTIVE_ENROLLED';
-    return catalog.find((s) => s.code === admittedCode) || catalog[4];
+    return (
+      findStatusByCode(catalog, admittedCode) ||
+      buildFallbackStatusMeta(admittedCode, record)
+    );
   }
 
-  if (Number.isInteger(statusId) && statusId > 0) {
-    const byId = catalog.find((s) => Number(s.id) === statusId);
-    if (byId) return byId;
-  }
+  if (currentMeta) return currentMeta;
 
-  if (rawCode) {
-    const byCode = catalog.find((s) => String(s.code).toUpperCase() === rawCode);
-    if (byCode) return byCode;
-  }
-
-  if (isStudentAdmitted(record)) {
+  if (isStudentAdmitted(record, catalog)) {
     const fallbackCode = isExtendedCourse(record?.course)
       ? 'ADMITTED_FEE_PENDING'
       : 'ACTIVE_ENROLLED';
-    return catalog.find((s) => s.code === fallbackCode) || catalog[4];
+    return (
+      findStatusByCode(catalog, fallbackCode) ||
+      buildFallbackStatusMeta(fallbackCode, record)
+    );
   }
 
-  return catalog.find((s) => s.code === 'PENDING_ADMISSION') || catalog[1];
+  return (
+    findStatusByCode(catalog, 'PENDING_ADMISSION') ||
+    buildFallbackStatusMeta('PENDING_ADMISSION', record)
+  );
 };
 
 /** Normalizes office decision to 'Approved', 'Rejected', or 'Pending'. */
@@ -390,35 +429,64 @@ export const resolveEffectiveOfficeDecision = (record = {}) => {
  * Status filter options & matching
  * -------------------------------------------------------------------------- */
 
-/** Filter dropdown options for lifecycle stages, summaries, and office review. */
-export const STUDENT_STATUS_FILTER_OPTIONS = [
-  { value: 'ADMITTED', label: 'All Admitted (Stages 4–9)', group: 'Quick Summary', adminOnly: false },
-  { value: 'NOT_ADMITTED', label: 'All Pre-Admission (Stages 1–3)', group: 'Quick Summary', adminOnly: false },
-  { value: 'DRAFT', label: '1. Saved Draft', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'PENDING_ADMISSION', label: '2. Pending Admission', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'DOCS_REQUIRED', label: '3. Corrections Needed', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'ADMITTED_FEE_PENDING', label: '4. Admitted (Fee Pending)', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'ACTIVE_ENROLLED', label: '5. Active / Enrolled', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'EXAM_ELIGIBLE', label: '6. Exam Eligible', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'EXAM_COMPLETED', label: '7. Exams Completed', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'GRADUATION_CLEARED', label: '8. Ready for Graduation', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'PASSED_OUT', label: '9. Passed Out / Alumni', group: 'Lifecycle Stage', adminOnly: false },
-  { value: 'ON_HOLD', label: '10. On Hold / Discontinued', group: 'Lifecycle Stage', adminOnly: false },
+/** Meta summary/review filter options paired with DB-backed lifecycle stages. */
+export const META_STATUS_FILTER_OPTIONS = [
+  { value: 'ADMITTED', label: 'All Admitted', group: 'Quick Summary', adminOnly: false },
+  { value: 'NOT_ADMITTED', label: 'All Pre-Admission', group: 'Quick Summary', adminOnly: false },
   { value: 'APPROVED', label: 'Approved', group: 'Office Review', adminOnly: false },
   { value: 'PENDING_REVIEW', label: 'Pending Review', group: 'Office Review', adminOnly: false },
   { value: 'REJECTED', label: 'Rejected', group: 'Office Review', adminOnly: false },
 ];
 
+/** Builds status filter options dynamically from DB `admission_statuses` rows. */
+export const getStudentStatusFilterOptions = (
+  statusCatalog = runtimeAdmissionStatuses,
+  { includeMeta = true, includeInactive = false } = {}
+) => {
+  const rows = Array.isArray(statusCatalog) ? statusCatalog : [];
+
+  const stageOptions = rows
+    .filter((row) => includeInactive || row?.is_active !== false)
+    .slice()
+    .sort((a, b) => {
+      const orderA = Number(a?.step_order ?? a?.id ?? Number.MAX_SAFE_INTEGER);
+      const orderB = Number(b?.step_order ?? b?.id ?? Number.MAX_SAFE_INTEGER);
+      return orderA - orderB;
+    })
+    .map((row, idx) => {
+      const code = String(row?.code || '').trim().toUpperCase();
+      const order = row?.step_order ?? row?.id ?? idx + 1;
+      const labelEn = String(row?.label_en || row?.label || code).trim() || code;
+      return {
+        value: code,
+        label: `${order}. ${labelEn}`,
+        label_te: String(row?.label_te || '').trim(),
+        group: 'Lifecycle Stage',
+        adminOnly: Boolean(row?.admin_only),
+      };
+    });
+
+  if (!includeMeta) return stageOptions;
+
+  const [admittedOpt, notAdmittedOpt, ...reviewOpts] = META_STATUS_FILTER_OPTIONS;
+  return [admittedOpt, notAdmittedOpt, ...stageOptions, ...reviewOpts].filter(
+    Boolean
+  );
+};
+
+/** Backward-compatible snapshot; prefer `getStudentStatusFilterOptions(rows)` in memos. */
+export const STUDENT_STATUS_FILTER_OPTIONS = getStudentStatusFilterOptions();
+
 /** Evaluates whether a student row satisfies the selected status filter. */
 export const matchesStudentStatusFilter = (
   row,
   statusFilter,
-  statusCatalog = DEFAULT_ADMISSION_STATUSES
+  statusCatalog = runtimeAdmissionStatuses
 ) => {
   if (!statusFilter || statusFilter === 'ALL') return true;
   const resolvedMeta = resolveAdmissionStatusMeta(row, statusCatalog);
   const rowStatusCode = String(resolvedMeta?.code || '').trim().toUpperCase();
-  const admitted = isStudentAdmitted(row);
+  const admitted = isStudentAdmitted(row, statusCatalog);
   const decision = resolveEffectiveOfficeDecision(row).toLowerCase();
 
   switch (statusFilter) {
@@ -532,7 +600,7 @@ export function evaluateCourseEligibility({
   const reasons = [];
   const warnings = [];
 
-  if (!normalizedCourse || !rule) {
+  if (!normalizedCourse) {
     return {
       status: 'idle',
       eligible: false,
@@ -545,30 +613,33 @@ export function evaluateCourseEligibility({
   if (isBtcCourse(normalizedCourse)) {
     if (batch && isBatchBlocked(batch) && !isExistingRecord) {
       reasons.push(
-        `${batch} is closed for new admissions. Choose an active batch (Batch 8–20) or allow office assignment.`
+        `${batch} is closed for new admissions. Choose an active batch or allow office assignment.`
       );
     } else if (isPendingBatchAssignment(batch)) {
       warnings.push('Batch will be assigned by the Admissions Office after review.');
     }
 
-    const rawYears = String(ministryYears ?? '').trim();
-    const years = Number(rawYears);
-    if (rawYears === '' || !/^\d+$/.test(rawYears) || !Number.isFinite(years)) {
-      reasons.push(
-        `Enter your years of ministry experience (minimum ${rule.minMinistryYears} years required for BTC / C.Th).`
-      );
-    } else if (years < rule.minMinistryYears) {
-      reasons.push(
-        `Not eligible to proceed: You entered ${years} year(s) of ministry experience. BTC / C.Th requires at least ${rule.minMinistryYears} years.`
-      );
-    } else if (years >= MAX_MINISTRY_YEARS_EXCLUSIVE) {
-      reasons.push(
-        `Years of ministry experience must be less than ${MAX_MINISTRY_YEARS_EXCLUSIVE} years.`
-      );
+    const minYears = Number(rule?.minMinistryYears ?? 0);
+    if (rule?.requiresMinistryExperience || minYears > 0) {
+      const rawYears = String(ministryYears ?? '').trim();
+      const years = Number(rawYears);
+      if (rawYears === '' || !/^\d+$/.test(rawYears) || !Number.isFinite(years)) {
+        reasons.push(
+          `Enter your years of ministry experience (minimum ${minYears} years required).`
+        );
+      } else if (years < minYears) {
+        reasons.push(
+          `Not eligible to proceed: You entered ${years} year(s) of ministry experience. At least ${minYears} years required.`
+        );
+      } else if (years >= MAX_MINISTRY_YEARS_EXCLUSIVE) {
+        reasons.push(
+          `Years of ministry experience must be less than ${MAX_MINISTRY_YEARS_EXCLUSIVE} years.`
+        );
+      }
     }
   }
 
-  if (rule.requiresDobCheck) {
+  if (rule?.requiresDobCheck) {
     const dobError = getDobValidationError(dateOfBirth, {
       requireAgeRange: true,
       strictOver18: false,
@@ -590,11 +661,11 @@ export function evaluateCourseEligibility({
     }
   }
 
-  if (!hasCertificate) {
+  if (!hasCertificate && rule?.certificateLabel) {
     reasons.push(`Upload your ${rule.certificateLabel} to proceed.`);
   }
 
-  if (!eligibilityConfirmed) {
+  if (!eligibilityConfirmed && rule?.requirement) {
     reasons.push(
       `Confirm that you meet the "${rule.requirement}" requirement before proceeding.`
     );
@@ -613,7 +684,7 @@ export function evaluateCourseEligibility({
  * Media, spouse labels, formatting & initial form state
  * -------------------------------------------------------------------------- */
 
-/** Resolves relative/API media URLs safely and appends optional cache-busting. */
+/** Resolves relative/API media URLs against `API_BASE_URL` and appends optional cache-busting. */
 export const resolveMediaUrl = (url, options = {}) => {
   const raw = String(url || '').trim();
   if (!raw) return '';
@@ -625,10 +696,11 @@ export const resolveMediaUrl = (url, options = {}) => {
     !raw.startsWith('blob:') &&
     !/^https?:\/\//i.test(raw)
   ) {
-    const cleanBase =
+    const originFallback =
       typeof window !== 'undefined' && window.location?.origin
         ? window.location.origin.replace(/\/+$/, '')
         : '';
+    const cleanBase = String(API_BASE_URL || originFallback).replace(/\/+$/, '');
     resolved = `${cleanBase}${raw.startsWith('/') ? raw : `/${raw}`}`;
   }
 
@@ -686,7 +758,7 @@ export const formatStudentRollNo = (student = {}, options = {}) => {
 
   const { useYearForNonBtc = true } = options;
   const rawCourse = String(student.course || '').trim().toUpperCase();
-  const isBtc = rawCourse === 'BTC';
+  const isBtc = isBtcCourse(student.course);
 
   const courseToken =
     rawCourse
@@ -715,20 +787,20 @@ export const formatStudentRollNo = (student = {}, options = {}) => {
     : `CBC_${courseToken}_${batchToken}_${seqToken}`;
 };
 
-/** Comparator sorting students by course rank, roll number, and full name. */
+/** Comparator sorting students by runtime course order, roll number, and full name. */
 export const compareStudentsByCourseRollName = (a = {}, b = {}) => {
   const courseA = String(a.course || '').trim();
   const courseB = String(b.course || '').trim();
 
-  const rankA = COURSE_OPTIONS.findIndex(
-    (c) => c.toLowerCase() === courseA.toLowerCase()
+  const rankA = runtimeCourses.findIndex(
+    (c) => normalizeKey(c.course_name) === normalizeKey(courseA)
   );
-  const rankB = COURSE_OPTIONS.findIndex(
-    (c) => c.toLowerCase() === courseB.toLowerCase()
+  const rankB = runtimeCourses.findIndex(
+    (c) => normalizeKey(c.course_name) === normalizeKey(courseB)
   );
 
-  const normalizedRankA = rankA === -1 ? COURSE_OPTIONS.length : rankA;
-  const normalizedRankB = rankB === -1 ? COURSE_OPTIONS.length : rankB;
+  const normalizedRankA = rankA === -1 ? runtimeCourses.length : rankA;
+  const normalizedRankB = rankB === -1 ? runtimeCourses.length : rankB;
 
   if (normalizedRankA !== normalizedRankB) return normalizedRankA - normalizedRankB;
 
@@ -798,10 +870,10 @@ export const EMPTY_RESET_STATE = {
   office_decision: 'Pending',
   office_decision_date: '',
   office_remarks: '',
-  admission_status_id: 2,
-  admission_status_code: 'PENDING_ADMISSION',
-  admission_status_en: 'Pending Admission',
-  admission_status_te: 'అడ్మిషన్ పెండింగ్',
+  admission_status_id: null,
+  admission_status_code: '',
+  admission_status_en: '',
+  admission_status_te: '',
   status_remarks: '',
   can_take_exam: false,
   is_read_only: false,

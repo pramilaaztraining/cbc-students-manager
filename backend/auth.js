@@ -5,12 +5,12 @@
  * guest sessions, registration, login, PostgreSQL-persisted OTP login
  * verification, and password reset OTP delivery & verification.
  *
- * Updates in this revision:
- *  - Added failed-attempt tracking (`attempts` column and `MAX_OTP_ATTEMPTS = 5`)
- *    to both `login_otps` and `password_reset_otps` so brute-force guesses
- *    invalidate the code after 5 failed attempts.
- *  - Preserved configurable `SMTP_CC` and `SMTP_FALLBACK_TO` overrides while
- *    keeping default fallback/CC routing intact when unset.
+ * Normalized Schema & Audit Updates:
+ *  - Resolves `course` and `batch` via `LEFT JOIN public.courses` and
+ *    `LEFT JOIN public.batches` instead of querying dropped `students` columns.
+ *  - Reads `office_decision` from `LEFT JOIN public.student_office_reviews`.
+ *  - Filters active student lookups with `s.deleted_at IS NULL` to respect
+ *    soft-delete columns.
  * ============================================================================
  */
 
@@ -24,10 +24,6 @@ const DEFAULT_ADMIN_CC_EMAIL = 'pramilaaztraining@gmail.com';
 const DEFAULT_FALLBACK_EMAIL = 'pramilaaztraining@gmail.com';
 const MAX_OTP_ATTEMPTS = 5;
 
-/**
- * Loads environment variables from local `.env` files if SMTP credentials
- * are not already populated in `process.env`.
- */
 const ensureEnvLoaded = () => {
   const hasSmtpUser = Boolean(process.env.SMTP_USER || process.env.EMAIL_USER);
   const hasSmtpPass = Boolean(process.env.SMTP_PASS || process.env.EMAIL_PASS);
@@ -85,12 +81,6 @@ const JWT_SECRET =
 let resetOtpTableReady = false;
 let loginOtpTableReady = false;
 
-/**
- * Parses a positive safe integer ID from user or route input.
- *
- * @param {unknown} rawValue - Candidate ID value.
- * @returns {number|null}
- */
 const parsePositiveId = (rawValue) => {
   if (rawValue === null || rawValue === undefined) return null;
   const str = String(rawValue).trim();
@@ -99,9 +89,6 @@ const parsePositiveId = (rawValue) => {
   return Number.isSafeInteger(num) && num > 0 ? num : null;
 };
 
-/**
- * Ensures `password_reset_otps` exists with attempt-tracking support.
- */
 const ensureResetOtpTable = async () => {
   if (resetOtpTableReady) return;
   await pool.query(`
@@ -122,9 +109,6 @@ const ensureResetOtpTable = async () => {
   resetOtpTableReady = true;
 };
 
-/**
- * Ensures `login_otps` exists with attempt-tracking support.
- */
 const ensureLoginOtpTable = async () => {
   if (loginOtpTableReady) return;
   await pool.query(`
@@ -144,9 +128,6 @@ const ensureLoginOtpTable = async () => {
   loginOtpTableReady = true;
 };
 
-/**
- * Persists a login OTP record in PostgreSQL.
- */
 const saveLoginOtpRecord = async ({ email, otp, userPayload, expiresAt }) => {
   await ensureLoginOtpTable();
   await pool.query(
@@ -162,9 +143,6 @@ const saveLoginOtpRecord = async ({ email, otp, userPayload, expiresAt }) => {
   );
 };
 
-/**
- * Fetches a login OTP record from PostgreSQL.
- */
 const getLoginOtpRecord = async (email) => {
   await ensureLoginOtpTable();
   const res = await pool.query(
@@ -188,9 +166,6 @@ const getLoginOtpRecord = async (email) => {
   };
 };
 
-/**
- * Increments failed login OTP attempts and deletes the record once the limit is reached.
- */
 const incrementLoginOtpAttempts = async (email) => {
   await ensureLoginOtpTable();
   const res = await pool.query(
@@ -206,17 +181,11 @@ const incrementLoginOtpAttempts = async (email) => {
   }
 };
 
-/**
- * Deletes a login OTP record.
- */
 const deleteLoginOtpRecord = async (email) => {
   await ensureLoginOtpTable();
   await pool.query(`DELETE FROM login_otps WHERE email = $1`, [email]);
 };
 
-/**
- * Persists a password-reset OTP record in PostgreSQL.
- */
 const saveResetOtpRecord = async ({ email, otp, userId, role, expiresAt }) => {
   await ensureResetOtpTable();
   await pool.query(
@@ -233,9 +202,6 @@ const saveResetOtpRecord = async ({ email, otp, userId, role, expiresAt }) => {
   );
 };
 
-/**
- * Fetches a password-reset OTP record from PostgreSQL.
- */
 const getResetOtpRecord = async (email) => {
   await ensureResetOtpTable();
   const res = await pool.query(
@@ -257,9 +223,6 @@ const getResetOtpRecord = async (email) => {
   };
 };
 
-/**
- * Increments failed password-reset OTP attempts and deletes the record once the limit is reached.
- */
 const incrementResetOtpAttempts = async (email) => {
   await ensureResetOtpTable();
   const res = await pool.query(
@@ -275,17 +238,11 @@ const incrementResetOtpAttempts = async (email) => {
   }
 };
 
-/**
- * Deletes a password-reset OTP record.
- */
 const deleteResetOtpRecord = async (email) => {
   await ensureResetOtpTable();
   await pool.query(`DELETE FROM password_reset_otps WHERE email = $1`, [email]);
 };
 
-/**
- * Decodes an optional bearer JWT without emitting an error response.
- */
 const getOptionalBearerUser = (req) => {
   const authHeader = req.headers.authorization || '';
   if (!authHeader.startsWith('Bearer ')) return null;
@@ -293,9 +250,6 @@ const getOptionalBearerUser = (req) => {
   return verifyJwt(token);
 };
 
-/**
- * Builds a Nodemailer SMTP transport from environment variables.
- */
 const createMailTransporter = () => {
   ensureEnvLoaded();
 
@@ -594,13 +548,24 @@ const findAndLinkExistingStudent = async ({ userId, email }) => {
   }
 
   try {
+    // Updated for normalized `public.students` (course/batch joined, office_decision from review table)
     const existingRes = await pool.query(
-      `SELECT id, roll_no, title_prefix, first_name, last_name, email, phone, course, batch,
-              office_decision, is_batch_admitted, created_by_user_id
-       FROM students
-       WHERE ($1 > 0 AND created_by_user_id = $1)
-          OR ($2 <> '' AND LOWER(TRIM(COALESCE(email, ''))) = $2)
-       ORDER BY id DESC
+      `SELECT s.id, s.roll_no, s.title_prefix, s.first_name, s.last_name,
+              s.email, s.phone, s.course_id, s.batch_id,
+              COALESCE(c.track_key, c.course_name, '') AS course,
+              COALESCE(b.batch_name, b.batch_code, '') AS batch,
+              r.decision AS office_decision,
+              s.is_batch_admitted, s.created_by_user_id
+       FROM public.students s
+       LEFT JOIN public.courses c ON c.id = s.course_id
+       LEFT JOIN public.batches b ON b.id = s.batch_id
+       LEFT JOIN public.student_office_reviews r ON r.student_id = s.id
+       WHERE s.deleted_at IS NULL
+         AND (
+           ($1 > 0 AND s.created_by_user_id = $1)
+           OR ($2 <> '' AND LOWER(TRIM(COALESCE(s.email, ''))) = $2)
+         )
+       ORDER BY s.id DESC
        LIMIT 1`,
       [numericUserId, cleanEmail]
     );
@@ -612,8 +577,9 @@ const findAndLinkExistingStudent = async ({ userId, email }) => {
     const stu = existingRes.rows[0];
     if (numericUserId > 0 && !stu.created_by_user_id) {
       await pool.query(
-        `UPDATE students
-         SET created_by_user_id = $1
+        `UPDATE public.students
+         SET created_by_user_id = $1,
+             updated_by_user_id = $1
          WHERE id = $2 AND created_by_user_id IS NULL`,
         [numericUserId, stu.id]
       );
@@ -724,9 +690,12 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       if (upgradeRes.rows.length > 0) {
         userRow = upgradeRes.rows[0];
         await pool.query(
-          `UPDATE students
-           SET email = $1
-           WHERE created_by_user_id = $2 AND (email IS NULL OR email LIKE 'anon_%')`,
+          `UPDATE public.students
+           SET email = $1,
+               updated_by_user_id = $2
+           WHERE created_by_user_id = $2
+             AND deleted_at IS NULL
+             AND (email IS NULL OR email LIKE 'anon_%')`,
           [normalizedEmail, userRow.id]
         );
       }
@@ -1167,8 +1136,9 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
         );
         updatedUserRow = updByEmail.rows[0] || null;
       } else {
-        const requestedRole =
-          String(role || 'student').trim().toLowerCase() || 'student';
+        const candidateRole = String(role || 'student').trim().toLowerCase();
+        const allowedResetRoles = new Set(['student', 'anonymous', 'guest']);
+        const requestedRole = allowedResetRoles.has(candidateRole) ? candidateRole : 'student';
         const insRes = await pool.query(
           `INSERT INTO app_users (email, password_hash, full_name, role, is_anonymous, role_id)
            VALUES (
@@ -1270,11 +1240,18 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
         studentId: linkedStudent?.id || null,
       };
     } else {
+      // Updated for normalized `public.students` (course/batch joined from lookup tables)
       const studentRes = await pool.query(
-        `SELECT id, title_prefix, first_name, last_name, email, batch, course, created_by_user_id
-         FROM students
-         WHERE LOWER(TRIM(email)) = $1
-         ORDER BY id DESC
+        `SELECT s.id, s.title_prefix, s.first_name, s.last_name, s.email,
+                COALESCE(c.track_key, c.course_name, '') AS course,
+                COALESCE(b.batch_name, b.batch_code, '') AS batch,
+                s.created_by_user_id
+         FROM public.students s
+         LEFT JOIN public.courses c ON c.id = s.course_id
+         LEFT JOIN public.batches b ON b.id = s.batch_id
+         WHERE s.deleted_at IS NULL
+           AND LOWER(TRIM(s.email)) = $1
+         ORDER BY s.id DESC
          LIMIT 1`,
         [normalizedEmail]
       );
@@ -1318,7 +1295,9 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       expiresAt: Date.now() + 10 * 60 * 1000,
     });
 
-    console.log(`[CBC OTP] Email: ${normalizedEmail} | Code: ${otp}`);
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[CBC OTP] Email: ${normalizedEmail} | Code: ${otp}`);
+    }
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(

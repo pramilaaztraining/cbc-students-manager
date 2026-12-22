@@ -2,14 +2,14 @@
  * ============================================================================
  * @file StudentEducationSection.jsx
  * @description Student educational qualification table (Qualification dropdown
- *              and interactive Year Calendar picker) plus the referral source
- *              field ("How did you know about Christ Bible College?") for the
- *              student registration workflow. Clears qualification validation
- *              errors immediately when edited.
+ *              and interactive Year Calendar picker with memoized year parsing)
+ *              plus the referral source field ("How did you know about Christ
+ *              Bible College?") for the student registration workflow. Clears
+ *              qualification validation errors immediately when edited.
  * ============================================================================
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import './StudentEducationSection.css';
 
 // Default 4 blank qualification rows displayed on a new student form
@@ -39,6 +39,9 @@ export const QUALIFICATION_OPTIONS = [
   { value: 'Other', label: 'Other' },
 ];
 
+// Earliest selectable passing year for the calendar picker and validator.
+export const MIN_PASSING_YEAR = 1950;
+
 // Computes the starting year of a 10-year decade block
 function getDecadeStart(year, fallbackYear) {
   return Math.floor((year || fallbackYear) / 10) * 10;
@@ -46,9 +49,12 @@ function getDecadeStart(year, fallbackYear) {
 
 /**
  * Normalizes student qualification records (array or JSON string from PostgreSQL)
- * into at least 4 editable rows for the form UI.
+ * into at least `minRows` editable rows for the form UI.
  */
-export function normalizeQualifications(rawQualifications) {
+export function normalizeQualifications(
+  rawQualifications,
+  minRows = DEFAULT_QUALIFICATION_ROWS.length
+) {
   let parsed = rawQualifications;
 
   if (typeof parsed === 'string') {
@@ -62,7 +68,7 @@ export function normalizeQualifications(rawQualifications) {
   const list = Array.isArray(parsed) ? parsed : [];
   const padded = [...list];
 
-  while (padded.length < 4) {
+  while (padded.length < minRows) {
     padded.push({ degree: '', institution: '', year: '' });
   }
 
@@ -77,7 +83,10 @@ export function normalizeQualifications(rawQualifications) {
  * Validates student qualification rows and enforces at least one complete
  * qualification entry when `requireAtLeastOne` is true (e.g., non-BTC courses).
  */
-export function validateEducationDetails(data, { requireAtLeastOne = false } = {}) {
+export function validateEducationDetails(
+  data,
+  { requireAtLeastOne = false, minYear = MIN_PASSING_YEAR } = {}
+) {
   const errors = {};
   const rows = normalizeQualifications(data.qualifications);
   const currentYear = new Date().getFullYear();
@@ -97,8 +106,8 @@ export function validateEducationDetails(data, { requireAtLeastOne = false } = {
     }
 
     const yearNum = Number(year);
-    if (!/^(19|20)\d{2}$/.test(year) || yearNum < 1950 || yearNum > currentYear) {
-      errors.qualifications = `Row ${index + 1}: Select a valid 4-digit Year between 1950 and ${currentYear}.`;
+    if (!/^(19|20)\d{2}$/.test(year) || yearNum < minYear || yearNum > currentYear) {
+      errors.qualifications = `Row ${index + 1}: Select a valid 4-digit Year between ${minYear} and ${currentYear}.`;
       return;
     }
 
@@ -118,13 +127,19 @@ export function validateEducationDetails(data, { requireAtLeastOne = false } = {
  * Renders a button trigger inside the table cell and opens a 12-year calendar
  * grid popover with previous/next decade controls, current-year shortcut, and clear.
  */
-function YearCalendarPicker({ value, onChange, ariaLabel }) {
+function YearCalendarPicker({
+  value,
+  onChange,
+  ariaLabel,
+  minYear = MIN_PASSING_YEAR,
+}) {
   const currentYear = new Date().getFullYear();
-  const minYear = 1950;
 
-  const parsedSelected = /^\d{4}$/.test(String(value || '').trim())
-    ? Number(value)
-    : null;
+  // Memoize parsed year so reopening/re-rendering the popover stays lightweight.
+  const parsedSelected = useMemo(
+    () => (/^\d{4}$/.test(String(value || '').trim()) ? Number(value) : null),
+    [value]
+  );
 
   const [isOpen, setIsOpen] = useState(false);
   const [decadeStart, setDecadeStart] = useState(() =>
@@ -227,9 +242,8 @@ function YearCalendarPicker({ value, onChange, ariaLabel }) {
                   type="button"
                   disabled={isOutOfBounds}
                   onClick={() => handleSelectYear(yr)}
-                  className={`sfs-edu-year-cell ${isSelected ? 'is-selected' : ''} ${
-                    isOutsideDecade ? 'is-muted' : ''
-                  }`}
+                  className={`sfs-edu-year-cell ${isSelected ? 'is-selected' : ''} ${isOutsideDecade ? 'is-muted' : ''
+                    }`}
                 >
                   {yr}
                 </button>
@@ -270,9 +284,14 @@ export default function StudentEducationSection({
   setFormData,
   errors = {},
   isExtendedCourse = false,
+  qualificationOptions = QUALIFICATION_OPTIONS,
+  minRows = DEFAULT_QUALIFICATION_ROWS.length,
   onClearError,
 }) {
-  const qualifications = normalizeQualifications(formData.qualifications);
+  const qualifications = normalizeQualifications(formData.qualifications, minRows);
+  const resolvedOptions = Array.isArray(qualificationOptions)
+    ? qualificationOptions
+    : QUALIFICATION_OPTIONS;
 
   // Clears any existing qualifications validation error when rows change
   const clearQualificationsError = () => {
@@ -303,9 +322,9 @@ export default function StudentEducationSection({
     }));
   };
 
-  // Removes an extra qualification row beyond the initial 4 rows
+  // Removes an extra qualification row beyond the initial `minRows` rows
   const handleRemoveRow = (rowIndex) => {
-    if (qualifications.length <= 4) return;
+    if (qualifications.length <= minRows) return;
     clearQualificationsError();
     const updated = qualifications.filter((_, idx) => idx !== rowIndex);
     setFormData((prev) => ({
@@ -350,9 +369,8 @@ export default function StudentEducationSection({
         </div>
 
         <div
-          className={`sfs-edu-table-wrap ${
-            errors.qualifications ? 'sfs-input-error' : ''
-          }`}
+          className={`sfs-edu-table-wrap ${errors.qualifications ? 'sfs-input-error' : ''
+            }`}
         >
           <table className="sfs-edu-table">
             <thead>
@@ -360,7 +378,7 @@ export default function StudentEducationSection({
                 <th className="col-sno">S. No</th>
                 <th className="col-degree">Degree / Qualification</th>
                 <th className="col-year">Year</th>
-                {qualifications.length > 4 && <th className="col-act">Action</th>}
+                {qualifications.length > minRows && <th className="col-act">Action</th>}
               </tr>
             </thead>
             <tbody>
@@ -368,7 +386,7 @@ export default function StudentEducationSection({
                 const currentDegree = String(row.degree || '').trim();
                 const hasLegacyCustomValue =
                   currentDegree !== '' &&
-                  !QUALIFICATION_OPTIONS.some((opt) => opt.value === currentDegree);
+                  !resolvedOptions.some((opt) => opt.value === currentDegree);
 
                 return (
                   <tr key={index}>
@@ -389,7 +407,7 @@ export default function StudentEducationSection({
                         {hasLegacyCustomValue && (
                           <option value={currentDegree}>{currentDegree}</option>
                         )}
-                        {QUALIFICATION_OPTIONS.map((opt) => (
+                        {resolvedOptions.map((opt) => (
                           <option key={opt.value} value={opt.value}>
                             {opt.label}
                           </option>
@@ -407,7 +425,7 @@ export default function StudentEducationSection({
                       />
                     </td>
 
-                    {qualifications.length > 4 && (
+                    {qualifications.length > minRows && (
                       <td className="sfs-edu-act-cell">
                         <button
                           type="button"

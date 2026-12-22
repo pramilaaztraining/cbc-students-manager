@@ -1,16 +1,18 @@
 /**
  * ============================================================================
  * @file src/context/CurriculumContext.jsx
- * @description React Context provider exposing courses, expanded course tracks,
- *              year/semester sections, deduplicated subjects, and active BTC
- *              batches loaded from `/api/curriculum` (`public.courses`,
- *              `public.course_sections`, `public.course_subjects`, and
- *              `public.batches`).
+ * @description React Context provider exposing courses, course_name-based
+ *              dropdown options, expanded course tracks, year/semester sections,
+ *              deduplicated subjects, and active BTC batches loaded from
+ *              `/api/curriculum` (`public.courses`, `public.course_sections`,
+ *              `public.course_subjects`, and `public.batches`). Also hydrates
+ *              runtime DB registries in `StudentFormConstants.js`.
  *
- *              Batch Rule:
- *              Only `BTC` uses batches (`has_batches: true`). Non-BTC courses
- *              (`dth`, `bth`, `mdiv_mmin`, `mth`) have `has_batches: false`
- *              and `getBatchesForCourse(...)` returns `[]`.
+ *              Batch & Label Rules:
+ *              - Batch eligibility is derived from DB metadata (`has_batches` /
+ *                `track_key`), with no hardcoded course or batch-closure lists.
+ *              - Course dropdowns use `course_name` (never `title`) for display
+ *                and selection consistency.
  * ============================================================================
  */
 
@@ -40,56 +42,14 @@ import {
   isUnassignedBatchValue,
   isClosedHistoricalBatch,
 } from '../utils/courseBatchUtils';
+import {
+  setRuntimeCourseCatalog,
+  setRuntimeBatchCatalog,
+} from '../screens/StudentDetail/StudentFormConstants';
 
 const CurriculumContext = createContext(null);
 
-// Fallback course list used only if `/api/curriculum` is unreachable
-const FALLBACK_COURSES = [
-  {
-    track_key: 'btc',
-    course_name: 'BTC',
-    subtitle: 'Bible Training Course',
-    display_order: 1,
-    has_batches: true,
-  },
-  {
-    track_key: 'dth',
-    course_name: 'D.Th',
-    subtitle: 'Diploma in Theology',
-    display_order: 2,
-    has_batches: false,
-  },
-  {
-    track_key: 'bth',
-    course_name: 'B.Th',
-    subtitle: 'Bachelor of Theology',
-    display_order: 3,
-    has_batches: false,
-  },
-  {
-    track_key: 'mdiv_mmin',
-    course_name: 'M.Min / M.Div',
-    subtitle: 'Master of Ministry / Divinity',
-    display_order: 4,
-    has_batches: false,
-  },
-  {
-    track_key: 'mth',
-    course_name: 'M.Th',
-    subtitle: 'Master of Theology',
-    display_order: 5,
-    has_batches: false,
-  },
-];
-
-/**
- * Checks whether a batch entry or label is closed, archived, or completed so it
- * can be filtered out of active batch selectors.
- *
- * @param {object|string} item
- * @param {string} label
- * @returns {boolean}
- */
+/** Checks explicit DB/object closure flags first, then historical batch helpers. */
 const isBatchClosedByFlags = (item, label) => {
   if (!item || typeof item !== 'object') {
     return isClosedHistoricalBatch(label);
@@ -103,16 +63,10 @@ const isBatchClosedByFlags = (item, label) => {
   ) {
     return true;
   }
-  return isClosedHistoricalBatch(label);
+  return isClosedHistoricalBatch(item, label);
 };
 
-/**
- * Extracts active, open BTC batch labels sorted numerically by batch number,
- * excluding non-BTC course tags, unassigned labels, and closed batches.
- *
- * @param {object} catalog
- * @returns {string[]}
- */
+/** Extracts sorted, active/open BTC batch names from DB batch rows or strings. */
 const extractActiveBtcBatches = (catalog) => {
   const candidates = [
     ...(Array.isArray(catalog?.btcBatches) ? catalog.btcBatches : []),
@@ -136,7 +90,6 @@ const extractActiveBtcBatches = (catalog) => {
       return;
     }
 
-    // Ignore entries explicitly bound to non-BTC courses
     const courseTag = String(
       item.course_code || item.course || item.track_key || ''
     ).trim();
@@ -182,117 +135,38 @@ const extractActiveBtcBatches = (catalog) => {
   });
 };
 
-/**
- * Normalizes course rows into consistent track entries (`btc`, `dth`, `bth`,
- * `mdiv_mmin`, `mth`) and sets `has_batches: true` only for BTC.
- *
- * @param {Array<object>} [courses=[]]
- * @returns {Array<object>}
- */
+/** Deduplicates DB course rows and normalizes `course_name` + `has_batches` (no `title` concatenation). */
 const expandCourseOptions = (courses = []) => {
   const expanded = [];
   const seen = new Set();
 
-  const addItem = (entry) => {
-    const key = String(entry.option_key || entry.course_name || '')
-      .trim()
-      .toLowerCase();
-    if (!key || seen.has(key)) return;
-    seen.add(key);
-    expanded.push({
-      ...entry,
-      has_batches: isBtcCourse(entry.track_key || entry.course_name),
-    });
-  };
-
   (Array.isArray(courses) ? courses : []).forEach((c) => {
-    const rawTk = String(
+    const rawKey = String(
       c?.track_key || normalizeCourseKey(c?.course_code || c?.course_name || '')
     )
       .trim()
       .toLowerCase();
-    const name = String(c?.course_name || c?.name || c?.course_code || '').trim();
-    const upper = name.toUpperCase();
+    const name = String(c?.course_name || c?.course_code || c?.code || '').trim();
+    const dedupeKey = rawKey || name.toLowerCase();
+    if (!dedupeKey || seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
 
-    if (rawTk === 'dth' || upper === 'D.TH' || upper === 'DTH') {
-      addItem({
-        ...c,
-        option_key: 'dth',
-        track_key: 'dth',
-        course_name: 'D.Th',
-        subtitle: c.subtitle || 'Diploma in Theology',
-        has_batches: false,
-      });
-    } else if (rawTk === 'bth' || upper === 'B.TH' || upper === 'BTH') {
-      addItem({
-        ...c,
-        option_key: 'bth',
-        track_key: 'bth',
-        course_name: 'B.Th',
-        subtitle: c.subtitle || 'Bachelor of Theology',
-        has_batches: false,
-      });
-    } else if (rawTk === 'mth' || upper === 'M.TH' || upper === 'MTH') {
-      addItem({
-        ...c,
-        option_key: 'mth',
-        track_key: 'mth',
-        course_name: 'M.Th',
-        subtitle: c.subtitle || 'Master of Theology',
-        has_batches: false,
-      });
-    } else if (
-      rawTk === 'mdiv' ||
-      rawTk === 'mmin' ||
-      rawTk === 'mdiv_mmin' ||
-      rawTk === 'mmin_mdiv' ||
-      upper.includes('M.MIN') ||
-      upper.includes('M.DIV')
-    ) {
-      addItem({
-        ...c,
-        option_key: 'mdiv_mmin',
-        track_key: 'mdiv_mmin',
-        course_name: 'M.Min / M.Div',
-        subtitle: c.subtitle || 'Master of Ministry / Divinity',
-        has_batches: false,
-      });
-    } else {
-      const normalizedKey = rawTk || name.toLowerCase();
-      addItem({
-        ...c,
-        option_key: normalizedKey,
-        track_key: normalizedKey,
-        course_name: name || normalizedKey.toUpperCase(),
-        has_batches: isBtcCourse(normalizedKey || name),
-      });
-    }
-  });
-
-  if (
-    expanded.length > 0 &&
-    !expanded.some((c) => isBtcCourse(c.track_key) || isBtcCourse(c.course_name))
-  ) {
-    expanded.unshift({
-      option_key: 'btc',
-      track_key: 'btc',
-      course_name: 'BTC',
-      subtitle: 'Bible Training Course',
-      has_batches: true,
+    const resolvedName = name || dedupeKey.toUpperCase();
+    expanded.push({
+      ...c,
+      option_key: dedupeKey,
+      track_key: rawKey || dedupeKey,
+      course_name: resolvedName,
+      label: resolvedName,
+      has_batches:
+        typeof c?.has_batches === 'boolean' ? c.has_batches : isBtcCourse(c),
     });
-  }
+  });
 
   return expanded;
 };
 
-/**
- * Deduplicates subjects within each track by normalized subject name and
- * `subject_key` (guarding against duplicate entries such as `dth_y1_s1_1` on
- * `dth`) while preserving display order.
- *
- * @param {Array<object>} [subjects=[]]
- * @returns {Array<object>}
- */
+/** Deduplicates subject rows per course track by normalized name and key. */
 const deduplicateSubjectsByTrack = (subjects = []) => {
   const seen = new Set();
   const unique = [];
@@ -327,18 +201,11 @@ const deduplicateSubjectsByTrack = (subjects = []) => {
   return unique;
 };
 
-/**
- * Provides curriculum courses, sections, deduplicated subjects, and BTC
- * batches from `/api/curriculum` to child components.
- *
- * @param {object} props
- * @param {React.ReactNode} props.children
- * @param {Function} [props.authorizedApiFetch]
- */
+/** Provider component that loads and caches `/api/curriculum` for the app. */
 export function CurriculumProvider({ children, authorizedApiFetch }) {
   const [catalog, setCatalog] = useState({
-    courses: FALLBACK_COURSES,
-    expandedCourses: expandCourseOptions(FALLBACK_COURSES),
+    courses: [],
+    expandedCourses: [],
     sections: [],
     subjects: [],
     batches: [],
@@ -364,25 +231,33 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
       const normalized = await fetchNormalizedCurriculum(fetcherRef.current);
       if (currentRequestId !== requestIdRef.current) return;
 
-      const rawBatches = [
-        ...(Array.isArray(normalized?.btcBatches) ? normalized.btcBatches : []),
-        ...(Array.isArray(normalized?.batches) ? normalized.batches : []),
-      ];
+      const rawBatches = Array.isArray(normalized?.batches)
+        ? normalized.batches
+        : [];
+      const rawBtcBatches = Array.isArray(normalized?.btcBatches)
+        ? normalized.btcBatches
+        : [];
 
-      const sourceCourses =
-        Array.isArray(normalized?.courses) && normalized.courses.length > 0
-          ? normalized.courses
-          : FALLBACK_COURSES;
+      const sourceCourses = Array.isArray(normalized?.courses)
+        ? normalized.courses
+        : [];
+      const expandedCourses = expandCourseOptions(sourceCourses);
+
+      setRuntimeCourseCatalog(expandedCourses);
+      setRuntimeBatchCatalog(rawBatches);
 
       const nextCatalog = {
-        courses: sourceCourses,
-        expandedCourses: expandCourseOptions(sourceCourses),
+        courses: expandedCourses,
+        expandedCourses,
         sections: Array.isArray(normalized?.sections) ? normalized.sections : [],
         subjects: deduplicateSubjectsByTrack(normalized?.subjects),
         batches: rawBatches,
         btcBatches: [],
       };
-      nextCatalog.btcBatches = extractActiveBtcBatches(nextCatalog);
+      nextCatalog.btcBatches = extractActiveBtcBatches({
+        batches: rawBatches,
+        btcBatches: rawBtcBatches,
+      });
       hasLoadedOnceRef.current = true;
       setCatalog(nextCatalog);
     } catch (err) {
@@ -394,14 +269,6 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
             : err?.message || 'Failed to load courses and subjects';
         setError(message);
         hasLoadedOnceRef.current = true;
-        setCatalog((prev) => ({
-          ...prev,
-          courses: prev.courses.length > 0 ? prev.courses : FALLBACK_COURSES,
-          expandedCourses:
-            prev.expandedCourses.length > 0
-              ? prev.expandedCourses
-              : expandCourseOptions(FALLBACK_COURSES),
-        }));
       }
     } finally {
       if (currentRequestId === requestIdRef.current) {
@@ -456,23 +323,41 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
     [catalog.sections, catalog.subjects, catalog.courses]
   );
 
-  // Only BTC uses batches; non-BTC courses return false
   const hasBatchesForCourse = useCallback(
-    (courseValue) => isBtcCourse(courseValue),
-    []
+    (courseValue) => {
+      const matched = catalog.courses.find((c) => doesCourseMatch(c, courseValue));
+      if (matched && typeof matched.has_batches === 'boolean') {
+        return matched.has_batches;
+      }
+      return isBtcCourse(courseValue);
+    },
+    [catalog.courses]
   );
 
-  // Non-BTC courses do not use batches and return an empty array
   const getBatchesForCourse = useCallback(
-    (courseValue) => (isBtcCourse(courseValue) ? catalog.btcBatches : []),
-    [catalog.btcBatches]
+    (courseValue) => (hasBatchesForCourse(courseValue) ? catalog.btcBatches : []),
+    [catalog.btcBatches, hasBatchesForCourse]
   );
 
   const getBtcBatches = useCallback(() => catalog.btcBatches, [catalog.btcBatches]);
 
+  /** Normalized `{ value, label }` select options backed strictly by `course_name`. */
+  const courseOptions = useMemo(
+    () =>
+      catalog.expandedCourses.map((c) => ({
+        id: c.id,
+        value: c.course_name,
+        label: c.course_name,
+        track_key: c.track_key,
+        has_batches: c.has_batches,
+      })),
+    [catalog.expandedCourses]
+  );
+
   const value = useMemo(
     () => ({
       courses: catalog.courses,
+      courseOptions,
       expandedCourses: catalog.expandedCourses,
       sections: catalog.sections,
       subjects: catalog.subjects,
@@ -489,13 +374,13 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
       hasBatchesForCourse,
       getBatchesForCourse,
       getBtcBatches,
-      // Backward-compatible aliases
       getSubjectsByCourse: getSubjectsForCourse,
       getSectionsByCourse: getSectionsForCourse,
       getYearSemestersByCourse: getYearSemestersForCourse,
     }),
     [
       catalog,
+      courseOptions,
       loading,
       error,
       refreshCurriculum,
@@ -517,6 +402,7 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
   );
 }
 
+/** Hook for consuming the curriculum context. */
 export const useCurriculum = () => {
   const ctx = useContext(CurriculumContext);
   if (!ctx) {

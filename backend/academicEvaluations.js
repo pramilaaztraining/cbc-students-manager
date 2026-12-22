@@ -1,13 +1,17 @@
 /**
  * ============================================================================
  * @file backend/academicEvaluations.js
- * @description Academic Evaluations & Morning Devotions API routes for CBC
- *              Students Manager. Supports:
+ * @description Academic Evaluations, Proof PDF Uploads & Morning Devotions API
+ *              routes for CBC Students Manager. Supports:
  *              - `GET /api/evaluations/:studentId` &
  *                `PUT /api/evaluations/:studentId` (per-student subject
  *                evaluation checklist, permissions, proof files, and exam lock
  *                state synced with `public.students.evaluations` and
  *                `public.exam_submissions`)
+ *              - `POST /api/evaluations/:studentId/proofs` (multipart PDF
+ *                proof uploads validated to <= 25 MB, UTF-8 filename
+ *                mojibake repair, and upsert into
+ *                `public.student_evaluation_proofs`)
  *              - `GET /api/student-devotions/:studentId` &
  *                `PUT /api/student-devotions/:studentId` (morning devotion
  *                duties and 0–20 attendance score in `public.student_devotions`)
@@ -18,10 +22,69 @@
  * ============================================================================
  */
 
-const { pool } = require('./db');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const multer = require('multer');
+const { pool, UPLOADS_DIR } = require('./db');
 const { authorizeRoles } = require('./auth');
 
 const MAX_PERMISSIONS = 20;
+const MAX_PROOF_BYTES = 25 * 1024 * 1024;
+
+// In-memory multer parser so PDF buffers can be magic-byte checked before writing
+const proofUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_PROOF_BYTES, files: 10 },
+});
+
+/**
+ * Runs Multer's `.array()` middleware as a Promise for raw Node HTTP handlers.
+ *
+ * @param {object} req
+ * @param {object} res
+ * @param {string} fieldName
+ * @returns {Promise<Array<object>>}
+ */
+const runMulterArray = (req, res, fieldName) =>
+  new Promise((resolve, reject) => {
+    proofUpload.array(fieldName)(req, res, (err) => {
+      if (err) return reject(err);
+      resolve(Array.isArray(req.files) ? req.files : []);
+    });
+  });
+
+/**
+ * Verifies the `%PDF-` magic header on uploaded proof buffers.
+ *
+ * @param {Buffer} buf
+ * @returns {boolean}
+ */
+const hasPdfHeader = (buf) =>
+  Buffer.isBuffer(buf) &&
+  buf.length >= 5 &&
+  buf.subarray(0, 5).toString('ascii') === '%PDF-';
+
+/**
+ * Repairs UTF-8 filenames that were decoded as Latin-1 (mojibake) during
+ * multipart upload parsing, without corrupting already-valid strings.
+ *
+ * @param {string} rawName
+ * @returns {string}
+ */
+const decodeUploadFilename = (rawName) => {
+  const original = String(rawName || 'proof.pdf');
+  if (!/[À-ÿ]/.test(original)) return original;
+  try {
+    const repaired = Buffer.from(original, 'latin1').toString('utf8');
+    if (!repaired.includes('\ufffd') && /[^\u0000-\u024f]/.test(repaired)) {
+      return repaired;
+    }
+  } catch {
+    // Keep original if conversion fails
+  }
+  return original;
+};
 
 /**
  * Resolves the database `track_key` for a given course label across the
@@ -132,14 +195,14 @@ const normalizeProofFiles = (item) => {
     return item.proof_files
       .filter((f) => f && f.name)
       .map((f) => ({
-        name: String(f.name),
+        name: decodeUploadFilename(String(f.name)),
         url: typeof f.url === 'string' ? f.url : '',
       }));
   }
   if (item?.video_file_name) {
     return [
       {
-        name: String(item.video_file_name),
+        name: decodeUploadFilename(String(item.video_file_name)),
         url: typeof item.proof_file_url === 'string' ? item.proof_file_url : '',
       },
     ];
@@ -245,7 +308,8 @@ const authorizeStudentAccess = async (req, res, studentId, allowedRoles) => {
 
 /**
  * Handles `/api/evaluations`, `/api/evaluations/:id`,
- * `/api/evaluations/:studentId`, and `/api/student-devotions/:studentId`.
+ * `/api/evaluations/:studentId`, `/api/evaluations/:studentId/proofs`, and
+ * `/api/student-devotions/:studentId`.
  *
  * @param {object} req
  * @param {object} res
@@ -372,6 +436,128 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
 
   if (!pathname.startsWith('/api/evaluations')) {
     return false;
+  }
+
+  // Multipart evaluation proof upload: POST /api/evaluations/:studentId/proofs
+  const proofUploadMatch = pathname.match(/^\/api\/evaluations\/(\d+)\/proofs$/);
+  if (proofUploadMatch) {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Method not allowed.' }));
+      return true;
+    }
+
+    const studentId = parsePositiveInt(proofUploadMatch[1]);
+    if (!studentId) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid student ID.' }));
+      return true;
+    }
+
+    const authorized = authorizeRoles(req, res, 'admin', 'faculty');
+    if (!authorized) return true;
+
+    const stuRes = await pool.query(
+      `SELECT id FROM students WHERE id = $1::int LIMIT 1`,
+      [studentId]
+    );
+    if (stuRes.rows.length === 0) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Student not found.' }));
+      return true;
+    }
+
+    let files = [];
+    try {
+      files = await runMulterArray(req, res, 'files');
+    } catch (err) {
+      const status = err?.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error:
+            err?.code === 'LIMIT_FILE_SIZE'
+              ? 'PDF exceeds the 25 MB limit.'
+              : err?.message || 'Invalid multipart upload.',
+        })
+      );
+      return true;
+    }
+
+    const subjectKey = String(req.body?.subject_key || '').trim();
+    const subjectId = parsePositiveInt(req.body?.subject_id);
+
+    if (!subjectKey || files.length === 0) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error: 'subject_key and at least one PDF file are required.',
+        })
+      );
+      return true;
+    }
+
+    const savedProofs = [];
+    for (const file of files) {
+      const displayName = decodeUploadFilename(file.originalname || 'proof.pdf');
+      const looksLikePdf =
+        file.mimetype === 'application/pdf' ||
+        displayName.toLowerCase().endsWith('.pdf');
+      if (!looksLikePdf || !hasPdfHeader(file.buffer)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({ error: `Invalid PDF file: ${displayName}` })
+        );
+        return true;
+      }
+
+      // Sanitize disk/storage segments while preserving UTF-8 displayName in DB
+      const safeName = displayName.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const safeSubject = subjectKey.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const storageKey = `evaluation-proofs/${studentId}/${safeSubject}/${crypto.randomUUID()}-${safeName}`;
+      const diskPath = path.join(UPLOADS_DIR, storageKey);
+
+      fs.mkdirSync(path.dirname(diskPath), { recursive: true });
+      fs.writeFileSync(diskPath, file.buffer);
+
+      const fileUrl = `/uploads/${storageKey.replace(/\\/g, '/')}`;
+
+      await pool.query(
+        `INSERT INTO public.student_evaluation_proofs (
+           student_id, subject_id, subject_key, storage_key, file_url,
+           file_name, mime_type, size_bytes, uploaded_at
+         )
+         VALUES ($1::int, $2, $3, $4, $5, $6, 'application/pdf', $7, NOW())
+         ON CONFLICT ON CONSTRAINT uq_eval_proofs_student_subject_file DO UPDATE SET
+           subject_id = EXCLUDED.subject_id,
+           storage_key = EXCLUDED.storage_key,
+           file_url = EXCLUDED.file_url,
+           mime_type = EXCLUDED.mime_type,
+           size_bytes = EXCLUDED.size_bytes,
+           uploaded_at = NOW()`,
+        [
+          studentId,
+          subjectId,
+          subjectKey,
+          storageKey,
+          fileUrl,
+          displayName,
+          file.buffer.length,
+        ]
+      );
+
+      savedProofs.push({
+        name: displayName,
+        url: fileUrl,
+        storage_key: storageKey,
+        mime_type: 'application/pdf',
+        size_bytes: file.buffer.length,
+      });
+    }
+
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: true, proofs: savedProofs }));
+    return true;
   }
 
   // Per-student evaluation checklist routes: GET & PUT /api/evaluations/:studentId

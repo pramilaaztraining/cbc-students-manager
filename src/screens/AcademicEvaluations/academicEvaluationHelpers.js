@@ -9,11 +9,13 @@
  *                so repeated rows never render twice.
  *              - Excludes blank / "To Be Assigned" batch placeholders and
  *                closed historical batches (Batches 1–7).
+ *              - Enforces PDF-only notes proof validation (MIME, size, %PDF-)
+ *                and strips inline base64 data URLs from proof metadata.
  * ============================================================================
  */
 
 // File upload & permissions limits shared across evaluation components
-export const MAX_PROOF_FILE_MB = 35;
+export const MAX_PROOF_FILE_MB = 25;
 export const MAX_PROOF_FILE_BYTES = MAX_PROOF_FILE_MB * 1024 * 1024;
 export const MAX_PERMISSIONS = 20;
 
@@ -116,25 +118,80 @@ export function clampPermissions(rawVal) {
   return String(parsed);
 }
 
-// Normalizes single legacy proof fields and multi-file arrays into { name, url } items
+// Detects inline base64 data URLs so they are stripped from state & payloads
+function isInlineDataUrl(url) {
+  return typeof url === 'string' && /^data:[^;]+;base64,/i.test(url.trim());
+}
+
+// Normalizes single legacy proof fields and multi-file arrays into metadata items
+// (strips inline base64 URLs and preserves storage_key / mime_type / size_bytes)
 export function normalizeProofFiles(item) {
   if (Array.isArray(item?.proof_files) && item.proof_files.length > 0) {
     return item.proof_files
       .filter((f) => f && f.name)
-      .map((f) => ({
-        name: String(f.name),
-        url: typeof f.url === 'string' ? f.url : '',
-      }));
+      .map((f) => {
+        const rawUrl = typeof f.url === 'string' ? f.url : '';
+        return {
+          name: String(f.name),
+          url: isInlineDataUrl(rawUrl) ? '' : rawUrl,
+          storage_key: typeof f.storage_key === 'string' ? f.storage_key : '',
+          mime_type: typeof f.mime_type === 'string' ? f.mime_type : '',
+          size_bytes: Number(f.size_bytes) || 0,
+        };
+      });
   }
   if (item?.video_file_name) {
+    const rawUrl =
+      typeof item.proof_file_url === 'string' ? item.proof_file_url : '';
     return [
       {
         name: String(item.video_file_name),
-        url: typeof item.proof_file_url === 'string' ? item.proof_file_url : '',
+        url: isInlineDataUrl(rawUrl) ? '' : rawUrl,
+        storage_key:
+          typeof item.proof_storage_key === 'string'
+            ? item.proof_storage_key
+            : '',
+        mime_type: '',
+        size_bytes: 0,
       },
     ];
   }
   return [];
+}
+
+// Validates PDF notes proof client-side: MIME/extension, MAX_PROOF_FILE_BYTES, and %PDF- header
+export async function validatePdfProofFile(file) {
+  if (!file) {
+    return { ok: false, reason: 'No file selected.' };
+  }
+
+  const lowerName = String(file.name || '').toLowerCase();
+  const isPdf =
+    file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+  if (!isPdf) {
+    return {
+      ok: false,
+      reason: `${file.name}: Only PDF files are allowed for notes submission proof.`,
+    };
+  }
+
+  if (file.size <= 0 || file.size > MAX_PROOF_FILE_BYTES) {
+    return {
+      ok: false,
+      reason: `${file.name}: File must be between 1 byte and ${MAX_PROOF_FILE_MB} MB.`,
+    };
+  }
+
+  const headerBytes = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  const magic = String.fromCharCode(...headerBytes);
+  if (magic !== '%PDF-') {
+    return {
+      ok: false,
+      reason: `${file.name}: Invalid PDF file header (%PDF- missing).`,
+    };
+  }
+
+  return { ok: true };
 }
 
 // Normalizes a course or track identifier without merging distinct courses
