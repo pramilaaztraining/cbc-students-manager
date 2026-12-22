@@ -1,14 +1,13 @@
 /**
  * ============================================================================
  * @file src/screens/FeePayments/FeeSeedForm.jsx
- * @description Admin 4-semester fee plan seed/update form with academic year
- *              picker and zero inline CSS. Uses DB-schedule-backed helpers from
- *              feeUtils.js.
+ * @description Admin 4-semester fee plan seed/update form. Displays fee-exempt
+ *              status for BTC / free courses; syncs with async schedule updates.
  * ============================================================================
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { getScheduleBreakdown } from './feeUtils';
+import { getScheduleBreakdown, isFreeCourse } from './feeUtils';
 import './FeeSeedForm.css';
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -41,25 +40,35 @@ export default function FeeSeedForm({
   const feeInputRef = useRef(null);
   const lastInitializedKeyRef = useRef('');
 
+  const freeCourse = isFreeCourse(activeCourseLabel, courseSchedule);
   const breakdown = getScheduleBreakdown(activeCourseLabel, courseSchedule);
-  const ruleTotal = breakdown.totalCourseFee;
+  const ruleTotal = freeCourse ? 0 : breakdown.totalCourseFee;
 
   useEffect(() => {
-    const contextKey = `${student?.id ?? 'none'}::${activeCourseLabel}::${isPlanInitialized}`;
+    const contextKey = `${student?.id ?? 'none'}::${activeCourseLabel}::${isPlanInitialized}::${ruleTotal}`;
     if (lastInitializedKeyRef.current === contextKey) return;
     lastInitializedKeyRef.current = contextKey;
 
     setIsFeeEditable(false);
     setSeedForm((prev) => ({
       ...prev,
-      total_course_fee:
-        prev?.total_course_fee !== '' &&
-        prev?.total_course_fee != null &&
-        isPlanInitialized
+      total_course_fee: freeCourse
+        ? '0'
+        : prev?.total_course_fee !== '' &&
+            prev?.total_course_fee != null &&
+            isPlanInitialized &&
+            Number(prev.total_course_fee) > 0
           ? prev.total_course_fee
           : String(ruleTotal),
     }));
-  }, [student?.id, activeCourseLabel, isPlanInitialized, ruleTotal, setSeedForm]);
+  }, [
+    student?.id,
+    activeCourseLabel,
+    isPlanInitialized,
+    ruleTotal,
+    freeCourse,
+    setSeedForm,
+  ]);
 
   useEffect(() => {
     if (!showYearPicker) return undefined;
@@ -96,7 +105,7 @@ export default function FeeSeedForm({
   }, [showYearPicker, seedForm?.academic_year]);
 
   const handleUnlockFeeInput = () => {
-    if (!student || isFeeEditable) return;
+    if (!student || freeCourse || isFeeEditable) return;
     setIsFeeEditable(true);
     requestAnimationFrame(() => {
       if (feeInputRef.current) {
@@ -115,6 +124,22 @@ export default function FeeSeedForm({
   const safePreviewList = Array.isArray(seedSemesterPreview)
     ? seedSemesterPreview
     : [];
+
+  if (freeCourse) {
+    return (
+      <div className="lms-seed-box">
+        <h4>
+          {studentFullName
+            ? `${studentFullName} (${activeCourseLabel}) — Fee Exempt`
+            : `${activeCourseLabel} — Fee Exempt`}
+        </h4>
+        <div className="lms-seed-rule-line">
+          BTC / fee-exempt courses have <strong>no fees (Rs. 0/-)</strong>. No
+          semester plan generation is needed.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <form

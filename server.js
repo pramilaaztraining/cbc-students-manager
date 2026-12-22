@@ -42,6 +42,7 @@ const { handleFacultyDocumentRoutes } = require('./backend/facultyDocuments');
 const { handleDigitalLibraryRoutes } = require('./backend/digitalLibrary');
 const { handleChatbotRoutes } = require('./backend/chatbot');
 const {
+  getCourseSchedules,
   getSemesterFees,
   upsertSemesterFeePlan,
   seedFourSemesterPlan,
@@ -401,34 +402,40 @@ const requestHandler = async (req, res) => {
     if (await handlePrayerRequestRoutes(req, res, url, parseBody)) return;
     if (isTimedOut || res.writableEnded) return;
 
+    if (url.pathname === '/api/fees/schedules' && req.method === 'GET') {
+      req.query = Object.fromEntries(url.searchParams.entries());
+      attachResponseHelpers(res, () => isTimedOut);
+      return await Promise.resolve(getCourseSchedules(req, res, url));
+    }
+
     if (url.pathname === '/api/fees' && req.method === 'GET') {
       req.query = Object.fromEntries(url.searchParams.entries());
       attachResponseHelpers(res, () => isTimedOut);
-      return await Promise.resolve(getSemesterFees(req, res));
+      return await Promise.resolve(getSemesterFees(req, res, url));
     }
 
     if (url.pathname === '/api/fees/plan' && req.method === 'POST') {
       req.body = await parseBody(req);
       attachResponseHelpers(res, () => isTimedOut);
-      return await Promise.resolve(upsertSemesterFeePlan(req, res));
+      return await Promise.resolve(upsertSemesterFeePlan(req, res, url, parseBody));
     }
 
     if (url.pathname === '/api/fees/seed-4-semesters' && req.method === 'POST') {
       req.body = await parseBody(req);
       attachResponseHelpers(res, () => isTimedOut);
-      return await Promise.resolve(seedFourSemesterPlan(req, res));
+      return await Promise.resolve(seedFourSemesterPlan(req, res, url, parseBody));
     }
 
     if (url.pathname === '/api/fees/installment' && req.method === 'POST') {
       req.body = await parseBody(req);
       attachResponseHelpers(res, () => isTimedOut);
-      return await Promise.resolve(recordInstallmentPayment(req, res));
+      return await Promise.resolve(recordInstallmentPayment(req, res, url, parseBody));
     }
 
     if (url.pathname === '/api/course-curriculum' && req.method === 'GET') {
       req.query = Object.fromEntries(url.searchParams.entries());
       attachResponseHelpers(res, () => isTimedOut);
-      return await Promise.resolve(getCourseCurriculum(req, res));
+      return await Promise.resolve(getCourseCurriculum(req, res, url));
     }
 
     if (await handleDigitalLibraryRoutes(req, res, url)) return;

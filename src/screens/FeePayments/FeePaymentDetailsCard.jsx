@@ -1,21 +1,20 @@
 /**
  * ============================================================================
  * @file src/screens/FeePayments/FeePaymentDetailsCard.jsx
- * @description Complete Fee Payment Details component with zero inline CSS:
- *              - Neutral "Payment Details — Course Fee Schedule" heading
- *              - Stacked "Plan type:" above "All 4 Semesters" / "Semester N"
- *              - Optional BTC Batch badge suppression when already in header
- *              - Clean "TOTAL COURSE FEE" KPI eyebrow and 4 semester cards
- *              - Hides Pay button & modal for BTC (non-BTC courses only)
+ * @description Fee Payment Details card:
+ *              - BTC / free courses: Rs. 0/-, no Pay button, no modal.
+ *              - Non-BTC courses: DB schedule breakdown, KPIs, and Pay modal.
  * ============================================================================
  */
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
-  DEFAULT_INSTALLMENTS_PER_SEMESTER,
   LEGACY_FEE_TOTALS,
+  getInstallmentsPerSemester,
   getScheduleBreakdown,
-  splitTotalAcrossFourSemesters,
+  getSemestersForSchedule,
+  isFreeCourse,
+  splitTotalAcrossSemesters,
 } from './feeUtils';
 import { getDisplayBatch, isBtcCourse } from '../../utils/courseBatchUtils';
 import './FeePaymentDetailsCard.css';
@@ -42,6 +41,7 @@ export default function FeePaymentDetailsCard({
   selectedCourse = '',
   selectedSemester = 'all',
   onSelectSemester,
+  schedule = null,
   feePlan = null,
   installments = [],
   onOpenPayDrawer,
@@ -73,22 +73,29 @@ export default function FeePaymentDetailsCard({
 
   const activeCourse = selectedStudent?.course || selectedCourse || 'BTC';
   const isBtcSelected = isBtcCourse(activeCourse);
+  const isFreeSelected = isFreeCourse(activeCourse, schedule);
   const displayCourse = isBtcSelected ? 'BTC' : activeCourse;
 
   useEffect(() => {
-    if (isBtcSelected && showPayModal) {
+    if (isFreeSelected && showPayModal) {
       setShowPayModal(false);
     }
-  }, [isBtcSelected, showPayModal]);
+  }, [isFreeSelected, showPayModal]);
 
   const batchLabel = isBtcSelected
     ? getDisplayBatch(activeCourse, selectedStudent?.batch, '')
     : '';
 
   const feeBreakdown = useMemo(
-    () => getScheduleBreakdown(displayCourse, feePlan),
-    [displayCourse, feePlan]
+    () => getScheduleBreakdown(displayCourse, schedule),
+    [displayCourse, schedule]
   );
+
+  const semesters = useMemo(
+    () => getSemestersForSchedule(schedule, []),
+    [schedule]
+  );
+  const semCount = semesters.length;
 
   const effectiveTotalCourseFee = useMemo(() => {
     if (feeBreakdown.isFree) return 0;
@@ -104,21 +111,24 @@ export default function FeePaymentDetailsCard({
   }, [feeBreakdown, feePlan]);
 
   const semesterTotals = useMemo(() => {
-    if (feeBreakdown.isFree) return [0, 0, 0, 0];
-    const s1 = Number(feePlan?.sem1_fee) || 0;
-    const s2 = Number(feePlan?.sem2_fee) || 0;
-    const s3 = Number(feePlan?.sem3_fee) || 0;
-    const s4 = Number(feePlan?.sem4_fee) || 0;
-    const sumSems = s1 + s2 + s3 + s4;
+    if (feeBreakdown.isFree) return Array(semCount).fill(0);
+    const planSemFees = [
+      Number(feePlan?.sem1_fee) || 0,
+      Number(feePlan?.sem2_fee) || 0,
+      Number(feePlan?.sem3_fee) || 0,
+      Number(feePlan?.sem4_fee) || 0,
+    ].slice(0, semCount);
+    const sumSems = planSemFees.reduce((acc, v) => acc + v, 0);
     if (
+      semCount === 4 &&
       Number.isFinite(sumSems) &&
       sumSems > 0 &&
       sumSems === effectiveTotalCourseFee
     ) {
-      return [s1, s2, s3, s4];
+      return planSemFees;
     }
-    return splitTotalAcrossFourSemesters(effectiveTotalCourseFee);
-  }, [feeBreakdown.isFree, feePlan, effectiveTotalCourseFee]);
+    return splitTotalAcrossSemesters(effectiveTotalCourseFee, semCount);
+  }, [feeBreakdown.isFree, feePlan, effectiveTotalCourseFee, semCount]);
 
   const paymentMetrics = useMemo(() => {
     const courseInstallments = (
@@ -130,14 +140,14 @@ export default function FeePaymentDetailsCard({
       return status === 'paid' || status === 'success' || status === 'completed';
     });
 
-    const paidBySem = [0, 0, 0, 0];
-    const countBySem = [0, 0, 0, 0];
+    const paidBySem = Array(semCount).fill(0);
+    const countBySem = Array(semCount).fill(0);
     let unallocatedPaid = 0;
 
     courseInstallments.forEach((inst) => {
       const amt = Math.max(0, Number(inst?.amount_paid ?? inst?.amount ?? 0));
       const semNum = Number(inst?.semester_number ?? inst?.semester);
-      if (semNum >= 1 && semNum <= 4) {
+      if (semNum >= 1 && semNum <= semCount) {
         paidBySem[semNum - 1] += amt;
         countBySem[semNum - 1] += 1;
       } else {
@@ -146,7 +156,7 @@ export default function FeePaymentDetailsCard({
     });
 
     let remainingPool = unallocatedPaid;
-    for (let i = 0; i < 4 && remainingPool > 0; i += 1) {
+    for (let i = 0; i < semCount && remainingPool > 0; i += 1) {
       const dueInSem = Math.max(0, semesterTotals[i] - paidBySem[i]);
       const applied = Math.min(dueInSem, remainingPool);
       if (applied > 0) {
@@ -154,7 +164,9 @@ export default function FeePaymentDetailsCard({
         remainingPool -= applied;
       }
     }
-    if (remainingPool > 0) paidBySem[3] += remainingPool;
+    if (remainingPool > 0 && semCount > 0) {
+      paidBySem[semCount - 1] += remainingPool;
+    }
 
     return {
       paidBySem,
@@ -162,12 +174,12 @@ export default function FeePaymentDetailsCard({
       totalPaid: paidBySem.reduce((acc, v) => acc + v, 0),
       totalInstallmentsCount: courseInstallments.length,
     };
-  }, [installments, semesterTotals]);
+  }, [installments, semesterTotals, semCount]);
 
   const activeSemIndex = useMemo(() => {
     const num = Number(selectedSemester);
-    return num >= 1 && num <= 4 ? num - 1 : -1;
-  }, [selectedSemester]);
+    return num >= 1 && num <= semCount ? num - 1 : -1;
+  }, [selectedSemester, semCount]);
 
   const displayedTargetFee =
     activeSemIndex >= 0
@@ -182,16 +194,16 @@ export default function FeePaymentDetailsCard({
     displayedTargetFee - displayedPaidAmount
   );
 
-  const installmentsPerSem = Math.max(
-    1,
-    Number(feePlan?.installments_per_semester) ||
-      DEFAULT_INSTALLMENTS_PER_SEMESTER
+  const installmentsPerSem = getInstallmentsPerSemester(
+    schedule,
+    feePlan,
+    displayCourse
   );
   const expectedInstallments = feeBreakdown.isFree
     ? 0
     : activeSemIndex >= 0
       ? installmentsPerSem
-      : installmentsPerSem * 4;
+      : installmentsPerSem * semCount;
   const completedInstallments =
     activeSemIndex >= 0
       ? paymentMetrics.countBySem[activeSemIndex]
@@ -264,14 +276,14 @@ export default function FeePaymentDetailsCard({
   };
 
   const handleOpenPaymentWindow = () => {
-    if (isBtcSelected || feeBreakdown.isFree) return;
+    if (isFreeSelected) return;
     setActivePayTab('upi');
     setShowPayModal(true);
   };
 
   const handleProceedToRecordDrawer = () => {
     setShowPayModal(false);
-    if (canRecordPayments && onOpenPayDrawer) {
+    if (!isFreeSelected && canRecordPayments && onOpenPayDrawer) {
       onOpenPayDrawer({
         course: displayCourse,
         semester: activeSemIndex >= 0 ? activeSemIndex + 1 : 1,
@@ -303,9 +315,11 @@ export default function FeePaymentDetailsCard({
           <div className="fp-plan-type-pill fp-plan-type-pill--stacked">
             <span>Plan type:</span>
             <strong>
-              {activeSemIndex >= 0
-                ? `Semester ${activeSemIndex + 1} Payment`
-                : 'All 4 Semesters'}
+              {feeBreakdown.isFree
+                ? 'Fee Exempt (Free)'
+                : activeSemIndex >= 0
+                  ? `Semester ${activeSemIndex + 1} Payment`
+                  : `All ${semCount} Semesters`}
             </strong>
           </div>
         </div>
@@ -422,9 +436,11 @@ export default function FeePaymentDetailsCard({
               Rs. {displayedTargetFee.toLocaleString('en-IN')}/-
             </strong>
             <span className="fp-kpi-subtext">
-              {activeSemIndex >= 0
-                ? `Of Rs. ${effectiveTotalCourseFee.toLocaleString('en-IN')}/- total`
-                : 'Split across 4 semesters'}
+              {feeBreakdown.isFree
+                ? 'Fee-exempt course'
+                : activeSemIndex >= 0
+                  ? `Of Rs. ${effectiveTotalCourseFee.toLocaleString('en-IN')}/- total`
+                  : `Split across ${semCount} semesters`}
             </span>
           </div>
 
@@ -449,7 +465,7 @@ export default function FeePaymentDetailsCard({
                   {pendingInstallments} installment(s) pending
                 </span>
               </div>
-              {!isBtcSelected && !feeBreakdown.isFree && (
+              {!isFreeSelected && (
                 <button
                   type="button"
                   className="fp-pay-btn"
@@ -465,10 +481,9 @@ export default function FeePaymentDetailsCard({
 
       {!feeBreakdown.isFree && (
         <div className="fp-semesters-grid">
-          {[0, 1, 2, 3].map((idx) => {
-            const semNumber = idx + 1;
-            const semFee = semesterTotals[idx];
-            const semPaid = paymentMetrics.paidBySem[idx];
+          {semesters.map((semNumber, idx) => {
+            const semFee = semesterTotals[idx] || 0;
+            const semPaid = paymentMetrics.paidBySem[idx] || 0;
             const semDue = Math.max(0, semFee - semPaid);
             const semPercent =
               semFee > 0
@@ -514,7 +529,7 @@ export default function FeePaymentDetailsCard({
         </div>
       )}
 
-      {!isBtcSelected && showPayModal && (
+      {!isFreeSelected && showPayModal && (
         <div
           className="cbc-pay-modal-backdrop"
           role="dialog"

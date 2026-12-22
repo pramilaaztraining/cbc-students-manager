@@ -2,13 +2,12 @@
  * ============================================================================
  * @file src/screens/FeePayments/FeePaymentHistorySection.jsx
  * @description Renders the "Payment history & Schedule" card with Course Fee
- *              and Other fee category tabs, semester filtering, installment
- *              payment ledger table, and zero inline CSS.
+ *              and Other fee category tabs, respecting BTC/free exemptions.
  * ============================================================================
  */
 
 import React, { useState, useMemo } from 'react';
-import { formatCurrency } from './feeUtils';
+import { formatCurrency, isFreeCourse } from './feeUtils';
 import './FeePaymentHistorySection.css';
 
 const DATE_ONLY_REGEX = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/;
@@ -37,6 +36,7 @@ export default function FeePaymentHistorySection({
   selectedStudent = null,
   selectedCourse = '',
   selectedSemester = 'all',
+  schedule = null,
   installments = [],
   payments = [],
   entries = [],
@@ -46,6 +46,11 @@ export default function FeePaymentHistorySection({
   onOpenPayDrawer,
 }) {
   const [activeCategoryTab, setActiveCategoryTab] = useState('course');
+
+  const freeCourse = isFreeCourse(
+    selectedStudent?.course || selectedCourse,
+    schedule
+  );
 
   const safePaymentsList = useMemo(() => {
     if (Array.isArray(installments) && installments.length > 0) {
@@ -118,7 +123,7 @@ export default function FeePaymentHistorySection({
           </div>
         </div>
 
-        {canEdit && selectedStudent && onOpenPayDrawer && (
+        {!freeCourse && canEdit && selectedStudent && onOpenPayDrawer && (
           <button
             type="button"
             className="fp-history-add-btn"
@@ -149,8 +154,9 @@ export default function FeePaymentHistorySection({
           </div>
         ) : filteredRows.length === 0 ? (
           <div className="fp-history-empty-box">
-            No {activeCategoryTab === 'other' ? 'other fee' : 'course fee'}{' '}
-            installment entries recorded for this selection yet.
+            {freeCourse && activeCategoryTab === 'course'
+              ? `${selectedCourse || 'BTC'} is fee-exempt (Rs. 0/-) — no course fee installments apply.`
+              : `No ${activeCategoryTab === 'other' ? 'other fee' : 'course fee'} installment entries recorded for this selection yet.`}
           </div>
         ) : (
           <div className="fp-history-table-wrap">

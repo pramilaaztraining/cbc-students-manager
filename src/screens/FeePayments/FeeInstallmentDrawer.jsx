@@ -1,18 +1,18 @@
 /**
  * ============================================================================
  * @file src/screens/FeePayments/FeeInstallmentDrawer.jsx
- * @description Payment drawer displaying PhonePe QR / SBI transfer details and
- *              the Staff (Admin / Faculty) installment entry form with
- *              authenticated PostgreSQL persistence and zero inline CSS.
+ * @description Payment drawer for Non-BTC courses; blocks installment entry
+ *              when BTC / fee-exempt.
  * ============================================================================
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ProfStefenSureshPhonepeQr } from '../../assets/images';
 import {
-  DEFAULT_INSTALLMENTS_PER_SEMESTER,
-  SEMESTERS,
-  splitTotalAcrossFourSemesters,
+  getInstallmentsPerSemester,
+  getSemestersForSchedule,
+  isFreeCourse,
+  splitTotalAcrossSemesters,
 } from './feeUtils';
 import { apiFetch } from '../../utils/api';
 import './FeeInstallmentDrawer.css';
@@ -30,6 +30,7 @@ export default function FeeInstallmentDrawer({
   currentUser = null,
   student = null,
   course = '',
+  schedule = null,
   defaultSemester = 1,
   suggestedAmount = 0,
   feePlan = null,
@@ -61,21 +62,44 @@ export default function FeeInstallmentDrawer({
     [authorizedApiFetch]
   );
 
+  const activeCourse = student?.course || course || '';
+  const freeCourse = isFreeCourse(activeCourse, schedule);
+
+  const semesters = getSemestersForSchedule(
+    schedule,
+    Object.values(semesterFeeMap || {})
+  );
+  const installmentsPerSem = Math.max(
+    1,
+    getInstallmentsPerSemester(schedule, feePlan, activeCourse)
+  );
+
   const computeDefaultAmount = useCallback(
     (semNum) => {
+      if (freeCourse) return '';
       if (typeof getSuggestedInstallmentAmount === 'function') {
         return getSuggestedInstallmentAmount(semNum);
       }
       if (Number(suggestedAmount) > 0) {
         return Number(suggestedAmount);
       }
-      const idx = Math.max(0, Math.min(3, Number(semNum) - 1));
-      const splits = splitTotalAcrossFourSemesters(
-        Number(feePlan?.total_fee) || 0
+      const idx = Math.max(
+        0,
+        Math.min(semesters.length - 1, Number(semNum) - 1)
+      );
+      const splits = splitTotalAcrossSemesters(
+        Number(feePlan?.total_fee) || 0,
+        semesters.length
       );
       return splits[idx] || '';
     },
-    [getSuggestedInstallmentAmount, suggestedAmount, feePlan?.total_fee]
+    [
+      freeCourse,
+      getSuggestedInstallmentAmount,
+      suggestedAmount,
+      feePlan?.total_fee,
+      semesters.length,
+    ]
   );
 
   const [localForm, setLocalForm] = useState(() => ({
@@ -113,11 +137,12 @@ export default function FeeInstallmentDrawer({
     const parsedTotalFee = Number(feePlan?.total_fee);
     const seedPayload = {
       student_id: studentId,
-      academic_year: feePlan?.academic_year || '2026-27',
-      installments_per_sem:
-        Number(feePlan?.installments_per_semester) ||
-        DEFAULT_INSTALLMENTS_PER_SEMESTER,
+      installments_per_sem: installmentsPerSem,
     };
+
+    if (feePlan?.academic_year) {
+      seedPayload.academic_year = feePlan.academic_year;
+    }
 
     if (Number.isFinite(parsedTotalFee) && parsedTotalFee > 0) {
       seedPayload.total_course_fee = parsedTotalFee;
@@ -147,6 +172,10 @@ export default function FeeInstallmentDrawer({
 
   const handleFormSubmit = async (e) => {
     e.preventDefault();
+    if (freeCourse) {
+      setFormError('BTC / fee-exempt courses do not require installment entries.');
+      return;
+    }
     if (externalOnSubmit) {
       return externalOnSubmit(e);
     }
@@ -204,9 +233,11 @@ export default function FeeInstallmentDrawer({
     <div className="lms-pay-drawer">
       <div className="lms-pay-drawer-top">
         <h4>
-          {isAdmin
-            ? 'Record Student Installment Payment'
-            : 'Scan PhonePe QR or Transfer via SBI to Pay Semester Fee'}
+          {freeCourse
+            ? 'Fee-Exempt Course (No Fees Applicable)'
+            : isAdmin
+              ? 'Record Student Installment Payment'
+              : 'Scan PhonePe QR or Transfer via SBI to Pay Semester Fee'}
         </h4>
         <button
           type="button"
@@ -224,138 +255,147 @@ export default function FeeInstallmentDrawer({
         </div>
       )}
 
-      <div className="lms-pay-drawer-grid">
-        <div className="lms-qr-preview">
-          <img src={ProfStefenSureshPhonepeQr} alt="PhonePe QR Scanner" />
+      {freeCourse ? (
+        <div className="lms-student-pay-note">
           <p>
-            <strong>SBI Account:</strong> 32055012211 (IFSC: SBIN0002765)
+            <strong>{activeCourse || 'BTC'}</strong> has no admission, tuition,
+            or installment fees. Installment recording is disabled.
           </p>
         </div>
-
-        {isAdmin ? (
-          <form className="lms-inst-form" onSubmit={handleFormSubmit}>
-            <label>
-              Semester
-              <select
-                value={formState.semester_number}
-                onChange={(e) => {
-                  const nextSem = e.target.value;
-                  updateFormState({
-                    ...formState,
-                    semester_number: nextSem,
-                    amount: computeDefaultAmount(nextSem),
-                  });
-                }}
-              >
-                {SEMESTERS.map((s) => (
-                  <option key={s} value={s}>
-                    Semester {s}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label>
-              Fee Category
-              <select
-                value={formState.fee_category}
-                onChange={(e) =>
-                  updateFormState({
-                    ...formState,
-                    fee_category: e.target.value,
-                  })
-                }
-              >
-                <option value="Course Fee">Course Fee</option>
-                <option value="Application & Admission Fee">
-                  Application &amp; Admission Fee
-                </option>
-                <option value="Tuition Fee (Monthly)">
-                  Tuition Fee (Monthly)
-                </option>
-                <option value="Graduation & Certificate Fee">
-                  Graduation &amp; Certificate Fee
-                </option>
-                <option value="Other">Other</option>
-              </select>
-            </label>
-
-            <label>
-              Amount (Rs.)
-              <input
-                type="number"
-                min="1"
-                step="1"
-                required
-                value={formState.amount}
-                onChange={(e) =>
-                  updateFormState({ ...formState, amount: e.target.value })
-                }
-              />
-            </label>
-
-            <label>
-              Status
-              <select
-                value={formState.status}
-                onChange={(e) =>
-                  updateFormState({ ...formState, status: e.target.value })
-                }
-              >
-                <option value="Paid">Paid</option>
-                <option value="Failed">Failed</option>
-                <option value="Pending">Pending</option>
-              </select>
-            </label>
-
-            <label>
-              Payment Date
-              <input
-                type="date"
-                required
-                value={formState.payment_date}
-                onChange={(e) =>
-                  updateFormState({
-                    ...formState,
-                    payment_date: e.target.value,
-                  })
-                }
-              />
-            </label>
-
-            <label>
-              UPI / UTR Reference
-              <input
-                type="text"
-                placeholder="PhonePe / Bank Ref"
-                value={formState.transaction_ref}
-                onChange={(e) =>
-                  updateFormState({
-                    ...formState,
-                    transaction_ref: e.target.value,
-                  })
-                }
-              />
-            </label>
-
-            <button
-              type="submit"
-              className="lms-primary-btn"
-              disabled={submitting}
-            >
-              {submitting ? 'Saving Installment...' : 'Save Installment Entry'}
-            </button>
-          </form>
-        ) : (
-          <div className="lms-student-pay-note">
+      ) : (
+        <div className="lms-pay-drawer-grid">
+          <div className="lms-qr-preview">
+            <img src={ProfStefenSureshPhonepeQr} alt="PhonePe QR Scanner" />
             <p>
-              Scan the PhonePe QR code or transfer to the SBI account above,
-              then share your transaction screenshot/UTR with the CBC office to
-              update your installment status.
+              <strong>SBI Account:</strong> 32055012211 (IFSC: SBIN0002765)
             </p>
           </div>
-        )}
-      </div>
+
+          {isAdmin ? (
+            <form className="lms-inst-form" onSubmit={handleFormSubmit}>
+              <label>
+                Semester
+                <select
+                  value={formState.semester_number}
+                  onChange={(e) => {
+                    const nextSem = e.target.value;
+                    updateFormState({
+                      ...formState,
+                      semester_number: nextSem,
+                      amount: computeDefaultAmount(nextSem),
+                    });
+                  }}
+                >
+                  {semesters.map((s) => (
+                    <option key={s} value={s}>
+                      Semester {s}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                Fee Category
+                <select
+                  value={formState.fee_category}
+                  onChange={(e) =>
+                    updateFormState({
+                      ...formState,
+                      fee_category: e.target.value,
+                    })
+                  }
+                >
+                  <option value="Course Fee">Course Fee</option>
+                  <option value="Application & Admission Fee">
+                    Application &amp; Admission Fee
+                  </option>
+                  <option value="Tuition Fee (Monthly)">
+                    Tuition Fee (Monthly)
+                  </option>
+                  <option value="Graduation & Certificate Fee">
+                    Graduation &amp; Certificate Fee
+                  </option>
+                  <option value="Other">Other</option>
+                </select>
+              </label>
+
+              <label>
+                Amount (Rs.)
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  required
+                  value={formState.amount}
+                  onChange={(e) =>
+                    updateFormState({ ...formState, amount: e.target.value })
+                  }
+                />
+              </label>
+
+              <label>
+                Status
+                <select
+                  value={formState.status}
+                  onChange={(e) =>
+                    updateFormState({ ...formState, status: e.target.value })
+                  }
+                >
+                  <option value="Paid">Paid</option>
+                  <option value="Failed">Failed</option>
+                  <option value="Pending">Pending</option>
+                </select>
+              </label>
+
+              <label>
+                Payment Date
+                <input
+                  type="date"
+                  required
+                  value={formState.payment_date}
+                  onChange={(e) =>
+                    updateFormState({
+                      ...formState,
+                      payment_date: e.target.value,
+                    })
+                  }
+                />
+              </label>
+
+              <label>
+                UPI / UTR Reference
+                <input
+                  type="text"
+                  placeholder="PhonePe / Bank Ref"
+                  value={formState.transaction_ref}
+                  onChange={(e) =>
+                    updateFormState({
+                      ...formState,
+                      transaction_ref: e.target.value,
+                    })
+                  }
+                />
+              </label>
+
+              <button
+                type="submit"
+                className="lms-primary-btn"
+                disabled={submitting}
+              >
+                {submitting ? 'Saving Installment...' : 'Save Installment Entry'}
+              </button>
+            </form>
+          ) : (
+            <div className="lms-student-pay-note">
+              <p>
+                Scan the PhonePe QR code or transfer to the SBI account above,
+                then share your transaction screenshot/UTR with the CBC office to
+                update your installment status.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -11,6 +11,9 @@
  *  - Added lightweight audit & soft-delete columns (`updated_at`,
  *    `updated_by_user_id`, `deleted_at`, `deleted_by_user_id`) and exported
  *    `setAuditActor` for transaction-scoped `audit_logs` attribution.
+ *  - Aligned `student_semester_fees` and `student_fee_installments` with
+ *    `updated_by_user_id`, `deleted_at`, `deleted_by_user_id`, and partial
+ *    indexes to match `backend/feePayments.js`.
  *  - Fixed PostgreSQL `UPDATE ... FROM` `LEFT JOIN` scoping bug (`42P01`) on
  *    `students.admission_status_id` backfill by using a correlated subquery.
  *  - Optional Email Fix: Explicitly runs `ALTER TABLE public.students ALTER
@@ -550,6 +553,33 @@ const initDatabase = async () => {
     await client.query(`
       ALTER TABLE student_fee_installments
       ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'Paid';
+    `);
+
+    // Audit & soft-delete alignment for student_semester_fees (matches feePayments.js)
+    await client.query(`
+      ALTER TABLE student_semester_fees
+        ADD COLUMN IF NOT EXISTS updated_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS deleted_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL;
+    `);
+
+    // Audit & soft-delete alignment for student_fee_installments (matches feePayments.js)
+    await client.query(`
+      ALTER TABLE student_fee_installments
+        ADD COLUMN IF NOT EXISTS updated_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS deleted_by_user_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL;
+    `);
+
+    // Partial indexes to keep active-row fee queries fast after soft-delete support
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_student_semester_fees_deleted_at
+        ON public.student_semester_fees (deleted_at)
+        WHERE deleted_at IS NOT NULL;
+
+      CREATE INDEX IF NOT EXISTS idx_student_fee_installments_deleted_at
+        ON public.student_fee_installments (deleted_at)
+        WHERE deleted_at IS NOT NULL;
     `);
 
     await client.query(`

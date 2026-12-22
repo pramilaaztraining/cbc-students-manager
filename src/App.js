@@ -4,58 +4,9 @@
  * @description CBC Student Manager & Exam Portal — Main Application Router,
  *              Centralized Section Jump Coordinator & Lifecycle RBAC Guard.
  *
- *              Responsibilities:
- *              - Fetches `public.admission_statuses` from `/api/admission-statuses`
- *                on mount, hydrates both React state (`admissionStatuses`) and
- *                the runtime catalog via `setRuntimeAdmissionStatuses()` (with
- *                `getAdmissionStatuses()` / `DEFAULT_ADMISSION_STATUSES` as a
- *                safe fallback), and passes `admissionStatuses` to
- *                `StudentFormScreen`.
- *              - Resolves course values canonically (case-insensitively against
- *                runtime/DB course options) during form hydration and admin
- *                admission updates so `<select>` controls stay in sync.
- *              - Enforces strict `admin`-only RBAC on admission/rejection
- *                updates (`handleAdmitStudentToBatch`) and exposes
- *                `canManageAdmissions` so non-admin roles (including `FACULTY`)
- *                never mutate rows, caches, or status metadata.
- *              - Enforces BTC vs. non-BTC course rules consistently across
- *                hydration, form edits, submissions, admissions, and notices:
- *                * BTC courses support batch assignment, pending-batch
- *                  defaults for non-staff applicants, and batch admission flags.
- *                * Non-BTC courses clear/omit `batch` (`''`) and force
- *                  `is_batch_admitted: false` so batch metadata never leaks.
- *              - Wraps the portal in `BatchesProvider` so changes made in the
- *                admin-only `adminBatches` screen (`AdminBatchesScreen`)
- *                propagate immediately across all other screens and dropdowns.
- *              - Uses `'gallery'` for the public Photo Gallery (Batches & Events)
- *                route to avoid confusion with the admin-only `adminBatches`
- *                management screen.
- *              - Preserves post-login destination requests ONLY when navigating
- *                directly to `cbc-digital-library` while signed out; clears any
- *                stale `pendingScreenAfterLoginRef` value whenever navigating to
- *                `login` (CBC MANAGER) or any other screen so CBC MANAGER logins
- *                always land on `creation` (1. Student Details Creation).
- *              - Coordinates minimizing both `AdmissionsPopup` and `CbcChatbot`
- *                whenever any top-bar menu item, sub-tab, or footer link is
- *                clicked or when entering manager/login screens.
- *              - Enforces role-based screen access across admin, faculty,
- *                registered student, and guest/anonymous sessions while
- *                guarding async fetches against stale session responses.
- *              - Delegates destructive student record deletion confirmation to
- *                `StudentDirectoryTable`'s `.sdt-confirm-*` modal so no
- *                blocking `window.confirm` dialog is triggered.
- *
- *              Scenario Updates:
- *              - `handleSubmit` sends `PUT /api/students/${targetData.id}` when
- *                updating an existing record (paired with the new backend route
- *                in `backend/studentDetails.js`).
- *              - Optional Email Fix: `handleSubmit` omits blank `email` on `PUT`
- *                requests (both `FormData` and JSON) so updates without an email
- *                never overwrite an existing email with `""` or `null`, and
- *                sends `email: null` when creating a new record without one.
- *              - Single Family Table: Hydrates and submits `father_name`,
- *                `mother_name`, `spouse_name`, and `spouse_occupation` from
- *                `student_family_members` projection fields.
+ *              No changes required for the fee-table audit/alignment updates;
+ *              `FeePaymentsScreen` already receives `userRole`, `currentUser`,
+ *              `ownStudentRecord`, and `authorizedApiFetch`.
  * ============================================================================
  */
 

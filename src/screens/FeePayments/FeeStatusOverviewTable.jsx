@@ -2,14 +2,13 @@
  * ============================================================================
  * @file src/screens/FeePayments/FeeStatusOverviewTable.jsx
  * @description Staff overview table of student payment statuses (Pending,
- *              Fully Paid, Plan Not Set) with zero inline CSS.
- *              - Displays Roll Number, Student Name, and Course in dedicated cells.
- *              - Renders Batch strictly when the student's course is BTC.
+ *              Fully Paid, Plan Not Set, Exempt) with zero inline CSS.
  * ============================================================================
  */
 
 import React from 'react';
 import { getDisplayBatch, isBtcCourse } from '../../utils/courseBatchUtils';
+import { isFreeCourse } from './feeUtils';
 import './FeeStatusOverviewTable.css';
 
 export default function FeeStatusOverviewTable({
@@ -147,6 +146,7 @@ export default function FeeStatusOverviewTable({
                   selectedStudentId != null &&
                   String(row.id) === String(selectedStudentId);
                 const rowIsBtc = isBtcCourse(row.course);
+                const rowIsFree = isFreeCourse(row.course, row);
                 const rowBatch = rowIsBtc
                   ? getDisplayBatch(
                       row.course,
@@ -181,29 +181,43 @@ export default function FeeStatusOverviewTable({
                       )}
                     </td>
                     <td className="lms-td-num">
-                      Rs. {(Number(row.total) || 0).toLocaleString('en-IN')}
+                      Rs.{' '}
+                      {(rowIsFree ? 0 : Number(row.total) || 0).toLocaleString(
+                        'en-IN'
+                      )}
                     </td>
                     <td className="lms-td-num lms-td-paid">
                       Rs. {(Number(row.paid) || 0).toLocaleString('en-IN')}
                     </td>
                     <td className="lms-td-num lms-td-balance">
-                      Rs. {(Number(row.balance) || 0).toLocaleString('en-IN')}
+                      Rs.{' '}
+                      {(rowIsFree ? 0 : Number(row.balance) || 0).toLocaleString(
+                        'en-IN'
+                      )}
                     </td>
                     <td>
-                      {row.paymentState === 'paid' && (
+                      {rowIsFree ? (
                         <span className="lms-status-badge lms-status-badge--paid">
-                          Fully Paid
+                          Free (Exempt)
                         </span>
-                      )}
-                      {row.paymentState === 'pending' && (
-                        <span className="lms-status-badge lms-status-badge--pending">
-                          Pending ({row.instPending ?? 0} left)
-                        </span>
-                      )}
-                      {row.paymentState === 'uninitialized' && (
-                        <span className="lms-status-badge lms-status-badge--uninit">
-                          Not Set
-                        </span>
+                      ) : (
+                        <>
+                          {row.paymentState === 'paid' && (
+                            <span className="lms-status-badge lms-status-badge--paid">
+                              Fully Paid
+                            </span>
+                          )}
+                          {row.paymentState === 'pending' && (
+                            <span className="lms-status-badge lms-status-badge--pending">
+                              Pending ({row.instPending ?? 0} left)
+                            </span>
+                          )}
+                          {row.paymentState === 'uninitialized' && (
+                            <span className="lms-status-badge lms-status-badge--uninit">
+                              Not Set
+                            </span>
+                          )}
+                        </>
                       )}
                     </td>
                     <td>

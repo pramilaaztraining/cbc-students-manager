@@ -2,19 +2,18 @@
  * ============================================================================
  * @file src/screens/FeePayments/FeePaymentsScreen.jsx
  * @description Clean, unified Fee Payments screen for Tab 6 ("6. Fee Payments")
- *              with zero inline CSS. Uses a zero-shift header layout:
- *              - Left: Student Name with Roll Number stacked underneath
- *              - Right: Course selector with reserved BTC/non-BTC Batch slot
- *              - Hides Pay & Record Installment actions for BTC (non-BTC only)
- *              - Prevents admin fallbacks and empty-course options
+ *              with zero inline CSS. BTC has no payment schedules; only Non-BTC
+ *              courses load DB schedules from `/api/fees/schedules`.
  * ============================================================================
  */
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  COURSES,
-  DEFAULT_INSTALLMENTS_PER_SEMESTER,
-  SEMESTERS,
+  FALLBACK_COURSES,
+  FALLBACK_INSTALLMENTS_PER_SEMESTER,
+  buildCoursesFromSchedules,
+  getSemestersForSchedule,
+  isFreeCourse,
   normalizeCourseKey,
   normalizeFeePlan,
   normalizeSemesterSplitRecords,
@@ -26,21 +25,35 @@ import { getDisplayBatch, isBtcCourse } from '../../utils/courseBatchUtils';
 import { apiFetch } from '../../utils/api';
 import './FeePaymentsScreen.css';
 
-const COURSE_DISPLAY_LABELS = {
-  btc: 'BTC',
-  dth: 'D.Th',
-  bth: 'B.Th',
-  mth: 'M.Th',
-  mdiv: 'M.Div / M.Min',
-  mmin: 'M.Div / M.Min',
-  mdivmmin: 'M.Div / M.Min',
-};
+function filterNonBtcSchedules(list) {
+  return (Array.isArray(list) ? list : []).filter(
+    (row) => !isFreeCourse(row?.course_code || row?.course_name || row?.track_key, row)
+  );
+}
 
-function formatCourseLabel(course) {
+function matchCourseSchedule(schedules, courseValue) {
+  const list = filterNonBtcSchedules(schedules);
+  if (!courseValue || isBtcCourse(courseValue) || list.length === 0) return null;
+  const key = normalizeCourseKey(courseValue);
+  return (
+    list.find((row) => {
+      const candidates = [
+        row?.course_code,
+        row?.course_name,
+        row?.track_key,
+      ].filter(Boolean);
+      return candidates.some((c) => normalizeCourseKey(c) === key);
+    }) || null
+  );
+}
+
+function formatCourseLabel(course, schedule = null) {
+  const fromSchedule = String(
+    schedule?.course_code || schedule?.course_name || ''
+  ).trim();
+  if (fromSchedule) return fromSchedule;
   const trimmed = String(course || '').trim();
-  if (!trimmed) return '';
-  const key = normalizeCourseKey(trimmed);
-  return COURSE_DISPLAY_LABELS[key] || trimmed.toUpperCase();
+  return trimmed || '';
 }
 
 function formatStudentDisplayName(student) {
@@ -80,27 +93,39 @@ function getStudentRollNumber(student) {
   ).trim();
 }
 
-function buildFeeStateFromSemesterRecords(records, courseName) {
+function buildFeeStateFromSemesterRecords(
+  records,
+  courseName,
+  schedule = null
+) {
   const safeRecords = Array.isArray(records) ? records : [];
-  if (safeRecords.length === 0) {
+  const semCount = getSemestersForSchedule(schedule, safeRecords).length;
+
+  if (isFreeCourse(courseName, schedule) || safeRecords.length === 0) {
     return {
-      feePlan: normalizeFeePlan(null, courseName),
+      feePlan: normalizeFeePlan(null, courseName, schedule),
       installments: [],
       semesterFeeMap: {},
     };
   }
 
   const semesterFeeMap = {};
-  const semAmounts = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const semAmounts = {};
+  for (let i = 1; i <= semCount; i += 1) {
+    semAmounts[i] = 0;
+  }
+
   let totalFeeSum = 0;
-  let totalInstallmentsPerSem = DEFAULT_INSTALLMENTS_PER_SEMESTER;
-  let academicYear = '2026-27';
+  let totalInstallmentsPerSem =
+    Number(schedule?.installments_per_sem) ||
+    FALLBACK_INSTALLMENTS_PER_SEMESTER;
+  let academicYear = '';
   const mergedInstallments = [];
 
   safeRecords.forEach((rec) => {
     const semNum = Number(rec.semester_number);
     const semFee = Number(rec.total_fee) || 0;
-    if (semNum >= 1 && semNum <= 4) {
+    if (semNum >= 1 && semNum <= semCount) {
       semesterFeeMap[semNum] = rec;
       semAmounts[semNum] = semFee;
       totalFeeSum += semFee;
@@ -130,18 +155,20 @@ function buildFeeStateFromSemesterRecords(records, courseName) {
   const rawPlan =
     totalFeeSum > 0
       ? {
-          academic_year: academicYear,
+          academic_year: academicYear || undefined,
           total_fee: totalFeeSum,
-          sem1_fee: semAmounts[1],
-          sem2_fee: semAmounts[2],
-          sem3_fee: semAmounts[3],
-          sem4_fee: semAmounts[4],
+          sem1_fee: semAmounts[1] || 0,
+          sem2_fee: semAmounts[2] || 0,
+          sem3_fee: semAmounts[3] || 0,
+          sem4_fee: semAmounts[4] || 0,
           installments_per_semester: totalInstallmentsPerSem,
         }
-      : null;
+      : academicYear
+        ? { academic_year: academicYear }
+        : null;
 
   return {
-    feePlan: normalizeFeePlan(rawPlan, courseName),
+    feePlan: normalizeFeePlan(rawPlan, courseName, schedule),
     installments: mergedInstallments,
     semesterFeeMap,
   };
@@ -176,11 +203,34 @@ export default function FeePaymentsScreen({
   const isSelfOnlyRole =
     normalizedRole === 'student' || normalizedRole === 'anonymous';
 
+  const [schedules, setSchedules] = useState([]);
   const [directoryStudents, setDirectoryStudents] = useState([]);
   const [selfRecordFallback, setSelfRecordFallback] = useState(null);
   const [statusNotice, setStatusNotice] = useState('');
 
   const hasParentStudents = Array.isArray(students) && students.length > 0;
+
+  useEffect(() => {
+    let isMounted = true;
+    if (!currentUser) {
+      setSchedules([]);
+      return undefined;
+    }
+
+    runApiFetch('/api/fees/schedules')
+      .then((data) => {
+        if (!isMounted) return;
+        const list = filterNonBtcSchedules(data?.schedules);
+        setSchedules(list);
+      })
+      .catch(() => {
+        if (isMounted) setSchedules([]);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [currentUser, runApiFetch]);
 
   useEffect(() => {
     let isMounted = true;
@@ -282,6 +332,11 @@ export default function FeePaymentsScreen({
     return Array.from(seen.values());
   }, [accessibleStudents]);
 
+  const scheduleCourses = useMemo(
+    () => buildCoursesFromSchedules(schedules),
+    [schedules]
+  );
+
   const [selectedCourse, setSelectedCourse] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [selectedSemester, setSelectedSemester] = useState('all');
@@ -340,9 +395,13 @@ export default function FeePaymentsScreen({
   }, [isSelfOnlyRole, effectiveOwnStudent, filteredStudents, selectedStudentId]);
 
   const activeCourseValue = activeStudent?.course || selectedCourse || '';
-  const isBtcSelected = isBtcCourse(activeCourseValue);
-  const displayCourseLabel = formatCourseLabel(activeCourseValue);
-  const canManageCoursePayments = isStaffRole && !isBtcSelected;
+  const activeSchedule = useMemo(
+    () => matchCourseSchedule(schedules, activeCourseValue),
+    [schedules, activeCourseValue]
+  );
+  const isFreeSelected = isFreeCourse(activeCourseValue, activeSchedule);
+  const displayCourseLabel = formatCourseLabel(activeCourseValue, activeSchedule);
+  const canManageCoursePayments = isStaffRole && !isFreeSelected;
 
   const activeStudentName = useMemo(
     () => formatStudentDisplayName(activeStudent),
@@ -356,14 +415,14 @@ export default function FeePaymentsScreen({
 
   const activeBatchLabel = useMemo(
     () =>
-      isBtcSelected
+      isBtcCourse(activeCourseValue)
         ? getDisplayBatch(activeCourseValue, activeStudent?.batch, '')
         : '',
-    [isBtcSelected, activeCourseValue, activeStudent]
+    [activeCourseValue, activeStudent]
   );
 
   const [feePlan, setFeePlan] = useState(() =>
-    normalizeFeePlan(null, activeCourseValue)
+    normalizeFeePlan(null, activeCourseValue, activeSchedule)
   );
   const [installments, setInstallments] = useState([]);
   const [semesterFeeMap, setSemesterFeeMap] = useState({});
@@ -386,10 +445,10 @@ export default function FeePaymentsScreen({
   }, []);
 
   useEffect(() => {
-    if (isBtcSelected && drawerOpen) {
+    if (isFreeSelected && drawerOpen) {
       setDrawerOpen(false);
     }
-  }, [isBtcSelected, drawerOpen]);
+  }, [isFreeSelected, drawerOpen]);
 
   const loadStudentFeeData = useCallback(async () => {
     const fetchSeq = ++feeFetchSeqRef.current;
@@ -397,7 +456,7 @@ export default function FeePaymentsScreen({
 
     if (!targetId) {
       if (!isMountedRef.current || fetchSeq !== feeFetchSeqRef.current) return;
-      setFeePlan(normalizeFeePlan(null, activeCourseValue));
+      setFeePlan(normalizeFeePlan(null, activeCourseValue, activeSchedule));
       setInstallments([]);
       setSemesterFeeMap({});
       setLoadingFees(false);
@@ -411,14 +470,53 @@ export default function FeePaymentsScreen({
       );
       if (!isMountedRef.current || fetchSeq !== feeFetchSeqRef.current) return;
       const records = Array.isArray(data?.records) ? data.records : [];
-      const built = buildFeeStateFromSemesterRecords(records, activeCourseValue);
+      const incomingSchedule = data?.schedule || null;
+      const validIncomingSchedule =
+        incomingSchedule &&
+        !isFreeCourse(
+          incomingSchedule.course_code ||
+            incomingSchedule.course_name ||
+            incomingSchedule.track_key,
+          incomingSchedule
+        )
+          ? incomingSchedule
+          : null;
+      const resolvedSchedule = validIncomingSchedule || activeSchedule || null;
+
+      if (validIncomingSchedule) {
+        setSchedules((prev) => {
+          const schedId =
+            validIncomingSchedule.schedule_id ?? validIncomingSchedule.id;
+          const key = normalizeCourseKey(
+            validIncomingSchedule.course_code ||
+              validIncomingSchedule.course_name ||
+              validIncomingSchedule.track_key
+          );
+          const exists = prev.some(
+            (row) =>
+              (schedId != null &&
+                String(row?.schedule_id ?? row?.id) === String(schedId)) ||
+              (key &&
+                normalizeCourseKey(
+                  row?.course_code || row?.course_name || row?.track_key
+                ) === key)
+          );
+          return exists ? prev : [...prev, validIncomingSchedule];
+        });
+      }
+
+      const built = buildFeeStateFromSemesterRecords(
+        records,
+        activeCourseValue,
+        resolvedSchedule
+      );
 
       setFeePlan(built.feePlan);
       setInstallments(built.installments);
       setSemesterFeeMap(built.semesterFeeMap);
     } catch {
       if (!isMountedRef.current || fetchSeq !== feeFetchSeqRef.current) return;
-      setFeePlan(normalizeFeePlan(null, activeCourseValue));
+      setFeePlan(normalizeFeePlan(null, activeCourseValue, activeSchedule));
       setInstallments([]);
       setSemesterFeeMap({});
     } finally {
@@ -426,7 +524,7 @@ export default function FeePaymentsScreen({
         setLoadingFees(false);
       }
     }
-  }, [activeStudent, activeCourseValue, runApiFetch]);
+  }, [activeStudent, activeCourseValue, activeSchedule, runApiFetch]);
 
   useEffect(() => {
     loadStudentFeeData();
@@ -443,18 +541,24 @@ export default function FeePaymentsScreen({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [drawerOpen]);
 
+  const semesterTabs = useMemo(
+    () => getSemestersForSchedule(activeSchedule, Object.values(semesterFeeMap)),
+    [activeSchedule, semesterFeeMap]
+  );
+
   const semesterSplitRecords = useMemo(
     () =>
       normalizeSemesterSplitRecords(
         feePlan,
         activeCourseValue,
-        installments
+        installments,
+        activeSchedule
       ),
-    [feePlan, activeCourseValue, installments]
+    [feePlan, activeCourseValue, installments, activeSchedule]
   );
 
   const handleOpenPayDrawer = (preset = {}) => {
-    if (isBtcSelected) return;
+    if (isFreeSelected) return;
     setDrawerPreset({
       semester: preset.semester || 1,
       suggestedAmount: preset.suggestedAmount || 0,
@@ -464,7 +568,12 @@ export default function FeePaymentsScreen({
 
   const safeInstallments = Array.isArray(installments) ? installments : [];
   const hasAnyStudents = accessibleStudents.length > 0;
-  const courseOptions = availableCourses.length > 0 ? availableCourses : COURSES;
+  const courseOptions =
+    availableCourses.length > 0
+      ? availableCourses
+      : scheduleCourses.length > 0
+        ? scheduleCourses
+        : FALLBACK_COURSES;
 
   return (
     <div className="fp-screen-container">
@@ -521,7 +630,7 @@ export default function FeePaymentsScreen({
               )}
 
               <div className="fp-course-stack">
-                {isStaffRole && availableCourses.length > 1 && (
+                {isStaffRole && courseOptions.length > 1 && (
                   <div className="fp-simple-control-item">
                     <span className="fp-simple-control-label">Course</span>
                     <select
@@ -533,11 +642,14 @@ export default function FeePaymentsScreen({
                         setSelectedSemester('all');
                       }}
                     >
-                      {courseOptions.map((course) => (
-                        <option key={course} value={course}>
-                          {formatCourseLabel(course)}
-                        </option>
-                      ))}
+                      {courseOptions.map((course) => {
+                        const rowSched = matchCourseSchedule(schedules, course);
+                        return (
+                          <option key={course} value={course}>
+                            {formatCourseLabel(course, rowSched)}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 )}
@@ -568,10 +680,10 @@ export default function FeePaymentsScreen({
                 }`}
                 onClick={() => setSelectedSemester('all')}
               >
-                All 4 Semesters
+                All {semesterTabs.length} Semesters
               </button>
 
-              {SEMESTERS.map((semNum) => {
+              {semesterTabs.map((semNum) => {
                 const semKey = String(semNum);
                 return (
                   <button
@@ -592,7 +704,7 @@ export default function FeePaymentsScreen({
 
             <span className="fp-active-scope-pill">
               {selectedSemester === 'all'
-                ? 'All 4 Semesters'
+                ? `All ${semesterTabs.length} Semesters`
                 : `Semester ${selectedSemester}`}
             </span>
           </div>
@@ -603,6 +715,7 @@ export default function FeePaymentsScreen({
               selectedCourse={displayCourseLabel || activeCourseValue}
               selectedSemester={selectedSemester}
               onSelectSemester={setSelectedSemester}
+              schedule={activeSchedule}
               feePlan={feePlan}
               installments={safeInstallments}
               onOpenPayDrawer={handleOpenPayDrawer}
@@ -618,6 +731,7 @@ export default function FeePaymentsScreen({
               selectedCourse={displayCourseLabel || activeCourseValue}
               course={displayCourseLabel || activeCourseValue}
               selectedSemester={selectedSemester}
+              schedule={activeSchedule}
               feePlan={feePlan}
               semesterSplitRecords={semesterSplitRecords}
               semesterSplits={semesterSplitRecords}
@@ -651,6 +765,7 @@ export default function FeePaymentsScreen({
               currentUser={currentUser}
               student={activeStudent}
               course={displayCourseLabel || activeCourseValue}
+              schedule={activeSchedule}
               defaultSemester={drawerPreset.semester}
               suggestedAmount={drawerPreset.suggestedAmount}
               feePlan={feePlan}
