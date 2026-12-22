@@ -2,23 +2,18 @@
  * ============================================================================
  * @file backend/academicEvaluations.js
  * @description Academic Evaluations, Proof PDF Uploads & Morning Devotions API
- *              routes for CBC Students Manager. Supports:
+ *              routes for CBC Students Manager (normalized PostgreSQL schema).
+ *
+ *              Normalized Persistence:
  *              - `GET /api/evaluations/:studentId` &
- *                `PUT /api/evaluations/:studentId` (per-student subject
- *                evaluation checklist, permissions, proof files, and exam lock
- *                state synced with `public.students.evaluations` and
- *                `public.exam_submissions`)
- *              - `POST /api/evaluations/:studentId/proofs` (multipart PDF
- *                proof uploads validated to <= 25 MB, UTF-8 filename
- *                mojibake repair, and upsert into
- *                `public.student_evaluation_proofs`)
+ *                `PUT /api/evaluations/:studentId` read/write
+ *                `public.student_evaluations` joined with
+ *                `public.course_subjects` (no `students.evaluations` column).
+ *              - `POST /api/evaluations/:studentId/proofs` stores PDF proofs
+ *                in `public.student_evaluation_proofs`.
  *              - `GET /api/student-devotions/:studentId` &
- *                `PUT /api/student-devotions/:studentId` (morning devotion
- *                duties and 0–20 attendance score in `public.student_devotions`)
- *              - `GET /api/evaluations`, `POST /api/evaluations`,
- *                `PUT /api/evaluations/:id`, and `DELETE /api/evaluations/:id`
- *                for individual evaluation records in
- *                `public.academic_evaluations`
+ *                `PUT /api/student-devotions/:studentId` use
+ *                `public.student_devotions`.
  * ============================================================================
  */
 
@@ -32,20 +27,11 @@ const { authorizeRoles } = require('./auth');
 const MAX_PERMISSIONS = 20;
 const MAX_PROOF_BYTES = 25 * 1024 * 1024;
 
-// In-memory multer parser so PDF buffers can be magic-byte checked before writing
 const proofUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_PROOF_BYTES, files: 10 },
 });
 
-/**
- * Runs Multer's `.array()` middleware as a Promise for raw Node HTTP handlers.
- *
- * @param {object} req
- * @param {object} res
- * @param {string} fieldName
- * @returns {Promise<Array<object>>}
- */
 const runMulterArray = (req, res, fieldName) =>
   new Promise((resolve, reject) => {
     proofUpload.array(fieldName)(req, res, (err) => {
@@ -54,24 +40,11 @@ const runMulterArray = (req, res, fieldName) =>
     });
   });
 
-/**
- * Verifies the `%PDF-` magic header on uploaded proof buffers.
- *
- * @param {Buffer} buf
- * @returns {boolean}
- */
 const hasPdfHeader = (buf) =>
   Buffer.isBuffer(buf) &&
   buf.length >= 5 &&
   buf.subarray(0, 5).toString('ascii') === '%PDF-';
 
-/**
- * Repairs UTF-8 filenames that were decoded as Latin-1 (mojibake) during
- * multipart upload parsing, without corrupting already-valid strings.
- *
- * @param {string} rawName
- * @returns {string}
- */
 const decodeUploadFilename = (rawName) => {
   const original = String(rawName || 'proof.pdf');
   if (!/[À-ÿ]/.test(original)) return original;
@@ -86,13 +59,6 @@ const decodeUploadFilename = (rawName) => {
   return original;
 };
 
-/**
- * Resolves the database `track_key` for a given course label across the
- * separate tracks: `btc`, `dth`, `bth`, `mdiv_mmin`, and `mth`.
- *
- * @param {string} course
- * @returns {string}
- */
 const resolveTrackKeyForCourse = (course) => {
   const normalized = String(course || '')
     .trim()
@@ -114,20 +80,8 @@ const resolveTrackKeyForCourse = (course) => {
   return normalized.toLowerCase();
 };
 
-/**
- * Returns `true` ONLY when the course represents BTC.
- *
- * @param {string} course
- * @returns {boolean}
- */
 const isBtcCourse = (course) => resolveTrackKeyForCourse(course) === 'btc';
 
-/**
- * Parses a positive integer ID from route or query parameters.
- *
- * @param {*} rawId
- * @returns {number|null}
- */
 const parsePositiveInt = (rawId) => {
   if (rawId === null || rawId === undefined) return null;
   const str = String(rawId).trim();
@@ -136,13 +90,6 @@ const parsePositiveInt = (rawId) => {
   return Number.isSafeInteger(num) && num > 0 ? num : null;
 };
 
-/**
- * Normalizes numeric inputs cleanly with a fallback.
- *
- * @param {*} val
- * @param {number} [fallback=0]
- * @returns {number}
- */
 const toSafeNumber = (val, fallback = 0) => {
   if (val === null || val === undefined || String(val).trim() === '') {
     return fallback;
@@ -151,12 +98,6 @@ const toSafeNumber = (val, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
-/**
- * Clamps permission counts to `[0, MAX_PERMISSIONS]`.
- *
- * @param {*} rawVal
- * @returns {string}
- */
 const clampPermissions = (rawVal) => {
   if (rawVal === '' || rawVal === null || rawVal === undefined) return '0';
   const parsed = parseInt(String(rawVal), 10);
@@ -165,31 +106,6 @@ const clampPermissions = (rawVal) => {
   return String(parsed);
 };
 
-/**
- * Safely parses JSONB array fields from PostgreSQL rows.
- *
- * @param {*} raw
- * @returns {Array<object>}
- */
-const parseJsonArray = (raw) => {
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'string' && raw.trim()) {
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-  return [];
-};
-
-/**
- * Normalizes proof file arrays for a subject evaluation entry.
- *
- * @param {object} item
- * @returns {Array<{ name: string, url: string }>}
- */
 const normalizeProofFiles = (item) => {
   if (Array.isArray(item?.proof_files) && item.proof_files.length > 0) {
     return item.proof_files
@@ -210,22 +126,20 @@ const normalizeProofFiles = (item) => {
   return [];
 };
 
-/**
- * Normalizes evaluation entries and locks `exam: true` when the student has a
- * submitted exam record for that subject in `public.exam_submissions`.
- *
- * @param {Array<object>} rawEvaluations
- * @param {number} studentId
- * @param {string} studentEmail
- * @returns {Promise<Array<object>>}
- */
-const enrichEvaluationsWithExamSubmissions = async (
-  rawEvaluations,
-  studentId,
-  studentEmail
-) => {
-  const submittedSubjects = new Set();
+let evaluationsSchemaCache = null;
+const getEvaluationsColumns = async () => {
+  if (evaluationsSchemaCache) return evaluationsSchemaCache;
+  const res = await pool.query(
+    `SELECT column_name
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'student_evaluations'`
+  );
+  evaluationsSchemaCache = new Set(res.rows.map((r) => r.column_name));
+  return evaluationsSchemaCache;
+};
 
+const getSubmittedExamSubjects = async (studentId, studentEmail) => {
+  const submitted = new Set();
   try {
     const subRes = await pool.query(
       `SELECT DISTINCT UPPER(TRIM(COALESCE(subject, ''))) AS subject_upper
@@ -235,49 +149,61 @@ const enrichEvaluationsWithExamSubmissions = async (
       [studentId, String(studentEmail || '').trim()]
     );
     for (const r of subRes.rows || []) {
-      if (r.subject_upper) submittedSubjects.add(r.subject_upper);
+      if (r.subject_upper) submitted.add(r.subject_upper);
     }
   } catch {
-    // Allow evaluation load even if `exam_submissions` is not yet created
+    // Ignore if exam_submissions is not present yet
   }
-
-  return (Array.isArray(rawEvaluations) ? rawEvaluations : []).map((item) => {
-    const subKey = String(item?.subject_key || item?.subject_label || '').trim();
-    const labelUpper = String(item?.subject_label || '').trim().toUpperCase();
-    const keyUpper = subKey.toUpperCase();
-    const hasSubmission =
-      (labelUpper && submittedSubjects.has(labelUpper)) ||
-      (keyUpper && submittedSubjects.has(keyUpper));
-
-    const files = normalizeProofFiles(item);
-    const examLocked = Boolean(item?.exam_locked || hasSubmission);
-
-    return {
-      ...item,
-      subject_id: item?.subject_id ?? null,
-      subject_key: subKey,
-      subject_label: item?.subject_label || subKey,
-      notes: Boolean(item?.notes),
-      classes: Boolean(item?.classes),
-      exam: Boolean(item?.exam || examLocked),
-      exam_locked: examLocked,
-      permissions: clampPermissions(item?.permissions),
-      proof_files: files,
-      video_file_name: files.map((f) => f.name).join(', '),
-      proof_file_url: files[0]?.url || '',
-    };
-  });
+  return submitted;
 };
 
-/**
- * Ensures a student owns or has staff access to `studentId`.
- *
- * @param {object} req
- * @param {object} res
- * @param {number} studentId
- * @param {string[]} allowedRoles
- * @returns {Promise<object|null>} Authorized user payload or `null` if denied.
- */
+const loadProofsBySubjectForStudent = async (studentId) => {
+  const map = new Map();
+  try {
+    const res = await pool.query(
+      `SELECT subject_id, subject_key, file_name, file_url
+       FROM public.student_evaluation_proofs
+       WHERE student_id = $1::int AND deleted_at IS NULL
+       ORDER BY uploaded_at ASC, id ASC`,
+      [studentId]
+    );
+    for (const r of res.rows || []) {
+      const key = String(r.subject_key || r.subject_id || '').trim();
+      if (!key) continue;
+      const list = map.get(key) || [];
+      list.push({
+        name: decodeUploadFilename(r.file_name || 'proof.pdf'),
+        url: r.file_url || '',
+      });
+      map.set(key, list);
+    }
+  } catch {
+    // Fallback if deleted_at column is absent on older DB
+    try {
+      const res = await pool.query(
+        `SELECT subject_id, subject_key, file_name, file_url
+         FROM public.student_evaluation_proofs
+         WHERE student_id = $1::int
+         ORDER BY uploaded_at ASC, id ASC`,
+        [studentId]
+      );
+      for (const r of res.rows || []) {
+        const key = String(r.subject_key || r.subject_id || '').trim();
+        if (!key) continue;
+        const list = map.get(key) || [];
+        list.push({
+          name: decodeUploadFilename(r.file_name || 'proof.pdf'),
+          url: r.file_url || '',
+        });
+        map.set(key, list);
+      }
+    } catch {
+      // Ignore if proofs table is absent
+    }
+  }
+  return map;
+};
+
 const authorizeStudentAccess = async (req, res, studentId, allowedRoles) => {
   const authorized = authorizeRoles(req, res, ...allowedRoles);
   if (!authorized) return null;
@@ -287,8 +213,9 @@ const authorizeStudentAccess = async (req, res, studentId, allowedRoles) => {
   }
 
   const ownRes = await pool.query(
-    `SELECT id FROM students
+    `SELECT id FROM public.students
      WHERE id = $1::int
+       AND deleted_at IS NULL
        AND (
          ($2::int > 0 AND created_by_user_id = $2::int)
          OR ($3 <> '' AND LOWER(TRIM(COALESCE(email, ''))) = LOWER(TRIM($3)))
@@ -306,17 +233,26 @@ const authorizeStudentAccess = async (req, res, studentId, allowedRoles) => {
   return authorized;
 };
 
-/**
- * Handles `/api/evaluations`, `/api/evaluations/:id`,
- * `/api/evaluations/:studentId`, `/api/evaluations/:studentId/proofs`, and
- * `/api/student-devotions/:studentId`.
- *
- * @param {object} req
- * @param {object} res
- * @param {URL} url
- * @param {Function} parseBody
- * @returns {Promise<boolean>}
- */
+const resolveSubjectId = async (client, item) => {
+  const explicitId = parsePositiveInt(item?.subject_id);
+  if (explicitId) return explicitId;
+
+  const subKey = String(item?.subject_key || '').trim();
+  const subLabel = String(item?.subject_label || '').trim();
+  if (!subKey && !subLabel) return null;
+
+  const res = await client.query(
+    `SELECT id
+     FROM public.course_subjects
+     WHERE LOWER(TRIM(subject_key)) = LOWER($1)
+        OR LOWER(TRIM(subject_name)) = LOWER($2)
+     ORDER BY id ASC
+     LIMIT 1`,
+    [subKey || subLabel, subLabel || subKey]
+  );
+  return res.rows[0]?.id ?? null;
+};
+
 const handleEvaluationRoutes = async (req, res, url, parseBody) => {
   const pathname = url.pathname;
 
@@ -339,7 +275,7 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
       if (!authorized) return true;
 
       const stuRes = await pool.query(
-        `SELECT id FROM students WHERE id = $1::int LIMIT 1`,
+        `SELECT id FROM public.students WHERE id = $1::int AND deleted_at IS NULL LIMIT 1`,
         [studentId]
       );
       if (stuRes.rows.length === 0) {
@@ -384,7 +320,7 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
       if (!authorized) return true;
 
       const stuRes = await pool.query(
-        `SELECT id FROM students WHERE id = $1::int LIMIT 1`,
+        `SELECT id FROM public.students WHERE id = $1::int AND deleted_at IS NULL LIMIT 1`,
         [studentId]
       );
       if (stuRes.rows.length === 0) {
@@ -398,19 +334,21 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
       const hosting = Boolean(body.hosting);
       const singing = Boolean(body.singing);
       const clampedScore = Number(clampPermissions(body.attendance_score)) || 0;
+      const actorId = Number(authorized.userId) || null;
 
       const savedRes = await pool.query(
         `INSERT INTO public.student_devotions
-           (student_id, preaching, hosting, singing, attendance_score, updated_at)
-         VALUES ($1::int, $2, $3, $4, $5, NOW())
+           (student_id, preaching, hosting, singing, attendance_score, updated_at, updated_by_user_id)
+         VALUES ($1::int, $2, $3, $4, $5, NOW(), $6)
          ON CONFLICT (student_id) DO UPDATE SET
            preaching = EXCLUDED.preaching,
            hosting = EXCLUDED.hosting,
            singing = EXCLUDED.singing,
            attendance_score = EXCLUDED.attendance_score,
-           updated_at = NOW()
+           updated_at = NOW(),
+           updated_by_user_id = EXCLUDED.updated_by_user_id
          RETURNING student_id, preaching, hosting, singing, attendance_score, updated_at`,
-        [studentId, preaching, hosting, singing, clampedScore]
+        [studentId, preaching, hosting, singing, clampedScore, actorId]
       );
 
       const row = savedRes.rows[0];
@@ -458,7 +396,7 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
     if (!authorized) return true;
 
     const stuRes = await pool.query(
-      `SELECT id FROM students WHERE id = $1::int LIMIT 1`,
+      `SELECT id FROM public.students WHERE id = $1::int AND deleted_at IS NULL LIMIT 1`,
       [studentId]
     );
     if (stuRes.rows.length === 0) {
@@ -505,13 +443,10 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
         displayName.toLowerCase().endsWith('.pdf');
       if (!looksLikePdf || !hasPdfHeader(file.buffer)) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({ error: `Invalid PDF file: ${displayName}` })
-        );
+        res.end(JSON.stringify({ error: `Invalid PDF file: ${displayName}` }));
         return true;
       }
 
-      // Sanitize disk/storage segments while preserving UTF-8 displayName in DB
       const safeName = displayName.replace(/[^a-zA-Z0-9._-]/g, '_');
       const safeSubject = subjectKey.replace(/[^a-zA-Z0-9._-]/g, '_');
       const storageKey = `evaluation-proofs/${studentId}/${safeSubject}/${crypto.randomUUID()}-${safeName}`;
@@ -560,7 +495,7 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // Per-student evaluation checklist routes: GET & PUT /api/evaluations/:studentId
+  // Normalized per-student evaluation checklist: GET & PUT /api/evaluations/:studentId
   const studentEvalMatch = pathname.match(/^\/api\/evaluations\/(\d+)$/);
   if (studentEvalMatch && req.method === 'GET') {
     const targetId = parsePositiveInt(studentEvalMatch[1]);
@@ -578,7 +513,7 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
     if (!authorized) return true;
 
     const stuRes = await pool.query(
-      `SELECT id, email, evaluations FROM students WHERE id = $1::int LIMIT 1`,
+      `SELECT id, email FROM public.students WHERE id = $1::int AND deleted_at IS NULL LIMIT 1`,
       [targetId]
     );
     if (stuRes.rows.length === 0) {
@@ -587,16 +522,67 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    const stu = stuRes.rows[0];
-    const baseList = parseJsonArray(stu.evaluations);
-    const enriched = await enrichEvaluationsWithExamSubmissions(
-      baseList,
-      stu.id,
-      stu.email
+    const cols = await getEvaluationsColumns();
+    const hasPermissions = cols.has('permissions');
+    const hasSubjectKey = cols.has('subject_key');
+    const hasDeletedAt = cols.has('deleted_at');
+
+    const evalRes = await pool.query(
+      `SELECT
+         se.id,
+         se.student_id,
+         se.subject_id,
+         ${hasSubjectKey ? "COALESCE(se.subject_key, cs.subject_key, '') AS subject_key" : "COALESCE(cs.subject_key, '') AS subject_key"},
+         COALESCE(cs.subject_name, ${hasSubjectKey ? "se.subject_key" : "''"}, '') AS subject_label,
+         COALESCE(se.exam, FALSE) AS exam,
+         COALESCE(se.notes, FALSE) AS notes,
+         COALESCE(se.classes, FALSE) AS classes,
+         ${hasPermissions ? "COALESCE(se.permissions, '0') AS permissions" : "'0'::text AS permissions"},
+         COALESCE(se.video_file_name, '') AS video_file_name
+       FROM public.student_evaluations se
+       LEFT JOIN public.course_subjects cs ON cs.id = se.subject_id
+       WHERE se.student_id = $1::int
+         ${hasDeletedAt ? 'AND se.deleted_at IS NULL' : ''}
+       ORDER BY se.id ASC`,
+      [targetId]
     );
 
+    const submittedSubjects = await getSubmittedExamSubjects(
+      targetId,
+      stuRes.rows[0].email
+    );
+    const proofsMap = await loadProofsBySubjectForStudent(targetId);
+
+    const evaluations = evalRes.rows.map((row) => {
+      const subKey = String(row.subject_key || row.subject_label || row.subject_id || '').trim();
+      const labelUpper = String(row.subject_label || '').trim().toUpperCase();
+      const keyUpper = subKey.toUpperCase();
+      const hasSubmission =
+        (labelUpper && submittedSubjects.has(labelUpper)) ||
+        (keyUpper && submittedSubjects.has(keyUpper));
+
+      const files =
+        proofsMap.get(subKey) ||
+        proofsMap.get(String(row.subject_id || '')) ||
+        normalizeProofFiles(row);
+
+      return {
+        subject_id: row.subject_id ?? null,
+        subject_key: subKey,
+        subject_label: row.subject_label || subKey,
+        notes: Boolean(row.notes),
+        classes: Boolean(row.classes),
+        exam: Boolean(row.exam || hasSubmission),
+        exam_locked: Boolean(hasSubmission),
+        permissions: clampPermissions(row.permissions),
+        proof_files: files,
+        video_file_name: files.map((f) => f.name).join(', ') || row.video_file_name || '',
+        proof_file_url: files[0]?.url || '',
+      };
+    });
+
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, evaluations: enriched }));
+    res.end(JSON.stringify({ success: true, evaluations }));
     return true;
   }
 
@@ -612,7 +598,7 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
     if (!authorized) return true;
 
     const stuRes = await pool.query(
-      `SELECT id, email, evaluations FROM students WHERE id = $1::int LIMIT 1`,
+      `SELECT id, email FROM public.students WHERE id = $1::int AND deleted_at IS NULL LIMIT 1`,
       [targetId]
     );
     if (stuRes.rows.length === 0) {
@@ -623,275 +609,144 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
 
     const body = await parseBody(req);
     const incomingList = Array.isArray(body.evaluations) ? body.evaluations : [];
-    const normalizedList = incomingList
-      .map((item) => {
-        const subKey = String(
-          item?.subject_key || item?.subject_label || ''
-        ).trim();
-        if (!subKey) return null;
-        const files = normalizeProofFiles(item);
-        return {
-          subject_id: item?.subject_id ?? null,
-          subject_key: subKey,
-          subject_label: item?.subject_label || subKey,
-          notes: Boolean(item?.notes),
-          classes: Boolean(item?.classes),
-          exam: Boolean(item?.exam),
-          exam_locked: Boolean(item?.exam_locked),
-          permissions: clampPermissions(item?.permissions),
-          proof_files: files,
-          video_file_name: files.map((f) => f.name).join(', '),
-          proof_file_url: files[0]?.url || '',
-        };
-      })
-      .filter(Boolean);
-
-    await pool.query(
-      `UPDATE students SET evaluations = $1::jsonb WHERE id = $2::int`,
-      [JSON.stringify(normalizedList), targetId]
-    );
-
-    const enriched = await enrichEvaluationsWithExamSubmissions(
-      normalizedList,
-      stuRes.rows[0].id,
-      stuRes.rows[0].email
-    );
-
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, evaluations: enriched }));
-    return true;
-  }
-
-  // 1. GET /api/evaluations (filtered list of academic evaluations)
-  if (pathname === '/api/evaluations' && req.method === 'GET') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty', 'student');
-    if (!authorized) return true;
-
-    const courseParam = String(url.searchParams.get('course') || '').trim();
-    const batchParam = String(url.searchParams.get('batch') || '').trim();
-    const studentIdParam = parsePositiveInt(url.searchParams.get('student_id'));
-    const searchParam = String(url.searchParams.get('search') || '')
-      .trim()
-      .toLowerCase();
-
-    const conditions = [];
-    const params = [];
-
-    if (courseParam && courseParam.toUpperCase() !== 'ALL') {
-      const targetTrack = resolveTrackKeyForCourse(courseParam);
-      params.push(targetTrack, courseParam.toUpperCase());
-      conditions.push(
-        `(LOWER(TRIM(COALESCE(e.track_key, ''))) = $${params.length - 1} OR UPPER(TRIM(COALESCE(e.course, ''))) = $${params.length})`
-      );
-    }
-
-    if (
-      batchParam &&
-      batchParam.toUpperCase() !== 'ALL' &&
-      (!courseParam || isBtcCourse(courseParam))
-    ) {
-      params.push(batchParam.toUpperCase());
-      conditions.push(`UPPER(TRIM(COALESCE(e.batch, ''))) = $${params.length}`);
-    }
-
-    if (studentIdParam) {
-      params.push(studentIdParam);
-      conditions.push(`e.student_id = $${params.length}`);
-    } else if (authorized.role === 'student') {
-      const ownStudentRes = await pool.query(
-        `SELECT id FROM students
-         WHERE ($1::int > 0 AND created_by_user_id = $1::int)
-            OR ($2 <> '' AND LOWER(TRIM(COALESCE(email, ''))) = LOWER(TRIM($2)))
-         ORDER BY id DESC LIMIT 1`,
-        [Number(authorized.userId) || 0, String(authorized.email || '')]
-      );
-      if (ownStudentRes.rows[0]?.id) {
-        params.push(Number(ownStudentRes.rows[0].id));
-        conditions.push(`e.student_id = $${params.length}`);
-      }
-    }
-
-    if (searchParam) {
-      params.push(`%${searchParam}%`);
-      conditions.push(
-        `(LOWER(COALESCE(e.student_name, '')) LIKE $${params.length}
-          OR LOWER(COALESCE(e.roll_no, '')) LIKE $${params.length}
-          OR LOWER(COALESCE(e.subject_name, '')) LIKE $${params.length}
-          OR LOWER(COALESCE(e.semester, '')) LIKE $${params.length})`
-      );
-    }
-
-    const whereClause =
-      conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-
-    const result = await pool.query(
-      `SELECT e.*,
-              s.title_prefix, s.first_name, s.last_name, s.roll_no AS student_roll_no,
-              s.course AS student_course, s.batch AS student_batch
-       FROM public.academic_evaluations e
-       LEFT JOIN students s ON s.id = e.student_id
-       ${whereClause}
-       ORDER BY e.updated_at DESC NULLS LAST, e.id DESC`,
-      params
-    );
-
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, evaluations: result.rows }));
-    return true;
-  }
-
-  // 2. POST /api/evaluations (create or upsert evaluation record)
-  if (pathname === '/api/evaluations' && req.method === 'POST') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty');
-    if (!authorized) return true;
-
-    const body = await parseBody(req);
-    const studentId = parsePositiveInt(body.student_id ?? body.studentId);
-    if (!studentId) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Valid student_id is required.' }));
-      return true;
-    }
-
-    const studentRes = await pool.query(
-      `SELECT id, roll_no, title_prefix, first_name, last_name, course, batch
-       FROM students WHERE id = $1 LIMIT 1`,
-      [studentId]
-    );
-    if (studentRes.rows.length === 0) {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Student not found.' }));
-      return true;
-    }
-
-    const stu = studentRes.rows[0];
-    const effectiveCourse = String(body.course || stu.course || '').trim();
-    if (!effectiveCourse) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Course is required for evaluation.' }));
-      return true;
-    }
-
-    const trackKey = resolveTrackKeyForCourse(effectiveCourse);
-    const effectiveBatch = isBtcCourse(effectiveCourse)
-      ? String(body.batch ?? stu.batch ?? '').trim()
-      : '';
-
-    const fullName =
-      String(body.student_name || '').trim() ||
-      [stu.title_prefix, stu.first_name, stu.last_name]
-        .filter(Boolean)
-        .join(' ')
-        .trim();
-    const rollNo = String(body.roll_no || stu.roll_no || '').trim();
-    const semester = String(
-      body.semester || body.year_semester || 'General / All Semesters'
-    ).trim();
-    const subjectKey = String(body.subject_key || '').trim();
-    const subjectCode = String(body.subject_code || '').trim();
-    const subjectName = String(body.subject_name || '').trim();
-    const marksObtained = toSafeNumber(body.marks_obtained, 0);
-    const maxMarks = toSafeNumber(body.max_marks, 100);
-    const grade = String(body.grade || '').trim();
-    const remarks = String(body.remarks || '').trim();
-    const evaluatedBy = String(
-      body.evaluated_by || authorized.full_name || authorized.email || 'Faculty'
-    ).trim();
-
-    if (!subjectName) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Subject name is required.' }));
-      return true;
-    }
+    const cols = await getEvaluationsColumns();
+    const hasPermissions = cols.has('permissions');
+    const hasSubjectKey = cols.has('subject_key');
+    const actorId = Number(authorized.userId) || null;
 
     const client = await pool.connect();
-    let savedRow;
     try {
       await client.query('BEGIN');
 
-      const existingRes = await client.query(
-        `SELECT id FROM public.academic_evaluations
-         WHERE student_id = $1
-           AND LOWER(TRIM(COALESCE(track_key, ''))) = LOWER(TRIM($2))
-           AND LOWER(TRIM(COALESCE(semester, ''))) = LOWER(TRIM($3))
-           AND LOWER(TRIM(COALESCE(subject_name, ''))) = LOWER(TRIM($4))
-         ORDER BY id ASC
-         FOR UPDATE`,
-        [studentId, trackKey, semester, subjectName]
-      );
+      for (const item of incomingList) {
+        const subjectId = await resolveSubjectId(client, item);
+        if (!subjectId) continue;
 
-      if (existingRes.rows.length > 0) {
-        const primaryId = existingRes.rows[0].id;
-        const updRes = await client.query(
-          `UPDATE public.academic_evaluations
-           SET roll_no = $1,
-               student_name = $2,
-               course = $3,
-               track_key = $4,
-               batch = $5,
-               semester = $6,
-               subject_key = $7,
-               subject_code = $8,
-               subject_name = $9,
-               marks_obtained = $10,
-               max_marks = $11,
-               grade = $12,
-               remarks = $13,
-               evaluated_by = $14,
-               updated_at = NOW()
-           WHERE id = $15
-           RETURNING *`,
-          [
-            rollNo,
-            fullName,
-            effectiveCourse,
-            trackKey,
-            effectiveBatch,
-            semester,
-            subjectKey,
-            subjectCode,
-            subjectName,
-            marksObtained,
-            maxMarks,
-            grade,
-            remarks,
-            evaluatedBy,
-            primaryId,
-          ]
+        const subKey = String(item?.subject_key || item?.subject_label || '').trim();
+        const files = normalizeProofFiles(item);
+        const videoFileName = files.map((f) => f.name).join(', ');
+        const perms = clampPermissions(item?.permissions);
+
+        const existingRow = await client.query(
+          `SELECT id
+           FROM public.student_evaluations
+           WHERE student_id = $1::int AND subject_id = $2::int
+           ORDER BY id ASC
+           LIMIT 1`,
+          [targetId, subjectId]
         );
-        savedRow = updRes.rows[0];
-      } else {
-        const insRes = await client.query(
-          `INSERT INTO public.academic_evaluations (
-             student_id, roll_no, student_name, course, track_key, batch,
-             semester, subject_key, subject_code, subject_name,
-             marks_obtained, max_marks, grade, remarks, evaluated_by, created_at, updated_at
-           )
-           VALUES (
-             $1, $2, $3, $4, $5, $6,
-             $7, $8, $9, $10,
-             $11, $12, $13, $14, $15, NOW(), NOW()
-           )
-           RETURNING *`,
-          [
-            studentId,
-            rollNo,
-            fullName,
-            effectiveCourse,
-            trackKey,
-            effectiveBatch,
-            semester,
-            subjectKey,
-            subjectCode,
-            subjectName,
-            marksObtained,
-            maxMarks,
-            grade,
-            remarks,
-            evaluatedBy,
-          ]
-        );
-        savedRow = insRes.rows[0];
+
+        if (existingRow.rows[0]) {
+          await client.query(
+            `UPDATE public.student_evaluations
+             SET exam = $1,
+                 notes = $2,
+                 classes = $3,
+                 video_file_name = $4,
+                 ${hasSubjectKey ? 'subject_key = COALESCE(NULLIF($5, \'\'), subject_key),' : ''}
+                 ${hasPermissions ? `permissions = $${hasSubjectKey ? 6 : 5},` : ''}
+                 updated_at = NOW(),
+                 updated_by_user_id = $${hasSubjectKey ? (hasPermissions ? 7 : 6) : (hasPermissions ? 6 : 5)}
+             WHERE id = $${hasSubjectKey ? (hasPermissions ? 8 : 7) : (hasPermissions ? 7 : 6)}`,
+            hasSubjectKey && hasPermissions
+              ? [
+                  Boolean(item?.exam),
+                  Boolean(item?.notes),
+                  Boolean(item?.classes),
+                  videoFileName,
+                  subKey,
+                  perms,
+                  actorId,
+                  existingRow.rows[0].id,
+                ]
+              : hasSubjectKey
+                ? [
+                    Boolean(item?.exam),
+                    Boolean(item?.notes),
+                    Boolean(item?.classes),
+                    videoFileName,
+                    subKey,
+                    actorId,
+                    existingRow.rows[0].id,
+                  ]
+                : hasPermissions
+                  ? [
+                      Boolean(item?.exam),
+                      Boolean(item?.notes),
+                      Boolean(item?.classes),
+                      videoFileName,
+                      perms,
+                      actorId,
+                      existingRow.rows[0].id,
+                    ]
+                  : [
+                      Boolean(item?.exam),
+                      Boolean(item?.notes),
+                      Boolean(item?.classes),
+                      videoFileName,
+                      actorId,
+                      existingRow.rows[0].id,
+                    ]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO public.student_evaluations (
+               student_id, subject_id, exam, notes, classes, video_file_name,
+               ${hasSubjectKey ? 'subject_key,' : ''}
+               ${hasPermissions ? 'permissions,' : ''}
+               updated_at, updated_by_user_id
+             )
+             VALUES (
+               $1::int, $2::int, $3, $4, $5, $6,
+               ${hasSubjectKey ? '$7,' : ''}
+               ${hasPermissions ? (hasSubjectKey ? '$8,' : '$7,') : ''}
+               NOW(), $${hasSubjectKey ? (hasPermissions ? 9 : 8) : (hasPermissions ? 8 : 7)}
+             )`,
+            hasSubjectKey && hasPermissions
+              ? [
+                  targetId,
+                  subjectId,
+                  Boolean(item?.exam),
+                  Boolean(item?.notes),
+                  Boolean(item?.classes),
+                  videoFileName,
+                  subKey,
+                  perms,
+                  actorId,
+                ]
+              : hasSubjectKey
+                ? [
+                    targetId,
+                    subjectId,
+                    Boolean(item?.exam),
+                    Boolean(item?.notes),
+                    Boolean(item?.classes),
+                    videoFileName,
+                    subKey,
+                    actorId,
+                  ]
+                : hasPermissions
+                  ? [
+                      targetId,
+                      subjectId,
+                      Boolean(item?.exam),
+                      Boolean(item?.notes),
+                      Boolean(item?.classes),
+                      videoFileName,
+                      perms,
+                      actorId,
+                    ]
+                  : [
+                      targetId,
+                      subjectId,
+                      Boolean(item?.exam),
+                      Boolean(item?.notes),
+                      Boolean(item?.classes),
+                      videoFileName,
+                      actorId,
+                    ]
+          );
+        }
       }
 
       await client.query('COMMIT');
@@ -902,113 +757,62 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
       client.release();
     }
 
-    res.writeHead(201, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, evaluation: savedRow }));
-    return true;
-  }
-
-  // 3. PUT /api/evaluations/:id (update evaluation record by ID)
-  const putMatch = pathname.match(/^\/api\/evaluations\/(\d+)$/);
-  if (putMatch && req.method === 'PUT') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty');
-    if (!authorized) return true;
-
-    const evalId = parsePositiveInt(putMatch[1]);
-    if (!evalId) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Invalid evaluation ID.' }));
-      return true;
-    }
-
-    const body = await parseBody(req);
-    const existingRes = await pool.query(
-      `SELECT * FROM public.academic_evaluations WHERE id = $1 LIMIT 1`,
-      [evalId]
+    // Re-read normalized rows so response matches DB state
+    const colsAfter = await getEvaluationsColumns();
+    const evalRes = await pool.query(
+      `SELECT
+         se.id,
+         se.student_id,
+         se.subject_id,
+         ${colsAfter.has('subject_key') ? "COALESCE(se.subject_key, cs.subject_key, '') AS subject_key" : "COALESCE(cs.subject_key, '') AS subject_key"},
+         COALESCE(cs.subject_name, ${colsAfter.has('subject_key') ? "se.subject_key" : "''"}, '') AS subject_label,
+         COALESCE(se.exam, FALSE) AS exam,
+         COALESCE(se.notes, FALSE) AS notes,
+         COALESCE(se.classes, FALSE) AS classes,
+         ${colsAfter.has('permissions') ? "COALESCE(se.permissions, '0') AS permissions" : "'0'::text AS permissions"},
+         COALESCE(se.video_file_name, '') AS video_file_name
+       FROM public.student_evaluations se
+       LEFT JOIN public.course_subjects cs ON cs.id = se.subject_id
+       WHERE se.student_id = $1::int
+       ORDER BY se.id ASC`,
+      [targetId]
     );
-    if (existingRes.rows.length === 0) {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Evaluation record not found.' }));
-      return true;
-    }
 
-    const existing = existingRes.rows[0];
-    const effectiveCourse = String(
-      body.course ?? existing.course ?? ''
-    ).trim();
-    const trackKey = resolveTrackKeyForCourse(effectiveCourse);
-    const effectiveBatch = isBtcCourse(effectiveCourse)
-      ? String(body.batch ?? existing.batch ?? '').trim()
-      : '';
-
-    const updRes = await pool.query(
-      `UPDATE public.academic_evaluations
-       SET course = $1,
-           track_key = $2,
-           batch = $3,
-           semester = $4,
-           subject_key = $5,
-           subject_code = $6,
-           subject_name = $7,
-           marks_obtained = $8,
-           max_marks = $9,
-           grade = $10,
-           remarks = $11,
-           evaluated_by = $12,
-           updated_at = NOW()
-       WHERE id = $13
-       RETURNING *`,
-      [
-        effectiveCourse,
-        trackKey,
-        effectiveBatch,
-        String(body.semester ?? existing.semester ?? '').trim(),
-        String(body.subject_key ?? existing.subject_key ?? '').trim(),
-        String(body.subject_code ?? existing.subject_code ?? '').trim(),
-        String(body.subject_name ?? existing.subject_name ?? '').trim(),
-        toSafeNumber(body.marks_obtained, existing.marks_obtained),
-        toSafeNumber(body.max_marks, existing.max_marks),
-        String(body.grade ?? existing.grade ?? '').trim(),
-        String(body.remarks ?? existing.remarks ?? '').trim(),
-        String(
-          body.evaluated_by ??
-            existing.evaluated_by ??
-            authorized.email ??
-            'Faculty'
-        ).trim(),
-        evalId,
-      ]
+    const submittedSubjects = await getSubmittedExamSubjects(
+      targetId,
+      stuRes.rows[0].email
     );
+    const proofsMap = await loadProofsBySubjectForStudent(targetId);
+
+    const evaluations = evalRes.rows.map((row) => {
+      const subKey = String(row.subject_key || row.subject_label || row.subject_id || '').trim();
+      const labelUpper = String(row.subject_label || '').trim().toUpperCase();
+      const keyUpper = subKey.toUpperCase();
+      const hasSubmission =
+        (labelUpper && submittedSubjects.has(labelUpper)) ||
+        (keyUpper && submittedSubjects.has(keyUpper));
+      const files =
+        proofsMap.get(subKey) ||
+        proofsMap.get(String(row.subject_id || '')) ||
+        normalizeProofFiles(row);
+
+      return {
+        subject_id: row.subject_id ?? null,
+        subject_key: subKey,
+        subject_label: row.subject_label || subKey,
+        notes: Boolean(row.notes),
+        classes: Boolean(row.classes),
+        exam: Boolean(row.exam || hasSubmission),
+        exam_locked: Boolean(hasSubmission),
+        permissions: clampPermissions(row.permissions),
+        proof_files: files,
+        video_file_name: files.map((f) => f.name).join(', ') || row.video_file_name || '',
+        proof_file_url: files[0]?.url || '',
+      };
+    });
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, evaluation: updRes.rows[0] }));
-    return true;
-  }
-
-  // 4. DELETE /api/evaluations/:id (delete evaluation record by ID)
-  const delMatch = pathname.match(/^\/api\/evaluations\/(\d+)$/);
-  if (delMatch && req.method === 'DELETE') {
-    const authorized = authorizeRoles(req, res, 'admin', 'faculty');
-    if (!authorized) return true;
-
-    const evalId = parsePositiveInt(delMatch[1]);
-    if (!evalId) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Invalid evaluation ID.' }));
-      return true;
-    }
-
-    const delRes = await pool.query(
-      `DELETE FROM public.academic_evaluations WHERE id = $1`,
-      [evalId]
-    );
-    if (delRes.rowCount === 0) {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Evaluation record not found.' }));
-      return true;
-    }
-
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true }));
+    res.end(JSON.stringify({ success: true, evaluations }));
     return true;
   }
 

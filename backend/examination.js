@@ -6,11 +6,19 @@
  * Answer keys), Student Exam Submissions enforcing
  * `public.admission_statuses.can_take_exam = TRUE` (`EXAM_ELIGIBLE`),
  * mandatory full-question completion check & per-question DB verification,
- * automatic Academic Evaluation "Exam Written" synchronization, and Test Reset.
+ * normalized `public.student_evaluations` "Exam Written" synchronization, and
+ * Test Reset.
+ *
+ * Normalized Schema & Audit Updates:
+ * - Replaced legacy `students.evaluations` JSONB reads/writes in
+ *   `syncStudentExamWrittenEvaluation` with `public.student_evaluations`
+ *   upserts keyed by `(student_id, subject_id)`.
+ * - Propagates transaction-scoped audit actor attribution via `setAuditActor`
+ *   and `updated_by_user_id` on evaluation sync mutations.
  * ============================================================================
  */
 
-const { pool } = require('./db');
+const { pool, setAuditActor } = require('./db');
 const { authorizeRoles } = require('./auth');
 
 const START_MINUTE = 7 * 60;
@@ -56,22 +64,39 @@ const normalizeCourseToTrackKey = (courseName) => {
   return compact.toLowerCase();
 };
 
-const syncStudentExamWrittenEvaluation = async ({ studentId, email, subjectName, isWritten }) => {
+/**
+ * Syncs "Exam Written" status into normalized `public.student_evaluations`
+ * (replaces legacy `public.students.evaluations` JSONB mutations).
+ */
+const syncStudentExamWrittenEvaluation = async ({
+  studentId,
+  email,
+  subjectName,
+  isWritten,
+  actorUserId = null,
+}) => {
   if (!subjectName) return;
 
   let studentRow = null;
   if (studentId !== undefined && studentId !== null && String(studentId).trim() !== '') {
     const sRes = await pool.query(
-      `SELECT id, course, evaluations FROM public.students WHERE id = $1::int LIMIT 1`,
+      `SELECT s.id, COALESCE(c.track_key, c.course_name, '') AS course
+       FROM public.students s
+       LEFT JOIN public.courses c ON c.id = s.course_id
+       WHERE s.id = $1::int AND s.deleted_at IS NULL
+       LIMIT 1`,
       [Number(studentId)]
     );
     studentRow = sRes.rows[0] || null;
   } else if (email && String(email).trim() !== '') {
     const sRes = await pool.query(
-      `SELECT id, course, evaluations
-       FROM public.students
-       WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))
-       ORDER BY id DESC LIMIT 1`,
+      `SELECT s.id, COALESCE(c.track_key, c.course_name, '') AS course
+       FROM public.students s
+       LEFT JOIN public.courses c ON c.id = s.course_id
+       WHERE s.deleted_at IS NULL
+         AND LOWER(TRIM(COALESCE(s.email, ''))) = LOWER(TRIM($1))
+       ORDER BY s.id DESC
+       LIMIT 1`,
       [String(email).trim()]
     );
     studentRow = sRes.rows[0] || null;
@@ -101,49 +126,46 @@ const syncStudentExamWrittenEvaluation = async ({ studentId, email, subjectName,
   if (subRes.rows.length === 0) return;
   const matchedSub = subRes.rows[0];
 
-  let evalList = [];
-  if (Array.isArray(studentRow.evaluations)) {
-    evalList = [...studentRow.evaluations];
-  } else if (typeof studentRow.evaluations === 'string' && studentRow.evaluations.trim()) {
-    try {
-      evalList = JSON.parse(studentRow.evaluations);
-    } catch {
-      evalList = [];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await setAuditActor(client, actorUserId);
+
+    const existingEval = await client.query(
+      `SELECT id
+       FROM public.student_evaluations
+       WHERE student_id = $1::int AND subject_id = $2::int
+       ORDER BY id ASC
+       LIMIT 1`,
+      [studentRow.id, matchedSub.id]
+    );
+
+    if (existingEval.rows[0]) {
+      await client.query(
+        `UPDATE public.student_evaluations
+         SET exam = $1,
+             updated_at = NOW(),
+             updated_by_user_id = $2
+         WHERE id = $3`,
+        [Boolean(isWritten), actorUserId || null, existingEval.rows[0].id]
+      );
+    } else if (isWritten) {
+      await client.query(
+        `INSERT INTO public.student_evaluations (
+           student_id, subject_id, exam, notes, classes, updated_at, updated_by_user_id
+         )
+         VALUES ($1::int, $2::int, TRUE, FALSE, FALSE, NOW(), $3)`,
+        [studentRow.id, matchedSub.id, actorUserId || null]
+      );
     }
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
   }
-
-  const existingIdx = evalList.findIndex(
-    (item) =>
-      Number(item?.subject_id) === Number(matchedSub.id) ||
-      String(item?.subject_key || '').trim().toLowerCase() ===
-      String(matchedSub.subject_key || '').trim().toLowerCase()
-  );
-
-  if (existingIdx >= 0) {
-    evalList[existingIdx] = {
-      ...evalList[existingIdx],
-      subject_id: Number(matchedSub.id),
-      subject_key: matchedSub.subject_key,
-      subject_label: matchedSub.subject_name,
-      exam: Boolean(isWritten),
-    };
-  } else if (isWritten) {
-    evalList.push({
-      subject_id: Number(matchedSub.id),
-      subject_key: matchedSub.subject_key,
-      subject_label: matchedSub.subject_name,
-      exam: true,
-      notes: false,
-      classes: false,
-      permissions: '0',
-      video_file_name: '',
-    });
-  }
-
-  await pool.query(
-    `UPDATE public.students SET evaluations = $1::jsonb WHERE id = $2`,
-    [JSON.stringify(evalList), studentRow.id]
-  );
 };
 
 let examTablesReady = false;
@@ -533,7 +555,13 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
 
       if (resolvedStudentId) {
         const stuLookup = await pool.query(
-          `SELECT id, course, batch FROM students WHERE id = $1::int LIMIT 1`,
+          `SELECT s.id, COALESCE(c.track_key, c.course_name, '') AS course,
+                  COALESCE(b.batch_name, b.batch_code, '') AS batch
+           FROM students s
+           LEFT JOIN public.courses c ON c.id = s.course_id
+           LEFT JOIN public.batches b ON b.id = s.batch_id
+           WHERE s.id = $1::int AND s.deleted_at IS NULL
+           LIMIT 1`,
           [resolvedStudentId]
         );
         if (stuLookup.rows.length > 0) {
@@ -542,11 +570,18 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
         }
       } else if (cleanEmail || authorized.userId) {
         const stuLookup = await pool.query(
-          `SELECT id, course, batch
-           FROM students
-           WHERE ($1 <> '' AND LOWER(TRIM(email)) = LOWER(TRIM($1)))
-              OR ($2 > 0 AND created_by_user_id = $2)
-           ORDER BY id DESC LIMIT 1`,
+          `SELECT s.id, COALESCE(c.track_key, c.course_name, '') AS course,
+                  COALESCE(b.batch_name, b.batch_code, '') AS batch
+           FROM students s
+           LEFT JOIN public.courses c ON c.id = s.course_id
+           LEFT JOIN public.batches b ON b.id = s.batch_id
+           WHERE s.deleted_at IS NULL
+             AND (
+               ($1 <> '' AND LOWER(TRIM(COALESCE(s.email, ''))) = LOWER(TRIM($1)))
+               OR ($2 > 0 AND s.created_by_user_id = $2)
+             )
+           ORDER BY s.id DESC
+           LIMIT 1`,
           [cleanEmail, Number(authorized.userId) || 0]
         );
         if (stuLookup.rows.length > 0) {
@@ -568,7 +603,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
           `SELECT st.code, st.label_en, st.label_te, COALESCE(st.can_take_exam, FALSE) AS can_take_exam
            FROM students s
            LEFT JOIN public.admission_statuses st ON st.id = s.admission_status_id
-           WHERE s.id = $1::int
+           WHERE s.id = $1::int AND s.deleted_at IS NULL
            LIMIT 1`,
           [resolvedStudentId]
         );
@@ -620,17 +655,17 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
       if (resolvedStudentId || cleanEmail) {
         const existingSub = resolvedStudentId
           ? await pool.query(
-            `SELECT id FROM exam_submissions
+              `SELECT id FROM exam_submissions
                WHERE UPPER(TRIM(subject)) = $1 AND student_id = $2::int
                LIMIT 1`,
-            [cleanSubject, resolvedStudentId]
-          )
+              [cleanSubject, resolvedStudentId]
+            )
           : await pool.query(
-            `SELECT id FROM exam_submissions
+              `SELECT id FROM exam_submissions
                WHERE UPPER(TRIM(subject)) = $1 AND LOWER(TRIM(email)) = LOWER(TRIM($2))
                LIMIT 1`,
-            [cleanSubject, cleanEmail]
-          );
+              [cleanSubject, cleanEmail]
+            );
 
         if (existingSub.rows.length > 0) {
           sendJson(res, 409, {
@@ -708,6 +743,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
         email: cleanEmail,
         subjectName: cleanSubject,
         isWritten: true,
+        actorUserId: Number(authorized.userId) || null,
       });
 
       sendJson(res, 200, {
@@ -764,6 +800,7 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
           email,
           subjectName: cleanSubject,
           isWritten: false,
+          actorUserId: Number(authorized.userId) || null,
         });
       }
 
@@ -788,8 +825,11 @@ const handleExaminationRoutes = async (req, res, url, parseBody) => {
            WHERE ($1 <> '' AND LOWER(TRIM(email)) = LOWER(TRIM($1)))
               OR student_id IN (
                 SELECT id FROM students
-                WHERE ($2 > 0 AND created_by_user_id = $2)
-                   OR ($1 <> '' AND LOWER(TRIM(email)) = LOWER(TRIM($1)))
+                WHERE deleted_at IS NULL
+                  AND (
+                    ($2 > 0 AND created_by_user_id = $2)
+                    OR ($1 <> '' AND LOWER(TRIM(email)) = LOWER(TRIM($1)))
+                  )
               )
            ORDER BY submitted_at DESC`,
           [authorized.email || '', Number(authorized.userId) || 0]
