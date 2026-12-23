@@ -38,48 +38,33 @@ function serializeQualifications(rawQualifications) {
 }
 
 // Builds course-aware personal, family, address, and academic payload fields
+// while preserving existing values on edit/course changes.
 export function buildExtendedFieldsPayload(targetData = {}) {
   const serializedQuals = serializeQualifications(targetData.qualifications);
-
-  if (!isExtendedCourse(targetData.course)) {
-    return {
-      date_of_birth: '',
-      age: '',
-      mother_tongue: '',
-      other_languages: '',
-      gender: '',
-      permanent_address: targetData.permanent_address || '',
-      town: targetData.town || '',
-      city: targetData.city || '',
-      state: targetData.state || '',
-      country: targetData.country || 'India',
-      pin_code: targetData.pin_code || '',
-      nationality: '',
-      father_name: '',
-      mother_name: '',
-      marital_status: '',
-      spouse_name: '',
-      spouse_occupation: '',
-      children_count: '0',
-      occupation: '',
-      qualifications: serializedQuals,
-      how_did_you_know_cbc: targetData.how_did_you_know_cbc || '',
-    };
-  }
-
-  const hasSpouse = ['Married', 'Widowed'].includes(
-    String(targetData.marital_status || '').trim()
-  );
+  const isEditingExisting = Boolean(targetData.id);
+  const maritalStatus = String(targetData.marital_status || '').trim();
+  const hasSpouse = ['Married', 'Widowed'].includes(maritalStatus);
   const derivedAge = calculateAgeFromDob(targetData.date_of_birth);
 
-  return {
+  const resolvedAge =
+    derivedAge !== ''
+      ? derivedAge
+      : targetData.age !== undefined && targetData.age !== null
+        ? String(targetData.age)
+        : '';
+
+  const resolvedChildrenCount =
+    targetData.children_count !== undefined &&
+    targetData.children_count !== null &&
+    String(targetData.children_count).trim() !== ''
+      ? String(targetData.children_count)
+      : isEditingExisting
+        ? ''
+        : '0';
+
+  const basePayload = {
     date_of_birth: targetData.date_of_birth || '',
-    age:
-      derivedAge !== ''
-        ? derivedAge
-        : targetData.age !== undefined && targetData.age !== null
-          ? String(targetData.age)
-          : '',
+    age: resolvedAge,
     mother_tongue: targetData.mother_tongue || '',
     other_languages: targetData.other_languages || '',
     gender: targetData.gender || '',
@@ -89,19 +74,30 @@ export function buildExtendedFieldsPayload(targetData = {}) {
     state: targetData.state || '',
     country: targetData.country || 'India',
     pin_code: targetData.pin_code || '',
-    nationality: targetData.nationality || 'Indian',
+    nationality: targetData.nationality || (isEditingExisting ? '' : 'Indian'),
     father_name: targetData.father_name || '',
     mother_name: targetData.mother_name || '',
-    marital_status: targetData.marital_status || '',
-    spouse_name: hasSpouse ? targetData.spouse_name || '' : '',
-    spouse_occupation: hasSpouse ? targetData.spouse_occupation || '' : '',
-    children_count:
-      targetData.children_count !== undefined && targetData.children_count !== null
-        ? String(targetData.children_count)
-        : '0',
+    marital_status: maritalStatus,
+    spouse_name:
+      hasSpouse || isEditingExisting ? targetData.spouse_name || '' : '',
+    spouse_occupation:
+      hasSpouse || isEditingExisting ? targetData.spouse_occupation || '' : '',
+    children_count: resolvedChildrenCount,
     occupation: targetData.occupation || '',
     qualifications: serializedQuals,
     how_did_you_know_cbc: targetData.how_did_you_know_cbc || '',
+  };
+
+  if (!isExtendedCourse(targetData.course)) {
+    return {
+      ...basePayload,
+      nationality: isEditingExisting ? basePayload.nationality : '',
+    };
+  }
+
+  return {
+    ...basePayload,
+    nationality: targetData.nationality || 'Indian',
   };
 }
 

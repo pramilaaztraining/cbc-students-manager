@@ -5,17 +5,17 @@
  *              Centralized Section Jump Coordinator & Lifecycle RBAC Guard.
  *
  * Updates in this revision:
+ *  - Forces anonymous/guest saves (POST & PUT) into DRAFT (when explicitly
+ *    requested) or PENDING_ADMISSION (step_order 2), with is_batch_admitted =
+ *    false and office_decision = 'Pending' so un-admitted guest records do
+ *    not stay stuck on ACTIVE_ENROLLED.
  *  - Hardened the pre-submit `GET /api/students/check-exists` check inside
  *    `handleSubmit` to tolerate a `404` against older backend deployments so
  *    server-side `409` uniqueness handling remains intact.
  *  - Kept `FeePaymentsScreen` wiring (`userRole`, `currentUser`,
  *    `ownStudentRecord`, and `authorizedApiFetch`) unchanged.
- *  - Enforced client-side file size & MIME limits on Passport Photo (1 MB)
- *    and Supporting Document (4 MB, plus combined 4.4 MB payload cap) in
- *    `handleFileChange` and `handleSubmit` to prevent 413 payload errors.
- *  - Adjusted serverless upload headroom (900 KB photo / 2.5 MB doc / 3.3 MB
- *    combined), added combined validation in `handleFileChange`, and mapped
- *    `413` / `FUNCTION_PAYLOAD_TOO_LARGE` errors cleanly.
+ *  - Enforced client-side file size & MIME limits on Passport Photo (900 KB)
+ *    and Supporting Document (2.5 MB, combined 3.3 MB cap).
  *  - Updated `handleChange` and `handleSubmit` response normalization so
  *    changing `course` preserves other profile fields and does not revert
  *    saved course updates.
@@ -175,19 +175,32 @@ function normalizeCourseForSelect(rawCourse, dbCourseOptions = []) {
   return ci || canonical;
 }
 
+function findAdmissionStatusMeta(statuses = [], { id, code } = {}) {
+  const list =
+    Array.isArray(statuses) && statuses.length > 0
+      ? statuses
+      : DEFAULT_ADMISSION_STATUSES;
+  const upperCode = String(code || '').trim().toUpperCase();
+
+  return (
+    list.find(
+      (st) =>
+        (upperCode && String(st.code || '').trim().toUpperCase() === upperCode) ||
+        (id != null && Number(st.id) === Number(id))
+    ) || null
+  );
+}
+
 function isAdmittedStatusRecord(record, admissionStatuses = []) {
   if (!record) return false;
   if (typeof record.is_admitted_state === 'boolean') {
     return record.is_admitted_state;
   }
 
-  const code = String(record.admission_status_code || '').trim().toUpperCase();
-  const statusObj = admissionStatuses.find(
-    (st) =>
-      (record.admission_status_id != null &&
-        Number(st.id) === Number(record.admission_status_id)) ||
-      (code && String(st.code || '').trim().toUpperCase() === code)
-  );
+  const statusObj = findAdmissionStatusMeta(admissionStatuses, {
+    id: record.admission_status_id,
+    code: record.admission_status_code,
+  });
 
   if (!statusObj) return false;
   if (typeof statusObj.is_admitted_state === 'boolean') {
@@ -206,13 +219,10 @@ function isReadOnlyStatusRecord(record, admissionStatuses = []) {
     return record.is_read_only;
   }
 
-  const code = String(record.admission_status_code || '').trim().toUpperCase();
-  const statusObj = admissionStatuses.find(
-    (st) =>
-      (record.admission_status_id != null &&
-        Number(st.id) === Number(record.admission_status_id)) ||
-      (code && String(st.code || '').trim().toUpperCase() === code)
-  );
+  const statusObj = findAdmissionStatusMeta(admissionStatuses, {
+    id: record.admission_status_id,
+    code: record.admission_status_code,
+  });
 
   return Boolean(statusObj?.is_read_only);
 }
@@ -359,17 +369,17 @@ function AppContent() {
 
   const isBatchAdmitted = Boolean(
     ownStudentRecord &&
-    canAccessStudentPortal &&
-    (ownStudentRecord.is_batch_admitted || isOwnStatusAdmitted) &&
-    (!isBtcCourse(ownStudentRecord.course) || hasAssignedBatch(ownStudentRecord.batch))
+      canAccessStudentPortal &&
+      (ownStudentRecord.is_batch_admitted || isOwnStatusAdmitted) &&
+      (!isBtcCourse(ownStudentRecord.course) || hasAssignedBatch(ownStudentRecord.batch))
   );
 
   const isStudentApproved = Boolean(
     ownStudentRecord &&
-    canAccessStudentPortal &&
-    (isOwnStatusAdmitted ||
-      resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' ||
-      isBatchAdmitted)
+      canAccessStudentPortal &&
+      (isOwnStatusAdmitted ||
+        resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' ||
+        isBatchAdmitted)
   );
 
   const canStudentTakeExam = Boolean(ownStudentRecord?.can_take_exam);
@@ -525,9 +535,9 @@ function AppContent() {
       spouse_occupation: existingStudent.spouse_occupation || '',
       children_count:
         existingStudent.children_count !== null &&
-          existingStudent.children_count !== undefined
+        existingStudent.children_count !== undefined
           ? String(existingStudent.children_count)
-          : '0',
+          : '',
       occupation: existingStudent.occupation || '',
       qualifications: normalizeQualifications(rawQualifications),
       how_did_you_know_cbc: existingStudent.how_did_you_know_cbc || '',
@@ -713,16 +723,15 @@ function AppContent() {
       const apiStudent = data?.student || {};
       const desiredStatusCode = String(
         apiStudent.admission_status_code ??
-        admissionPayload.admission_status_code ??
-        fallbackStatusCode
+          admissionPayload.admission_status_code ??
+          fallbackStatusCode
       )
         .trim()
         .toUpperCase();
 
-      const matchedStatus =
-        admissionStatuses.find(
-          (s) => String(s.code || '').trim().toUpperCase() === desiredStatusCode
-        ) || null;
+      const matchedStatus = findAdmissionStatusMeta(admissionStatuses, {
+        code: desiredStatusCode,
+      });
 
       const updatedStudent = {
         ...existingRow,
@@ -1109,14 +1118,46 @@ function AppContent() {
       Boolean(targetData.save_as_draft) ||
       String(targetData.status_code || '').trim().toUpperCase() === 'DRAFT';
     const targetIsBtc = isBtcCourse(targetData.course);
-    const resolvedBatch = targetIsBtc
-      ? !isStaffRole && !targetData.is_batch_admitted
-        ? PENDING_BATCH_VALUE
-        : String(targetData.batch || '').trim() || PENDING_BATCH_VALUE
-      : '';
-    const resolvedIsBatchAdmitted = targetIsBtc
-      ? Boolean(targetData.is_batch_admitted)
-      : false;
+    const isGuestUser = userRole === 'anonymous' || Boolean(currentUser?.is_anonymous);
+
+    const existingStatusCode = String(
+      ownStudentRecord?.admission_status_code ||
+        targetData.admission_status_code ||
+        ''
+    )
+      .trim()
+      .toUpperCase();
+
+    const enforcedStatusCode = isStaffRole
+      ? isDraftSave
+        ? 'DRAFT'
+        : targetData.admission_status_code || 'PENDING_ADMISSION'
+      : isGuestUser
+        ? isDraftSave
+          ? 'DRAFT'
+          : 'PENDING_ADMISSION'
+        : isDraftSave
+          ? 'DRAFT'
+          : isUpdate && existingStatusCode && existingStatusCode !== 'DRAFT'
+            ? existingStatusCode
+            : 'PENDING_ADMISSION';
+
+    const enforcedStatusMeta = findAdmissionStatusMeta(admissionStatuses, {
+      code: enforcedStatusCode,
+    });
+
+    const resolvedBatch =
+      isStaffRole && targetIsBtc
+        ? String(targetData.batch || '').trim() || PENDING_BATCH_VALUE
+        : targetIsBtc
+          ? !isGuestUser && isUpdate && hasAssignedBatch(targetData.batch) && isBatchAdmitted
+            ? String(targetData.batch).trim()
+            : PENDING_BATCH_VALUE
+          : '';
+
+    const resolvedIsBatchAdmitted =
+      isStaffRole && targetIsBtc ? Boolean(targetData.is_batch_admitted) : false;
+
     const cleanEmail = sanitizeStudentEmail(targetData.email);
 
     if (!isStaffRole && isStudentRecordReadOnly) {
@@ -1142,15 +1183,15 @@ function AppContent() {
 
     const hasPhoto = Boolean(
       targetData.photo instanceof File ||
-      targetData.photoUrl ||
-      targetData.photo_url ||
-      targetData.photoLink
+        targetData.photoUrl ||
+        targetData.photo_url ||
+        targetData.photoLink
     );
     const hasDocument = Boolean(
       targetData.aadhar_card instanceof File ||
-      targetData.aadhar_card_url ||
-      targetData.education_document instanceof File ||
-      targetData.education_doc_url
+        targetData.aadhar_card_url ||
+        targetData.education_document instanceof File ||
+        targetData.education_doc_url
     );
 
     if (isDraftSave) {
@@ -1254,6 +1295,19 @@ function AppContent() {
       };
       const officeUseFields = buildOfficeUsePayload(targetData, userRole);
 
+      const lifecyclePayload = isStaffRole
+        ? {
+            admission_status_id:
+              enforcedStatusMeta?.id ?? targetData.admission_status_id ?? null,
+            admission_status_code: enforcedStatusCode,
+          }
+        : {
+            admission_status_id: enforcedStatusMeta?.id ?? 2,
+            admission_status_code: enforcedStatusCode,
+            office_decision: 'Pending',
+            is_batch_admitted: false,
+          };
+
       const hasFileUpload =
         targetData.photo instanceof File ||
         targetData.aadhar_card instanceof File ||
@@ -1321,6 +1375,10 @@ function AppContent() {
           fd.append(key, val ?? '');
         });
 
+        Object.entries(lifecyclePayload).forEach(([key, val]) => {
+          fd.append(key, val ?? '');
+        });
+
         fd.append('batch', resolvedBatch);
         fd.append('is_batch_admitted', String(resolvedIsBatchAdmitted));
 
@@ -1357,6 +1415,7 @@ function AppContent() {
           ...(isDraftSave ? { status_code: 'DRAFT' } : {}),
           ...extendedFields,
           ...officeUseFields,
+          ...lifecyclePayload,
           batch: resolvedBatch,
           is_batch_admitted: resolvedIsBatchAdmitted,
           interest: targetData.interest || [],
@@ -1383,14 +1442,41 @@ function AppContent() {
         apiStudent?.course || targetData.course || ''
       );
       const savedIsBtc = isBtcCourse(resolvedSavedCourse);
+
+      const finalStatusCode = isStaffRole
+        ? String(apiStudent?.admission_status_code || enforcedStatusCode)
+            .trim()
+            .toUpperCase()
+        : enforcedStatusCode;
+
+      const finalStatusMeta = findAdmissionStatusMeta(admissionStatuses, {
+        id: isStaffRole ? apiStudent?.admission_status_id : enforcedStatusMeta?.id,
+        code: finalStatusCode,
+      });
+
       const normalizedSavedRecord = {
         ...targetData,
         ...apiStudent,
         course: resolvedSavedCourse,
         batch: savedIsBtc ? (apiStudent?.batch ?? resolvedBatch) : '',
-        is_batch_admitted: savedIsBtc
-          ? Boolean(apiStudent?.is_batch_admitted ?? resolvedIsBatchAdmitted)
-          : false,
+        is_batch_admitted:
+          isStaffRole && savedIsBtc
+            ? Boolean(apiStudent?.is_batch_admitted ?? resolvedIsBatchAdmitted)
+            : false,
+        office_decision: isStaffRole
+          ? apiStudent?.office_decision || targetData.office_decision || 'Pending'
+          : 'Pending',
+        admission_status_id:
+          finalStatusMeta?.id ?? apiStudent?.admission_status_id ?? 2,
+        admission_status_code: finalStatusCode,
+        admission_status_en:
+          finalStatusMeta?.label_en ??
+          apiStudent?.admission_status_en ??
+          'Pending Admission',
+        admission_status_te:
+          finalStatusMeta?.label_te ??
+          apiStudent?.admission_status_te ??
+          'అడ్మిషన్ పెండింగ్',
       };
 
       const studentFullName = [
@@ -1425,7 +1511,7 @@ function AppContent() {
           (normalizedSavedRecord.id
             ? `APP-${String(normalizedSavedRecord.id).padStart(4, '0')}`
             : ''),
-        isGuest: Boolean(currentUser?.is_anonymous),
+        isGuest: isGuestUser,
       });
       jumpToPageTop();
       return true;
@@ -1502,13 +1588,13 @@ function AppContent() {
     const targetStudent = rows.find((r) => String(r.id) === String(id));
     const targetName = targetStudent
       ? [
-        targetStudent.title_prefix,
-        targetStudent.first_name,
-        targetStudent.last_name,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .trim()
+          targetStudent.title_prefix,
+          targetStudent.first_name,
+          targetStudent.last_name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .trim()
       : `Student #${id}`;
 
     try {
