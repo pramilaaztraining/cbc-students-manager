@@ -23,6 +23,8 @@
  *   `spouse_name`, `spouse_occupation`, `marital_status`, and `children_count`
  *   exclusively through `public.student_family_members` (no
  *   `student_family_profile`).
+ * - Per-field upload size & MIME limits: 1 MB for `photo`, 4 MB for
+ *   `aadhar_card` and `education_document`.
  * ============================================================================
  */
 
@@ -35,6 +37,12 @@ const { authorizeRoles } = require('./auth');
 const isServerlessReadOnly = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
 );
+
+const FIELD_LIMITS_BYTES = {
+  photo: 1 * 1024 * 1024,              // 1 MB
+  aadhar_card: 4 * 1024 * 1024,        // 4 MB
+  education_document: 4 * 1024 * 1024, // 4 MB
+};
 
 const parsePositiveStudentId = (rawId) => {
   if (!rawId || !/^\d+$/.test(String(rawId).trim())) return null;
@@ -508,7 +516,7 @@ const executeWithRollNoRetry = async (writeFn, maxRetries = 5, dbClient = null) 
       if (dbClient) await dbClient.query('RELEASE SAVEPOINT sp_roll_no_write');
       return result;
     } catch (err) {
-      if (dbClient) await dbClient.query('ROLLBACK TO SAVEPOINT sp_roll_no_write').catch(() => {});
+      if (dbClient) await dbClient.query('ROLLBACK TO SAVEPOINT sp_roll_no_write').catch(() => { });
       const isRollConflict =
         err?.code === '23505' &&
         (String(err.constraint || '').includes('roll_no') ||
@@ -579,7 +587,7 @@ const syncStudentNormalizedChildren = async (
       );
       await dbClient.query('RELEASE SAVEPOINT sp_sync_address');
     } catch (err) {
-      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_address').catch(() => {});
+      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_address').catch(() => { });
       throw err;
     }
   }
@@ -604,7 +612,7 @@ const syncStudentNormalizedChildren = async (
       }
       await dbClient.query('RELEASE SAVEPOINT sp_sync_interests');
     } catch (err) {
-      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_interests').catch(() => {});
+      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_interests').catch(() => { });
       throw err;
     }
   }
@@ -629,7 +637,7 @@ const syncStudentNormalizedChildren = async (
       }
       await dbClient.query('RELEASE SAVEPOINT sp_sync_qualifications');
     } catch (err) {
-      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_qualifications').catch(() => {});
+      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_qualifications').catch(() => { });
       throw err;
     }
   }
@@ -723,7 +731,7 @@ const syncStudentNormalizedChildren = async (
       }
       await dbClient.query('RELEASE SAVEPOINT sp_sync_family_members');
     } catch (err) {
-      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_family_members').catch(() => {});
+      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_family_members').catch(() => { });
       throw err;
     }
   }
@@ -761,7 +769,7 @@ const syncStudentNormalizedChildren = async (
       );
       await dbClient.query('RELEASE SAVEPOINT sp_sync_office_review');
     } catch (err) {
-      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_office_review').catch(() => {});
+      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_office_review').catch(() => { });
       throw err;
     }
   }
@@ -783,19 +791,19 @@ const fetchStudentByIdNormalized = async (dbClient, studentId) => {
 const storage = isServerlessReadOnly
   ? multer.memoryStorage()
   : multer.diskStorage({
-      destination: (_req, _file, cb) => {
-        fs.mkdirSync(STUDENTS_UPLOAD_DIR, { recursive: true });
-        cb(null, STUDENTS_UPLOAD_DIR);
-      },
-      filename: (_req, file, cb) => {
-        const ext = path.extname(file.originalname).toLowerCase();
-        const base = path
-          .basename(file.originalname, ext)
-          .replace(/[^a-zA-Z0-9_-]/g, '_')
-          .slice(0, 40);
-        cb(null, `${Date.now()}-${base}${ext}`);
-      },
-    });
+    destination: (_req, _file, cb) => {
+      fs.mkdirSync(STUDENTS_UPLOAD_DIR, { recursive: true });
+      cb(null, STUDENTS_UPLOAD_DIR);
+    },
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      const base = path
+        .basename(file.originalname, ext)
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 40);
+      cb(null, `${Date.now()}-${base}${ext}`);
+    },
+  });
 
 const allowedMimeTypes = new Set([
   'image/jpeg',
@@ -809,10 +817,16 @@ const allowedMimeTypes = new Set([
 
 const multerUpload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: {
+    fileSize: Math.max(...Object.values(FIELD_LIMITS_BYTES)),
+  },
   fileFilter: (_req, file, cb) => {
-    if (allowedMimeTypes.has(file.mimetype)) cb(null, true);
-    else cb(new Error('Unsupported file type. Upload an image, PDF, or Word document.'));
+    const isPhoto = file.fieldname === 'photo';
+    const photoMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    const allowed = isPhoto ? photoMimes : allowedMimeTypes;
+
+    if (allowed.has(file.mimetype)) cb(null, true);
+    else cb(new Error(`Unsupported file type for ${file.fieldname}.`));
   },
 }).fields([
   { name: 'photo', maxCount: 1 },
@@ -827,6 +841,28 @@ const runMulter = (req, res) =>
       else resolve();
     });
   });
+
+const enforcePerFieldUploadLimits = (files = {}) => {
+  for (const [fieldName, maxBytes] of Object.entries(FIELD_LIMITS_BYTES)) {
+    const fileObj = files[fieldName]?.[0];
+    if (!fileObj) continue;
+
+    const actualSize =
+      typeof fileObj.size === 'number'
+        ? fileObj.size
+        : Buffer.byteLength(fileObj.buffer || '');
+
+    if (actualSize > maxBytes) {
+      const err = new Error(
+        `${fieldName} exceeds the ${(maxBytes / (1024 * 1024)).toFixed(0)} MB maximum size limit.`
+      );
+      err.code = 'LIMIT_FILE_SIZE';
+      err.statusCode = 413;
+      err.field = fieldName;
+      throw err;
+    }
+  }
+};
 
 const resolveUploadedFileUrl = (fileObj) => {
   if (!fileObj) return null;
@@ -912,8 +948,8 @@ const normalizeExtendedFields = (data) => {
   const maritalStatus = String(data.marital_status || '').trim();
   const parsedChildren =
     data.children_count !== undefined &&
-    data.children_count !== null &&
-    String(data.children_count).trim() !== ''
+      data.children_count !== null &&
+      String(data.children_count).trim() !== ''
       ? Math.max(0, Number(data.children_count) || 0)
       : 0;
 
@@ -1034,11 +1070,11 @@ const validateStudentMandatoryFields = (
 
   const hasSupportingDoc = Boolean(
     files.aadhar_card?.[0] ||
-      data.aadhar_card_url ||
-      files.education_document?.[0] ||
-      data.education_doc_url ||
-      existingRecord?.aadhar_card_url ||
-      existingRecord?.education_doc_url
+    data.aadhar_card_url ||
+    files.education_document?.[0] ||
+    data.education_doc_url ||
+    existingRecord?.aadhar_card_url ||
+    existingRecord?.education_doc_url
   );
   if (!hasSupportingDoc) {
     return 'Supporting Document (either ID proof or Education Document) is mandatory.';
@@ -1094,7 +1130,9 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     const contentType = (req.headers['content-type'] || '').toLowerCase();
     if (contentType.includes('multipart/form-data')) {
       await runMulter(req, res);
-      return { data: req.body || {}, files: req.files || {} };
+      const files = req.files || {};
+      enforcePerFieldUploadLimits(files);
+      return { data: req.body || {}, files };
     }
     const jsonData = await parseBody(req);
     return { data: jsonData, files: {} };
@@ -1173,7 +1211,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     return true;
   }
 
-  // GET /api/students/check-exists — duplicate check before creating a new student record
   if (url.pathname === '/api/students/check-exists' && req.method === 'GET') {
     const authorized = authorizeRoles(
       req,
@@ -1200,7 +1237,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     const tables = await getSatelliteTables(pool);
     const { selectColumns, fromJoins } = buildStudentProjection(tables);
 
-    // Match active (non-soft-deleted) student records by normalized name & digits-only phone
     const matchRes = await pool.query(
       `SELECT ${selectColumns}
        ${fromJoins}
@@ -1228,25 +1264,23 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       (actorUserId && Number(enriched.created_by_user_id) === actorUserId) ||
       (authEmail && String(enriched.email || '').trim().toLowerCase() === authEmail);
 
-    // Return full record only to staff or the owning user; keep PII minimal for other callers
     const safeStudent =
       isStaff || ownsRecord
         ? enriched
         : {
-            id: enriched.id,
-            title_prefix: enriched.title_prefix,
-            first_name: enriched.first_name,
-            last_name: enriched.last_name,
-            course: enriched.course,
-            batch: enriched.batch,
-          };
+          id: enriched.id,
+          title_prefix: enriched.title_prefix,
+          first_name: enriched.first_name,
+          last_name: enriched.last_name,
+          course: enriched.course,
+          batch: enriched.batch,
+        };
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ exists: true, student: safeStudent }));
     return true;
   }
 
-  // POST /api/students — create a new student record (supports JSON and multipart FormData)
   if (url.pathname === '/api/students' && req.method === 'POST') {
     const authorized = authorizeRoles(
       req,
@@ -1290,7 +1324,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    // Server-side duplicate guard (409 Conflict with existingStudent for non-staff recovery)
     const titlePrefix = String(data.title_prefix || '').trim();
     const firstName = String(data.first_name || '').trim();
     const lastName = String(data.last_name || '').trim();
@@ -1441,13 +1474,13 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         qualificationsJson: ext.qualifications,
         familyProfile: isExtended
           ? {
-              marital_status: ext.marital_status,
-              children_count: ext.children_count,
-              father_name: ext.father_name || '',
-              mother_name: ext.mother_name || '',
-              spouse_name: ext.spouse_name || '',
-              spouse_occupation: ext.spouse_occupation || '',
-            }
+            marital_status: ext.marital_status,
+            children_count: ext.children_count,
+            father_name: ext.father_name || '',
+            mother_name: ext.mother_name || '',
+            spouse_name: ext.spouse_name || '',
+            spouse_occupation: ext.spouse_occupation || '',
+          }
           : null,
         officeReview: canEditOffice ? office : null,
         actorUserId,
@@ -1472,14 +1505,13 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       res.end(JSON.stringify(enriched || createdStudent));
       return true;
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
+      await client.query('ROLLBACK').catch(() => { });
       throw err;
     } finally {
       client.release();
     }
   }
 
-  // PUT /api/students/:id — update existing student profile (optional email preserved)
   const putMatch = url.pathname.match(/^\/api\/students\/(\d+)$/);
   if (putMatch && req.method === 'PUT') {
     const authorized = authorizeRoles(
@@ -1599,7 +1631,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
     const interestJson = data.interest !== undefined ? formatInterestForDb(data.interest) : null;
 
-    // Optional Email Fix: keep existing email when omitted or blank on PUT
     const nextEmail =
       data.email !== undefined && String(data.email || '').trim() !== ''
         ? String(data.email).trim()
@@ -1704,13 +1735,13 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         qualificationsJson: ext.qualifications,
         familyProfile: isExtended
           ? {
-              marital_status: ext.marital_status,
-              children_count: ext.children_count,
-              father_name: ext.father_name || existing.father_name || '',
-              mother_name: ext.mother_name || existing.mother_name || '',
-              spouse_name: ext.spouse_name || existing.spouse_name || '',
-              spouse_occupation: ext.spouse_occupation || existing.spouse_occupation || '',
-            }
+            marital_status: ext.marital_status,
+            children_count: ext.children_count,
+            father_name: ext.father_name || existing.father_name || '',
+            mother_name: ext.mother_name || existing.mother_name || '',
+            spouse_name: ext.spouse_name || existing.spouse_name || '',
+            spouse_occupation: ext.spouse_occupation || existing.spouse_occupation || '',
+          }
           : null,
         officeReview: canEditOffice ? office : null,
         actorUserId,
@@ -1735,7 +1766,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       res.end(JSON.stringify(enriched || updatedStudent));
       return true;
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
+      await client.query('ROLLBACK').catch(() => { });
       throw err;
     } finally {
       client.release();

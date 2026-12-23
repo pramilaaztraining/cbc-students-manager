@@ -4,7 +4,9 @@ import './ConfirmModal.css';
 export default function ConfirmModal({
   isOpen,
   title = 'Confirm Action',
+  secondaryTitle = '',
   message = '',
+  secondaryMessage = '',
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   variant = 'primary', // 'primary' | 'danger'
@@ -35,9 +37,12 @@ export default function ConfirmModal({
     >
       <div className="cbc-modal-card">
         <div className="cbc-modal-header">
-          <h3 id="cbc-modal-title" className="cbc-modal-title">
-            {title}
-          </h3>
+          <div id="cbc-modal-title" className="cbc-modal-title">
+            <div>{title}</div>
+            {secondaryTitle && (
+              <div className="cbc-modal-subtitle-bi">{secondaryTitle}</div>
+            )}
+          </div>
           <button
             type="button"
             className="cbc-modal-close"
@@ -51,6 +56,9 @@ export default function ConfirmModal({
 
         <div className="cbc-modal-body">
           {typeof message === 'string' ? <p>{message}</p> : message}
+          {secondaryMessage && (
+            <p className="cbc-modal-text-bi">{secondaryMessage}</p>
+          )}
         </div>
 
         <div className="cbc-modal-footer">

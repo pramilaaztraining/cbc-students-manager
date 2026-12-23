@@ -24,7 +24,9 @@ const VARIANT_ICONS = {
  *   variant?: 'info' | 'success' | 'warning' | 'error',
  *   layout?: 'inline' | 'toast',
  *   title?: string,
+ *   secondaryTitle?: string,
  *   message?: string,
+ *   secondaryMessage?: string,
  *   children?: React.ReactNode,
  *   actionLabel?: string,
  *   onAction?: () => void,
@@ -36,14 +38,16 @@ export default function PortalMessage({
     variant = 'info',
     layout = 'inline',
     title = '',
+    secondaryTitle = '',
     message = '',
+    secondaryMessage = '',
     children = null,
     actionLabel = '',
     onAction,
     onDismiss,
     className = '',
 }) {
-    if (!title && !message && !children) return null;
+    if (!title && !secondaryTitle && !message && !secondaryMessage && !children) return null;
 
     const safeVariant = VARIANT_ICONS[variant] ? variant : 'info';
     const role = safeVariant === 'error' || safeVariant === 'warning' ? 'alert' : 'status';
@@ -61,7 +65,17 @@ export default function PortalMessage({
 
             <div className="portal-msg__body">
                 {title && <strong className="portal-msg__title">{title}</strong>}
+                {secondaryTitle && (
+                    <span className="portal-msg__title portal-msg__title--bi">
+                        {secondaryTitle}
+                    </span>
+                )}
                 {message && <p className="portal-msg__text">{message}</p>}
+                {secondaryMessage && (
+                    <p className="portal-msg__text portal-msg__text--bi">
+                        {secondaryMessage}
+                    </p>
+                )}
                 {children && <div className="portal-msg__extra">{children}</div>}
             </div>
 
@@ -140,10 +154,12 @@ export function CourseEmptyMessage({
             className={className}
             title={`No students exist for ${courseName}${qualifiers.length > 0 ? ` (${qualifiers.join(' • ')})` : ''
                 }.`}
+            secondaryTitle={`${courseName} కోర్సు కోసం విద్యార్థుల వివరాలు లేవు.`}
             message="There are currently 0 student records matching this selection—no further check is needed. Select another course or clear active filters."
+            secondaryMessage="ఈ ఎంపికకు సరిపోయే రికార్డులు ఏవీ లేవు. మరొక కోర్సును ఎంచుకోండి లేదా ఫిల్టర్‌లను క్లియర్ చేయండి."
             actionLabel={
                 hasResettableFilter && typeof onResetFilters === 'function'
-                    ? 'Reset Filters'
+                    ? 'Reset Filters / రీసెట్'
                     : ''
             }
             onAction={onResetFilters}

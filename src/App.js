@@ -10,6 +10,15 @@
  *    server-side `409` uniqueness handling remains intact.
  *  - Kept `FeePaymentsScreen` wiring (`userRole`, `currentUser`,
  *    `ownStudentRecord`, and `authorizedApiFetch`) unchanged.
+ *  - Enforced client-side file size & MIME limits on Passport Photo (1 MB)
+ *    and Supporting Document (4 MB, plus combined 4.4 MB payload cap) in
+ *    `handleFileChange` and `handleSubmit` to prevent 413 payload errors.
+ *  - Adjusted serverless upload headroom (900 KB photo / 2.5 MB doc / 3.3 MB
+ *    combined), added combined validation in `handleFileChange`, and mapped
+ *    `413` / `FUNCTION_PAYLOAD_TOO_LARGE` errors cleanly.
+ *  - Updated `handleChange` and `handleSubmit` response normalization so
+ *    changing `course` preserves other profile fields and does not revert
+ *    saved course updates.
  * ============================================================================
  */
 
@@ -77,6 +86,57 @@ const PUBLIC_SCREENS = [
   'donate',
   'login',
 ];
+
+export const UPLOAD_LIMITS = {
+  PHOTO_MAX_BYTES: 900 * 1024, // ~0.88 MB (fits under 1 MB with multipart overhead)
+  DOC_MAX_BYTES: Math.floor(2.5 * 1024 * 1024), // 2.5 MB supporting doc limit
+  TOTAL_MAX_BYTES: Math.floor(3.3 * 1024 * 1024), // ~3.3 MB combined cap (below Vercel 4.5 MB limit)
+};
+
+export const ALLOWED_PHOTO_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+
+export const ALLOWED_DOC_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+
+function formatMb(bytes) {
+  return `${(bytes / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '')} MB`;
+}
+
+function validateUploadFile(file, { maxBytes, allowedTypes, label }) {
+  if (!file) return null;
+  if (file instanceof File) {
+    if (allowedTypes && file.type && !allowedTypes.has(file.type)) {
+      return `${label}: Unsupported file type (${file.type}).`;
+    }
+    if (file.size > maxBytes) {
+      return `${label} exceeds the ${formatMb(maxBytes)} limit (selected: ${formatMb(file.size)}).`;
+    }
+  }
+  return null;
+}
+
+function isPayloadTooLargeError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    err?.status === 413 ||
+    err?.statusCode === 413 ||
+    err?.code === 'FUNCTION_PAYLOAD_TOO_LARGE' ||
+    msg.includes('413') ||
+    msg.includes('payload_too_large') ||
+    msg.includes('request entity too large') ||
+    msg.includes('content too large')
+  );
+}
 
 function resolveCanonicalCourseValue(rawCourse) {
   const trimmed = String(rawCourse || '').trim();
@@ -939,15 +999,15 @@ function AppContent() {
     setFormData((prev) => {
       if (name === 'course') {
         const nextIsBtc = isBtcCourse(value);
+        const isExistingEdit = Boolean(prev.id);
+
         return {
           ...prev,
           course: value,
           batch: nextIsBtc
-            ? isStaffRole
-              ? prev.batch || ''
-              : PENDING_BATCH_VALUE
-            : '',
-          is_batch_admitted: nextIsBtc ? prev.is_batch_admitted : false,
+            ? prev.batch || (isExistingEdit || isStaffRole ? '' : PENDING_BATCH_VALUE)
+            : prev.batch,
+          is_batch_admitted: prev.is_batch_admitted,
         };
       }
       if (
@@ -969,11 +1029,58 @@ function AppContent() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (
+    const isDoc =
       docType === 'document' ||
       docType === 'aadhar' ||
-      docType === 'education'
-    ) {
+      docType === 'education';
+
+    const errorMessage = isDoc
+      ? validateUploadFile(file, {
+          maxBytes: UPLOAD_LIMITS.DOC_MAX_BYTES,
+          allowedTypes: ALLOWED_DOC_TYPES,
+          label: 'Supporting Document',
+        })
+      : validateUploadFile(file, {
+          maxBytes: UPLOAD_LIMITS.PHOTO_MAX_BYTES,
+          allowedTypes: ALLOWED_PHOTO_TYPES,
+          label: 'Passport Photo',
+        });
+
+    if (errorMessage) {
+      e.target.value = '';
+      setGridErrorNotice({
+        title: 'File Size / Type Limit Exceeded',
+        message: errorMessage,
+      });
+      return;
+    }
+
+    const existingPhotoBytes =
+      formData.photo instanceof File ? formData.photo.size : 0;
+    const existingDocFile =
+      formData.aadhar_card instanceof File
+        ? formData.aadhar_card
+        : formData.education_document instanceof File
+          ? formData.education_document
+          : null;
+    const existingDocBytes = existingDocFile ? existingDocFile.size : 0;
+
+    const projectedTotal = isDoc
+      ? existingPhotoBytes + file.size
+      : file.size + existingDocBytes;
+
+    if (projectedTotal > UPLOAD_LIMITS.TOTAL_MAX_BYTES) {
+      e.target.value = '';
+      setGridErrorNotice({
+        title: 'Combined Upload Limit Exceeded',
+        message: `Combined upload size (${formatMb(projectedTotal)}) exceeds the ${formatMb(UPLOAD_LIMITS.TOTAL_MAX_BYTES)} serverless limit. Please choose smaller files.`,
+      });
+      return;
+    }
+
+    setGridErrorNotice(null);
+
+    if (isDoc) {
       setFormData((prev) => ({
         ...prev,
         supporting_doc_type: 'document',
@@ -1079,8 +1186,6 @@ function AppContent() {
     }
 
     try {
-      // Pre-submit duplicate check: tolerate a 404 against older backend builds so
-      // 409 / server-side uniqueness checks can still surface existing records.
       if (!isUpdate) {
         const checkParams = new URLSearchParams({
           title_prefix: targetData.title_prefix || '',
@@ -1161,6 +1266,36 @@ function AppContent() {
 
       let savedRecord;
       if (hasFileUpload) {
+        const docFile = targetData.aadhar_card || targetData.education_document;
+        const photoErr = validateUploadFile(targetData.photo, {
+          maxBytes: UPLOAD_LIMITS.PHOTO_MAX_BYTES,
+          allowedTypes: ALLOWED_PHOTO_TYPES,
+          label: 'Passport Photo',
+        });
+        const docErr = validateUploadFile(docFile, {
+          maxBytes: UPLOAD_LIMITS.DOC_MAX_BYTES,
+          allowedTypes: ALLOWED_DOC_TYPES,
+          label: 'Supporting Document',
+        });
+        const combinedBytes =
+          (targetData.photo instanceof File ? targetData.photo.size : 0) +
+          (docFile instanceof File ? docFile.size : 0);
+
+        const sizeError =
+          photoErr ||
+          docErr ||
+          (combinedBytes > UPLOAD_LIMITS.TOTAL_MAX_BYTES
+            ? `Combined upload size (${formatMb(combinedBytes)}) exceeds the ${formatMb(UPLOAD_LIMITS.TOTAL_MAX_BYTES)} request limit.`
+            : null);
+
+        if (sizeError) {
+          setGridErrorNotice({
+            title: 'Upload Limit Exceeded',
+            message: sizeError,
+          });
+          return false;
+        }
+
         const fd = new FormData();
         fd.append('title_prefix', targetData.title_prefix || '');
         fd.append('first_name', targetData.first_name || '');
@@ -1168,7 +1303,6 @@ function AppContent() {
         fd.append('district', targetData.district || '');
         fd.append('phone', targetData.phone || '');
         fd.append('phone_country_code', targetData.phone_country_code || '+91');
-        // Optional Email Fix: only append email on PUT when non-empty
         if (!isUpdate || cleanEmail) {
           fd.append('email', cleanEmail);
         }
@@ -1217,7 +1351,6 @@ function AppContent() {
           district: targetData.district || '',
           phone: targetData.phone || '',
           phone_country_code: targetData.phone_country_code || '+91',
-          // Optional Email Fix: omit blank email on PUT; send null on POST
           ...(cleanEmail ? { email: cleanEmail } : !isUpdate ? { email: null } : {}),
           course: targetData.course || '',
           save_as_draft: isDraftSave,
@@ -1241,16 +1374,22 @@ function AppContent() {
         });
       }
 
+      const apiStudent =
+        savedRecord?.student && typeof savedRecord.student === 'object'
+          ? savedRecord.student
+          : savedRecord;
+
       const resolvedSavedCourse = normalizeCourseForSelect(
-        savedRecord.course || targetData.course || ''
+        apiStudent?.course || targetData.course || ''
       );
       const savedIsBtc = isBtcCourse(resolvedSavedCourse);
       const normalizedSavedRecord = {
-        ...savedRecord,
+        ...targetData,
+        ...apiStudent,
         course: resolvedSavedCourse,
-        batch: savedIsBtc ? savedRecord.batch || resolvedBatch : '',
+        batch: savedIsBtc ? (apiStudent?.batch ?? resolvedBatch) : '',
         is_batch_admitted: savedIsBtc
-          ? Boolean(savedRecord.is_batch_admitted)
+          ? Boolean(apiStudent?.is_batch_admitted ?? resolvedIsBatchAdmitted)
           : false,
       };
 
@@ -1298,6 +1437,13 @@ function AppContent() {
         setGridErrorNotice({
           title: 'Existing Profile Found',
           message: `${err.data.error || err.message} Your existing saved profile is displayed in the grid below and loaded into the form for editing.`,
+        });
+        return false;
+      }
+      if (isPayloadTooLargeError(err)) {
+        setGridErrorNotice({
+          title: 'Upload Too Large (413)',
+          message: `Combined upload size exceeds the serverless limit (${formatMb(UPLOAD_LIMITS.TOTAL_MAX_BYTES)}). Please compress or choose smaller files and try again.`,
         });
         return false;
       }

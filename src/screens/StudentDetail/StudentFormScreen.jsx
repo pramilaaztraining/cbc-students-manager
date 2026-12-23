@@ -21,6 +21,7 @@ import StudentPhoneField, {
   validatePostalCodeByCountry,
 } from './StudentPhoneField';
 import EligibilityGate from './EligibilityGate';
+import ConfirmModal from '../../components/common/ConfirmModal';
 import {
   MAX_CERTIFICATE_SIZE_BYTES,
   formatFileSize,
@@ -52,6 +53,7 @@ import {
 } from './StudentFormConstants';
 import { useCurriculum, normalizeCourseKey } from '../../context/CurriculumContext';
 import { useBatches } from '../../context/BatchesContext';
+import { UPLOAD_LIMITS } from '../../App';
 import './StudentFormScreen.css';
 
 // Toggle to true when you want to bring the pre-registration eligibility gate back.
@@ -236,6 +238,7 @@ export default function StudentFormScreen({
   const [docPreviewOpen, setDocPreviewOpen] = useState(false);
   const [docBlobUrl, setDocBlobUrl] = useState('');
   const [photoBlobUrl, setPhotoBlobUrl] = useState('');
+  const [bilingualPopup, setBilingualPopup] = useState(null);
 
   const showEligibilityGate =
     ENABLE_ELIGIBILITY_GATE &&
@@ -596,14 +599,49 @@ export default function StudentFormScreen({
 
   const handlePhotoUploadChange = (e) => {
     const chosenFile = e.target?.files?.[0];
-    if (chosenFile && chosenFile.size > MAX_CERTIFICATE_SIZE_BYTES) {
+    if (!chosenFile) return;
+
+    const maxPhotoBytes = Math.min(
+      MAX_CERTIFICATE_SIZE_BYTES,
+      UPLOAD_LIMITS.PHOTO_MAX_BYTES
+    );
+    if (chosenFile.size > maxPhotoBytes) {
+      const limitStr = formatFileSize(maxPhotoBytes);
       setErrors((prev) => ({
         ...prev,
-        photo: `Passport photo must be ${formatFileSize(MAX_CERTIFICATE_SIZE_BYTES)} or smaller.`,
+        photo: `Passport photo must be ${limitStr} or smaller.`,
       }));
+      setBilingualPopup({
+        variant: 'danger',
+        title: 'File Size Limit Exceeded',
+        secondaryTitle: 'ఫైల్ పరిమాణ పరిమితి మించిపోయింది',
+        message: `Passport photo must be ${limitStr} or smaller.`,
+        secondaryMessage: `పాస్‌పోర్ట్ ఫోటో ${limitStr} లోపు ఉండాలి.`,
+        confirmLabel: 'OK / సరే',
+      });
       e.target.value = '';
       return;
     }
+
+    const existingDocBytes = activeDocFile ? activeDocFile.size : 0;
+    if (chosenFile.size + existingDocBytes > UPLOAD_LIMITS.TOTAL_MAX_BYTES) {
+      const totalStr = formatFileSize(UPLOAD_LIMITS.TOTAL_MAX_BYTES);
+      setErrors((prev) => ({
+        ...prev,
+        photo: `Combined upload size exceeds the ${totalStr} serverless limit.`,
+      }));
+      setBilingualPopup({
+        variant: 'danger',
+        title: 'Combined Upload Limit Exceeded',
+        secondaryTitle: 'మొత్తం అప్‌లోడ్ పరిమితి మించిపోయింది',
+        message: `Combined upload size exceeds the ${totalStr} serverless limit.`,
+        secondaryMessage: `ఫోటో మరియు డాక్యుమెంట్ మొత్తం పరిమాణం ${totalStr} లోపు ఉండాలి.`,
+        confirmLabel: 'OK / సరే',
+      });
+      e.target.value = '';
+      return;
+    }
+
     clearFieldError('photo');
     handleFileChange(e);
     if (chosenFile) {
@@ -628,14 +666,50 @@ export default function StudentFormScreen({
 
   const handleDocumentUploadChange = (e) => {
     const chosenFile = e.target?.files?.[0];
-    if (chosenFile && chosenFile.size > MAX_CERTIFICATE_SIZE_BYTES) {
+    if (!chosenFile) return;
+
+    const maxDocBytes = Math.min(
+      MAX_CERTIFICATE_SIZE_BYTES,
+      UPLOAD_LIMITS.DOC_MAX_BYTES
+    );
+    if (chosenFile.size > maxDocBytes) {
+      const limitStr = formatFileSize(maxDocBytes);
       setErrors((prev) => ({
         ...prev,
-        document: `Supporting document must be ${formatFileSize(MAX_CERTIFICATE_SIZE_BYTES)} or smaller.`,
+        document: `Supporting document must be ${limitStr} or smaller.`,
       }));
+      setBilingualPopup({
+        variant: 'danger',
+        title: 'File Size Limit Exceeded',
+        secondaryTitle: 'ఫైల్ పరిమాణ పరిమితి మించిపోయింది',
+        message: `Supporting document must be ${limitStr} or smaller.`,
+        secondaryMessage: `సపోర్టింగ్ డాక్యుమెంట్ ${limitStr} లోపు ఉండాలి.`,
+        confirmLabel: 'OK / సరే',
+      });
       e.target.value = '';
       return;
     }
+
+    const existingPhotoBytes =
+      formData.photo instanceof File ? formData.photo.size : 0;
+    if (chosenFile.size + existingPhotoBytes > UPLOAD_LIMITS.TOTAL_MAX_BYTES) {
+      const totalStr = formatFileSize(UPLOAD_LIMITS.TOTAL_MAX_BYTES);
+      setErrors((prev) => ({
+        ...prev,
+        document: `Combined upload size exceeds the ${totalStr} serverless limit.`,
+      }));
+      setBilingualPopup({
+        variant: 'danger',
+        title: 'Combined Upload Limit Exceeded',
+        secondaryTitle: 'మొత్తం అప్‌లోడ్ పరిమితి మించిపోయింది',
+        message: `Combined upload size exceeds the ${totalStr} serverless limit.`,
+        secondaryMessage: `ఫోటో మరియు డాక్యుమెంట్ మొత్తం పరిమాణం ${totalStr} లోపు ఉండాలి.`,
+        confirmLabel: 'OK / సరే',
+      });
+      e.target.value = '';
+      return;
+    }
+
     clearFieldError('document');
     setDocPreviewOpen(false);
     handleFileChange(e, 'document');
@@ -1136,6 +1210,19 @@ export default function StudentFormScreen({
 
   return (
     <div className="sfs-page-wrapper">
+      <ConfirmModal
+        isOpen={Boolean(bilingualPopup)}
+        variant={bilingualPopup?.variant || 'primary'}
+        title={bilingualPopup?.title || 'Notice'}
+        secondaryTitle={bilingualPopup?.secondaryTitle || ''}
+        message={bilingualPopup?.message || ''}
+        secondaryMessage={bilingualPopup?.secondaryMessage || ''}
+        cancelLabel=""
+        confirmLabel={bilingualPopup?.confirmLabel || 'OK / సరే'}
+        onConfirm={() => setBilingualPopup(null)}
+        onCancel={() => setBilingualPopup(null)}
+      />
+
       {isGridToastNotice && (
         <aside className="sfs-grid-toast is-success" role="status" aria-live="polite">
           <div className="sfs-inline-notice-icon" aria-hidden="true">✅</div>
@@ -2103,7 +2190,7 @@ export default function StudentFormScreen({
                           <span className="sfs-file-status">
                             {photoPreviewSrc
                               ? `Passport photo ready${photoSizeLabel ? ` (${photoSizeLabel})` : ''}`
-                              : 'No photo chosen'}
+                              : `No photo chosen (max ${formatFileSize(UPLOAD_LIMITS.PHOTO_MAX_BYTES)})`}
                           </span>
                         </div>
                         {photoPreviewSrc && (
@@ -2151,7 +2238,7 @@ export default function StudentFormScreen({
                           <span className="sfs-file-status">
                             {selectedDocName
                               ? `${selectedDocName}${docSizeLabel ? ` (${docSizeLabel})` : ''}`
-                              : 'No file chosen'}
+                              : `No file chosen (max ${formatFileSize(UPLOAD_LIMITS.DOC_MAX_BYTES)}, combined ${formatFileSize(UPLOAD_LIMITS.TOTAL_MAX_BYTES)})`}
                           </span>
 
                           {docPreviewSrc && (

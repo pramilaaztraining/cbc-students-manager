@@ -35,6 +35,13 @@
   font-weight: 600;
 }
 
+.cbc-modal-subtitle-bi {
+  font-size: 0.82rem;
+  font-weight: 400;
+  opacity: 0.9;
+  margin-top: 2px;
+}
+
 .cbc-modal-close {
   border: none;
   background: transparent;
@@ -59,6 +66,13 @@
 
 .cbc-modal-body p {
   margin: 0;
+}
+
+.cbc-modal-text-bi {
+  margin-top: 8px !important;
+  padding-top: 8px;
+  border-top: 1px dashed #cbd5e1;
+  color: #334155;
 }
 
 .cbc-modal-footer {

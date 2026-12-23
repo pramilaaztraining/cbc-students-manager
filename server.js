@@ -158,7 +158,7 @@ const parseBody = (req) =>
       if (limitExceeded) {
         const limitMb = Math.round(MAX_BODY_BYTES / (1024 * 1024));
         const err = new Error(`Request payload exceeds the ${limitMb} MB maximum size limit.`);
-        err.code = 'LIMIT_FILE_SIZE';
+        err.code = 'FUNCTION_PAYLOAD_TOO_LARGE';
         err.statusCode = 413;
         return fail(err);
       }
@@ -271,17 +271,29 @@ const serveStaticUpload = (res, pathname) => {
 const sendFormattedError = (res, err) => {
   if (res.writableEnded) return;
 
-  if (err?.code === 'LIMIT_FILE_SIZE') {
-    const limitLabel =
-      err.field === 'supporting_document'
-        ? '5 MB'
+  if (err?.code === 'LIMIT_FILE_SIZE' || err?.code === 'FUNCTION_PAYLOAD_TOO_LARGE') {
+    const isSupportingDoc =
+      err.field === 'supporting_document' ||
+      err.field === 'aadhar_card' ||
+      err.field === 'education_document';
+    const isPhoto = err.field === 'photo';
+
+    const limitLabel = isPhoto
+      ? '0.88 MB'
+      : isSupportingDoc
+        ? '2.5 MB'
         : `${Math.round(MAX_BODY_BYTES / (1024 * 1024))} MB`;
+
     if (!res.headersSent) {
-      res.writeHead(413, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' });
+      res.writeHead(413, {
+        'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+      });
     }
     res.end(
       JSON.stringify({
         error: `Uploaded payload exceeds the ${limitLabel} maximum size limit.`,
+        code: 'FUNCTION_PAYLOAD_TOO_LARGE',
         field: err.field || null,
       })
     );
