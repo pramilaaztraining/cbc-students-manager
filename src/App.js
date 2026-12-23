@@ -4,9 +4,12 @@
  * @description CBC Student Manager & Exam Portal — Main Application Router,
  *              Centralized Section Jump Coordinator & Lifecycle RBAC Guard.
  *
- *              No changes required for the fee-table audit/alignment updates;
- *              `FeePaymentsScreen` already receives `userRole`, `currentUser`,
- *              `ownStudentRecord`, and `authorizedApiFetch`.
+ * Updates in this revision:
+ *  - Hardened the pre-submit `GET /api/students/check-exists` check inside
+ *    `handleSubmit` to tolerate a `404` against older backend deployments so
+ *    server-side `409` uniqueness handling remains intact.
+ *  - Kept `FeePaymentsScreen` wiring (`userRole`, `currentUser`,
+ *    `ownStudentRecord`, and `authorizedApiFetch`) unchanged.
  * ============================================================================
  */
 
@@ -296,17 +299,17 @@ function AppContent() {
 
   const isBatchAdmitted = Boolean(
     ownStudentRecord &&
-      canAccessStudentPortal &&
-      (ownStudentRecord.is_batch_admitted || isOwnStatusAdmitted) &&
-      (!isBtcCourse(ownStudentRecord.course) || hasAssignedBatch(ownStudentRecord.batch))
+    canAccessStudentPortal &&
+    (ownStudentRecord.is_batch_admitted || isOwnStatusAdmitted) &&
+    (!isBtcCourse(ownStudentRecord.course) || hasAssignedBatch(ownStudentRecord.batch))
   );
 
   const isStudentApproved = Boolean(
     ownStudentRecord &&
-      canAccessStudentPortal &&
-      (isOwnStatusAdmitted ||
-        resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' ||
-        isBatchAdmitted)
+    canAccessStudentPortal &&
+    (isOwnStatusAdmitted ||
+      resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' ||
+      isBatchAdmitted)
   );
 
   const canStudentTakeExam = Boolean(ownStudentRecord?.can_take_exam);
@@ -462,7 +465,7 @@ function AppContent() {
       spouse_occupation: existingStudent.spouse_occupation || '',
       children_count:
         existingStudent.children_count !== null &&
-        existingStudent.children_count !== undefined
+          existingStudent.children_count !== undefined
           ? String(existingStudent.children_count)
           : '0',
       occupation: existingStudent.occupation || '',
@@ -650,8 +653,8 @@ function AppContent() {
       const apiStudent = data?.student || {};
       const desiredStatusCode = String(
         apiStudent.admission_status_code ??
-          admissionPayload.admission_status_code ??
-          fallbackStatusCode
+        admissionPayload.admission_status_code ??
+        fallbackStatusCode
       )
         .trim()
         .toUpperCase();
@@ -1032,15 +1035,15 @@ function AppContent() {
 
     const hasPhoto = Boolean(
       targetData.photo instanceof File ||
-        targetData.photoUrl ||
-        targetData.photo_url ||
-        targetData.photoLink
+      targetData.photoUrl ||
+      targetData.photo_url ||
+      targetData.photoLink
     );
     const hasDocument = Boolean(
       targetData.aadhar_card instanceof File ||
-        targetData.aadhar_card_url ||
-        targetData.education_document instanceof File ||
-        targetData.education_doc_url
+      targetData.aadhar_card_url ||
+      targetData.education_document instanceof File ||
+      targetData.education_doc_url
     );
 
     if (isDraftSave) {
@@ -1076,6 +1079,8 @@ function AppContent() {
     }
 
     try {
+      // Pre-submit duplicate check: tolerate a 404 against older backend builds so
+      // 409 / server-side uniqueness checks can still surface existing records.
       if (!isUpdate) {
         const checkParams = new URLSearchParams({
           title_prefix: targetData.title_prefix || '',
@@ -1083,9 +1088,21 @@ function AppContent() {
           last_name: targetData.last_name || '',
           phone: targetData.phone || '',
         });
-        const checkData = await authorizedApiFetch(
-          `/api/students/check-exists?${checkParams.toString()}`
-        );
+
+        let checkData = null;
+        try {
+          checkData = await authorizedApiFetch(
+            `/api/students/check-exists?${checkParams.toString()}`
+          );
+        } catch (checkErr) {
+          if (checkErr?.status !== 404) {
+            throw checkErr;
+          }
+          console.warn(
+            'Skipping /api/students/check-exists pre-check due to 404; relying on backend uniqueness validation.'
+          );
+        }
+
         if (checkData?.exists) {
           if (isStaffRole && checkData.student) {
             const existingName = [
@@ -1339,13 +1356,13 @@ function AppContent() {
     const targetStudent = rows.find((r) => String(r.id) === String(id));
     const targetName = targetStudent
       ? [
-          targetStudent.title_prefix,
-          targetStudent.first_name,
-          targetStudent.last_name,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .trim()
+        targetStudent.title_prefix,
+        targetStudent.first_name,
+        targetStudent.last_name,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .trim()
       : `Student #${id}`;
 
     try {

@@ -8,6 +8,12 @@
  * BTC / non-BTC inline admission/rejection workflows.
  *
  * Updates:
+ * - Added `GET /api/students/check-exists` so pre-submit duplicate checks
+ *   resolve cleanly instead of returning `404 API route not found`, while
+ *   redacting full PII for non-staff callers who do not own the record.
+ * - Added `POST /api/students` (supporting both JSON and multipart
+ *   FormData) with server-side duplicate detection (`409 Conflict`),
+ *   normalized child table syncing, and status history logging.
  * - Registered `PUT /api/students/:id` so profile edits from `App.js` no
  *   longer return `404 API route not found`.
  * - Optional Email Fix: On `PUT /api/students/:id`, preserves `existing.email`
@@ -1165,6 +1171,312 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ student: rows[0] || null, students: rows }));
     return true;
+  }
+
+  // GET /api/students/check-exists — duplicate check before creating a new student record
+  if (url.pathname === '/api/students/check-exists' && req.method === 'GET') {
+    const authorized = authorizeRoles(
+      req,
+      res,
+      'admin',
+      'moderator',
+      'faculty',
+      'student',
+      'anonymous'
+    );
+    if (!authorized) return true;
+
+    const titlePrefix = String(url.searchParams.get('title_prefix') || '').trim();
+    const firstName = String(url.searchParams.get('first_name') || '').trim();
+    const lastName = String(url.searchParams.get('last_name') || '').trim();
+    const normalizedPhone = String(url.searchParams.get('phone') || '').replace(/\D/g, '');
+
+    if (!firstName || normalizedPhone.length < 7) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ exists: false, student: null }));
+      return true;
+    }
+
+    const tables = await getSatelliteTables(pool);
+    const { selectColumns, fromJoins } = buildStudentProjection(tables);
+
+    // Match active (non-soft-deleted) student records by normalized name & digits-only phone
+    const matchRes = await pool.query(
+      `SELECT ${selectColumns}
+       ${fromJoins}
+       WHERE s.deleted_at IS NULL
+         AND LOWER(TRIM(COALESCE(s.first_name, ''))) = LOWER($1)
+         AND ($2 = '' OR LOWER(TRIM(COALESCE(s.last_name, ''))) = LOWER($2))
+         AND ($3 = '' OR LOWER(TRIM(COALESCE(s.title_prefix, ''))) = LOWER($3))
+         AND regexp_replace(COALESCE(s.phone, ''), '\\D', '', 'g') = $4
+       ORDER BY s.id DESC
+       LIMIT 1`,
+      [firstName, lastName, titlePrefix, normalizedPhone]
+    );
+
+    if (matchRes.rows.length === 0) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ exists: false, student: null }));
+      return true;
+    }
+
+    const [enriched] = await enrichStudentsWithStatus(matchRes.rows);
+    const isStaff = hasBrowseAllAccess(authorized);
+    const actorUserId = Number(authorized.userId) || 0;
+    const authEmail = String(authorized.email || '').trim().toLowerCase();
+    const ownsRecord =
+      (actorUserId && Number(enriched.created_by_user_id) === actorUserId) ||
+      (authEmail && String(enriched.email || '').trim().toLowerCase() === authEmail);
+
+    // Return full record only to staff or the owning user; keep PII minimal for other callers
+    const safeStudent =
+      isStaff || ownsRecord
+        ? enriched
+        : {
+            id: enriched.id,
+            title_prefix: enriched.title_prefix,
+            first_name: enriched.first_name,
+            last_name: enriched.last_name,
+            course: enriched.course,
+            batch: enriched.batch,
+          };
+
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ exists: true, student: safeStudent }));
+    return true;
+  }
+
+  // POST /api/students — create a new student record (supports JSON and multipart FormData)
+  if (url.pathname === '/api/students' && req.method === 'POST') {
+    const authorized = authorizeRoles(
+      req,
+      res,
+      'admin',
+      'moderator',
+      'faculty',
+      'student',
+      'anonymous'
+    );
+    if (!authorized) return true;
+
+    const { data, files } = await parseStudentPayload();
+    const actorUserId = Number(authorized.userId) || null;
+    const isStaff = hasBrowseAllAccess(authorized);
+    const canEditOffice = canManageOfficeUse(authorized);
+
+    const isDraftSave =
+      Boolean(data.save_as_draft) ||
+      String(data.status_code || '').trim().toUpperCase() === 'DRAFT';
+
+    const courseRef = await resolveCourseRef(pool, data.course, data.course_id ?? null);
+    const courseCode = courseRef.code || String(data.course || '').trim();
+    const isExtended = requiresExtendedDetails(courseCode);
+
+    const rawBatchInput = String(data.batch || '').trim();
+    const batchRef = isExtended
+      ? { id: null, label: '', isClosed: false }
+      : await resolveBatchRef(pool, rawBatchInput, data.batch_id ?? null);
+
+    const validationError = validateStudentMandatoryFields(
+      { ...data, course: courseCode, batch: batchRef.label || rawBatchInput },
+      files,
+      null,
+      isDraftSave,
+      batchRef.isClosed
+    );
+    if (validationError) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: validationError }));
+      return true;
+    }
+
+    // Server-side duplicate guard (409 Conflict with existingStudent for non-staff recovery)
+    const titlePrefix = String(data.title_prefix || '').trim();
+    const firstName = String(data.first_name || '').trim();
+    const lastName = String(data.last_name || '').trim();
+    const normalizedPhone = String(data.phone || '').replace(/\D/g, '');
+
+    if (firstName && normalizedPhone.length >= 7) {
+      const dupRows = await pool.query(
+        `SELECT s.id
+         FROM public.students s
+         WHERE s.deleted_at IS NULL
+           AND LOWER(TRIM(COALESCE(s.first_name, ''))) = LOWER($1)
+           AND ($2 = '' OR LOWER(TRIM(COALESCE(s.last_name, ''))) = LOWER($2))
+           AND ($3 = '' OR LOWER(TRIM(COALESCE(s.title_prefix, ''))) = LOWER($3))
+           AND regexp_replace(COALESCE(s.phone, ''), '\\D', '', 'g') = $4
+         ORDER BY s.id DESC
+         LIMIT 1`,
+        [firstName, lastName, titlePrefix, normalizedPhone]
+      );
+
+      if (dupRows.rows[0]) {
+        const existingFull = await fetchStudentByIdNormalized(pool, dupRows.rows[0].id);
+        const [enrichedExisting] = await enrichStudentsWithStatus(existingFull);
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            error: 'A student profile with this name and phone number already exists.',
+            existingStudent: enrichedExisting || null,
+          })
+        );
+        return true;
+      }
+    }
+
+    const ext = normalizeExtendedFields({ ...data, course: courseCode });
+    const office = normalizeOfficeUseFields(data, canEditOffice, null);
+
+    const photoUrl =
+      resolveUploadedFileUrl(files.photo?.[0]) ||
+      data.photo_url ||
+      data.photoUrl ||
+      null;
+    const aadharUrl =
+      resolveUploadedFileUrl(files.aadhar_card?.[0]) ||
+      data.aadhar_card_url ||
+      null;
+    const eduDocUrl =
+      resolveUploadedFileUrl(files.education_document?.[0]) ||
+      data.education_doc_url ||
+      null;
+
+    const interestJson = formatInterestForDb(data.interest);
+    const cleanEmail =
+      data.email !== undefined && String(data.email || '').trim() !== ''
+        ? String(data.email).trim()
+        : null;
+
+    const requestedStatusCode = isDraftSave
+      ? 'DRAFT'
+      : isStaff && (data.admission_status_code || data.status_code)
+        ? String(data.admission_status_code || data.status_code).trim().toUpperCase()
+        : 'PENDING_ADMISSION';
+
+    const statusRow = await resolveAdmissionStatusRow({
+      statusId: isStaff ? data.admission_status_id : null,
+      statusCode: requestedStatusCode,
+    });
+
+    const nextBatchAdmitted = isExtended
+      ? false
+      : isStaff && data.is_batch_admitted !== undefined
+        ? Boolean(data.is_batch_admitted === true || String(data.is_batch_admitted) === 'true')
+        : false;
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await setAuditActor(client, actorUserId);
+
+      const createdStudent = await executeWithRollNoRetry(
+        async () => {
+          const nextRollNo =
+            data.roll_no !== undefined && String(data.roll_no).trim()
+              ? String(data.roll_no).trim()
+              : null;
+
+          const insRes = await client.query(
+            `INSERT INTO public.students (
+               title_prefix, first_name, last_name, phone, email,
+               course_id, batch_id, roll_no,
+               date_of_birth, mother_tongue, other_languages, gender,
+               nationality, occupation, how_did_you_know_cbc,
+               photo_url, aadhar_card_url, education_doc_url,
+               is_batch_admitted, admission_status_id, status_remarks,
+               created_by_user_id, updated_by_user_id
+             )
+             VALUES (
+               $1, $2, $3, $4, $5,
+               $6, $7, $8,
+               $9, $10, $11, $12,
+               $13, $14, $15,
+               $16, $17, $18,
+               $19, $20, $21,
+               $22, $22
+             )
+             RETURNING id, admission_status_id;`,
+            [
+              titlePrefix || null,
+              firstName,
+              lastName || null,
+              String(data.phone || '').trim(),
+              cleanEmail,
+              courseRef.id ?? null,
+              isExtended ? null : batchRef.id ?? null,
+              nextRollNo,
+              ext.date_of_birth,
+              ext.mother_tongue,
+              ext.other_languages,
+              ext.gender,
+              ext.nationality,
+              ext.occupation,
+              ext.how_did_you_know_cbc,
+              photoUrl,
+              aadharUrl,
+              eduDocUrl,
+              nextBatchAdmitted,
+              statusRow?.id ?? null,
+              String(data.status_remarks || ''),
+              actorUserId,
+            ]
+          );
+          return insRes.rows[0];
+        },
+        5,
+        client
+      );
+
+      await syncStudentNormalizedChildren(client, createdStudent.id, {
+        address: {
+          permanent_address: ext.permanent_address,
+          town: ext.town,
+          city: ext.city,
+          district: String(data.district || '').trim() || null,
+          state: ext.state,
+          country: ext.country,
+          pin_code: ext.pin_code,
+        },
+        interestJson,
+        qualificationsJson: ext.qualifications,
+        familyProfile: isExtended
+          ? {
+              marital_status: ext.marital_status,
+              children_count: ext.children_count,
+              father_name: ext.father_name || '',
+              mother_name: ext.mother_name || '',
+              spouse_name: ext.spouse_name || '',
+              spouse_occupation: ext.spouse_occupation || '',
+            }
+          : null,
+        officeReview: canEditOffice ? office : null,
+        actorUserId,
+      });
+
+      if (statusRow?.id) {
+        await appendStatusHistorySafely(client, {
+          studentId: createdStudent.id,
+          fromStatusId: null,
+          toStatusId: statusRow.id,
+          changedBy: authorized.email || authorized.role || 'Applicant',
+          remarks: isDraftSave ? 'Saved draft application' : 'Submitted application',
+        });
+      }
+
+      await client.query('COMMIT');
+
+      const refreshed = await fetchStudentByIdNormalized(client, createdStudent.id);
+      const [enriched] = await enrichStudentsWithStatus(refreshed);
+
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(enriched || createdStudent));
+      return true;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   // PUT /api/students/:id — update existing student profile (optional email preserved)

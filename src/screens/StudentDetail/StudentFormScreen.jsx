@@ -2,15 +2,7 @@
  * ============================================================================
  * @file src/screens/StudentDetail/StudentFormScreen.jsx
  * @description Unified single-block Student Registration & Profile screen
- *              combining the status/welcome banner, pre-registration
- *              EligibilityGate (course eligibility & certificate validation),
- *              section-tabbed form, DobDatePicker integration, normalized
- *              `admission_statuses` lifecycle controls, supporting document
- *              preview/warnings, envelope-safe & normalized-schema-compatible
- *              `verifiedGridRows` (preserves non-BTC and pending-batch records),
- *              local object-URL cleanup (`photoBlobUrl` & `docBlobUrl`), and
- *              the role-scoped Student Profile table inside one clean card.
- *              Zero inline CSS.
+ *              with EligibilityGate disabled for guest/student registration.
  * ============================================================================
  */
 
@@ -62,9 +54,8 @@ import { useCurriculum, normalizeCourseKey } from '../../context/CurriculumConte
 import { useBatches } from '../../context/BatchesContext';
 import './StudentFormScreen.css';
 
-/* --------------------------------------------------------------------------
- * Date & string helpers
- * -------------------------------------------------------------------------- */
+// Toggle to true when you want to bring the pre-registration eligibility gate back.
+const ENABLE_ELIGIBILITY_GATE = false;
 
 function getTodayIsoDate() {
   const now = new Date();
@@ -88,7 +79,6 @@ function sanitizeEmailValue(rawEmail) {
   return val;
 }
 
-/** Matches a raw course value against DB options using exact, CI, and key matching. */
 function resolveCourseSelectValue(rawValue, options = []) {
   const target = String(rawValue || '').trim();
   if (!target) return '';
@@ -167,9 +157,6 @@ export default function StudentFormScreen({
     useCurriculum();
   const { activeBatches: ctxActiveBatches = [] } = useBatches();
 
-  /* ------------------------------------------------------------------------
-   * DB-only course catalog (key-deduplicated) & batch catalog
-   * ------------------------------------------------------------------------ */
   const effectiveCourseOptions = useMemo(() => {
     const map = new Map();
 
@@ -233,9 +220,6 @@ export default function StudentFormScreen({
     [formData.course, effectiveCourseOptions]
   );
 
-  /* ------------------------------------------------------------------------
-   * Role & permission flags
-   * ------------------------------------------------------------------------ */
   const userRole = (
     currentUser?.role || (currentUser?.is_anonymous ? 'anonymous' : '')
   ).toLowerCase();
@@ -248,16 +232,16 @@ export default function StudentFormScreen({
   const isSelfApplicantRole = isGuestUser || userRole === 'student';
   const isExistingRecord = Boolean(isEditing && formData.id);
 
-  /* ------------------------------------------------------------------------
-   * Gate, preview, and auto-dismiss notice state
-   * ------------------------------------------------------------------------ */
   const [eligibilityGateDismissed, setEligibilityGateDismissed] = useState(false);
   const [docPreviewOpen, setDocPreviewOpen] = useState(false);
   const [docBlobUrl, setDocBlobUrl] = useState('');
   const [photoBlobUrl, setPhotoBlobUrl] = useState('');
 
   const showEligibilityGate =
-    !isExistingRecord && !canManageDirectory && !eligibilityGateDismissed;
+    ENABLE_ELIGIBILITY_GATE &&
+    !isExistingRecord &&
+    !canManageDirectory &&
+    !eligibilityGateDismissed;
 
   useEffect(() => {
     if (!saveSuccessNotice || saveSuccessNotice.source !== 'grid') return undefined;
@@ -275,9 +259,6 @@ export default function StudentFormScreen({
     return () => clearTimeout(timer);
   }, [gridErrorNotice, onDismissGridError]);
 
-  /* ------------------------------------------------------------------------
-   * Admission status catalog
-   * ------------------------------------------------------------------------ */
   const effectiveStatuses = useMemo(
     () =>
       Array.isArray(admissionStatuses) && admissionStatuses.length > 0
@@ -299,9 +280,6 @@ export default function StudentFormScreen({
     return formatStudentRollNo(formData, { useYearForNonBtc: true }) || '—';
   }, [isExistingRecord, formData]);
 
-  /* ------------------------------------------------------------------------
-   * Location, phone & postal rule lookups
-   * ------------------------------------------------------------------------ */
   const selectedCountryName = formData.country || 'India';
   const activeDialCode = formData.phone_country_code || '+91';
 
@@ -347,9 +325,6 @@ export default function StudentFormScreen({
     ]
   );
 
-  /* ------------------------------------------------------------------------
-   * Section tabs
-   * ------------------------------------------------------------------------ */
   const showExtendedCourseFields = isExtendedCourse(
     resolvedCourseSelectValue || formData.course
   );
@@ -402,9 +377,6 @@ export default function StudentFormScreen({
   const minEligibleDob = useMemo(() => getMinEligibleDob(), []);
   const maxEligibleDob = useMemo(() => getMaxEligibleDob(), []);
 
-  /* ------------------------------------------------------------------------
-   * Validation & form submission state
-   * ------------------------------------------------------------------------ */
   const [errors, setErrors] = useState({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -481,9 +453,6 @@ export default function StudentFormScreen({
     });
   }, [rows]);
 
-  /* ------------------------------------------------------------------------
-   * Form synchronization effects
-   * ------------------------------------------------------------------------ */
   useEffect(() => {
     const rawEmail = String(formData.email || '').trim();
     if (!/^anon_/i.test(rawEmail)) {
@@ -600,10 +569,6 @@ export default function StudentFormScreen({
       setFormData((prev) => ({ ...prev, email: '' }));
     }
   }, [canManageDirectory, isExistingRecord, currentUser?.email, formData.email, setFormData]);
-
-  /* ------------------------------------------------------------------------
-   * Field & upload handlers
-   * ------------------------------------------------------------------------ */
 
   const clearFieldError = useCallback((fieldName) => {
     if (!fieldName) return;
@@ -728,10 +693,6 @@ export default function StudentFormScreen({
     }));
   };
 
-  /* ------------------------------------------------------------------------
-   * Admin office-use lifecycle handlers
-   * ------------------------------------------------------------------------ */
-
   const handleOfficeDecisionChange = (decisionValue) => {
     const todayStr = getTodayIsoDate();
     const targetCode =
@@ -787,10 +748,6 @@ export default function StudentFormScreen({
       office_decision_date: prev.office_decision_date || todayStr,
     }));
   };
-
-  /* ------------------------------------------------------------------------
-   * Per-section & full-form validation
-   * ------------------------------------------------------------------------ */
 
   const getSectionErrors = useCallback(
     (sectionKey, data) => {
@@ -974,10 +931,6 @@ export default function StudentFormScreen({
     setErrors(validateFields(formData));
   }, [formData, submitAttempted, validateFields]);
 
-  /* ------------------------------------------------------------------------
-   * Tab navigation & form submit
-   * ------------------------------------------------------------------------ */
-
   const handleSelectTab = (targetKey) => {
     if (targetKey === resolvedActiveTabKey) return;
 
@@ -1130,9 +1083,6 @@ export default function StudentFormScreen({
     [onTriggerGridError]
   );
 
-  /* ------------------------------------------------------------------------
-   * Derived preview metadata
-   * ------------------------------------------------------------------------ */
   const previewVersion = formData.updated_at || formData.id || '';
   const photoPreviewSrc =
     photoBlobUrl ||
@@ -1167,7 +1117,6 @@ export default function StudentFormScreen({
     /\.(png|jpe?g|webp|gif)(\?|$)/i.test(docPreviewSrc || selectedDocName);
 
   const isSuspiciousDocName = isSuspiciousCertificateFilename(selectedDocName);
-
   const hasSupportingDocument = Boolean(activeDocFile || existingDocUrl);
 
   const showPendingBatchNote =
@@ -1188,14 +1137,8 @@ export default function StudentFormScreen({
   return (
     <div className="sfs-page-wrapper">
       {isGridToastNotice && (
-        <aside
-          className="sfs-grid-toast is-success"
-          role="status"
-          aria-live="polite"
-        >
-          <div className="sfs-inline-notice-icon" aria-hidden="true">
-            ✅
-          </div>
+        <aside className="sfs-grid-toast is-success" role="status" aria-live="polite">
+          <div className="sfs-inline-notice-icon" aria-hidden="true">✅</div>
           <div className="sfs-inline-notice-body">
             <div className="sfs-inline-notice-badges">
               <span className="sfs-inline-pill is-success">
@@ -1221,7 +1164,6 @@ export default function StudentFormScreen({
                 </span>
               )}
             </div>
-
             <h3 className="sfs-inline-notice-title">
               {saveSuccessNotice.type === 'rejected'
                 ? `${saveSuccessNotice.studentName}'s application has been marked as Rejected.`
@@ -1229,12 +1171,10 @@ export default function StudentFormScreen({
                   ? `${saveSuccessNotice.studentName}'s profile has been deleted.`
                   : `Thank you! ${saveSuccessNotice.studentName}'s profile changes have been saved.`}
             </h3>
-
             <p className="sfs-inline-notice-text">
               The student directory table below has been updated automatically.
             </p>
           </div>
-
           {onDismissSaveNotice && (
             <div className="sfs-inline-notice-actions">
               <button
@@ -1252,28 +1192,17 @@ export default function StudentFormScreen({
       )}
 
       {gridErrorNotice && (
-        <aside
-          className="sfs-grid-toast is-error"
-          role="alert"
-          aria-live="assertive"
-        >
-          <div className="sfs-inline-notice-icon is-error" aria-hidden="true">
-            ⚠️
-          </div>
+        <aside className="sfs-grid-toast is-error" role="alert" aria-live="assertive">
+          <div className="sfs-inline-notice-icon is-error" aria-hidden="true">⚠️</div>
           <div className="sfs-inline-notice-body">
             <div className="sfs-inline-notice-badges">
               <span className="sfs-inline-pill is-error">ACTION FAILED</span>
             </div>
-
             <h3 className="sfs-inline-notice-title is-error">
               {gridErrorNotice.title || 'Unable to Save Changes'}
             </h3>
-
-            <p className="sfs-inline-notice-text is-error">
-              {gridErrorNotice.message}
-            </p>
+            <p className="sfs-inline-notice-text is-error">{gridErrorNotice.message}</p>
           </div>
-
           {onDismissGridError && (
             <div className="sfs-inline-notice-actions">
               <button
@@ -1306,14 +1235,8 @@ export default function StudentFormScreen({
         </div>
 
         {isTopSectionNotice && (
-          <section
-            className="sfs-inline-notice is-success"
-            role="status"
-            aria-live="polite"
-          >
-            <div className="sfs-inline-notice-icon" aria-hidden="true">
-              ✅
-            </div>
+          <section className="sfs-inline-notice is-success" role="status" aria-live="polite">
+            <div className="sfs-inline-notice-icon" aria-hidden="true">✅</div>
             <div className="sfs-inline-notice-body">
               <div className="sfs-inline-notice-badges">
                 <span className="sfs-inline-pill is-success">
@@ -1337,40 +1260,25 @@ export default function StudentFormScreen({
                   </span>
                 )}
               </div>
-
               <h3 className="sfs-inline-notice-title">
                 {saveSuccessNotice.type === 'updated'
                   ? `Thank you, ${saveSuccessNotice.studentName}! Your profile changes have been saved.`
                   : `Thank you, ${saveSuccessNotice.studentName}! Your ${saveSuccessNotice.course} application has been received.`}
               </h3>
-
               <p className="sfs-inline-notice-text">
                 {saveSuccessNotice.isGuest ? (
                   <>
                     Your application is safely saved and visible in{' '}
-                    <strong>My Student Profile</strong> below.{' '}
-                    <strong>Next Step:</strong> Create a free Student Account now so you
-                    can log back in anytime to check your{' '}
-                    <strong>Office Approval status</strong>
-                    {isBtcCourse(saveSuccessNotice.course) ? (
-                      <>
-                        , assigned <strong>Batch</strong>
-                      </>
-                    ) : null}{' '}
-                    and <strong>Fee Payments</strong>.
+                    <strong>My Student Profile</strong> below.
                   </>
                 ) : (
                   <>
                     Your profile details are saved in the table below where you can review
-                    or update them anytime. Our admissions office will review your
-                    application and update your{' '}
-                    {isBtcCourse(saveSuccessNotice.course) ? 'batch & ' : ''}approval
-                    status shortly.
+                    or update them anytime.
                   </>
                 )}
               </p>
             </div>
-
             <div className="sfs-inline-notice-actions">
               {saveSuccessNotice.isGuest && onNavigateToLogin && (
                 <button
@@ -1397,14 +1305,8 @@ export default function StudentFormScreen({
         )}
 
         {isGuestUser && guestCourseWelcome && !isTopSectionNotice && (
-          <section
-            className="sfs-inline-notice is-guest"
-            role="status"
-            aria-live="polite"
-          >
-            <div className="sfs-inline-notice-icon is-guest" aria-hidden="true">
-              🎓
-            </div>
+          <section className="sfs-inline-notice is-guest" role="status" aria-live="polite">
+            <div className="sfs-inline-notice-icon is-guest" aria-hidden="true">🎓</div>
             <div className="sfs-inline-notice-body">
               <div className="sfs-inline-notice-badges">
                 <span className="sfs-inline-pill is-guest">GUEST APPLICATION MODE</span>
@@ -1488,10 +1390,7 @@ export default function StudentFormScreen({
                   <span className="sfs-editing-pill">Editing Existing Record</span>
                 )}
                 {isExistingRecord && currentStatusMeta && (
-                  <span
-                    className="sfs-editing-pill"
-                    title={currentStatusMeta.description || currentStatusMeta.label_en}
-                  >
+                  <span className="sfs-editing-pill">
                     Status: {currentStatusMeta.label_en} • {currentStatusMeta.label_te}
                   </span>
                 )}
@@ -1501,16 +1400,11 @@ export default function StudentFormScreen({
               </span>
             </div>
 
-            <div
-              className="sfs-section-tabs"
-              role="tablist"
-              aria-label="Student Form Sections"
-            >
+            <div className="sfs-section-tabs" role="tablist" aria-label="Student Form Sections">
               {sectionTabs.map((tab) => {
                 const tabErrCount = Object.keys(perTabErrorMap[tab.key] || {}).length;
                 const isTabActive = resolvedActiveTabKey === tab.key;
-                const wasTabValidated =
-                  submitAttempted || Boolean(validatedTabs[tab.key]);
+                const wasTabValidated = submitAttempted || Boolean(validatedTabs[tab.key]);
                 const showTabError = tabErrCount > 0 && wasTabValidated;
                 const showTabValid = tabErrCount === 0 && wasTabValidated;
 
@@ -1527,17 +1421,10 @@ export default function StudentFormScreen({
                   >
                     <span>{tab.label}</span>
                     {showTabError && (
-                      <span
-                        className="sfs-tab-error-badge"
-                        title={`${tabErrCount} required field(s) need attention`}
-                      >
-                        {tabErrCount}
-                      </span>
+                      <span className="sfs-tab-error-badge">{tabErrCount}</span>
                     )}
                     {showTabValid && (
-                      <span className="sfs-tab-valid-check" aria-hidden="true">
-                        ✓
-                      </span>
+                      <span className="sfs-tab-valid-check" aria-hidden="true">✓</span>
                     )}
                   </button>
                 );
@@ -1623,16 +1510,13 @@ export default function StudentFormScreen({
                       {!errors.batch && isBatchLockedForGuest && (
                         <span className="sfs-field-hint">
                           🔒 Batch selection is locked in <strong>Guest Mode</strong> and
-                          set to <strong>To Be Assigned by Office</strong>. Once you
-                          create a Student Account (Pending Approval or Approved), you can
-                          select or update your batch.
+                          set to <strong>To Be Assigned by Office</strong>.
                         </span>
                       )}
                       {!errors.batch && !isBatchLockedForGuest && showPendingBatchNote && (
                         <span className="sfs-field-hint">
                           ℹ️ Select your active batch if known, or keep{' '}
-                          <strong>To Be Assigned by Office</strong> until assigned by
-                          Admissions.
+                          <strong>To Be Assigned by Office</strong>.
                         </span>
                       )}
                     </div>
@@ -1645,12 +1529,6 @@ export default function StudentFormScreen({
               <section className="sfs-category-card">
                 <div className="sfs-category-header">
                   <h3 className="sfs-category-title">2. Personal &amp; Identity Details</h3>
-                  {showExtendedCourseFields && (
-                    <span className="sfs-extended-badge">
-                      Includes {formData.course} Identity &amp; Language Details (Age
-                      18–100 yrs)
-                    </span>
-                  )}
                 </div>
 
                 <div className="sfs-grid-3">
@@ -1663,9 +1541,7 @@ export default function StudentFormScreen({
                       value={formData.title_prefix || ''}
                       onChange={onFieldChange}
                       disabled={isReadOnly}
-                      className={`sfs-input ${
-                        errors.title_prefix ? 'sfs-input-error' : ''
-                      }`}
+                      className={`sfs-input ${errors.title_prefix ? 'sfs-input-error' : ''}`}
                     >
                       <option value="">Select Title...</option>
                       {TITLE_OPTIONS.map((t) => (
@@ -1690,9 +1566,7 @@ export default function StudentFormScreen({
                       onChange={onFieldChange}
                       readOnly={isReadOnly}
                       placeholder="Enter first name..."
-                      className={`sfs-input ${
-                        errors.first_name ? 'sfs-input-error' : ''
-                      }`}
+                      className={`sfs-input ${errors.first_name ? 'sfs-input-error' : ''}`}
                     />
                     {errors.first_name && (
                       <span className="sfs-error-text">{errors.first_name}</span>
@@ -1735,8 +1609,7 @@ export default function StudentFormScreen({
 
                       <div className="sfs-field">
                         <label className="sfs-label">
-                          Age (Auto-calculated from DOB){' '}
-                          <span className="sfs-req">*</span>
+                          Age (Auto-calculated from DOB) <span className="sfs-req">*</span>
                         </label>
                         <input
                           type="number"
@@ -1748,9 +1621,7 @@ export default function StudentFormScreen({
                             errors.age ? 'sfs-input-error' : ''
                           }`}
                         />
-                        {errors.age && (
-                          <span className="sfs-error-text">{errors.age}</span>
-                        )}
+                        {errors.age && <span className="sfs-error-text">{errors.age}</span>}
                       </div>
 
                       <div className="sfs-field">
@@ -1867,9 +1738,6 @@ export default function StudentFormScreen({
               <section className="sfs-category-card">
                 <div className="sfs-category-header">
                   <h3 className="sfs-category-title">3. Family &amp; Marital Details</h3>
-                  <span className="sfs-extended-badge">
-                    Required for {formData.course}
-                  </span>
                 </div>
 
                 <div className="sfs-grid-4">
@@ -1883,10 +1751,7 @@ export default function StudentFormScreen({
                       value={formData.father_name || ''}
                       onChange={onFieldChange}
                       readOnly={isReadOnly}
-                      placeholder="Enter father's full name..."
-                      className={`sfs-input ${
-                        errors.father_name ? 'sfs-input-error' : ''
-                      }`}
+                      className={`sfs-input ${errors.father_name ? 'sfs-input-error' : ''}`}
                     />
                     {errors.father_name && (
                       <span className="sfs-error-text">{errors.father_name}</span>
@@ -1903,10 +1768,7 @@ export default function StudentFormScreen({
                       value={formData.mother_name || ''}
                       onChange={onFieldChange}
                       readOnly={isReadOnly}
-                      placeholder="Enter mother's full name..."
-                      className={`sfs-input ${
-                        errors.mother_name ? 'sfs-input-error' : ''
-                      }`}
+                      className={`sfs-input ${errors.mother_name ? 'sfs-input-error' : ''}`}
                     />
                     {errors.mother_name && (
                       <span className="sfs-error-text">{errors.mother_name}</span>
@@ -1939,9 +1801,7 @@ export default function StudentFormScreen({
                   </div>
 
                   <div className="sfs-field">
-                    <label className="sfs-label">
-                      How Many Children Do You Have?
-                    </label>
+                    <label className="sfs-label">How Many Children Do You Have?</label>
                     <input
                       type="number"
                       name="children_count"
@@ -1950,7 +1810,6 @@ export default function StudentFormScreen({
                       value={formData.children_count ?? '0'}
                       onChange={onFieldChange}
                       readOnly={isReadOnly}
-                      placeholder="0"
                       className="sfs-input"
                     />
                   </div>
@@ -2001,9 +1860,6 @@ export default function StudentFormScreen({
                   <h3 className="sfs-category-title">
                     {addressSectionNum}. Contact &amp; Residential Address
                   </h3>
-                  <span className="sfs-category-hint">
-                    Full address for all courses (Reverse order: Country to Street)
-                  </span>
                 </div>
 
                 <div className="sfs-grid-2">
@@ -2038,9 +1894,7 @@ export default function StudentFormScreen({
                       placeholder="Enter student email (optional)..."
                       className={`sfs-input ${errors.email ? 'sfs-input-error' : ''}`}
                     />
-                    {errors.email && (
-                      <span className="sfs-error-text">{errors.email}</span>
-                    )}
+                    {errors.email && <span className="sfs-error-text">{errors.email}</span>}
                   </div>
                 </div>
 
@@ -2064,9 +1918,7 @@ export default function StudentFormScreen({
 
                   <div className="sfs-field">
                     <label className="sfs-label">
-                      {selectedCountryName === 'India'
-                        ? 'State (India)'
-                        : 'State / Region'}{' '}
+                      {selectedCountryName === 'India' ? 'State (India)' : 'State / Region'}{' '}
                       <span className="sfs-req">*</span>
                     </label>
                     <FilterableSelect
@@ -2080,9 +1932,7 @@ export default function StudentFormScreen({
                       searchPlaceholder="Filter state / union territory..."
                       hasError={Boolean(errors.state)}
                     />
-                    {errors.state && (
-                      <span className="sfs-error-text">{errors.state}</span>
-                    )}
+                    {errors.state && <span className="sfs-error-text">{errors.state}</span>}
                   </div>
 
                   <div className="sfs-field">
@@ -2095,7 +1945,6 @@ export default function StudentFormScreen({
                       value={formData.district || ''}
                       onChange={onFieldChange}
                       readOnly={isReadOnly}
-                      placeholder="Enter district..."
                       className={`sfs-input ${errors.district ? 'sfs-input-error' : ''}`}
                     />
                     {errors.district && (
@@ -2115,12 +1964,9 @@ export default function StudentFormScreen({
                       value={formData.city || ''}
                       onChange={onFieldChange}
                       readOnly={isReadOnly}
-                      placeholder="Enter city..."
                       className={`sfs-input ${errors.city ? 'sfs-input-error' : ''}`}
                     />
-                    {errors.city && (
-                      <span className="sfs-error-text">{errors.city}</span>
-                    )}
+                    {errors.city && <span className="sfs-error-text">{errors.city}</span>}
                   </div>
 
                   <div className="sfs-field">
@@ -2133,12 +1979,9 @@ export default function StudentFormScreen({
                       value={formData.town || ''}
                       onChange={onFieldChange}
                       readOnly={isReadOnly}
-                      placeholder="Enter town / mandal..."
                       className={`sfs-input ${errors.town ? 'sfs-input-error' : ''}`}
                     />
-                    {errors.town && (
-                      <span className="sfs-error-text">{errors.town}</span>
-                    )}
+                    {errors.town && <span className="sfs-error-text">{errors.town}</span>}
                   </div>
 
                   <div className="sfs-field">
@@ -2153,11 +1996,6 @@ export default function StudentFormScreen({
                       value={formData.pin_code || ''}
                       onChange={onFieldChange}
                       readOnly={isReadOnly}
-                      placeholder={
-                        postalRule.isoCode === 'IN'
-                          ? 'Enter 6-digit Pin Code...'
-                          : `Enter ${postalRule.label} (e.g., ${postalRule.example})...`
-                      }
                       className={`sfs-input ${errors.pin_code ? 'sfs-input-error' : ''}`}
                     />
                     {errors.pin_code && (
@@ -2168,8 +2006,7 @@ export default function StudentFormScreen({
 
                 <div className="sfs-field sfs-row-gap">
                   <label className="sfs-label">
-                    Permanent Address (House No., Street, Landmark){' '}
-                    <span className="sfs-req">*</span>
+                    Permanent Address <span className="sfs-req">*</span>
                   </label>
                   <input
                     type="text"
@@ -2177,7 +2014,6 @@ export default function StudentFormScreen({
                     value={formData.permanent_address || ''}
                     onChange={onFieldChange}
                     readOnly={isReadOnly}
-                    placeholder="Enter full permanent street/door address..."
                     className={`sfs-input ${
                       errors.permanent_address ? 'sfs-input-error' : ''
                     }`}
@@ -2207,9 +2043,6 @@ export default function StudentFormScreen({
                     <h3 className="sfs-category-title">
                       {ministrySectionNum}. Ministry Interests &amp; Verification Documents
                     </h3>
-                    <span className="sfs-category-hint">
-                      Passport photo &amp; 1 supporting document required
-                    </span>
                   </div>
 
                   <div className="sfs-field sfs-section-gap">
@@ -2240,12 +2073,10 @@ export default function StudentFormScreen({
                   <div className="sfs-grid-2">
                     <div className="sfs-field">
                       <label className="sfs-label">
-                        Upload Passport Photo <span className="sfs-req">* (Mandatory)</span>
+                        Upload Passport Photo <span className="sfs-req">*</span>
                       </label>
                       <div
-                        className={`sfs-upload-box ${
-                          errors.photo ? 'sfs-input-error' : ''
-                        }`}
+                        className={`sfs-upload-box ${errors.photo ? 'sfs-input-error' : ''}`}
                       >
                         <div className="sfs-upload-controls">
                           <div className="sfs-upload-btn-row">
@@ -2274,12 +2105,7 @@ export default function StudentFormScreen({
                               ? `Passport photo ready${photoSizeLabel ? ` (${photoSizeLabel})` : ''}`
                               : 'No photo chosen'}
                           </span>
-                          <span className="sfs-upload-format-hint">
-                            Clear face &amp; plain background • JPG/PNG up to{' '}
-                            {formatFileSize(MAX_CERTIFICATE_SIZE_BYTES)}
-                          </span>
                         </div>
-
                         {photoPreviewSrc && (
                           <img
                             src={photoPreviewSrc}
@@ -2288,17 +2114,12 @@ export default function StudentFormScreen({
                           />
                         )}
                       </div>
-                      {errors.photo && (
-                        <span className="sfs-error-text">{errors.photo}</span>
-                      )}
+                      {errors.photo && <span className="sfs-error-text">{errors.photo}</span>}
                     </div>
 
                     <div className="sfs-field">
                       <label className="sfs-label">
-                        Supporting Document{' '}
-                        <span className="sfs-req">
-                          * (Mandatory — ID proof or Education Document)
-                        </span>
+                        Supporting Document <span className="sfs-req">*</span>
                       </label>
                       <div
                         className={`sfs-upload-box ${
@@ -2330,11 +2151,7 @@ export default function StudentFormScreen({
                           <span className="sfs-file-status">
                             {selectedDocName
                               ? `${selectedDocName}${docSizeLabel ? ` (${docSizeLabel})` : ''}`
-                              : 'No file chosen (ID proof or Education Document)'}
-                          </span>
-                          <span className="sfs-upload-format-hint">
-                            PDF, JPG, or PNG up to{' '}
-                            {formatFileSize(MAX_CERTIFICATE_SIZE_BYTES)}
+                              : 'No file chosen'}
                           </span>
 
                           {docPreviewSrc && (
@@ -2359,8 +2176,7 @@ export default function StudentFormScreen({
 
                           {isSuspiciousDocName && (
                             <div className="sfs-doc-warning" role="status">
-                              This filename looks like study notes or a report. Please
-                              confirm it is an official ID or education certificate.
+                              This filename looks like study notes or a report.
                             </div>
                           )}
 
@@ -2401,24 +2217,19 @@ export default function StudentFormScreen({
                         <input
                           type="date"
                           name="office_application_received"
-                          value={
-                            formData.office_application_received || getTodayIsoDate()
-                          }
+                          value={formData.office_application_received || getTodayIsoDate()}
                           readOnly
                           className="sfs-input sfs-input-readonly"
                         />
                       </div>
 
                       <div className="sfs-field">
-                        <label className="sfs-label">
-                          2. Application Fee received (Optional / Update Later)
-                        </label>
+                        <label className="sfs-label">2. Application Fee received</label>
                         <input
                           type="text"
                           name="office_application_fee_received"
                           value={formData.office_application_fee_received || ''}
                           onChange={onFieldChange}
-                          placeholder="Optional — update later (e.g., Yes / Receipt No. / Amount)..."
                           className="sfs-input"
                         />
                       </div>
@@ -2432,7 +2243,6 @@ export default function StudentFormScreen({
                           name="office_photograph_received"
                           value={formData.office_photograph_received || ''}
                           onChange={onFieldChange}
-                          placeholder="Auto-updates when passport photo is uploaded above..."
                           className="sfs-input"
                         />
                       </div>
@@ -2444,7 +2254,6 @@ export default function StudentFormScreen({
                           name="office_reviewed_by"
                           value={formData.office_reviewed_by || ''}
                           onChange={onFieldChange}
-                          placeholder="Enter reviewer name / designation..."
                           className="sfs-input"
                         />
                       </div>
@@ -2483,9 +2292,7 @@ export default function StudentFormScreen({
 
                     <div className="sfs-grid-2">
                       <div className="sfs-field">
-                        <label className="sfs-label">
-                          6. Student Lifecycle Status (Admission → Exam → Graduation)
-                        </label>
+                        <label className="sfs-label">6. Student Lifecycle Status</label>
                         <select
                           name="admission_status_id"
                           value={Number(currentStatusMeta?.id || 2)}
@@ -2495,16 +2302,9 @@ export default function StudentFormScreen({
                           {effectiveStatuses.map((st) => (
                             <option key={st.id} value={st.id}>
                               {st.step_order}. {st.label_en} • {st.label_te}
-                              {st.can_take_exam ? ' (Exam Unlocked)' : ''}
-                              {st.is_read_only ? ' (Read-Only)' : ''}
                             </option>
                           ))}
                         </select>
-                        {currentStatusMeta?.description && (
-                          <span className="sfs-field-hint">
-                            {currentStatusMeta.description}
-                          </span>
-                        )}
                       </div>
 
                       <div className="sfs-field">
@@ -2514,7 +2314,6 @@ export default function StudentFormScreen({
                           rows={2}
                           value={formData.office_remarks || ''}
                           onChange={onFieldChange}
-                          placeholder="Enter official remarks..."
                           className="sfs-input sfs-textarea"
                         />
                       </div>

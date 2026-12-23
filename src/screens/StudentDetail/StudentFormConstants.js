@@ -6,24 +6,11 @@
  *              age helpers, media URL resolvers, roll-number formatters, and
  *              initial reset state used across StudentFormScreen,
  *              EligibilityGate, and StudentDirectoryTable. Zero inline CSS.
- *
- *              Catalog Policy:
- *              - Courses, course display names, batch eligibility, closed
- *                batches, eligibility rules, and `public.admission_statuses`
- *                are hydrated at runtime from PostgreSQL via setters rather
- *                than hardcoded static tables.
- *              - `ALL_BATCH_ITEMS` and `DEFAULT_ADMISSION_STATUSES` are kept
- *                only as backward-compatible shims so existing imports compile
- *                while migrating callers to runtime/context catalogs.
  * ============================================================================
  */
 
 import { Country } from 'country-state-city';
 import { API_BASE_URL } from '../../utils/api';
-
-/* --------------------------------------------------------------------------
- * Runtime DB-backed catalog registries
- * -------------------------------------------------------------------------- */
 
 let runtimeCourses = [];
 let runtimeCourseEligibilityRules = {};
@@ -38,7 +25,6 @@ const normalizeKey = (val) =>
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
 
-/** Registers live course rows from `public.courses` / `CurriculumContext`. */
 export const setRuntimeCourseCatalog = (courses = []) => {
   runtimeCourses = Array.isArray(courses)
     ? courses
@@ -62,13 +48,11 @@ export const setRuntimeCourseCatalog = (courses = []) => {
     : [];
 };
 
-/** Registers DB/API-driven eligibility rules keyed by course name or track_key. */
 export const setRuntimeEligibilityRules = (rules = {}) => {
   runtimeCourseEligibilityRules =
     rules && typeof rules === 'object' ? { ...rules } : {};
 };
 
-/** Registers batches from `public.batches` / `BatchesContext` and tracks closed keys. */
 export const setRuntimeBatchCatalog = (batches = []) => {
   const closed = new Set();
   const items = [];
@@ -108,7 +92,6 @@ export const setRuntimeBatchCatalog = (batches = []) => {
   ALL_BATCH_ITEMS.splice(0, ALL_BATCH_ITEMS.length, ...items);
 };
 
-/** Registers live rows from PostgreSQL `public.admission_statuses`. */
 export const setRuntimeAdmissionStatuses = (statuses = []) => {
   runtimeAdmissionStatuses = Array.isArray(statuses)
     ? statuses
@@ -136,10 +119,7 @@ export const setRuntimeAdmissionStatuses = (statuses = []) => {
   );
 };
 
-/** Returns the currently registered DB `admission_statuses` rows. */
 export const getAdmissionStatuses = () => runtimeAdmissionStatuses;
-
-/** Returns the currently registered DB batch items. */
 export const getBatchItems = () => runtimeBatchItems;
 
 const findRuntimeCourse = (courseValue) => {
@@ -187,21 +167,10 @@ const buildFallbackStatusMeta = (code, record = {}) => {
   };
 };
 
-/* --------------------------------------------------------------------------
- * Select option catalogs & eligibility bounds
- * -------------------------------------------------------------------------- */
-
-/** Honorific titles shown in the registration form. */
 export const TITLE_OPTIONS = ['Bro.', 'Sis.'];
-
-/** Returns runtime DB course names; prefer `useCurriculum().courseOptions` in UI. */
-export const getCourseOptions = () =>
-  runtimeCourses.map((c) => c.course_name);
-
-/** Empty default array kept for backward imports; hydrated via `setRuntimeCourseCatalog`. */
+export const getCourseOptions = () => runtimeCourses.map((c) => c.course_name);
 export const COURSE_OPTIONS = [];
 
-/** Formats a course code or name to its DB `course_name` only (no `title` suffix). */
 export const formatCourseNameOnly = (courseCode = '') => {
   const raw = String(courseCode || '').trim();
   if (!raw) return '—';
@@ -209,24 +178,15 @@ export const formatCourseNameOnly = (courseCode = '') => {
   return matched?.course_name || raw;
 };
 
-/** Gender options for extended course profiles. */
 export const GENDER_OPTIONS = ['Male', 'Female'];
-
-/** Marital status options used to toggle spouse fields. */
 export const MARITAL_STATUS_OPTIONS = ['Single', 'Engaged', 'Married', 'Widowed'];
-
-/** Ministry/service interest checkboxes shown in the Ministry tab. */
 export const INTEREST_OPTIONS = ['Singing', 'Preaching', 'Testimony Sharing'];
 
-// Age & DOB bounds (18–100 years)
 export const MIN_ELIGIBLE_AGE = 18;
 export const MAX_ELIGIBLE_AGE = 100;
 export const MIN_VALID_DOB_YEAR = new Date().getFullYear() - MAX_ELIGIBLE_AGE;
-
-// Upper exclusive bound for ministry experience years (0–89)
 export const MAX_MINISTRY_YEARS_EXCLUSIVE = 90;
 
-/** Returns an ISO date (YYYY-MM-DD) offset by `yearsAgo` and `dayOffset`. */
 function formatIsoDateOffsetYears(yearsAgo, dayOffset = 0) {
   const d = new Date();
   d.setFullYear(d.getFullYear() - yearsAgo);
@@ -237,38 +197,18 @@ function formatIsoDateOffsetYears(yearsAgo, dayOffset = 0) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-/** Maximum (most recent) eligible DOB for age 18+ (optionally strict > 18). */
 export const getMaxEligibleDob = ({ strictOver18 = false } = {}) =>
   formatIsoDateOffsetYears(MIN_ELIGIBLE_AGE, strictOver18 ? -1 : 0);
 
-/** Minimum (oldest) eligible DOB for age 100. */
 export const getMinEligibleDob = () =>
   formatIsoDateOffsetYears(MAX_ELIGIBLE_AGE, 0);
 
-/** Runtime eligibility rules reference (hydrated via `setRuntimeEligibilityRules`). */
 export const COURSE_ELIGIBILITY_RULES = runtimeCourseEligibilityRules;
-
-/* --------------------------------------------------------------------------
- * Admission lifecycle statuses & batch sentinels
- * -------------------------------------------------------------------------- */
-
-/**
- * Backward-compatible shim for `DEFAULT_ADMISSION_STATUSES`; mutated in place
- * by `setRuntimeAdmissionStatuses()` once DB rows load. Prefer `getAdmissionStatuses()`.
- */
 export const DEFAULT_ADMISSION_STATUSES = [];
-
-/** Sentinel value & label for unassigned BTC batches. */
 export const PENDING_BATCH_VALUE = 'To Be Assigned';
 export const PENDING_BATCH_LABEL = 'To Be Assigned by Office (New Applicant)';
-
-/**
- * Backward-compatible shim for `ALL_BATCH_ITEMS`; mutated in place by
- * `setRuntimeBatchCatalog()` once DB batches load. Prefer `getBatchItems()`.
- */
 export const ALL_BATCH_ITEMS = [];
 
-/** Country dropdown options with India pinned first. */
 export const COUNTRY_SELECT_OPTIONS = (() => {
   const all = Country.getAllCountries().map((c) => ({
     value: c.name,
@@ -280,11 +220,6 @@ export const COUNTRY_SELECT_OPTIONS = (() => {
   return india ? [india, ...others] : all;
 })();
 
-/* --------------------------------------------------------------------------
- * Course, batch & status predicates
- * -------------------------------------------------------------------------- */
-
-/** True when the course is batch-enabled per DB `has_batches` (or `btc` fallback). */
 export const isBtcCourse = (courseValue) => {
   const matched = findRuntimeCourse(courseValue);
   if (matched && typeof matched.has_batches === 'boolean') {
@@ -293,14 +228,12 @@ export const isBtcCourse = (courseValue) => {
   return normalizeKey(courseValue) === 'btc';
 };
 
-/** True when a batch is marked closed/inactive in the registered DB batch catalog. */
 export const isBatchBlocked = (batchValue) => {
   const key = String(batchValue || '').trim().toLowerCase();
   if (!key) return false;
   return runtimeClosedBatchKeys.has(key);
 };
 
-/** True when a batch is blank, TBA, or pending office assignment. */
 export const isPendingBatchAssignment = (batchValue) => {
   const normalized = String(batchValue || '').trim().toLowerCase();
   return (
@@ -310,13 +243,11 @@ export const isPendingBatchAssignment = (batchValue) => {
   );
 };
 
-/** True for non-batch theological courses that collect extended identity/family fields. */
 export const isExtendedCourse = (courseValue) => {
   const normalized = normalizeKey(courseValue);
   return Boolean(normalized && !isBtcCourse(courseValue));
 };
 
-/** Resolves the runtime eligibility rule object for a course name. */
 export const getCourseEligibilityRule = (course = '') => {
   const target = normalizeKey(course);
   if (!target) return null;
@@ -326,7 +257,6 @@ export const getCourseEligibilityRule = (course = '') => {
   return entry ? entry[1] : null;
 };
 
-/** True when a student is admitted per DB `admission_statuses` flags/order or record flags. */
 export const isStudentAdmitted = (
   record = {},
   statusCatalog = runtimeAdmissionStatuses
@@ -363,7 +293,6 @@ export const isStudentAdmitted = (
   return decision === 'approved' && code !== 'ON_HOLD' && code !== 'DOCS_REQUIRED';
 };
 
-/** Resolves the effective `public.admission_statuses` entry for a student record. */
 export const resolveAdmissionStatusMeta = (
   record = {},
   statusCatalog = runtimeAdmissionStatuses
@@ -416,7 +345,6 @@ export const resolveAdmissionStatusMeta = (
   );
 };
 
-/** Normalizes office decision to 'Approved', 'Rejected', or 'Pending'. */
 export const resolveEffectiveOfficeDecision = (record = {}) => {
   const raw = String(record?.office_decision || '').trim();
   const code = String(record?.admission_status_code || '').trim().toUpperCase();
@@ -425,11 +353,6 @@ export const resolveEffectiveOfficeDecision = (record = {}) => {
   return 'Pending';
 };
 
-/* --------------------------------------------------------------------------
- * Status filter options & matching
- * -------------------------------------------------------------------------- */
-
-/** Meta summary/review filter options paired with DB-backed lifecycle stages. */
 export const META_STATUS_FILTER_OPTIONS = [
   { value: 'ADMITTED', label: 'All Admitted', group: 'Quick Summary', adminOnly: false },
   { value: 'NOT_ADMITTED', label: 'All Pre-Admission', group: 'Quick Summary', adminOnly: false },
@@ -438,7 +361,6 @@ export const META_STATUS_FILTER_OPTIONS = [
   { value: 'REJECTED', label: 'Rejected', group: 'Office Review', adminOnly: false },
 ];
 
-/** Builds status filter options dynamically from DB `admission_statuses` rows. */
 export const getStudentStatusFilterOptions = (
   statusCatalog = runtimeAdmissionStatuses,
   { includeMeta = true, includeInactive = false } = {}
@@ -474,10 +396,8 @@ export const getStudentStatusFilterOptions = (
   );
 };
 
-/** Backward-compatible snapshot; prefer `getStudentStatusFilterOptions(rows)` in memos. */
 export const STUDENT_STATUS_FILTER_OPTIONS = getStudentStatusFilterOptions();
 
-/** Evaluates whether a student row satisfies the selected status filter. */
 export const matchesStudentStatusFilter = (
   row,
   statusFilter,
@@ -505,11 +425,6 @@ export const matchesStudentStatusFilter = (
   }
 };
 
-/* --------------------------------------------------------------------------
- * Age, DOB & eligibility evaluation helpers
- * -------------------------------------------------------------------------- */
-
-/** Calculates completed years of age from an ISO YYYY-MM-DD date string. */
 export const calculateAgeFromDob = (dobString) => {
   if (!dobString) return '';
   const match = String(dobString)
@@ -540,7 +455,6 @@ export const calculateAgeFromDob = (dobString) => {
   return age >= 0 ? String(age) : '';
 };
 
-/** Validates calendar DOB format, year bounds, and 18–100 age eligibility. */
 export const getDobValidationError = (
   dobString,
   { requireAgeRange = true, strictOver18 = false } = {}
@@ -584,107 +498,30 @@ export const getDobValidationError = (
   return '';
 };
 
-/** Evaluates course eligibility blockers and warnings for EligibilityGate. */
-export function evaluateCourseEligibility({
-  course = '',
-  dateOfBirth = '',
-  batch = '',
-  ministryYears = '',
-  eligibilityConfirmed = false,
-  hasCertificate = false,
-  isExistingRecord = false,
-  qualifications = [],
-} = {}) {
+/** Eligibility criteria bypassed for now so guest registration is never blocked. */
+export function evaluateCourseEligibility({ course = '' } = {}) {
   const normalizedCourse = String(course || '').trim();
   const rule = getCourseEligibilityRule(normalizedCourse);
-  const reasons = [];
-  const warnings = [];
 
   if (!normalizedCourse) {
     return {
       status: 'idle',
       eligible: false,
       rule: null,
-      reasons: ['Select a programme to verify admission requirements.'],
+      reasons: [],
       warnings: [],
     };
   }
 
-  if (isBtcCourse(normalizedCourse)) {
-    if (batch && isBatchBlocked(batch) && !isExistingRecord) {
-      reasons.push(
-        `${batch} is closed for new admissions. Choose an active batch or allow office assignment.`
-      );
-    } else if (isPendingBatchAssignment(batch)) {
-      warnings.push('Batch will be assigned by the Admissions Office after review.');
-    }
-
-    const minYears = Number(rule?.minMinistryYears ?? 0);
-    if (rule?.requiresMinistryExperience || minYears > 0) {
-      const rawYears = String(ministryYears ?? '').trim();
-      const years = Number(rawYears);
-      if (rawYears === '' || !/^\d+$/.test(rawYears) || !Number.isFinite(years)) {
-        reasons.push(
-          `Enter your years of ministry experience (minimum ${minYears} years required).`
-        );
-      } else if (years < minYears) {
-        reasons.push(
-          `Not eligible to proceed: You entered ${years} year(s) of ministry experience. At least ${minYears} years required.`
-        );
-      } else if (years >= MAX_MINISTRY_YEARS_EXCLUSIVE) {
-        reasons.push(
-          `Years of ministry experience must be less than ${MAX_MINISTRY_YEARS_EXCLUSIVE} years.`
-        );
-      }
-    }
-  }
-
-  if (rule?.requiresDobCheck) {
-    const dobError = getDobValidationError(dateOfBirth, {
-      requireAgeRange: true,
-      strictOver18: false,
-    });
-    if (dobError) {
-      reasons.push(dobError);
-    }
-
-    const qualList = Array.isArray(qualifications) ? qualifications : [];
-    const hasCompletedQualification = qualList.some(
-      (item) =>
-        String(item?.degree || '').trim().length > 0 &&
-        /^(19|20)\d{2}$/.test(String(item?.year || '').trim())
-    );
-    if (!hasCompletedQualification) {
-      warnings.push(
-        'You will also enter your qualification details (Degree and Year) in the Education tab.'
-      );
-    }
-  }
-
-  if (!hasCertificate && rule?.certificateLabel) {
-    reasons.push(`Upload your ${rule.certificateLabel} to proceed.`);
-  }
-
-  if (!eligibilityConfirmed && rule?.requirement) {
-    reasons.push(
-      `Confirm that you meet the "${rule.requirement}" requirement before proceeding.`
-    );
-  }
-
   return {
-    status: reasons.length === 0 ? 'eligible' : 'ineligible',
-    eligible: reasons.length === 0,
+    status: 'eligible',
+    eligible: true,
     rule,
-    reasons,
-    warnings,
+    reasons: [],
+    warnings: [],
   };
 }
 
-/* --------------------------------------------------------------------------
- * Media, spouse labels, formatting & initial form state
- * -------------------------------------------------------------------------- */
-
-/** Resolves relative/API media URLs against `API_BASE_URL` and appends optional cache-busting. */
 export const resolveMediaUrl = (url, options = {}) => {
   const raw = String(url || '').trim();
   if (!raw) return '';
@@ -713,7 +550,6 @@ export const resolveMediaUrl = (url, options = {}) => {
   return resolved;
 };
 
-/** Returns gender-appropriate labels and placeholders for spouse fields. */
 export const getSpouseFieldLabels = (genderValue) => {
   const g = String(genderValue || '').trim().toLowerCase();
   if (g === 'female') {
@@ -743,14 +579,12 @@ export const getSpouseFieldLabels = (genderValue) => {
   };
 };
 
-/** Joins title, first name, and last name into a display string. */
 export const formatStudentFullName = (student = {}) =>
   [student.title_prefix, student.first_name, student.last_name]
     .map((part) => String(part || '').trim())
     .filter(Boolean)
     .join(' ');
 
-/** Formats or returns the canonical roll number for a student record. */
 export const formatStudentRollNo = (student = {}, options = {}) => {
   if (!student || typeof student !== 'object') return '';
   const storedRollNo = String(student.roll_no || '').trim();
@@ -787,7 +621,6 @@ export const formatStudentRollNo = (student = {}, options = {}) => {
     : `CBC_${courseToken}_${batchToken}_${seqToken}`;
 };
 
-/** Comparator sorting students by runtime course order, roll number, and full name. */
 export const compareStudentsByCourseRollName = (a = {}, b = {}) => {
   const courseA = String(a.course || '').trim();
   const courseB = String(b.course || '').trim();
@@ -823,7 +656,6 @@ export const compareStudentsByCourseRollName = (a = {}, b = {}) => {
   });
 };
 
-/** Default empty state used when resetting or canceling student edits. */
 export const EMPTY_RESET_STATE = {
   id: null,
   roll_no: '',
