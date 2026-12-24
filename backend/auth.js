@@ -11,6 +11,11 @@
  *  - Reads `office_decision` from `LEFT JOIN public.student_office_reviews`.
  *  - Filters active student lookups with `s.deleted_at IS NULL` to respect
  *    soft-delete columns.
+ *
+ * Update (2026-12):
+ *  - Added `getAuthUser` helper alias over `getOptionalBearerUser` and exported
+ *    both `getAuthUser` and `getOptionalBearerUser` to fix the
+ *    `getAuthUser is not a function` error in `backend/studentDetails.js`.
  * ============================================================================
  */
 
@@ -87,6 +92,13 @@ const parsePositiveId = (rawValue) => {
   if (!/^\d+$/.test(str)) return null;
   const num = Number(str);
   return Number.isSafeInteger(num) && num > 0 ? num : null;
+};
+
+// Map legacy `user` role rows in public.roles to `student` for RBAC checks
+const normalizeRoleName = (role) => {
+  const clean = String(role || '').trim().toLowerCase();
+  if (clean === 'user') return 'student';
+  return clean;
 };
 
 const ensureResetOtpTable = async () => {
@@ -249,6 +261,9 @@ const getOptionalBearerUser = (req) => {
   const token = authHeader.slice(7).trim();
   return verifyJwt(token);
 };
+
+// Update (2026-12): Alias expected by backend/studentDetails.js for optional bearer auth
+const getAuthUser = (req) => getOptionalBearerUser(req);
 
 const createMailTransporter = () => {
   ensureEnvLoaded();
@@ -523,10 +538,11 @@ const authenticateRequest = (req, res) => {
 const authorizeRoles = (req, res, ...allowedRoles) => {
   const user = authenticateRequest(req, res);
   if (!user) return null;
-  const userRoles = Array.isArray(user.roles)
-    ? user.roles
-    : [user.role].filter(Boolean);
-  const hasPermission = userRoles.some((r) => allowedRoles.includes(r));
+  const normalizedAllowed = allowedRoles.map(normalizeRoleName);
+  const userRoles = (
+    Array.isArray(user.roles) ? user.roles : [user.role].filter(Boolean)
+  ).map(normalizeRoleName);
+  const hasPermission = userRoles.some((r) => normalizedAllowed.includes(r));
   if (!hasPermission) {
     res.writeHead(403, { 'Content-Type': 'application/json' });
     res.end(
@@ -849,8 +865,9 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
+    const normalizedUserRole = normalizeRoleName(user.role);
     const linkedStudent =
-      user.role === 'student'
+      normalizedUserRole === 'student'
         ? await findAndLinkExistingStudent({
             userId: user.id,
             email: user.email,
@@ -863,8 +880,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       full_name:
         user.full_name || (user.email ? user.email.split('@')[0] : 'Student'),
       is_anonymous: Boolean(user.is_anonymous),
-      role: user.role,
-      roles: [user.role],
+      role: normalizedUserRole,
+      roles: [normalizedUserRole],
       studentId: linkedStudent?.id || null,
     };
     const token = signJwt(tokenPayload);
@@ -1007,7 +1024,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
       email: normalizedEmail,
       otp: resetOtp,
       userId: targetUser ? targetUser.id : null,
-      role: targetUser ? targetUser.role : null,
+      role: targetUser ? normalizeRoleName(targetUser.role) : null,
       expiresAt,
     });
 
@@ -1136,7 +1153,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
         );
         updatedUserRow = updByEmail.rows[0] || null;
       } else {
-        const candidateRole = String(role || 'student').trim().toLowerCase();
+        const candidateRole = normalizeRoleName(role || 'student');
         const allowedResetRoles = new Set(['student', 'anonymous', 'guest']);
         const requestedRole = allowedResetRoles.has(candidateRole) ? candidateRole : 'student';
         const insRes = await pool.query(
@@ -1178,7 +1195,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
         success: true,
         message:
           'Password reset successfully! You can now sign in with your new password.',
-        role: updatedUserRow?.role || null,
+        role: updatedUserRow?.role ? normalizeRoleName(updatedUserRow.role) : null,
       })
     );
     return true;
@@ -1222,8 +1239,9 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
         );
         return true;
       }
+      const normalizedRole = normalizeRoleName(u.role);
       const linkedStudent =
-        u.role === 'student'
+        normalizedRole === 'student'
           ? await findAndLinkExistingStudent({
               userId: u.id,
               email: u.email,
@@ -1235,8 +1253,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
         email: u.email,
         full_name: u.full_name || u.email.split('@')[0],
         is_anonymous: false,
-        role: u.role,
-        roles: [u.role],
+        role: normalizedRole,
+        roles: [normalizedRole],
         studentId: linkedStudent?.id || null,
       };
     } else {
@@ -1396,8 +1414,9 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
 
     const { userId, role } = await parseBody(req);
     const targetUserId = parsePositiveId(userId);
+    const normalizedRole = normalizeRoleName(role);
     const allowedRoleNames = ['admin', 'faculty', 'student', 'anonymous'];
-    if (!targetUserId || !allowedRoleNames.includes(role)) {
+    if (!targetUserId || !allowedRoleNames.includes(normalizedRole)) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Please select a valid user and role.' }));
       return true;
@@ -1410,7 +1429,7 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
        WHERE id = $2
        RETURNING id, email, full_name, is_active,
                  COALESCE((SELECT name FROM roles WHERE id = role_id), role) AS role`,
-      [role, targetUserId]
+      [normalizedRole, targetUserId]
     );
 
     if (updateRes.rows.length === 0) {
@@ -1466,6 +1485,8 @@ const handleAuthRoutes = async (req, res, url, parseBody) => {
 module.exports = {
   authenticateRequest,
   authorizeRoles,
+  getAuthUser,
+  getOptionalBearerUser,
   handleAuthRoutes,
   verifyJwt,
 };

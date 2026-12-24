@@ -164,6 +164,34 @@ function matchSchedule(schedules, identifier) {
   );
 }
 
+function formatScheduleRow(row) {
+  const totalFee = Number(row.total_course_fee) || 0;
+  const semCount = Math.max(1, Number(row.semester_count) || 4);
+  return {
+    id: row.schedule_id,
+    schedule_id: row.schedule_id,
+    course_id: row.course_id,
+    course_code: row.course_code,
+    course_name: row.course_name,
+    track_key: row.track_key,
+    course: row.course_name,
+    title: row.title,
+    currency: row.currency,
+    is_free: false,
+    is_free_course: false,
+    fee_exempt: false,
+    application_fee: Number(row.application_fee) || 0,
+    monthly_tuition_fee: Number(row.monthly_tuition_fee) || 0,
+    duration_months: Number(row.duration_months) || 0,
+    graduation_fee: Number(row.graduation_fee) || 0,
+    total_course_fee: totalFee,
+    semester_count: semCount,
+    installments_per_sem: Number(row.installments_per_sem) || 1,
+    semester_splits: splitTotalAcrossSemesters(totalFee, semCount),
+    effective_from: row.effective_from,
+  };
+}
+
 async function recalculateSemesterFee(client, semesterFeeId) {
   const feeRes = await client.query(
     `SELECT * FROM public.student_semester_fees
@@ -229,35 +257,7 @@ async function getCourseSchedules(req, res, url) {
 
     const allSchedules = await loadCourseFeeSchedules(pool);
     const nonBtcSchedules = allSchedules.filter((row) => !isFreeScheduleRow(row));
-
-    const formatted = nonBtcSchedules.map((row) => {
-      const totalFee = Number(row.total_course_fee) || 0;
-      const semCount = Math.max(1, Number(row.semester_count) || 4);
-
-      return {
-        id: row.schedule_id,
-        schedule_id: row.schedule_id,
-        course_id: row.course_id,
-        course_code: row.course_code,
-        course_name: row.course_name,
-        track_key: row.track_key,
-        course: row.course_name,
-        title: row.title,
-        currency: row.currency,
-        is_free: false,
-        is_free_course: false,
-        fee_exempt: false,
-        application_fee: Number(row.application_fee) || 0,
-        monthly_tuition_fee: Number(row.monthly_tuition_fee) || 0,
-        duration_months: Number(row.duration_months) || 0,
-        graduation_fee: Number(row.graduation_fee) || 0,
-        total_course_fee: totalFee,
-        semester_count: semCount,
-        installments_per_sem: Number(row.installments_per_sem) || 1,
-        semester_splits: splitTotalAcrossSemesters(totalFee, semCount),
-        effective_from: row.effective_from,
-      };
-    });
+    const formatted = nonBtcSchedules.map(formatScheduleRow);
 
     const schedules = course
       ? formatted.filter((s) => Boolean(matchSchedule([s], course)))
@@ -282,6 +282,12 @@ async function getSemesterFees(req, res, url) {
   try {
     const { batch, semester, studentId, course } = extractQueryParams(req, url);
     const schedules = await loadCourseFeeSchedules(pool);
+    const nonBtcFormatted = schedules
+      .filter((row) => !isFreeScheduleRow(row))
+      .map(formatScheduleRow);
+    const filteredSchedules = course
+      ? nonBtcFormatted.filter((s) => Boolean(matchSchedule([s], course)))
+      : nonBtcFormatted;
 
     if (course && !studentId) {
       const sched = matchSchedule(schedules, course);
@@ -290,6 +296,7 @@ async function getSemesterFees(req, res, url) {
           success: true,
           records: [],
           schedule: null,
+          schedules: [],
           is_free_course: true,
           fee_exempt: true,
           message: 'BTC has no payment schedule or fees.',
@@ -327,6 +334,7 @@ async function getSemesterFees(req, res, url) {
           success: true,
           records: [],
           schedule: null,
+          schedules: filteredSchedules,
           is_free_course: true,
           fee_exempt: true,
           message: 'BTC has no payment schedule or fees.',
@@ -419,10 +427,12 @@ async function getSemesterFees(req, res, url) {
       null;
     const activeSchedule = isFreeScheduleRow(matchedSchedule) ? null : matchedSchedule;
 
+    // Always expose course fee structures (`schedules`) even when no students/records exist.
     return writeResponse(res, 200, {
       success: true,
       records,
       schedule: activeSchedule,
+      schedules: filteredSchedules,
       is_free_course: false,
       fee_exempt: false,
     });

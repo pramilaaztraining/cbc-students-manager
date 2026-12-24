@@ -4,15 +4,18 @@
  * @description Renders the student directory table (full directory for Admin/
  *              Faculty; self-only profile card for Students/Guests). Supports
  *              envelope-safe row normalization, database-driven course & batch
- *              filters, stale-draft pruning when rows refresh/delete, manual
- *              refresh, watermarked in-app document viewing with binary
- *              verification, and zero inline CSS.
+ *              filters (consuming active DB batches from BatchesContext with
+ *              CurriculumContext course catalog), stale-draft pruning when rows
+ *              refresh/delete, backend-authoritative roll_no synchronization
+ *              when course or batch changes, manual refresh, watermarked in-app
+ *              document viewing with binary verification, and zero inline CSS.
  * ============================================================================
  */
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import AdminStudentFilterBar from '../../components/common/AdminStudentFilterBar';
 import { useCurriculum } from '../../context/CurriculumContext';
+import { useBatches } from '../../context/BatchesContext';
 import { API_BASE_URL } from '../../utils/api';
 import {
   ALL_BATCH_ITEMS,
@@ -37,6 +40,49 @@ import {
   downloadSingleStudentPdf,
 } from './StudentDirectoryPdfExport';
 import './StudentDirectoryTable.css';
+
+// Validates active DB batch records before populating inline dropdowns
+const isActiveBatchObj = (b) => {
+  if (!b || typeof b !== 'object') return false;
+  if (b.is_active === false || b.active === false) return false;
+  if (b.is_closed === true || b.is_blocked === true) return false;
+  const status = String(b.status || b.batch_status || '').trim().toLowerCase();
+  if (
+    [
+      'inactive',
+      'closed',
+      'archived',
+      'completed',
+      'disabled',
+      'blocked',
+      'draft',
+    ].includes(status)
+  ) {
+    return false;
+  }
+  return (
+    b.is_active === true ||
+    b.active === true ||
+    status === 'open' ||
+    status === 'active'
+  );
+};
+
+const resolveRowCourseRaw = (row = {}) =>
+  String(
+    row.course ||
+      row.course_name ||
+      row.course_code ||
+      row.track_key ||
+      ''
+  ).trim();
+
+const isRowBtcCourse = (row = {}) => {
+  const courseRaw = resolveRowCourseRaw(row);
+  if (courseRaw && isBtcCourse(courseRaw)) return true;
+  const roll = String(row.roll_no || '').trim();
+  return /^BTC_/i.test(roll);
+};
 
 const resolveDisplayMediaUrl = (rawUrl, options = {}) => {
   const resolved = resolveMediaUrl(rawUrl, options);
@@ -111,6 +157,7 @@ const detectPreviewFileType = (url, fileName = '') => {
 };
 
 const resolveReconciledStatusMeta = (row, decision, admitted, admissionStatuses) => {
+  const courseRaw = resolveRowCourseRaw(row);
   const baseMeta = resolveAdmissionStatusMeta(row, admissionStatuses);
   const code = String(row?.admission_status_code || baseMeta?.code || '')
     .trim()
@@ -121,7 +168,7 @@ const resolveReconciledStatusMeta = (row, decision, admitted, admissionStatuses)
     (isApprovedOffice || admitted) &&
     (!code || code === 'PENDING_ADMISSION' || code === 'DRAFT')
   ) {
-    const targetCode = isExtendedCourse(row?.course)
+    const targetCode = isExtendedCourse(courseRaw)
       ? 'ADMITTED_FEE_PENDING'
       : 'ACTIVE_ENROLLED';
     const matched = admissionStatuses.find(
@@ -132,7 +179,7 @@ const resolveReconciledStatusMeta = (row, decision, admitted, admissionStatuses)
       code: matched?.code || targetCode,
       label_en:
         matched?.label_en ||
-        (isExtendedCourse(row?.course) ? 'Admitted (Fee Pending)' : 'Active / Enrolled'),
+        (isExtendedCourse(courseRaw) ? 'Admitted (Fee Pending)' : 'Active / Enrolled'),
       label_te: matched?.label_te || baseMeta?.label_te || '',
       badge_variant: matched?.badge_variant || 'success',
       description: matched?.description || baseMeta?.description || '',
@@ -153,8 +200,29 @@ function hasPdfSignature(bytes) {
   );
 }
 
+function getStoredAuthToken() {
+  try {
+    return (
+      window.localStorage?.getItem('cbc_auth_token') ||
+      window.sessionStorage?.getItem('cbc_auth_token') ||
+      ''
+    );
+  } catch {
+    return '';
+  }
+}
+
 async function fetchVerifiedPreviewBlob(url, expectedType) {
-  const response = await fetch(url, { credentials: 'same-origin' });
+  const headers = {};
+  const token = getStoredAuthToken();
+  const isSameOriginApi =
+    url.startsWith('/api/') ||
+    (typeof window !== 'undefined' && url.startsWith(window.location.origin));
+  if (token && isSameOriginApi) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(url, { credentials: 'same-origin', headers });
   if (!response.ok) {
     return { ok: false, error: `Document could not be loaded (HTTP ${response.status}).` };
   }
@@ -204,17 +272,14 @@ export default function StudentDirectoryTable({
   onGridError,
   lookupOwnProfile,
 }) {
-  const curriculum = useCurriculum?.() || {};
-  const rawCourses = curriculum.courses;
-  const rawBatches = curriculum.batches;
+  // Curriculum provides DB courses; BatchesContext provides live active DB batches from /api/batches
+  const curriculum = useCurriculum();
+  const batchesCtx = useBatches();
+  const rawCourses = curriculum?.courses;
 
   const dbCourses = useMemo(
     () => (Array.isArray(rawCourses) ? rawCourses : []),
     [rawCourses]
-  );
-  const dbBatches = useMemo(
-    () => (Array.isArray(rawBatches) ? rawBatches : []),
-    [rawBatches]
   );
 
   const [admissionDrafts, setAdmissionDrafts] = useState({});
@@ -232,6 +297,7 @@ export default function StudentDirectoryTable({
   const [previewDoc, setPreviewDoc] = useState(null);
   const [isDownloadingDoc, setIsDownloadingDoc] = useState(false);
   const activePreviewBlobRef = useRef('');
+  const previewRequestIdRef = useRef(0);
 
   const safeRows = useMemo(() => {
     if (Array.isArray(rows)) return rows;
@@ -259,14 +325,43 @@ export default function StudentDirectoryTable({
     return list;
   }, [dbCourses]);
 
+  // Prefer activeBatches from BatchesContext; fall back to runtime getBatchItems() / ALL_BATCH_ITEMS
   const batchItems = useMemo(() => {
-    const runtimeItems =
-      typeof getBatchItems === 'function' ? getBatchItems(dbBatches) : null;
-    if (Array.isArray(runtimeItems) && runtimeItems.length > 0) {
-      return runtimeItems;
+    const contextBatches =
+      Array.isArray(batchesCtx?.activeBatches) && batchesCtx.activeBatches.length > 0
+        ? batchesCtx.activeBatches
+        : Array.isArray(batchesCtx?.batches)
+          ? batchesCtx.batches.filter(isActiveBatchObj)
+          : [];
+
+    if (contextBatches.length > 0) {
+      const seen = new Set();
+      const items = [];
+      contextBatches.forEach((b) => {
+        if (!isActiveBatchObj(b)) return;
+        const value = String(
+          b.batch_name || b.batch_code || b.batch || b.name || ''
+        ).trim();
+        if (!value) return;
+        const key = value.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        items.push({ value, label: value, isBlocked: false });
+      });
+      if (items.length > 0) {
+        return items.sort((a, b) =>
+          a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' })
+        );
+      }
     }
-    return ALL_BATCH_ITEMS;
-  }, [dbBatches]);
+
+    const runtimeItems =
+      typeof getBatchItems === 'function' ? getBatchItems() : null;
+    if (Array.isArray(runtimeItems) && runtimeItems.length > 0) {
+      return runtimeItems.filter((b) => !b?.isBlocked);
+    }
+    return ALL_BATCH_ITEMS.filter((b) => !b?.isBlocked);
+  }, [batchesCtx?.activeBatches, batchesCtx?.batches]);
 
   const statusFilterOptions = useMemo(() => {
     if (typeof getStudentStatusFilterOptions === 'function') {
@@ -279,6 +374,7 @@ export default function StudentDirectoryTable({
   }, [admissionStatuses]);
 
   const closeDocumentViewer = useCallback(() => {
+    previewRequestIdRef.current += 1;
     if (activePreviewBlobRef.current) {
       URL.revokeObjectURL(activePreviewBlobRef.current);
       activePreviewBlobRef.current = '';
@@ -292,6 +388,7 @@ export default function StudentDirectoryTable({
 
   useEffect(() => {
     return () => {
+      previewRequestIdRef.current += 1;
       if (activePreviewBlobRef.current) {
         URL.revokeObjectURL(activePreviewBlobRef.current);
         activePreviewBlobRef.current = '';
@@ -347,11 +444,17 @@ export default function StudentDirectoryTable({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [confirmModal, busyRowIds, closeConfirmModal]);
 
+  // Refreshes both student rows and BatchesContext so newly opened/closed batches appear immediately
   const handleManualRefresh = async () => {
-    if (typeof onRefreshStudents !== 'function' || isRefreshing) return;
+    if (isRefreshing) return;
     setIsRefreshing(true);
     try {
-      await onRefreshStudents();
+      await Promise.all([
+        typeof onRefreshStudents === 'function' ? onRefreshStudents() : Promise.resolve(),
+        typeof batchesCtx?.refreshBatches === 'function'
+          ? batchesCtx.refreshBatches()
+          : Promise.resolve(),
+      ]);
     } finally {
       setIsRefreshing(false);
     }
@@ -359,6 +462,7 @@ export default function StudentDirectoryTable({
 
   const openDocumentViewer = async ({ title, url, fileName }) => {
     if (!url) return;
+    const requestId = ++previewRequestIdRef.current;
     const resolvedName = fileName || extractUploadedFileName(url) || 'document';
     const expectedType = detectPreviewFileType(url, resolvedName);
 
@@ -379,6 +483,10 @@ export default function StudentDirectoryTable({
 
     try {
       const check = await fetchVerifiedPreviewBlob(url, expectedType);
+      if (requestId !== previewRequestIdRef.current) {
+        if (check.ok && check.blobUrl) URL.revokeObjectURL(check.blobUrl);
+        return;
+      }
       if (!check.ok) {
         setPreviewDoc((prev) => (prev ? { ...prev, isLoading: false, error: check.error } : null));
         return;
@@ -396,6 +504,7 @@ export default function StudentDirectoryTable({
           : null
       );
     } catch {
+      if (requestId !== previewRequestIdRef.current) return;
       setPreviewDoc((prev) =>
         prev
           ? {
@@ -422,7 +531,16 @@ export default function StudentDirectoryTable({
         document.body.removeChild(link);
         return;
       }
-      const response = await fetch(previewDoc.url, { credentials: 'same-origin' });
+      const headers = {};
+      const token = getStoredAuthToken();
+      const isSameOriginApi =
+        previewDoc.url.startsWith('/api/') ||
+        (typeof window !== 'undefined' &&
+          previewDoc.url.startsWith(window.location.origin));
+      if (token && isSameOriginApi) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const response = await fetch(previewDoc.url, { credentials: 'same-origin', headers });
       if (!response.ok) throw new Error('Download failed');
       const blob = await response.blob();
       const blobUrl = URL.createObjectURL(blob);
@@ -449,11 +567,12 @@ export default function StudentDirectoryTable({
 
   const handleAdmissionDraftChange = (row, field, value) => {
     const key = String(row.id);
+    const currentCourse = resolveRowCourseRaw(row);
     setAdmissionDrafts((prev) => ({
       ...prev,
       [key]: {
         batch: prev[key]?.batch ?? (isBatchBlocked(row.batch) ? '' : row.batch ?? ''),
-        course: prev[key]?.course ?? row.course ?? '',
+        course: prev[key]?.course ?? currentCourse,
         [field]: value,
       },
     }));
@@ -472,11 +591,13 @@ export default function StudentDirectoryTable({
       sortedMergedRows.map((row) => {
         const decision = resolveEffectiveOfficeDecision(row, admissionStatuses);
         const admitted = isStudentAdmitted(row, admissionStatuses);
+        const courseRaw = resolveRowCourseRaw(row);
         return {
           row,
+          courseRaw,
           normBatch: String(row.batch || '').trim().toUpperCase(),
-          normCourse: String(row.course || '').trim().toUpperCase(),
-          rowIsBtc: isBtcCourse(row.course),
+          normCourse: courseRaw.toUpperCase(),
+          rowIsBtc: isRowBtcCourse(row),
           admitted,
           statusMeta: resolveReconciledStatusMeta(row, decision, admitted, admissionStatuses),
           decision,
@@ -520,6 +641,92 @@ export default function StudentDirectoryTable({
     [displayedRows]
   );
 
+  const executeConfirmAction = async (modal) => {
+    if (!modal || busyRowIds[modal.rowId]) return;
+    const { row, action, payload, actionLabel, fullName } = modal;
+    closeConfirmModal();
+
+    setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
+    try {
+      const updatedRecord = await handleAdmitStudentToBatch(row.id, payload);
+      if (updatedRecord === false) {
+        onGridError?.({
+          title: `${actionLabel} Failed`,
+          message: `Could not ${actionLabel.toLowerCase()} ${fullName}. Please try again.`,
+        });
+        return;
+      }
+
+      // Prefer backend-authoritative fields (roll_no, course, batch, IDs) when course/batch changes
+      const serverStudent =
+        updatedRecord && typeof updatedRecord === 'object'
+          ? updatedRecord.student || updatedRecord.data || (updatedRecord.id ? updatedRecord : null)
+          : null;
+
+      const nextPatch = serverStudent
+        ? {
+            ...payload,
+            ...serverStudent,
+            course: serverStudent.course ?? payload.course ?? row.course,
+            batch: serverStudent.batch ?? payload.batch ?? row.batch,
+            roll_no: serverStudent.roll_no ?? row.roll_no,
+          }
+        : action === 'admit'
+          ? {
+              ...payload,
+              admitted_at: row.admitted_at || new Date().toISOString(),
+              roll_no:
+                payload.is_batch_admitted && payload.batch && payload.batch !== row.batch
+                  ? formatStudentRollNo({ ...row, batch: payload.batch, roll_no: '' })
+                  : row.roll_no,
+            }
+          : payload;
+
+      setOptimisticOverrides((prev) => ({ ...prev, [String(row.id)]: nextPatch }));
+      setAdmissionDrafts((prev) => {
+        const next = { ...prev };
+        delete next[String(row.id)];
+        return next;
+      });
+
+      if (typeof onRefreshStudents === 'function') {
+        try {
+          await onRefreshStudents();
+        } catch {
+          // Keep optimistic/server update visible if background sync fails.
+        }
+      }
+    } catch (err) {
+      onGridError?.({
+        title: `${actionLabel} Failed`,
+        message: err?.message || `Unable to ${actionLabel.toLowerCase()} ${fullName}.`,
+      });
+    } finally {
+      setBusyRowIds((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+    }
+  };
+
+  const executeDeleteAction = async (modal) => {
+    if (!modal || busyRowIds[modal.rowId]) return;
+    const { row } = modal;
+    closeConfirmModal();
+
+    setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
+    try {
+      await handleDelete(row.id);
+    } finally {
+      setBusyRowIds((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+    }
+  };
+
   const onClickInlineAdmit = (row, rowIsBtc, draftBatch, draftCourse, isAlreadyAdmitted) => {
     if (!isAdmin) {
       onGridError?.({
@@ -530,7 +737,7 @@ export default function StudentDirectoryTable({
     }
     if (!handleAdmitStudentToBatch || busyRowIds[row.id]) return;
 
-    const targetCourse = draftCourse || row.course || '';
+    const targetCourse = draftCourse || resolveRowCourseRaw(row);
     const cleanBatch = String(draftBatch || '').trim();
     const resolvedBatch = rowIsBtc
       ? cleanBatch || (isBatchBlocked(row.batch) ? '' : row.batch || '')
@@ -552,78 +759,30 @@ export default function StudentDirectoryTable({
     const programLabel =
       rowIsBtc && resolvedBatch ? `${courseLabel} (${resolvedBatch})` : courseLabel;
 
+    const targetStatusCode = isExtendedCourse(targetCourse)
+      ? 'ADMITTED_FEE_PENDING'
+      : 'ACTIVE_ENROLLED';
+    const matchedStatus = admissionStatuses.find((s) => s.code === targetStatusCode);
+
+    const payload = {
+      batch: rowIsBtc ? resolvedBatch : null,
+      course: targetCourse,
+      is_batch_admitted: rowIsBtc,
+      office_decision: 'Approved',
+      admission_status_id: matchedStatus?.id ?? null,
+      admission_status_code: targetStatusCode,
+    };
+
     setConfirmModal({
+      row,
       rowId: row.id,
+      action: 'admit',
+      actionLabel,
+      fullName,
+      payload,
       variant: 'admit',
       title: `${actionLabel} Student`,
       message: `Are you sure you want to ${actionLabel} ${fullName} (${rollNo}) for ${programLabel}?`,
-      onConfirm: async () => {
-        closeConfirmModal();
-
-        const targetStatusCode = isExtendedCourse(targetCourse)
-          ? 'ADMITTED_FEE_PENDING'
-          : 'ACTIVE_ENROLLED';
-        const matchedStatus = admissionStatuses.find((s) => s.code === targetStatusCode);
-
-        const payload = {
-          batch: rowIsBtc ? resolvedBatch : null,
-          course: targetCourse,
-          is_batch_admitted: rowIsBtc,
-          office_decision: 'Approved',
-          admission_status_id: matchedStatus?.id ?? null,
-          admission_status_code: targetStatusCode,
-        };
-
-        setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
-        try {
-          const updatedRecord = await handleAdmitStudentToBatch(row.id, payload);
-          if (updatedRecord === false) {
-            onGridError?.({
-              title: `${actionLabel} Failed`,
-              message: `Could not ${actionLabel.toLowerCase()} ${fullName}. Please try again.`,
-            });
-            return;
-          }
-
-          const nextPatch =
-            updatedRecord && typeof updatedRecord === 'object' && updatedRecord.id
-              ? updatedRecord
-              : {
-                  ...payload,
-                  admitted_at: row.admitted_at || new Date().toISOString(),
-                  roll_no:
-                    rowIsBtc && resolvedBatch && resolvedBatch !== row.batch
-                      ? formatStudentRollNo({ ...row, batch: resolvedBatch, roll_no: '' })
-                      : row.roll_no,
-                };
-
-          setOptimisticOverrides((prev) => ({ ...prev, [String(row.id)]: nextPatch }));
-          setAdmissionDrafts((prev) => {
-            const next = { ...prev };
-            delete next[String(row.id)];
-            return next;
-          });
-
-          if (typeof onRefreshStudents === 'function') {
-            try {
-              await onRefreshStudents();
-            } catch {
-              // Keep optimistic update visible if background sync fails.
-            }
-          }
-        } catch (err) {
-          onGridError?.({
-            title: `${actionLabel} Failed`,
-            message: err?.message || `Unable to ${actionLabel.toLowerCase()} ${fullName}.`,
-          });
-        } finally {
-          setBusyRowIds((prev) => {
-            const next = { ...prev };
-            delete next[row.id];
-            return next;
-          });
-        }
-      },
     });
   };
 
@@ -637,71 +796,31 @@ export default function StudentDirectoryTable({
     }
     if (!handleAdmitStudentToBatch || busyRowIds[row.id]) return;
 
+    const courseRaw = resolveRowCourseRaw(row);
     const fullName = formatStudentFullName(row) || 'this student';
     const rollNo = resolveDisplayRollNo(row);
-    const courseLabel = formatCourseNameOnly(String(row.course || ''));
+    const courseLabel = formatCourseNameOnly(String(courseRaw));
+    const onHoldStatus = admissionStatuses.find((s) => s.code === 'ON_HOLD');
+
+    const payload = {
+      batch: isRowBtcCourse(row) ? row.batch || null : null,
+      course: courseRaw,
+      is_batch_admitted: false,
+      office_decision: 'Rejected',
+      admission_status_id: onHoldStatus?.id ?? null,
+      admission_status_code: 'ON_HOLD',
+    };
 
     setConfirmModal({
+      row,
       rowId: row.id,
+      action: 'reject',
+      actionLabel: 'Reject',
+      fullName,
+      payload,
       variant: 'reject',
       title: 'Reject Application',
       message: `Are you sure you want to Reject ${fullName} (${rollNo}) for ${courseLabel}?`,
-      onConfirm: async () => {
-        closeConfirmModal();
-
-        const onHoldStatus = admissionStatuses.find((s) => s.code === 'ON_HOLD');
-        const payload = {
-          batch: isBtcCourse(row.course) ? row.batch || null : null,
-          course: row.course || '',
-          is_batch_admitted: false,
-          office_decision: 'Rejected',
-          admission_status_id: onHoldStatus?.id ?? null,
-          admission_status_code: 'ON_HOLD',
-        };
-
-        setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
-        try {
-          const updatedRecord = await handleAdmitStudentToBatch(row.id, payload);
-          if (updatedRecord === false) {
-            onGridError?.({
-              title: 'Reject Failed',
-              message: `Could not reject ${fullName}'s application. Please try again.`,
-            });
-            return;
-          }
-
-          const nextPatch =
-            updatedRecord && typeof updatedRecord === 'object' && updatedRecord.id
-              ? updatedRecord
-              : payload;
-
-          setOptimisticOverrides((prev) => ({ ...prev, [String(row.id)]: nextPatch }));
-          setAdmissionDrafts((prev) => {
-            const next = { ...prev };
-            delete next[String(row.id)];
-            return next;
-          });
-
-          if (typeof onRefreshStudents === 'function') {
-            try {
-              await onRefreshStudents();
-            } catch {
-              // Keep optimistic update visible if background sync fails.
-            }
-          }
-        } catch (err) {
-          onGridError?.({
-            title: 'Reject Failed',
-            message: err?.message || `Unable to reject ${fullName}'s application.`,
-          });
-        } finally {
-          setBusyRowIds((prev) => {
-            const next = { ...prev };
-            delete next[row.id];
-            return next;
-          });
-        }
-      },
     });
   };
 
@@ -719,23 +838,12 @@ export default function StudentDirectoryTable({
     const rollNo = resolveDisplayRollNo(row);
 
     setConfirmModal({
+      row,
       rowId: row.id,
+      action: 'delete',
       variant: 'delete',
       title: 'Delete Student Record',
       message: `Are you sure you want to delete ${fullName} (${rollNo})?`,
-      onConfirm: async () => {
-        closeConfirmModal();
-        setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
-        try {
-          await handleDelete(row.id);
-        } finally {
-          setBusyRowIds((prev) => {
-            const next = { ...prev };
-            delete next[row.id];
-            return next;
-          });
-        }
-      },
     });
   };
 
@@ -842,13 +950,14 @@ export default function StudentDirectoryTable({
               )}
             </select>
 
-            {typeof onRefreshStudents === 'function' && (
+            {(typeof onRefreshStudents === 'function' ||
+              typeof batchesCtx?.refreshBatches === 'function') && (
               <button
                 type="button"
                 className="sfs-btn-edit"
                 disabled={isRefreshing}
                 onClick={handleManualRefresh}
-                title="Reload student records from database"
+                title="Reload student records and active batches from database"
               >
                 {isRefreshing ? 'Refreshing...' : 'Refresh'}
               </button>
@@ -882,8 +991,8 @@ export default function StudentDirectoryTable({
                 if (!lookupOwnProfile) return;
                 setGuestLookupNotice('');
                 const found = await lookupOwnProfile({
-                  phone: formData.phone || '',
-                  first_name: formData.first_name || '',
+                  phone: formData?.phone || '',
+                  first_name: formData?.first_name || '',
                 });
                 if (!found) {
                   setGuestLookupNotice(
@@ -951,6 +1060,7 @@ export default function StudentDirectoryTable({
               displayedRows.map(
                 ({
                   row,
+                  courseRaw,
                   rowIsBtc,
                   admitted,
                   statusMeta,
@@ -993,7 +1103,7 @@ export default function StudentDirectoryTable({
                       : normalizedRowBatch;
                   const draftKey = String(row.id);
                   const draftBatch = admissionDrafts[draftKey]?.batch ?? defaultDraftBatch;
-                  const draftCourse = admissionDrafts[draftKey]?.course ?? row.course ?? '';
+                  const draftCourse = admissionDrafts[draftKey]?.course ?? courseRaw;
                   const isRowBusy = Boolean(busyRowIds[row.id]);
                   const statusVariant =
                     statusMeta?.badge_variant || (admitted ? 'primary' : 'warning');
@@ -1048,8 +1158,8 @@ export default function StudentDirectoryTable({
                       </td>
 
                       <td className="sfs-cell-course">
-                        <div className="sfs-bold sfs-truncate" title={row.course || '—'}>
-                          {row.course || '—'}
+                        <div className="sfs-bold sfs-truncate" title={courseRaw || '—'}>
+                          {courseRaw || '—'}
                         </div>
                         {rowIsBtc && (
                           <div className="sfs-subcell-meta">
@@ -1165,15 +1275,25 @@ export default function StudentDirectoryTable({
                                 {rowIsBtc ? (
                                   <select
                                     value={draftBatch}
-                                    disabled={isRowBusy || !isAdmin}
+                                    disabled={
+                                      isRowBusy || !isAdmin || batchItems.length === 0
+                                    }
                                     onChange={(e) =>
                                       handleAdmissionDraftChange(row, 'batch', e.target.value)
                                     }
                                     className="sfs-action-select"
                                     aria-label={`Select batch for ${fullName}`}
-                                    title={isAdmin ? 'Select Active Batch' : 'Admin only'}
+                                    title={
+                                      !isAdmin
+                                        ? 'Admin only'
+                                        : batchItems.length === 0
+                                          ? 'No active batches in DB'
+                                          : 'Select Active Batch'
+                                    }
                                   >
-                                    <option value="">Batch...</option>
+                                    <option value="">
+                                      {batchItems.length === 0 ? 'No Active Batch' : 'Batch...'}
+                                    </option>
                                     {batchItems.map((b) => (
                                       <option
                                         key={b.value}
@@ -1244,7 +1364,7 @@ export default function StudentDirectoryTable({
                             <button
                               type="button"
                               disabled={isRowBusy}
-                              onClick={() => handleEdit(row)}
+                              onClick={() => handleEdit?.(row)}
                               className="sfs-act-btn sfs-btn-edit"
                               title="Edit Student Details"
                             >
@@ -1328,7 +1448,11 @@ export default function StudentDirectoryTable({
                 type="button"
                 className={`sdt-confirm-btn is-ok is-${confirmModal.variant}`}
                 disabled={Boolean(busyRowIds[confirmModal.rowId])}
-                onClick={confirmModal.onConfirm}
+                onClick={() =>
+                  confirmModal.action === 'delete'
+                    ? executeDeleteAction(confirmModal)
+                    : executeConfirmAction(confirmModal)
+                }
               >
                 OK
               </button>

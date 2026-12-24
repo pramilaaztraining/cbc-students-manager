@@ -104,9 +104,7 @@ export function useCourseBatchStudentFilter({
         normalized.push(opt);
       });
 
-      if (normalized.length > 0) {
-        setCourseCatalog(normalized);
-      }
+      setCourseCatalog(normalized);
     });
 
     fetchDbBatches().then(({ batches }) => {

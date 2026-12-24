@@ -11,13 +11,9 @@ import {
   isExtendedCourse,
   calculateAgeFromDob,
 } from './StudentFormConstants';
+import { sanitizeStudentEmail } from './studentFormValidation';
 
-// Strips empty or synthetic guest session emails (e.g., "anon_...")
-export function sanitizeStudentEmail(rawEmail) {
-  const val = String(rawEmail || '').trim();
-  if (!val || /^anon_/i.test(val)) return '';
-  return val;
-}
+export { sanitizeStudentEmail };
 
 // Normalizes array or JSON-string qualifications into a single-encoded JSON array string
 function serializeQualifications(rawQualifications) {

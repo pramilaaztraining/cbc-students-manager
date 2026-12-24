@@ -5,6 +5,8 @@
  *              Centralized Section Jump Coordinator & Lifecycle RBAC Guard.
  *
  * Updates in this revision:
+ *  - Guarded `loadAdmissionStatuses` catch fallback so failed API responses
+ *    cleanly fall back without secondary errors.
  *  - Forces anonymous/guest saves (POST & PUT) into DRAFT (when explicitly
  *    requested) or PENDING_ADMISSION (step_order 2), with is_batch_admitted =
  *    false and office_decision = 'Pending' so un-admitted guest records do
@@ -19,6 +21,9 @@
  *  - Updated `handleChange` and `handleSubmit` response normalization so
  *    changing `course` preserves other profile fields and does not revert
  *    saved course updates.
+ *  - Removed the client-side First-Name-only shortcut in `handleSubmit` so
+ *    full Option B validation (`studentFormValidation.js` + backend
+ *    `validateStudentMandatoryFields`) runs consistently.
  * ============================================================================
  */
 
@@ -68,6 +73,11 @@ import {
   buildExtendedFieldsPayload,
   buildOfficeUsePayload,
 } from './screens/StudentDetail/studentPayloadHelper';
+import {
+  getStudentSectionErrors,
+  validateStudentForm,
+  filterActiveSectionErrors,
+} from './screens/StudentDetail/studentFormValidation';
 
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CurriculumProvider } from './context/CurriculumContext';
@@ -85,6 +95,15 @@ const PUBLIC_SCREENS = [
   'leadership',
   'donate',
   'login',
+];
+
+const FORM_VALIDATION_TABS = [
+  { key: 'course' },
+  { key: 'personal' },
+  { key: 'family' },
+  { key: 'address' },
+  { key: 'education' },
+  { key: 'ministry' },
 ];
 
 export const UPLOAD_LIMITS = {
@@ -287,7 +306,15 @@ function AppContent() {
           setAdmissionStatuses(list);
         }
       } catch (err) {
-        console.warn('Using fallback DEFAULT_ADMISSION_STATUSES:', err.message);
+        const message =
+          err instanceof Error ? err.message : String(err || 'Unknown error');
+        console.warn('Using fallback DEFAULT_ADMISSION_STATUSES:', message);
+        if (isMounted) {
+          const runtimeList = getAdmissionStatuses();
+          if (Array.isArray(runtimeList) && runtimeList.length > 0) {
+            setAdmissionStatuses(runtimeList);
+          }
+        }
       }
     };
 
@@ -307,7 +334,7 @@ function AppContent() {
     if (activeScreen !== 'creation' && saveSuccessNotice?.source === 'form') {
       setSaveSuccessNotice(null);
     }
-  }, [activeScreen, saveSuccessNotice]);
+  }, [activeScreen, saveSuccessNotice?.source]);
 
   useEffect(() => {
     if (!pendingSectionNav) return;
@@ -641,27 +668,37 @@ function AppContent() {
     }
   }, [currentUser, isStaffRole, fetchStudents]);
 
-  const lookupOwnProfile = useCallback(async () => {
-    if (!currentUser || isStaffRole) return null;
-    try {
-      const data = await authorizedApiFetch('/api/students/me');
-      const ownRecord =
-        data?.student ||
-        (Array.isArray(data?.students) && data.students.length > 0
-          ? data.students[0]
-          : null);
+  const lookupOwnProfile = useCallback(
+    async (criteria = {}) => {
+      if (!currentUser || isStaffRole) return null;
+      try {
+        const params = new URLSearchParams();
+        if (criteria?.phone) params.set('phone', String(criteria.phone).trim());
+        if (criteria?.first_name) {
+          params.set('first_name', String(criteria.first_name).trim());
+        }
+        const query = params.toString();
+        const endpoint = query ? `/api/students/me?${query}` : '/api/students/me';
+        const data = await authorizedApiFetch(endpoint);
+        const ownRecord =
+          data?.student ||
+          (Array.isArray(data?.students) && data.students.length > 0
+            ? data.students[0]
+            : null);
 
-      if (ownRecord) {
-        setOwnStudentRecord(ownRecord);
-        setRows([ownRecord]);
-        return ownRecord;
+        if (ownRecord) {
+          setOwnStudentRecord(ownRecord);
+          setRows([ownRecord]);
+          return ownRecord;
+        }
+        return null;
+      } catch (err) {
+        console.error('Error looking up own student profile:', err);
+        return null;
       }
-      return null;
-    } catch (err) {
-      console.error('Error looking up own student profile:', err);
-      return null;
-    }
-  }, [currentUser, isStaffRole, authorizedApiFetch]);
+    },
+    [currentUser, isStaffRole, authorizedApiFetch]
+  );
 
   const handleAdmitStudentToBatch = async (studentId, admissionPayload = {}) => {
     if (!canManageAdmissions) {
@@ -1015,8 +1052,8 @@ function AppContent() {
           course: value,
           batch: nextIsBtc
             ? prev.batch || (isExistingEdit || isStaffRole ? '' : PENDING_BATCH_VALUE)
-            : prev.batch,
-          is_batch_admitted: prev.is_batch_admitted,
+            : '',
+          is_batch_admitted: nextIsBtc ? prev.is_batch_admitted : false,
         };
       }
       if (
@@ -1181,47 +1218,25 @@ function AppContent() {
       return false;
     }
 
-    const hasPhoto = Boolean(
-      targetData.photo instanceof File ||
-        targetData.photoUrl ||
-        targetData.photo_url ||
-        targetData.photoLink
+    // Full Option B validation: matches backend validateStudentMandatoryFields before submitting
+    const { errors: validationErrors, firstInvalidTabKey } = validateStudentForm(
+      FORM_VALIDATION_TABS,
+      targetData
     );
-    const hasDocument = Boolean(
-      targetData.aadhar_card instanceof File ||
-        targetData.aadhar_card_url ||
-        targetData.education_document instanceof File ||
-        targetData.education_doc_url
+    const activeValidationErrors = filterActiveSectionErrors(
+      FORM_VALIDATION_TABS,
+      targetData,
+      validationErrors
     );
+    const validationMessages = Object.values(activeValidationErrors).filter(Boolean);
 
-    if (isDraftSave) {
-      if (
-        !String(targetData.first_name || '').trim() ||
-        !targetData.phone ||
-        String(targetData.phone).replace(/\D/g, '').length < 7
-      ) {
-        setGridErrorNotice({
-          title: 'Missing Draft Details',
-          message:
-            'Please enter at least First Name and a valid Phone Number (at least 7 digits) to save a draft.',
-        });
-        return false;
-      }
-    } else if (
-      !targetData.title_prefix ||
-      !String(targetData.first_name || '').trim() ||
-      !targetData.phone ||
-      String(targetData.phone).replace(/\D/g, '').length < 7 ||
-      (targetIsBtc && !resolvedBatch) ||
-      !targetData.course ||
-      !String(targetData.district || '').trim() ||
-      !hasPhoto ||
-      !hasDocument
-    ) {
+    if (validationMessages.length > 0) {
+      const sectionHint = firstInvalidTabKey
+        ? ` (check ${firstInvalidTabKey} section)`
+        : '';
       setGridErrorNotice({
-        title: 'Incomplete Application',
-        message:
-          'Please fill in all mandatory fields: Title, First Name, Valid Phone Number (at least 7 digits), Course, District, Passport Photo, and Supporting Document.',
+        title: 'Missing Mandatory Fields',
+        message: `${validationMessages[0]}${sectionHint}`,
       });
       return false;
     }
@@ -1696,6 +1711,9 @@ function AppContent() {
     </div>
   );
 
+  // Keep reference to getStudentSectionErrors active for shared section checks
+  void getStudentSectionErrors;
+
   return (
     <CurriculumProvider authorizedApiFetch={authorizedApiFetch}>
       <BatchesProvider apiFetch={authorizedApiFetch}>
@@ -1724,7 +1742,7 @@ function AppContent() {
                 className={`cbc-session-bar ${currentUser.is_anonymous ? 'is-anonymous' : ''}`}
               >
                 <span>
-                  👤 Logged in as:{' '}
+                  Logged in as:{' '}
                   <b>
                     {currentUser.full_name ||
                       currentUser.email ||

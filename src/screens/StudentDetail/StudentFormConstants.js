@@ -89,11 +89,13 @@ export const setRuntimeBatchCatalog = (batches = []) => {
 
   runtimeClosedBatchKeys = closed;
   runtimeBatchItems = items;
-  ALL_BATCH_ITEMS.splice(0, ALL_BATCH_ITEMS.length, ...items);
+  if (Array.isArray(ALL_BATCH_ITEMS)) {
+    ALL_BATCH_ITEMS.splice(0, ALL_BATCH_ITEMS.length, ...items);
+  }
 };
 
 export const setRuntimeAdmissionStatuses = (statuses = []) => {
-  runtimeAdmissionStatuses = Array.isArray(statuses)
+  const normalized = Array.isArray(statuses)
     ? statuses
         .filter((s) => s && typeof s === 'object')
         .map((s, idx) => ({
@@ -108,15 +110,20 @@ export const setRuntimeAdmissionStatuses = (statuses = []) => {
           can_access_portal: Boolean(s.can_access_portal),
           can_take_exam: Boolean(s.can_take_exam),
           is_read_only: Boolean(s.is_read_only),
+          is_active: s.is_active === false ? false : true,
         }))
         .sort((a, b) => a.step_order - b.step_order)
     : [];
 
-  DEFAULT_ADMISSION_STATUSES.splice(
-    0,
-    DEFAULT_ADMISSION_STATUSES.length,
-    ...runtimeAdmissionStatuses
-  );
+  runtimeAdmissionStatuses = normalized;
+
+  if (Array.isArray(DEFAULT_ADMISSION_STATUSES)) {
+    DEFAULT_ADMISSION_STATUSES.splice(
+      0,
+      DEFAULT_ADMISSION_STATUSES.length,
+      ...normalized
+    );
+  }
 };
 
 export const getAdmissionStatuses = () => runtimeAdmissionStatuses;
@@ -345,11 +352,16 @@ export const resolveAdmissionStatusMeta = (
   );
 };
 
-export const resolveEffectiveOfficeDecision = (record = {}) => {
+export const resolveEffectiveOfficeDecision = (
+  record = {},
+  statusCatalog = runtimeAdmissionStatuses
+) => {
   const raw = String(record?.office_decision || '').trim();
   const code = String(record?.admission_status_code || '').trim().toUpperCase();
   if (raw.toLowerCase() === 'rejected' || code === 'ON_HOLD') return 'Rejected';
-  if (isStudentAdmitted(record) || raw.toLowerCase() === 'approved') return 'Approved';
+  if (isStudentAdmitted(record, statusCatalog) || raw.toLowerCase() === 'approved') {
+    return 'Approved';
+  }
   return 'Pending';
 };
 
@@ -407,7 +419,7 @@ export const matchesStudentStatusFilter = (
   const resolvedMeta = resolveAdmissionStatusMeta(row, statusCatalog);
   const rowStatusCode = String(resolvedMeta?.code || '').trim().toUpperCase();
   const admitted = isStudentAdmitted(row, statusCatalog);
-  const decision = resolveEffectiveOfficeDecision(row).toLowerCase();
+  const decision = resolveEffectiveOfficeDecision(row, statusCatalog).toLowerCase();
 
   switch (statusFilter) {
     case 'ADMITTED':

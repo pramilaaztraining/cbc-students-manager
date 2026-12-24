@@ -7,12 +7,6 @@
  *              `/api/curriculum` (`public.courses`, `public.course_sections`,
  *              `public.course_subjects`, and `public.batches`). Also hydrates
  *              runtime DB registries in `StudentFormConstants.js`.
- *
- *              Batch & Label Rules:
- *              - Batch eligibility is derived from DB metadata (`has_batches` /
- *                `track_key`), with no hardcoded course or batch-closure lists.
- *              - Course dropdowns use `course_name` (never `title`) for display
- *                and selection consistency.
  * ============================================================================
  */
 
@@ -41,6 +35,7 @@ import {
 import {
   isUnassignedBatchValue,
   isClosedHistoricalBatch,
+  isActiveBatchRecord,
 } from '../utils/courseBatchUtils';
 import {
   setRuntimeCourseCatalog,
@@ -49,7 +44,6 @@ import {
 
 const CurriculumContext = createContext(null);
 
-/** Checks explicit DB/object closure flags first, then historical batch helpers. */
 const isBatchClosedByFlags = (item, label) => {
   if (!item || typeof item !== 'object') {
     return isClosedHistoricalBatch(label);
@@ -66,7 +60,6 @@ const isBatchClosedByFlags = (item, label) => {
   return isClosedHistoricalBatch(item, label);
 };
 
-/** Extracts sorted, active/open BTC batch names from DB batch rows or strings. */
 const extractActiveBtcBatches = (catalog) => {
   const candidates = [
     ...(Array.isArray(catalog?.btcBatches) ? catalog.btcBatches : []),
@@ -97,25 +90,18 @@ const extractActiveBtcBatches = (catalog) => {
       return;
     }
 
-    const statusText = String(item.status || '').trim().toLowerCase();
     const label = String(
       item.batch_name ||
-        item.batch_code ||
-        item.batch ||
-        item.name ||
-        item.label ||
-        ''
+      item.batch_code ||
+      item.batch ||
+      item.name ||
+      item.label ||
+      ''
     ).trim();
 
-    const isInactive =
-      item.is_active === false ||
-      item.is_blocked === true ||
-      statusText === 'inactive';
-    const isClosed = isBatchClosedByFlags(item, label);
-
     if (
-      !isInactive &&
-      !isClosed &&
+      isActiveBatchRecord(item) &&
+      !isBatchClosedByFlags(item, label) &&
       label &&
       label.toUpperCase() !== 'ALL' &&
       !isUnassignedBatchValue(label)
@@ -135,7 +121,6 @@ const extractActiveBtcBatches = (catalog) => {
   });
 };
 
-/** Deduplicates DB course rows and normalizes `course_name` + `has_batches` (no `title` concatenation). */
 const expandCourseOptions = (courses = []) => {
   const expanded = [];
   const seen = new Set();
@@ -166,7 +151,6 @@ const expandCourseOptions = (courses = []) => {
   return expanded;
 };
 
-/** Deduplicates subject rows per course track by normalized name and key. */
 const deduplicateSubjectsByTrack = (subjects = []) => {
   const seen = new Set();
   const unique = [];
@@ -201,7 +185,6 @@ const deduplicateSubjectsByTrack = (subjects = []) => {
   return unique;
 };
 
-/** Provider component that loads and caches `/api/curriculum` for the app. */
 export function CurriculumProvider({ children, authorizedApiFetch }) {
   const [catalog, setCatalog] = useState({
     courses: [],
@@ -234,6 +217,7 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
       const rawBatches = Array.isArray(normalized?.batches)
         ? normalized.batches
         : [];
+      const activeBatches = rawBatches.filter((b) => isActiveBatchRecord(b));
       const rawBtcBatches = Array.isArray(normalized?.btcBatches)
         ? normalized.btcBatches
         : [];
@@ -244,18 +228,18 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
       const expandedCourses = expandCourseOptions(sourceCourses);
 
       setRuntimeCourseCatalog(expandedCourses);
-      setRuntimeBatchCatalog(rawBatches);
+      setRuntimeBatchCatalog(activeBatches);
 
       const nextCatalog = {
         courses: expandedCourses,
         expandedCourses,
         sections: Array.isArray(normalized?.sections) ? normalized.sections : [],
         subjects: deduplicateSubjectsByTrack(normalized?.subjects),
-        batches: rawBatches,
+        batches: activeBatches,
         btcBatches: [],
       };
       nextCatalog.btcBatches = extractActiveBtcBatches({
-        batches: rawBatches,
+        batches: activeBatches,
         btcBatches: rawBtcBatches,
       });
       hasLoadedOnceRef.current = true;
@@ -341,7 +325,6 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
 
   const getBtcBatches = useCallback(() => catalog.btcBatches, [catalog.btcBatches]);
 
-  /** Normalized `{ value, label }` select options backed strictly by `course_name`. */
   const courseOptions = useMemo(
     () =>
       catalog.expandedCourses.map((c) => ({
@@ -402,7 +385,6 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
   );
 }
 
-/** Hook for consuming the curriculum context. */
 export const useCurriculum = () => {
   const ctx = useContext(CurriculumContext);
   if (!ctx) {

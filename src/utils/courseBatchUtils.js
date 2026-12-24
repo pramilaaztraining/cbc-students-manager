@@ -33,31 +33,16 @@ let inFlightCourseRequest = null;
 let cachedBatchCatalog = null;
 let inFlightBatchRequest = null;
 
-/**
- * Clears the in-memory course catalog cache so the next `fetchDbCourses()`
- * call re-reads `/api/curriculum` from the database.
- */
 export const clearCourseCache = () => {
   cachedCourseCatalog = null;
   inFlightCourseRequest = null;
 };
 
-/**
- * Clears the in-memory batch cache so the next `fetchDbBatches()` call queries
- * `/api/batches` fresh (for example, after an admin creates or updates a batch).
- */
 export const clearBatchCache = () => {
   cachedBatchCatalog = null;
   inFlightBatchRequest = null;
 };
 
-/**
- * Returns `true` when a batch value is empty, a placeholder dash, or an
- * unassigned marker rather than a real batch from `public.batches`.
- *
- * @param {*} batchVal
- * @returns {boolean}
- */
 export const isUnassignedBatchValue = (batchVal) => {
   const normalized = String(batchVal ?? '')
     .trim()
@@ -78,15 +63,6 @@ export const isUnassignedBatchValue = (batchVal) => {
   );
 };
 
-/**
- * Returns `true` strictly when a batch record or explicit status string indicates
- * the batch is closed, archived, completed, or inactive in `public.batches`.
- * No hardcoded batch-number ranges are used.
- *
- * @param {string|object} batchOrObj
- * @param {string} [explicitStatus='']
- * @returns {boolean}
- */
 export const isClosedHistoricalBatch = (batchOrObj, explicitStatus = '') => {
   const statusStr = String(
     explicitStatus ||
@@ -101,13 +77,20 @@ export const isClosedHistoricalBatch = (batchOrObj, explicitStatus = '') => {
     statusStr === 'closed' ||
     statusStr === 'inactive' ||
     statusStr === 'archived' ||
-    statusStr === 'completed'
+    statusStr === 'completed' ||
+    statusStr === 'disabled' ||
+    statusStr === 'blocked' ||
+    statusStr === 'draft'
   ) {
     return true;
   }
 
   if (typeof batchOrObj === 'object' && batchOrObj !== null) {
-    if (batchOrObj.is_closed === true || batchOrObj.is_active === false) {
+    if (
+      batchOrObj.is_closed === true ||
+      batchOrObj.is_active === false ||
+      batchOrObj.is_blocked === true
+    ) {
       return true;
     }
   }
@@ -116,12 +99,58 @@ export const isClosedHistoricalBatch = (batchOrObj, explicitStatus = '') => {
 };
 
 /**
- * Determines whether a course is tuition-free using catalog metadata
- * (`is_tuition_free` or `tuition_fee === 0`), falling back to `isBtcCourse`.
- *
- * @param {string|object} courseOrObj
- * @returns {boolean}
+ * Returns `true` only when a batch record from `public.batches` is explicitly
+ * active (and not closed, archived, completed, blocked, or inactive).
  */
+export const isActiveBatchRecord = (batchOrObj) => {
+  if (!batchOrObj) return false;
+
+  if (typeof batchOrObj === 'string') {
+    const clean = batchOrObj.trim();
+    return (
+      Boolean(clean) &&
+      !isUnassignedBatchValue(clean) &&
+      !isClosedHistoricalBatch(clean)
+    );
+  }
+
+  if (typeof batchOrObj !== 'object') return false;
+
+  if (batchOrObj.is_blocked === true || batchOrObj.is_closed === true) {
+    return false;
+  }
+
+  const statusVal = String(
+    batchOrObj.status ?? batchOrObj.batch_status ?? batchOrObj.state ?? ''
+  )
+    .trim()
+    .toLowerCase();
+
+  if (
+    statusVal &&
+    [
+      'inactive',
+      'closed',
+      'archived',
+      'completed',
+      'disabled',
+      'blocked',
+      'draft',
+    ].includes(statusVal)
+  ) {
+    return false;
+  }
+
+  if (typeof batchOrObj.is_active === 'boolean') {
+    return batchOrObj.is_active;
+  }
+  if (typeof batchOrObj.active === 'boolean') {
+    return batchOrObj.active;
+  }
+
+  return statusVal === 'active' || statusVal === 'open';
+};
+
 export const isTuitionFreeCourse = (courseOrObj) => {
   if (courseOrObj && typeof courseOrObj === 'object') {
     if (typeof courseOrObj.is_tuition_free === 'boolean') {
@@ -135,24 +164,11 @@ export const isTuitionFreeCourse = (courseOrObj) => {
   return isBtcCourse(courseOrObj);
 };
 
-/**
- * Filters a course list to courses that require tuition/semester fees.
- *
- * @param {Array<string|object>} [courses=STANDARD_COURSES]
- * @returns {Array<string|object>}
- */
 export const getFeeApplicableCourses = (courses = STANDARD_COURSES) =>
   (Array.isArray(courses) ? courses : []).filter(
     (course) => !isTuitionFreeCourse(course)
   );
 
-/**
- * Checks whether a record's course matches a selected course filter.
- *
- * @param {string} recordCourse
- * @param {string} filterVal
- * @returns {boolean}
- */
 export const matchesCourseFilter = (recordCourse, filterVal) => {
   if (!filterVal || String(filterVal).toUpperCase() === 'ALL') return true;
   return normalizeCourseKey(recordCourse) === normalizeCourseKey(filterVal);
@@ -160,16 +176,6 @@ export const matchesCourseFilter = (recordCourse, filterVal) => {
 
 export const matchesSelectedCourse = matchesCourseFilter;
 
-/**
- * Checks whether a record's batch matches a selected batch filter. Non-batch
- * records always match.
- *
- * @param {string} recordCourse
- * @param {string} recordBatch
- * @param {string} batchFilterVal
- * @param {string} [batchStatus='']
- * @returns {boolean}
- */
 export const matchesBatchFilter = (
   recordCourse,
   recordBatch,
@@ -196,13 +202,6 @@ export const matchesBatchFilter = (
   );
 };
 
-/**
- * Builds a deduplicated list of course names from `extraCourses` and `records`.
- *
- * @param {Array<string|object>} [records=[]]
- * @param {Array<string|object>} [extraCourses=STANDARD_COURSES]
- * @returns {string[]}
- */
 export const buildCourseFilterOptions = (
   records = [],
   extraCourses = STANDARD_COURSES
@@ -230,14 +229,6 @@ export const buildCourseFilterOptions = (
   return Array.from(map.values());
 };
 
-/**
- * Builds course dropdown options from `baseCourses` and `students`, optionally
- * excluding tuition-free courses such as BTC on fee screens.
- *
- * @param {Array<object>} [students=[]]
- * @param {{ includeBtc?: boolean, baseCourses?: Array<string|object> }} [options]
- * @returns {string[]}
- */
 export const buildCourseOptions = (
   students = [],
   { includeBtc = true, baseCourses = STANDARD_COURSES } = {}
@@ -272,14 +263,6 @@ export const buildCourseOptions = (
   return Array.from(map.values());
 };
 
-/**
- * Fetches and caches courses strictly from `/api/curriculum` (`public.courses`
- * and `public.course_subjects`). Returns empty arrays on failure instead of
- * hardcoded fallback courses.
- *
- * @param {{ forceRefresh?: boolean, includeBtc?: boolean }} [options]
- * @returns {Promise<{ courseNames: string[], feeCourses: string[], courseObjects: Array<object> }>}
- */
 export const fetchDbCourses = async ({
   forceRefresh = false,
   includeBtc = true,
@@ -332,26 +315,21 @@ export const fetchDbCourses = async ({
   };
 };
 
-/**
- * Fetches and caches active batches from `/api/batches` (`public.batches`),
- * filtering out unassigned labels and closed/inactive batches from DB flags.
- *
- * @param {{ forceRefresh?: boolean }} [options={}]
- * @returns {Promise<{ batches: Array<object>, batchNames: string[] }>}
- */
 export const fetchDbBatches = async ({ forceRefresh = false } = {}) => {
   if (!cachedBatchCatalog || forceRefresh) {
     if (!inFlightBatchRequest || forceRefresh) {
       inFlightBatchRequest = apiFetch('/api/batches')
         .then((data) => {
-          const rawBatches = Array.isArray(data?.batches) ? data.batches : [];
+          const rawBatches = Array.isArray(data?.batches)
+            ? data.batches
+            : Array.isArray(data)
+              ? data
+              : [];
           const batches = rawBatches.filter((b) => {
             const name = String(
               b?.batch_name || b?.batch || b?.batch_code || ''
             ).trim();
-            return (
-              !isUnassignedBatchValue(name) && !isClosedHistoricalBatch(b, name)
-            );
+            return !isUnassignedBatchValue(name) && isActiveBatchRecord(b);
           });
           const batchNames = Array.from(
             new Set(
@@ -377,20 +355,12 @@ export const fetchDbBatches = async ({ forceRefresh = false } = {}) => {
   return cachedBatchCatalog;
 };
 
-/**
- * Extracts sorted unique active batch names from batch-enabled records and
- * DB-seeded batches, excluding unassigned placeholders and closed batches.
- *
- * @param {Array<object>} [records=[]]
- * @param {Array<string|object>} [defaultBatches=[]]
- * @returns {string[]}
- */
 export const extractBtcBatches = (records = [], defaultBatches = []) => {
   const seen = new Map();
 
   const registerBatch = (rawBatch) => {
     if (typeof rawBatch === 'object' && rawBatch !== null) {
-      if (isClosedHistoricalBatch(rawBatch)) return;
+      if (!isActiveBatchRecord(rawBatch)) return;
     }
     const clean = String(
       typeof rawBatch === 'object' && rawBatch !== null
@@ -427,15 +397,6 @@ export const extractBtcBatches = (records = [], defaultBatches = []) => {
   );
 };
 
-/**
- * Formats course and batch for batch-enabled records (e.g., `"BTC • Batch 10"`),
- * or returns the course name alone when non-batch or unassigned.
- *
- * @param {string} course
- * @param {string} batch
- * @param {string} [separator=' • ']
- * @returns {string}
- */
 export const formatCourseAndBatch = (course, batch, separator = ' • ') => {
   const cleanCourse = String(course || '').trim();
   const cleanBatch = String(batch || '').trim();
@@ -453,16 +414,6 @@ export const formatCourseAndBatch = (course, batch, separator = ' • ') => {
 
 export const formatCourseWithOptionalBatch = formatCourseAndBatch;
 
-/**
- * Returns the batch label for batch-enabled records, or `nonBtcFallback` for
- * non-batch courses or unassigned/closed batches.
- *
- * @param {string} course
- * @param {string} batch
- * @param {string} [nonBtcFallback='—']
- * @param {string} [batchStatus='']
- * @returns {string}
- */
 export const getDisplayBatch = (
   course,
   batch,

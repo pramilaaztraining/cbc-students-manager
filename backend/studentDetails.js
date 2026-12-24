@@ -8,23 +8,16 @@
  * BTC / non-BTC inline admission/rejection workflows.
  *
  * Updates:
- * - Added `GET /api/students/check-exists` so pre-submit duplicate checks
- *   resolve cleanly instead of returning `404 API route not found`, while
- *   redacting full PII for non-staff callers who do not own the record.
- * - Added `POST /api/students` (supporting both JSON and multipart
- *   FormData) with server-side duplicate detection (`409 Conflict`),
- *   normalized child table syncing, and status history logging.
- * - Registered `PUT /api/students/:id` so profile edits from `App.js` no
- *   longer return `404 API route not found`.
- * - Optional Email Fix: On `PUT /api/students/:id`, preserves `existing.email`
- *   when `data.email` is omitted or blank so optional email never wipes out an
- *   existing address or violates a legacy `NOT NULL` constraint (`23502`).
- * - Single Family Table: Reads and writes `father_name`, `mother_name`,
- *   `spouse_name`, `spouse_occupation`, `marital_status`, and `children_count`
- *   exclusively through `public.student_family_members` (no
- *   `student_family_profile`).
- * - Per-field upload size & MIME limits: 1 MB for `photo`, 4 MB for
- *   `aadhar_card` and `education_document`.
+ * - Removed `DRAFT` status support; all new applications require mandatory
+ *   fields and start in `PENDING_ADMISSION` (supports `anonymous` callers).
+ * - Added `GET /api/students/check-exists` with PII redaction for non-owners.
+ * - Added `POST /api/students` (JSON & multipart FormData) with duplicate
+ *   detection (`409 Conflict`), child table syncing, and status history.
+ * - Registered `PUT /api/students/:id`, preserving `existing.email` when blank
+ *   and keeping validation relaxed for legacy partial edits.
+ * - Single Family Table: Reads/writes via `public.student_family_members`.
+ * - Per-field upload size & MIME limits: 1 MB (`photo`), 4 MB (`aadhar_card`,
+ *   `education_document`).
  * ============================================================================
  */
 
@@ -492,20 +485,18 @@ const checkStudentLifecycleStatus = async (studentId) => {
 const resolveAdmissionStatusRow = async ({ statusId = null, statusCode = null } = {}) => {
   if (statusId !== null && statusId !== undefined && /^\d+$/.test(String(statusId).trim())) {
     const res = await pool.query(
-      'SELECT * FROM public.admission_statuses WHERE id = $1 LIMIT 1',
+      "SELECT * FROM public.admission_statuses WHERE id = $1 AND UPPER(code) <> 'DRAFT' LIMIT 1",
       [Number(statusId)]
     );
     if (res.rows[0]) return res.rows[0];
   }
-  const normalizedCode = String(statusCode || '').trim().toUpperCase();
-  if (normalizedCode) {
-    const res = await pool.query(
-      'SELECT * FROM public.admission_statuses WHERE code = $1 LIMIT 1',
-      [normalizedCode]
-    );
-    if (res.rows[0]) return res.rows[0];
-  }
-  return null;
+  const normalizedCode = String(statusCode || 'PENDING_ADMISSION').trim().toUpperCase();
+  const safeCode = normalizedCode === 'DRAFT' ? 'PENDING_ADMISSION' : normalizedCode;
+  const res = await pool.query(
+    'SELECT * FROM public.admission_statuses WHERE code = $1 LIMIT 1',
+    [safeCode]
+  );
+  return res.rows[0] || null;
 };
 
 const executeWithRollNoRetry = async (writeFn, maxRetries = 5, dbClient = null) => {
@@ -516,7 +507,7 @@ const executeWithRollNoRetry = async (writeFn, maxRetries = 5, dbClient = null) 
       if (dbClient) await dbClient.query('RELEASE SAVEPOINT sp_roll_no_write');
       return result;
     } catch (err) {
-      if (dbClient) await dbClient.query('ROLLBACK TO SAVEPOINT sp_roll_no_write').catch(() => { });
+      if (dbClient) await dbClient.query('ROLLBACK TO SAVEPOINT sp_roll_no_write').catch(() => {});
       const isRollConflict =
         err?.code === '23505' &&
         (String(err.constraint || '').includes('roll_no') ||
@@ -587,7 +578,7 @@ const syncStudentNormalizedChildren = async (
       );
       await dbClient.query('RELEASE SAVEPOINT sp_sync_address');
     } catch (err) {
-      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_address').catch(() => { });
+      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_address').catch(() => {});
       throw err;
     }
   }
@@ -612,7 +603,7 @@ const syncStudentNormalizedChildren = async (
       }
       await dbClient.query('RELEASE SAVEPOINT sp_sync_interests');
     } catch (err) {
-      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_interests').catch(() => { });
+      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_interests').catch(() => {});
       throw err;
     }
   }
@@ -637,7 +628,7 @@ const syncStudentNormalizedChildren = async (
       }
       await dbClient.query('RELEASE SAVEPOINT sp_sync_qualifications');
     } catch (err) {
-      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_qualifications').catch(() => { });
+      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_qualifications').catch(() => {});
       throw err;
     }
   }
@@ -731,7 +722,7 @@ const syncStudentNormalizedChildren = async (
       }
       await dbClient.query('RELEASE SAVEPOINT sp_sync_family_members');
     } catch (err) {
-      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_family_members').catch(() => { });
+      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_family_members').catch(() => {});
       throw err;
     }
   }
@@ -769,7 +760,7 @@ const syncStudentNormalizedChildren = async (
       );
       await dbClient.query('RELEASE SAVEPOINT sp_sync_office_review');
     } catch (err) {
-      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_office_review').catch(() => { });
+      await dbClient.query('ROLLBACK TO SAVEPOINT sp_sync_office_review').catch(() => {});
       throw err;
     }
   }
@@ -791,19 +782,19 @@ const fetchStudentByIdNormalized = async (dbClient, studentId) => {
 const storage = isServerlessReadOnly
   ? multer.memoryStorage()
   : multer.diskStorage({
-    destination: (_req, _file, cb) => {
-      fs.mkdirSync(STUDENTS_UPLOAD_DIR, { recursive: true });
-      cb(null, STUDENTS_UPLOAD_DIR);
-    },
-    filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase();
-      const base = path
-        .basename(file.originalname, ext)
-        .replace(/[^a-zA-Z0-9_-]/g, '_')
-        .slice(0, 40);
-      cb(null, `${Date.now()}-${base}${ext}`);
-    },
-  });
+      destination: (_req, _file, cb) => {
+        fs.mkdirSync(STUDENTS_UPLOAD_DIR, { recursive: true });
+        cb(null, STUDENTS_UPLOAD_DIR);
+      },
+      filename: (_req, file, cb) => {
+        const ext = path.extname(file.originalname).toLowerCase();
+        const base = path
+          .basename(file.originalname, ext)
+          .replace(/[^a-zA-Z0-9_-]/g, '_')
+          .slice(0, 40);
+        cb(null, `${Date.now()}-${base}${ext}`);
+      },
+    });
 
 const allowedMimeTypes = new Set([
   'image/jpeg',
@@ -948,8 +939,8 @@ const normalizeExtendedFields = (data) => {
   const maritalStatus = String(data.marital_status || '').trim();
   const parsedChildren =
     data.children_count !== undefined &&
-      data.children_count !== null &&
-      String(data.children_count).trim() !== ''
+    data.children_count !== null &&
+    String(data.children_count).trim() !== ''
       ? Math.max(0, Number(data.children_count) || 0)
       : 0;
 
@@ -1012,7 +1003,6 @@ const validateStudentMandatoryFields = (
   data,
   files,
   existingRecord = null,
-  isDraftSave = false,
   batchIsClosed = false
 ) => {
   const titlePrefix = String(data.title_prefix ?? existingRecord?.title_prefix ?? '').trim();
@@ -1022,16 +1012,8 @@ const validateStudentMandatoryFields = (
   const batch = String(data.batch ?? existingRecord?.batch ?? '').trim();
   const district = String(data.district ?? existingRecord?.district ?? '').trim();
 
-  if (isDraftSave) {
-    if (!firstName) return 'First Name is required to save a draft.';
-    if (normalizedPhone.length < 7) {
-      return 'A valid Phone Number (minimum 7 digits) is required to save a draft.';
-    }
-    return null;
-  }
-
   if (!titlePrefix) return 'Title is mandatory.';
-  if (!firstName) return 'First Name is mandatory.';
+  if (!firstName || firstName.length < 2) return 'First Name is mandatory.';
   if (normalizedPhone.length < 7) return 'A valid Phone Number (minimum 7 digits) is mandatory.';
   if (!course) return 'Course is mandatory.';
   if (!requiresExtendedDetails(course) && !batch) return 'Batch is mandatory.';
@@ -1070,11 +1052,11 @@ const validateStudentMandatoryFields = (
 
   const hasSupportingDoc = Boolean(
     files.aadhar_card?.[0] ||
-    data.aadhar_card_url ||
-    files.education_document?.[0] ||
-    data.education_doc_url ||
-    existingRecord?.aadhar_card_url ||
-    existingRecord?.education_doc_url
+      data.aadhar_card_url ||
+      files.education_document?.[0] ||
+      data.education_doc_url ||
+      existingRecord?.aadhar_card_url ||
+      existingRecord?.education_doc_url
   );
   if (!hasSupportingDoc) {
     return 'Supporting Document (either ID proof or Education Document) is mandatory.';
@@ -1144,7 +1126,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         id, code, label_en, label_te, description, badge_variant, step_order,
         can_access_portal, can_take_exam, is_read_only, is_terminal
       FROM public.admission_statuses
-      WHERE is_active = TRUE
+      WHERE is_active = TRUE AND UPPER(code) <> 'DRAFT'
       ORDER BY step_order ASC, id ASC;
     `);
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1268,13 +1250,13 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       isStaff || ownsRecord
         ? enriched
         : {
-          id: enriched.id,
-          title_prefix: enriched.title_prefix,
-          first_name: enriched.first_name,
-          last_name: enriched.last_name,
-          course: enriched.course,
-          batch: enriched.batch,
-        };
+            id: enriched.id,
+            title_prefix: enriched.title_prefix,
+            first_name: enriched.first_name,
+            last_name: enriched.last_name,
+            course: enriched.course,
+            batch: enriched.batch,
+          };
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ exists: true, student: safeStudent }));
@@ -1295,12 +1277,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
     const { data, files } = await parseStudentPayload();
     const actorUserId = Number(authorized.userId) || null;
-    const isStaff = hasBrowseAllAccess(authorized);
     const canEditOffice = canManageOfficeUse(authorized);
-
-    const isDraftSave =
-      Boolean(data.save_as_draft) ||
-      String(data.status_code || '').trim().toUpperCase() === 'DRAFT';
 
     const courseRef = await resolveCourseRef(pool, data.course, data.course_id ?? null);
     const courseCode = courseRef.code || String(data.course || '').trim();
@@ -1315,7 +1292,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       { ...data, course: courseCode, batch: batchRef.label || rawBatchInput },
       files,
       null,
-      isDraftSave,
       batchRef.isClosed
     );
     if (validationError) {
@@ -1358,7 +1334,17 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
     }
 
     const ext = normalizeExtendedFields({ ...data, course: courseCode });
-    const office = normalizeOfficeUseFields(data, canEditOffice, null);
+    const office = canEditOffice
+      ? normalizeOfficeUseFields(data, true, null)
+      : {
+          office_application_received: null,
+          office_application_fee_received: null,
+          office_photograph_received: null,
+          office_reviewed_by: null,
+          office_decision: 'Pending',
+          office_decision_date: null,
+          office_remarks: null,
+        };
 
     const photoUrl =
       resolveUploadedFileUrl(files.photo?.[0]) ||
@@ -1380,22 +1366,8 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         ? String(data.email).trim()
         : null;
 
-    const requestedStatusCode = isDraftSave
-      ? 'DRAFT'
-      : isStaff && (data.admission_status_code || data.status_code)
-        ? String(data.admission_status_code || data.status_code).trim().toUpperCase()
-        : 'PENDING_ADMISSION';
-
-    const statusRow = await resolveAdmissionStatusRow({
-      statusId: isStaff ? data.admission_status_id : null,
-      statusCode: requestedStatusCode,
-    });
-
-    const nextBatchAdmitted = isExtended
-      ? false
-      : isStaff && data.is_batch_admitted !== undefined
-        ? Boolean(data.is_batch_admitted === true || String(data.is_batch_admitted) === 'true')
-        : false;
+    // Always start new submissions (including anonymous/guest) in PENDING_ADMISSION
+    const statusRow = await resolveAdmissionStatusRow({ statusCode: 'PENDING_ADMISSION' });
 
     const client = await pool.connect();
     try {
@@ -1448,7 +1420,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
               photoUrl,
               aadharUrl,
               eduDocUrl,
-              nextBatchAdmitted,
+              false,
               statusRow?.id ?? null,
               String(data.status_remarks || ''),
               actorUserId,
@@ -1474,13 +1446,13 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         qualificationsJson: ext.qualifications,
         familyProfile: isExtended
           ? {
-            marital_status: ext.marital_status,
-            children_count: ext.children_count,
-            father_name: ext.father_name || '',
-            mother_name: ext.mother_name || '',
-            spouse_name: ext.spouse_name || '',
-            spouse_occupation: ext.spouse_occupation || '',
-          }
+              marital_status: ext.marital_status,
+              children_count: ext.children_count,
+              father_name: ext.father_name || '',
+              mother_name: ext.mother_name || '',
+              spouse_name: ext.spouse_name || '',
+              spouse_occupation: ext.spouse_occupation || '',
+            }
           : null,
         officeReview: canEditOffice ? office : null,
         actorUserId,
@@ -1492,7 +1464,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
           fromStatusId: null,
           toStatusId: statusRow.id,
           changedBy: authorized.email || authorized.role || 'Applicant',
-          remarks: isDraftSave ? 'Saved draft application' : 'Submitted application',
+          remarks: 'Submitted application (Pending Admission)',
         });
       }
 
@@ -1505,7 +1477,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       res.end(JSON.stringify(enriched || createdStudent));
       return true;
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => { });
+      await client.query('ROLLBACK').catch(() => {});
       throw err;
     } finally {
       client.release();
@@ -1567,26 +1539,18 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       return true;
     }
 
-    const isDraftSave =
-      Boolean(data.save_as_draft) ||
-      String(data.status_code || '').trim().toUpperCase() === 'DRAFT';
-
     const mergedForValidation = {
       ...existing,
       ...data,
       qualifications: data.qualifications ?? existing.qualifications,
     };
 
-    const validationError = validateStudentMandatoryFields(
-      mergedForValidation,
-      files,
-      existing,
-      isDraftSave,
-      false
-    );
-    if (validationError) {
+    const nextFirstName = String(
+      mergedForValidation.first_name ?? existing.first_name ?? ''
+    ).trim();
+    if (!nextFirstName || nextFirstName.length < 2) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: validationError }));
+      res.end(JSON.stringify({ error: 'First Name is mandatory.' }));
       return true;
     }
 
@@ -1691,7 +1655,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
              RETURNING id, admission_status_id;`,
             [
               String(data.title_prefix ?? existing.title_prefix ?? '').trim() || null,
-              String(data.first_name ?? existing.first_name ?? '').trim(),
+              nextFirstName,
               String(data.last_name ?? existing.last_name ?? '').trim() || null,
               String(data.phone ?? existing.phone ?? '').trim(),
               nextEmail,
@@ -1735,13 +1699,13 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
         qualificationsJson: ext.qualifications,
         familyProfile: isExtended
           ? {
-            marital_status: ext.marital_status,
-            children_count: ext.children_count,
-            father_name: ext.father_name || existing.father_name || '',
-            mother_name: ext.mother_name || existing.mother_name || '',
-            spouse_name: ext.spouse_name || existing.spouse_name || '',
-            spouse_occupation: ext.spouse_occupation || existing.spouse_occupation || '',
-          }
+              marital_status: ext.marital_status,
+              children_count: ext.children_count,
+              father_name: ext.father_name || existing.father_name || '',
+              mother_name: ext.mother_name || existing.mother_name || '',
+              spouse_name: ext.spouse_name || existing.spouse_name || '',
+              spouse_occupation: ext.spouse_occupation || existing.spouse_occupation || '',
+            }
           : null,
         officeReview: canEditOffice ? office : null,
         actorUserId,
@@ -1766,7 +1730,7 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       res.end(JSON.stringify(enriched || updatedStudent));
       return true;
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => { });
+      await client.query('ROLLBACK').catch(() => {});
       throw err;
     } finally {
       client.release();

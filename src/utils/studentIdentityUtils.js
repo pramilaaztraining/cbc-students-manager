@@ -9,6 +9,9 @@
  * Updates in this revision:
  *  - Passed `batchStatus` into `getDisplayBatch` inside `getStudentBasicDetails`
  *    so closed/inactive batch metadata is evaluated consistently.
+ *  - Added `isLegacyRollPlaceholder` and filtered out `*_NEW_*` placeholder
+ *    roll numbers (e.g., `BTC_NEW_01`) inside `getStudentRollNumber` so
+ *    unassigned students display `Pending` instead of colliding roll numbers.
  * ============================================================================
  */
 
@@ -26,17 +29,33 @@ import {
 export { isBtcCourse, getDisplayBatch, formatCourseAndBatch, fetchDbBatches };
 
 /**
+ * Checks whether a roll number is a legacy unassigned placeholder
+ * such as `BTC_NEW_01`.
+ *
+ * @param {string|null|undefined} value
+ * @returns {boolean}
+ */
+export const isLegacyRollPlaceholder = (value) => {
+  if (!value) return false;
+  return /^[A-Z]+_NEW_\d+$/i.test(String(value).trim());
+};
+
+/**
  * Resolves a student's formatted roll number from common record field names.
+ * Filters out legacy `*_NEW_*` placeholders so unassigned students do not
+ * display colliding values like `BTC_NEW_01`.
  *
  * @param {object|null|undefined} record
- * @param {string} [fallback='—']
+ * @param {string} [fallback='Pending']
  * @returns {string}
  */
-export const getStudentRollNumber = (record, fallback = '—') => {
+export const getStudentRollNumber = (record, fallback = 'Pending') => {
   if (!record || typeof record !== 'object') return fallback;
 
   const formatted = formatStudentRollNo(record, { useYearForNonBtc: true });
-  if (formatted) return formatted;
+  if (formatted && !isLegacyRollPlaceholder(formatted)) {
+    return formatted;
+  }
 
   const rollCandidates = [
     record.roll_number,
@@ -53,7 +72,10 @@ export const getStudentRollNumber = (record, fallback = '—') => {
       candidate !== null &&
       String(candidate).trim() !== ''
     ) {
-      return String(candidate).trim();
+      const cleaned = String(candidate).trim();
+      if (!isLegacyRollPlaceholder(cleaned)) {
+        return cleaned;
+      }
     }
   }
 
@@ -97,7 +119,7 @@ export const getStudentFullName = (record, fallback = 'Student') => {
 export const getStudentBasicDetails = (record = {}, options = {}) => {
   const {
     fallbackName = 'Student',
-    fallbackRoll = '—',
+    fallbackRoll = 'Pending',
     fallbackCourse = '—',
     nonBtcBatchFallback = '',
   } = options;

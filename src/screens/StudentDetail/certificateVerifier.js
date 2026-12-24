@@ -19,6 +19,10 @@ export { MAX_MINISTRY_YEARS_EXCLUSIVE };
 /** Maximum allowed size for uploaded certificates and documents (10 MB). */
 export const MAX_CERTIFICATE_SIZE_BYTES = 10 * 1024 * 1024;
 
+/** Accept attribute string aligned with supported supporting-document types. */
+export const SUPPORTED_DOC_ACCEPT =
+  'image/jpeg,image/png,image/webp,application/pdf';
+
 /** Minimum byte size for image certificates to catch thumbnails or blank files. */
 export const MIN_IMAGE_CERTIFICATE_BYTES = 25 * 1024;
 
@@ -113,6 +117,7 @@ function getFileExtension(name = '') {
  *
  * @param {File} file - Browser File instance to validate.
  * @param {string} [requiredLabel=''] - Label of the expected document for diagnostics.
+ * @param {{ maxBytes?: number }} [options] - Optional size limit override.
  * @returns {Promise<{
  *   status: 'ok' | 'warning' | 'error',
  *   reasons: string[],
@@ -120,7 +125,11 @@ function getFileExtension(name = '') {
  *   signals: Object
  * }>}
  */
-export async function inspectCertificateFile(file, requiredLabel = '') {
+export async function inspectCertificateFile(
+  file,
+  requiredLabel = '',
+  { maxBytes = MAX_CERTIFICATE_SIZE_BYTES } = {}
+) {
   if (!(file instanceof File)) {
     return {
       status: 'error',
@@ -146,9 +155,9 @@ export async function inspectCertificateFile(file, requiredLabel = '') {
   if (file.size === 0) {
     reasons.push('The uploaded file is empty (0 bytes).');
   }
-  if (file.size > MAX_CERTIFICATE_SIZE_BYTES) {
+  if (file.size > maxBytes) {
     reasons.push(
-      `Certificate file exceeds the ${formatFileSize(MAX_CERTIFICATE_SIZE_BYTES)} limit.`
+      `Certificate file exceeds the ${formatFileSize(maxBytes)} limit.`
     );
   }
 

@@ -12,8 +12,11 @@
  *                process via `ensureDbInitialized()` (including consolidating
  *                family records into `public.student_family_members` and
  *                dropping any legacy `NOT NULL` constraint on `students.email`).
+ *              - Serves `GET /api/admission-statuses` directly with a schema
+ *                fallback so the frontend never gets a 404/500 on startup.
  *              - Dispatches requests to modular domain handlers under
- *                `./backend/*`, including `PUT /api/students/:id` in
+ *                `./backend/*`, including `PUT /api/students/:id/admit` in
+ *                `./backend/studentAdmitRoute` and `PUT /api/students/:id` in
  *                `./backend/studentDetails`.
  * ============================================================================
  */
@@ -33,6 +36,7 @@ const {
   handleBatchRoutes,
 } = require('./backend/batches');
 const { handleAuthRoutes } = require('./backend/auth');
+const { handleStudentAdmitRoute } = require('./backend/studentAdmitRoute');
 const { handleStudentRoutes } = require('./backend/studentDetails');
 const { handleAcademicEvaluationRoutes } = require('./backend/academicEvaluations');
 const { handleCampusStayRoutes } = require('./backend/campusStay');
@@ -269,7 +273,7 @@ const serveStaticUpload = (res, pathname) => {
 };
 
 const sendFormattedError = (res, err) => {
-  if (res.writableEnded) return;
+  if (res.writableEnded || res.destroyed) return;
 
   if (err?.code === 'LIMIT_FILE_SIZE' || err?.code === 'FUNCTION_PAYLOAD_TOO_LARGE') {
     const isSupportingDoc =
@@ -279,9 +283,9 @@ const sendFormattedError = (res, err) => {
     const isPhoto = err.field === 'photo';
 
     const limitLabel = isPhoto
-      ? '0.88 MB'
+      ? '1 MB'
       : isSupportingDoc
-        ? '2.5 MB'
+        ? '4 MB'
         : `${Math.round(MAX_BODY_BYTES / (1024 * 1024))} MB`;
 
     if (!res.headersSent) {
@@ -409,6 +413,40 @@ const requestHandler = async (req, res) => {
       return;
     }
 
+    if (url.pathname === '/api/admission-statuses' && req.method === 'GET') {
+      let statusRes;
+      try {
+        statusRes = await pool.query(`
+          SELECT id, code, label_en, label_te, description, badge_variant,
+                 step_order, can_access_portal, can_take_exam, is_read_only,
+                 is_terminal, is_active
+          FROM public.admission_statuses
+          WHERE COALESCE(is_active, TRUE) = TRUE
+          ORDER BY step_order ASC, id ASC
+        `);
+      } catch (statusErr) {
+        if (statusErr?.code === '42703') {
+          statusRes = await pool.query(`
+            SELECT id, code, label_en, label_te, description, badge_variant,
+                   can_access_portal, can_take_exam, is_read_only
+            FROM public.admission_statuses
+            ORDER BY id ASC
+          `);
+        } else {
+          throw statusErr;
+        }
+      }
+      if (isTimedOut || res.writableEnded) return;
+      if (!res.headersSent) {
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'X-Content-Type-Options': 'nosniff',
+        });
+      }
+      res.end(JSON.stringify(statusRes.rows || []));
+      return;
+    }
+
     if (serveStaticUpload(res, url.pathname)) return;
 
     if (await handlePrayerRequestRoutes(req, res, url, parseBody)) return;
@@ -452,8 +490,11 @@ const requestHandler = async (req, res) => {
 
     if (await handleDigitalLibraryRoutes(req, res, url)) return;
     if (await handleBatchRoutes(req, res, url, parseBody)) return;
+    // Register /api/course-curriculum before handleCurriculumRoutes so feePayments owns it
     if (await handleCurriculumRoutes(req, res, url)) return;
     if (await handleAuthRoutes(req, res, url, parseBody)) return;
+    // Register /api/students/:id/admit before generic /api/students routes
+    if (await handleStudentAdmitRoute(req, res, url, parseBody)) return;
     if (await handleStudentRoutes(req, res, url, parseBody)) return;
     if (await handleAcademicEvaluationRoutes(req, res, url, parseBody)) return;
     if (await handleCampusStayRoutes(req, res, url, parseBody)) return;

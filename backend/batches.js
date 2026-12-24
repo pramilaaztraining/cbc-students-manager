@@ -171,6 +171,8 @@ const handleBatchRoutes = async (req, res, url, parseBody) => {
         const client = await pool.connect();
         try {
           await client.query('BEGIN');
+          // Transaction-scoped advisory lock prevents concurrent batch-number collisions
+          await client.query(`SELECT pg_advisory_xact_lock(842109);`);
 
           const maxRes = await client.query(`
             SELECT COALESCE(
