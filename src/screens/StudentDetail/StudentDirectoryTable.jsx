@@ -712,12 +712,23 @@ export default function StudentDirectoryTable({
 
   const executeDeleteAction = async (modal) => {
     if (!modal || busyRowIds[modal.rowId]) return;
-    const { row } = modal;
+    const { row, fullName } = modal;
     closeConfirmModal();
 
     setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
     try {
-      await handleDelete(row.id);
+      const deleted = await handleDelete(row.id);
+      if (deleted === false) {
+        onGridError?.({
+          title: 'Delete Failed',
+          message: `Could not delete ${fullName || 'this student'}. Please try again.`,
+        });
+      }
+    } catch (err) {
+      onGridError?.({
+        title: 'Delete Failed',
+        message: err?.message || `Unable to delete ${fullName || 'this student'}.`,
+      });
     } finally {
       setBusyRowIds((prev) => {
         const next = { ...prev };
@@ -840,6 +851,7 @@ export default function StudentDirectoryTable({
     setConfirmModal({
       row,
       rowId: row.id,
+      fullName,
       action: 'delete',
       variant: 'delete',
       title: 'Delete Student Record',

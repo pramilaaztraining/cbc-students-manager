@@ -2,7 +2,10 @@
  * ============================================================================
  * @file src/screens/StudentDetail/StudentFormScreen.jsx
  * @description Unified single-block Student Registration & Profile screen
- *              with EligibilityGate disabled for guest/student registration.
+ *              with EligibilityGate disabled for guest/student registration,
+ *              delegated bilingual popup notices (StudentNoticePopup),
+ *              centralized upload guards (studentUploadGuards.js), and modular
+ *              Ministry Uploads & Office Use sections.
  * ============================================================================
  */
 
@@ -12,6 +15,9 @@ import FilterableSelect from './FilterableSelect';
 import DobDatePicker from './DobDatePicker';
 import StudentDirectoryTable from './StudentDirectoryTable';
 import StudentEducationSection from './StudentEducationSection';
+import StudentMinistryUploadsSection from './StudentMinistryUploadsSection';
+import StudentOfficeUseSection from './StudentOfficeUseSection';
+import StudentNoticePopup from './StudentNoticePopup';
 import StudentPhoneField, {
   resolveDialCodeEntry,
   getPostalCodeRule,
@@ -19,8 +25,6 @@ import StudentPhoneField, {
 import EligibilityGate from './EligibilityGate';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import {
-  MAX_CERTIFICATE_SIZE_BYTES,
-  SUPPORTED_DOC_ACCEPT,
   formatFileSize,
   isSuspiciousCertificateFilename,
 } from './certificateVerifier';
@@ -29,13 +33,16 @@ import {
   getStudentSectionErrors,
   sanitizeStudentEmail,
   validateStudentForm,
-  validateStudentUploadLimits,
 } from './studentFormValidation';
+import {
+  buildUploadLimitsSummary,
+  validatePassportPhotoUpload,
+  validateSupportingDocUpload,
+} from './studentUploadGuards';
 import {
   TITLE_OPTIONS,
   GENDER_OPTIONS,
   MARITAL_STATUS_OPTIONS,
-  INTEREST_OPTIONS,
   ALL_BATCH_ITEMS,
   PENDING_BATCH_VALUE,
   PENDING_BATCH_LABEL,
@@ -56,7 +63,6 @@ import {
 } from './StudentFormConstants';
 import { useCurriculum, normalizeCourseKey } from '../../context/CurriculumContext';
 import { useBatches } from '../../context/BatchesContext';
-import { UPLOAD_LIMITS } from '../../App';
 import './StudentFormScreen.css';
 
 const ENABLE_ELIGIBILITY_GATE = false;
@@ -126,6 +132,8 @@ export default function StudentFormScreen({
   const { courseOptions: ctxCourseOptions = [], btcBatches: ctxBtcBatches = [] } =
     useCurriculum();
   const { activeBatches: ctxActiveBatches = [] } = useBatches();
+
+  const uploadLimitsSummary = useMemo(() => buildUploadLimitsSummary(), []);
 
   const effectiveCourseOptions = useMemo(() => {
     const map = new Map();
@@ -213,22 +221,6 @@ export default function StudentFormScreen({
     !isExistingRecord &&
     !canManageDirectory &&
     !eligibilityGateDismissed;
-
-  useEffect(() => {
-    if (!saveSuccessNotice || saveSuccessNotice.source !== 'grid') return undefined;
-    const timer = setTimeout(() => {
-      onDismissSaveNotice?.();
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [saveSuccessNotice, onDismissSaveNotice]);
-
-  useEffect(() => {
-    if (!gridErrorNotice) return undefined;
-    const timer = setTimeout(() => {
-      onDismissGridError?.();
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [gridErrorNotice, onDismissGridError]);
 
   const effectiveStatuses = useMemo(
     () =>
@@ -369,9 +361,9 @@ export default function StudentFormScreen({
 
   const hasPhotoSelected = Boolean(
     formData.photo instanceof File ||
-      formData.photoUrl ||
-      formData.photo_url ||
-      formData.photoLink
+    formData.photoUrl ||
+    formData.photo_url ||
+    formData.photoLink
   );
 
   const activeDocFile =
@@ -584,19 +576,8 @@ export default function StudentFormScreen({
     const chosenFile = e.target?.files?.[0];
     if (!chosenFile) return;
 
-    const maxPhotoBytes = Math.min(
-      MAX_CERTIFICATE_SIZE_BYTES,
-      UPLOAD_LIMITS.PHOTO_MAX_BYTES
-    );
     const otherFileBytes = activeDocFile ? activeDocFile.size : 0;
-    const validation = validateStudentUploadLimits({
-      file: chosenFile,
-      maxPerFileBytes: maxPhotoBytes,
-      otherFileBytes,
-      totalMaxBytes: UPLOAD_LIMITS.TOTAL_MAX_BYTES,
-      labelEn: 'Passport photo',
-      labelTe: 'పాస్‌పోర్ట్ ఫోటో',
-    });
+    const validation = validatePassportPhotoUpload(chosenFile, otherFileBytes);
 
     if (validation) {
       setErrors((prev) => ({ ...prev, photo: validation.error }));
@@ -629,19 +610,8 @@ export default function StudentFormScreen({
     const chosenFile = e.target?.files?.[0];
     if (!chosenFile) return;
 
-    const maxDocBytes = Math.min(
-      MAX_CERTIFICATE_SIZE_BYTES,
-      UPLOAD_LIMITS.DOC_MAX_BYTES
-    );
     const otherFileBytes = formData.photo instanceof File ? formData.photo.size : 0;
-    const validation = validateStudentUploadLimits({
-      file: chosenFile,
-      maxPerFileBytes: maxDocBytes,
-      otherFileBytes,
-      totalMaxBytes: UPLOAD_LIMITS.TOTAL_MAX_BYTES,
-      labelEn: 'Supporting document',
-      labelTe: 'సపోర్టింగ్ డాక్యుమెంట్',
-    });
+    const validation = validateSupportingDocUpload(chosenFile, otherFileBytes);
 
     if (validation) {
       setErrors((prev) => ({ ...prev, document: validation.error }));
@@ -850,22 +820,22 @@ export default function StudentFormScreen({
         setFormData((prev) =>
           !prev.id
             ? {
-                ...prev,
-                email: '',
-                batch:
-                  isBtcCourse(prev.course) && isSelfApplicantRole
-                    ? PENDING_BATCH_VALUE
-                    : '',
-                country: 'India',
-                phone_country_code: '+91',
-                admission_status_id: pendingStatus.id ?? null,
-                admission_status_code: pendingStatus.code ?? 'PENDING_ADMISSION',
-                admission_status_en: pendingStatus.label_en ?? 'Pending Admission',
-                admission_status_te: pendingStatus.label_te ?? 'అడ్మిషన్ పెండింగ్',
-                office_application_received: todayIso,
-                office_decision_date: todayIso,
-                office_photograph_received: '',
-              }
+              ...prev,
+              email: '',
+              batch:
+                isBtcCourse(prev.course) && isSelfApplicantRole
+                  ? PENDING_BATCH_VALUE
+                  : '',
+              country: 'India',
+              phone_country_code: '+91',
+              admission_status_id: pendingStatus.id ?? null,
+              admission_status_code: pendingStatus.code ?? 'PENDING_ADMISSION',
+              admission_status_en: pendingStatus.label_en ?? 'Pending Admission',
+              admission_status_te: pendingStatus.label_te ?? 'అడ్మిషన్ పెండింగ్',
+              office_application_received: todayIso,
+              office_decision_date: todayIso,
+              office_photograph_received: '',
+            }
             : prev
         );
         if (!isExistingRecord) setActiveTabKey('course');
@@ -974,110 +944,32 @@ export default function StudentFormScreen({
   const showProfileGrid = !isGuestUser || verifiedGridRows.length > 0;
   const displayedEmailValue = sanitizeStudentEmail(formData.email);
 
-  const isTopSectionNotice = Boolean(
-    saveSuccessNotice && saveSuccessNotice.source !== 'grid'
-  );
-  const isGridToastNotice = Boolean(
-    saveSuccessNotice && saveSuccessNotice.source === 'grid'
-  );
+  const isSuccessPopup = Boolean(saveSuccessNotice && !gridErrorNotice);
 
   return (
     <div className="sfs-page-wrapper">
       <ConfirmModal
         isOpen={Boolean(bilingualPopup)}
+        mode="alert"
         variant={bilingualPopup?.variant || 'primary'}
         title={bilingualPopup?.title || 'Notice'}
-        secondaryTitle={bilingualPopup?.secondaryTitle || ''}
+        secondaryTitle={bilingualPopup?.secondaryTitle || 'సూచన'}
         message={bilingualPopup?.message || ''}
         secondaryMessage={bilingualPopup?.secondaryMessage || ''}
         cancelLabel=""
         confirmLabel={bilingualPopup?.confirmLabel || 'OK / సరే'}
+        autoCloseMs={bilingualPopup?.autoCloseMs ?? 0}
         onConfirm={() => setBilingualPopup(null)}
         onCancel={() => setBilingualPopup(null)}
       />
 
-      {isGridToastNotice && (
-        <aside className="sfs-grid-toast is-success" role="status" aria-live="polite">
-          <div className="sfs-inline-notice-icon" aria-hidden="true">✅</div>
-          <div className="sfs-inline-notice-body">
-            <div className="sfs-inline-notice-badges">
-              <span className="sfs-inline-pill is-success">
-                {saveSuccessNotice.type === 'rejected'
-                  ? 'APPLICATION REJECTED'
-                  : saveSuccessNotice.type === 'deleted'
-                    ? 'RECORD DELETED'
-                    : 'PROFILE UPDATED'}
-              </span>
-              {saveSuccessNotice.rollNo && (
-                <span className="sfs-inline-tag is-success">
-                  Roll No: {saveSuccessNotice.rollNo}
-                </span>
-              )}
-              {saveSuccessNotice.course && (
-                <span className="sfs-inline-tag is-success">
-                  Course: {saveSuccessNotice.course}
-                </span>
-              )}
-              {isBtcCourse(saveSuccessNotice.course) && saveSuccessNotice.batch && (
-                <span className="sfs-inline-tag is-success">
-                  Batch: {saveSuccessNotice.batch}
-                </span>
-              )}
-            </div>
-            <h3 className="sfs-inline-notice-title">
-              {saveSuccessNotice.type === 'rejected'
-                ? `${saveSuccessNotice.studentName}'s application has been marked as Rejected.`
-                : saveSuccessNotice.type === 'deleted'
-                  ? `${saveSuccessNotice.studentName}'s profile has been deleted.`
-                  : `Thank you! ${saveSuccessNotice.studentName}'s profile changes have been saved.`}
-            </h3>
-            <p className="sfs-inline-notice-text">
-              The student directory table below has been updated automatically.
-            </p>
-          </div>
-          {onDismissSaveNotice && (
-            <div className="sfs-inline-notice-actions">
-              <button
-                type="button"
-                className="sfs-inline-dismiss-btn"
-                onClick={onDismissSaveNotice}
-                aria-label="Dismiss popup message"
-                title="Dismiss"
-              >
-                ✕
-              </button>
-            </div>
-          )}
-        </aside>
-      )}
-
-      {gridErrorNotice && (
-        <aside className="sfs-grid-toast is-error" role="alert" aria-live="assertive">
-          <div className="sfs-inline-notice-icon is-error" aria-hidden="true">⚠️</div>
-          <div className="sfs-inline-notice-body">
-            <div className="sfs-inline-notice-badges">
-              <span className="sfs-inline-pill is-error">ACTION FAILED</span>
-            </div>
-            <h3 className="sfs-inline-notice-title is-error">
-              {gridErrorNotice.title || 'Unable to Save Changes'}
-            </h3>
-            <p className="sfs-inline-notice-text is-error">{gridErrorNotice.message}</p>
-          </div>
-          {onDismissGridError && (
-            <div className="sfs-inline-notice-actions">
-              <button
-                type="button"
-                className="sfs-inline-dismiss-btn is-error"
-                onClick={onDismissGridError}
-                aria-label="Dismiss error message"
-                title="Dismiss"
-              >
-                ✕
-              </button>
-            </div>
-          )}
-        </aside>
-      )}
+      <StudentNoticePopup
+        saveSuccessNotice={saveSuccessNotice}
+        gridErrorNotice={gridErrorNotice}
+        onDismissSaveNotice={onDismissSaveNotice}
+        onDismissGridError={onDismissGridError}
+        onNavigateToLogin={onNavigateToLogin}
+      />
 
       <div className="sfs-unified-shell">
         <div className="sfs-unified-top">
@@ -1094,77 +986,7 @@ export default function StudentFormScreen({
           </span>
         </div>
 
-        {isTopSectionNotice && (
-          <section className="sfs-inline-notice is-success" role="status" aria-live="polite">
-            <div className="sfs-inline-notice-icon" aria-hidden="true">✅</div>
-            <div className="sfs-inline-notice-body">
-              <div className="sfs-inline-notice-badges">
-                <span className="sfs-inline-pill is-success">
-                  {saveSuccessNotice.type === 'updated'
-                    ? 'PROFILE UPDATED'
-                    : 'APPLICATION SUBMITTED'}
-                </span>
-                {saveSuccessNotice.rollNo && (
-                  <span className="sfs-inline-tag is-success">
-                    Roll No: {saveSuccessNotice.rollNo}
-                  </span>
-                )}
-                {saveSuccessNotice.course && (
-                  <span className="sfs-inline-tag is-success">
-                    Course: {saveSuccessNotice.course}
-                  </span>
-                )}
-                {isBtcCourse(saveSuccessNotice.course) && saveSuccessNotice.batch && (
-                  <span className="sfs-inline-tag is-success">
-                    Batch: {saveSuccessNotice.batch}
-                  </span>
-                )}
-              </div>
-              <h3 className="sfs-inline-notice-title">
-                {saveSuccessNotice.type === 'updated'
-                  ? `Thank you, ${saveSuccessNotice.studentName}! Your profile changes have been saved.`
-                  : `Thank you, ${saveSuccessNotice.studentName}! Your ${saveSuccessNotice.course} application has been received.`}
-              </h3>
-              <p className="sfs-inline-notice-text">
-                {saveSuccessNotice.isGuest ? (
-                  <>
-                    Your application is safely saved and visible in{' '}
-                    <strong>My Student Profile</strong> below.
-                  </>
-                ) : (
-                  <>
-                    Your profile details are saved in the table below where you can review
-                    or update them anytime.
-                  </>
-                )}
-              </p>
-            </div>
-            <div className="sfs-inline-notice-actions">
-              {saveSuccessNotice.isGuest && onNavigateToLogin && (
-                <button
-                  type="button"
-                  className="sfs-inline-cta-btn is-success"
-                  onClick={onNavigateToLogin}
-                >
-                  Create Student Account →
-                </button>
-              )}
-              {onDismissSaveNotice && (
-                <button
-                  type="button"
-                  className="sfs-inline-dismiss-btn"
-                  onClick={onDismissSaveNotice}
-                  aria-label="Dismiss confirmation message"
-                  title="Dismiss"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          </section>
-        )}
-
-        {isGuestUser && guestCourseWelcome && !isTopSectionNotice && (
+        {isGuestUser && guestCourseWelcome && !isSuccessPopup && (
           <section className="sfs-inline-notice is-guest" role="status" aria-live="polite">
             <div className="sfs-inline-notice-icon is-guest" aria-hidden="true">🎓</div>
             <div className="sfs-inline-notice-body">
@@ -1275,9 +1097,8 @@ export default function StudentFormScreen({
                     role="tab"
                     aria-selected={isTabActive}
                     onClick={() => handleSelectTab(tab.key)}
-                    className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${
-                      showTabError ? 'has-error' : ''
-                    } ${showTabValid ? 'is-valid' : ''}`}
+                    className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${showTabError ? 'has-error' : ''
+                      } ${showTabValid ? 'is-valid' : ''}`}
                   >
                     <span>{tab.label}</span>
                     {showTabError && (
@@ -1314,9 +1135,8 @@ export default function StudentFormScreen({
                       value={resolvedCourseSelectValue}
                       onChange={onFieldChange}
                       disabled={isReadOnly}
-                      className={`sfs-input ${
-                        isReadOnly ? 'sfs-input-readonly' : ''
-                      } ${errors.course ? 'sfs-input-error' : ''}`}
+                      className={`sfs-input ${isReadOnly ? 'sfs-input-readonly' : ''
+                        } ${errors.course ? 'sfs-input-error' : ''}`}
                     >
                       <option value="">Select Course...</option>
                       {effectiveCourseOptions.map((c) => (
@@ -1342,11 +1162,10 @@ export default function StudentFormScreen({
                         }
                         onChange={onFieldChange}
                         disabled={isBatchLockedForGuest || isReadOnly}
-                        className={`sfs-input ${
-                          isBatchLockedForGuest || isReadOnly
+                        className={`sfs-input ${isBatchLockedForGuest || isReadOnly
                             ? 'sfs-input-readonly'
                             : ''
-                        } ${errors.batch ? 'sfs-input-error' : ''}`}
+                          } ${errors.batch ? 'sfs-input-error' : ''}`}
                       >
                         <option value="">Select Batch...</option>
                         <option value={PENDING_BATCH_VALUE}>{PENDING_BATCH_LABEL}</option>
@@ -1467,9 +1286,8 @@ export default function StudentFormScreen({
                           value={formData.age || ''}
                           readOnly
                           placeholder="Select Date of Birth"
-                          className={`sfs-input sfs-input-readonly ${
-                            errors.age ? 'sfs-input-error' : ''
-                          }`}
+                          className={`sfs-input sfs-input-readonly ${errors.age ? 'sfs-input-error' : ''
+                            }`}
                         />
                         {errors.age && <span className="sfs-error-text">{errors.age}</span>}
                       </div>
@@ -1477,9 +1295,8 @@ export default function StudentFormScreen({
                       <div className="sfs-field">
                         <label className="sfs-label">Gender</label>
                         <div
-                          className={`sfs-radio-group ${
-                            errors.gender ? 'sfs-input-error' : ''
-                          }`}
+                          className={`sfs-radio-group ${errors.gender ? 'sfs-input-error' : ''
+                            }`}
                         >
                           {GENDER_OPTIONS.map((g) => (
                             <label key={g} className="sfs-radio-option">
@@ -1509,9 +1326,8 @@ export default function StudentFormScreen({
                           onChange={onFieldChange}
                           readOnly={isReadOnly}
                           placeholder="Enter nationality..."
-                          className={`sfs-input ${
-                            errors.nationality ? 'sfs-input-error' : ''
-                          }`}
+                          className={`sfs-input ${errors.nationality ? 'sfs-input-error' : ''
+                            }`}
                         />
                         {errors.nationality && (
                           <span className="sfs-error-text">{errors.nationality}</span>
@@ -1529,9 +1345,8 @@ export default function StudentFormScreen({
                           onChange={onFieldChange}
                           readOnly={isReadOnly}
                           placeholder="e.g., Telugu, Kannada, Tamil..."
-                          className={`sfs-input ${
-                            errors.mother_tongue ? 'sfs-input-error' : ''
-                          }`}
+                          className={`sfs-input ${errors.mother_tongue ? 'sfs-input-error' : ''
+                            }`}
                         />
                         {errors.mother_tongue && (
                           <span className="sfs-error-text">{errors.mother_tongue}</span>
@@ -1562,9 +1377,8 @@ export default function StudentFormScreen({
                           onChange={onFieldChange}
                           readOnly={isReadOnly}
                           placeholder="e.g., Pastor, Evangelist, Teacher, Student..."
-                          className={`sfs-input ${
-                            errors.occupation ? 'sfs-input-error' : ''
-                          }`}
+                          className={`sfs-input ${errors.occupation ? 'sfs-input-error' : ''
+                            }`}
                         />
                         {errors.occupation && (
                           <span className="sfs-error-text">{errors.occupation}</span>
@@ -1620,9 +1434,8 @@ export default function StudentFormScreen({
                       value={formData.marital_status || ''}
                       onChange={handleMaritalStatusChange}
                       disabled={isReadOnly}
-                      className={`sfs-input ${
-                        errors.marital_status ? 'sfs-input-error' : ''
-                      }`}
+                      className={`sfs-input ${errors.marital_status ? 'sfs-input-error' : ''
+                        }`}
                     >
                       <option value="">Select Marital Status...</option>
                       {MARITAL_STATUS_OPTIONS.map((status) => (
@@ -1662,9 +1475,8 @@ export default function StudentFormScreen({
                         onChange={onFieldChange}
                         readOnly={isReadOnly}
                         placeholder={spouseLabels.namePlaceholder}
-                        className={`sfs-input ${
-                          errors.spouse_name ? 'sfs-input-error' : ''
-                        }`}
+                        className={`sfs-input ${errors.spouse_name ? 'sfs-input-error' : ''
+                          }`}
                       />
                       {errors.spouse_name && (
                         <span className="sfs-error-text">{errors.spouse_name}</span>
@@ -1837,9 +1649,8 @@ export default function StudentFormScreen({
                     value={formData.permanent_address || ''}
                     onChange={onFieldChange}
                     readOnly={isReadOnly}
-                    className={`sfs-input ${
-                      errors.permanent_address ? 'sfs-input-error' : ''
-                    }`}
+                    className={`sfs-input ${errors.permanent_address ? 'sfs-input-error' : ''
+                      }`}
                   />
                   {errors.permanent_address && (
                     <span className="sfs-error-text">{errors.permanent_address}</span>
@@ -1861,283 +1672,42 @@ export default function StudentFormScreen({
 
             {resolvedActiveTabKey === 'ministry' && (
               <>
-                <section className="sfs-category-card">
-                  <div className="sfs-category-header">
-                    <h3 className="sfs-category-title">
-                      {ministrySectionNum}. Ministry Interests &amp; Verification Documents
-                    </h3>
-                  </div>
-
-                  <div className="sfs-field sfs-section-gap">
-                    <label className="sfs-label">Areas of Interest</label>
-                    <div className="sfs-interest-box">
-                      {INTEREST_OPTIONS.map((item) => {
-                        const checked = Array.isArray(formData.interest)
-                          ? formData.interest.includes(item)
-                          : false;
-                        return (
-                          <label
-                            key={item}
-                            className={`sfs-checkbox-pill ${checked ? 'checked' : ''}`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={isReadOnly}
-                              onChange={() => handleInterestToggle(item)}
-                            />
-                            <span>{item}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="sfs-grid-2">
-                    <div className="sfs-field">
-                      <label className="sfs-label">Upload Passport Photo</label>
-                      <div
-                        className={`sfs-upload-box ${errors.photo ? 'sfs-input-error' : ''}`}
-                      >
-                        <div className="sfs-upload-controls">
-                          <div className="sfs-upload-btn-row">
-                            <label className="sfs-upload-btn">
-                              Choose Passport Photo
-                              <input
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp"
-                                disabled={isReadOnly}
-                                onChange={handlePhotoUploadChange}
-                                hidden
-                              />
-                            </label>
-                            {hasPhotoSelected && !isReadOnly && (
-                              <button
-                                type="button"
-                                className="sfs-clear-file-btn"
-                                onClick={handleClearPhoto}
-                              >
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                          <span className="sfs-file-status">
-                            {photoPreviewSrc
-                              ? `Passport photo ready${photoSizeLabel ? ` (${photoSizeLabel})` : ''}`
-                              : `No photo chosen (max ${formatFileSize(UPLOAD_LIMITS.PHOTO_MAX_BYTES)})`}
-                          </span>
-                        </div>
-                        {photoPreviewSrc && (
-                          <img
-                            src={photoPreviewSrc}
-                            alt="Passport Preview"
-                            className="sfs-photo-preview"
-                          />
-                        )}
-                      </div>
-                      {errors.photo && <span className="sfs-error-text">{errors.photo}</span>}
-                    </div>
-
-                    <div className="sfs-field">
-                      <label className="sfs-label">Supporting Document</label>
-                      <div
-                        className={`sfs-upload-box ${
-                          errors.document ? 'sfs-input-error' : ''
-                        }`}
-                      >
-                        <div className="sfs-upload-controls">
-                          <div className="sfs-upload-btn-row">
-                            <label className="sfs-upload-btn">
-                              Add Supporting Document
-                              <input
-                                type="file"
-                                accept={SUPPORTED_DOC_ACCEPT}
-                                disabled={isReadOnly}
-                                onChange={handleDocumentUploadChange}
-                                hidden
-                              />
-                            </label>
-                            {hasSupportingDocument && !isReadOnly && (
-                              <button
-                                type="button"
-                                className="sfs-clear-file-btn"
-                                onClick={handleClearCertificate}
-                              >
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                          <span className="sfs-file-status">
-                            {selectedDocName
-                              ? `${selectedDocName}${docSizeLabel ? ` (${docSizeLabel})` : ''}`
-                              : `No file chosen (max ${formatFileSize(UPLOAD_LIMITS.DOC_MAX_BYTES)}, combined ${formatFileSize(UPLOAD_LIMITS.TOTAL_MAX_BYTES)})`}
-                          </span>
-
-                          {docPreviewSrc && (
-                            <div className="sfs-doc-preview-row">
-                              <button
-                                type="button"
-                                className="sfs-step-btn"
-                                onClick={() => setDocPreviewOpen((prev) => !prev)}
-                              >
-                                {docPreviewOpen ? 'Hide Preview' : 'Preview Document'}
-                              </button>
-                              <a
-                                href={docPreviewSrc}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="sfs-doc-preview-link"
-                              >
-                                Open in new tab
-                              </a>
-                            </div>
-                          )}
-
-                          {isSuspiciousDocName && (
-                            <div className="sfs-doc-warning" role="status">
-                              This filename looks like study notes or a report.
-                            </div>
-                          )}
-
-                          {docPreviewOpen && docPreviewSrc && isDocImage && (
-                            <img
-                              src={docPreviewSrc}
-                              alt="Supporting document preview"
-                              className="sfs-photo-preview"
-                            />
-                          )}
-
-                          {docPreviewOpen && docPreviewSrc && isDocPdf && (
-                            <iframe
-                              src={docPreviewSrc}
-                              title="Supporting document PDF preview"
-                              className="sfs-doc-preview-frame"
-                            />
-                          )}
-                        </div>
-                      </div>
-                      {errors.document && (
-                        <span className="sfs-error-text">{errors.document}</span>
-                      )}
-                    </div>
-                  </div>
-                </section>
+                <StudentMinistryUploadsSection
+                  sectionNumber={ministrySectionNum}
+                  formData={formData}
+                  errors={errors}
+                  isReadOnly={isReadOnly}
+                  hasPhotoSelected={hasPhotoSelected}
+                  photoPreviewSrc={photoPreviewSrc}
+                  photoSizeLabel={photoSizeLabel}
+                  hasSupportingDocument={hasSupportingDocument}
+                  selectedDocName={selectedDocName}
+                  docSizeLabel={docSizeLabel}
+                  docPreviewSrc={docPreviewSrc}
+                  docPreviewOpen={docPreviewOpen}
+                  isDocImage={isDocImage}
+                  isDocPdf={isDocPdf}
+                  isSuspiciousDocName={isSuspiciousDocName}
+                  uploadLimitsSummary={uploadLimitsSummary}
+                  onInterestToggle={handleInterestToggle}
+                  onPhotoUploadChange={handlePhotoUploadChange}
+                  onClearPhoto={handleClearPhoto}
+                  onDocumentUploadChange={handleDocumentUploadChange}
+                  onClearCertificate={handleClearCertificate}
+                  onToggleDocPreview={() => setDocPreviewOpen((prev) => !prev)}
+                />
 
                 {isAdmin && (
-                  <div className="sfs-office-use-box">
-                    <div className="sfs-office-use-header">
-                      <h3 className="sfs-office-use-title">FOR OFFICE USE ONLY</h3>
-                      <span className="sfs-office-use-badge">Admin Only</span>
-                    </div>
-
-                    <div className="sfs-grid-2">
-                      <div className="sfs-field">
-                        <label className="sfs-label">1. Student application received</label>
-                        <input
-                          type="date"
-                          name="office_application_received"
-                          value={formData.office_application_received || getTodayIsoDate()}
-                          readOnly
-                          className="sfs-input sfs-input-readonly"
-                        />
-                      </div>
-
-                      <div className="sfs-field">
-                        <label className="sfs-label">2. Application Fee received</label>
-                        <input
-                          type="text"
-                          name="office_application_fee_received"
-                          value={formData.office_application_fee_received || ''}
-                          onChange={onFieldChange}
-                          className="sfs-input"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="sfs-grid-2">
-                      <div className="sfs-field">
-                        <label className="sfs-label">3. Student Photograph received</label>
-                        <input
-                          type="text"
-                          name="office_photograph_received"
-                          value={formData.office_photograph_received || ''}
-                          onChange={onFieldChange}
-                          className="sfs-input"
-                        />
-                      </div>
-
-                      <div className="sfs-field">
-                        <label className="sfs-label">4. Reviewed By</label>
-                        <input
-                          type="text"
-                          name="office_reviewed_by"
-                          value={formData.office_reviewed_by || ''}
-                          onChange={onFieldChange}
-                          className="sfs-input"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="sfs-grid-2">
-                      <div className="sfs-field">
-                        <label className="sfs-label">5. Application Decision</label>
-                        <div className="sfs-radio-group">
-                          {['Approved', 'Rejected', 'Pending'].map((statusOpt) => (
-                            <label key={statusOpt} className="sfs-radio-option">
-                              <input
-                                type="radio"
-                                name="office_decision"
-                                value={statusOpt}
-                                checked={effectiveOfficeDecision === statusOpt}
-                                onChange={() => handleOfficeDecisionChange(statusOpt)}
-                              />
-                              <span>{statusOpt}</span>
-                            </label>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="sfs-field">
-                        <label className="sfs-label">Date</label>
-                        <input
-                          type="date"
-                          name="office_decision_date"
-                          value={formData.office_decision_date || getTodayIsoDate()}
-                          readOnly
-                          className="sfs-input sfs-input-readonly"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="sfs-grid-2">
-                      <div className="sfs-field">
-                        <label className="sfs-label">6. Student Lifecycle Status</label>
-                        <select
-                          name="admission_status_id"
-                          value={Number(currentStatusMeta?.id || 2)}
-                          onChange={handleAdmissionStatusSelectChange}
-                          className="sfs-input"
-                        >
-                          {effectiveStatuses.map((st) => (
-                            <option key={st.id} value={st.id}>
-                              {st.step_order}. {st.label_en} • {st.label_te}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="sfs-field">
-                        <label className="sfs-label">7. Remarks</label>
-                        <textarea
-                          name="office_remarks"
-                          rows={2}
-                          value={formData.office_remarks || ''}
-                          onChange={onFieldChange}
-                          className="sfs-input sfs-textarea"
-                        />
-                      </div>
-                    </div>
-                  </div>
+                  <StudentOfficeUseSection
+                    formData={formData}
+                    todayIsoDate={getTodayIsoDate()}
+                    effectiveOfficeDecision={effectiveOfficeDecision}
+                    currentStatusMeta={currentStatusMeta}
+                    effectiveStatuses={effectiveStatuses}
+                    onFieldChange={onFieldChange}
+                    onOfficeDecisionChange={handleOfficeDecisionChange}
+                    onAdmissionStatusSelectChange={handleAdmissionStatusSelectChange}
+                  />
                 )}
               </>
             )}
@@ -2171,9 +1741,8 @@ export default function StudentFormScreen({
                 <button
                   type="submit"
                   disabled={isSubmitting || (isReadOnly && !canManageDirectory)}
-                  className={`sfs-submit-btn ${
-                    isEditing && canSubmitEdit ? 'update-mode' : ''
-                  }`}
+                  className={`sfs-submit-btn ${isEditing && canSubmitEdit ? 'update-mode' : ''
+                    }`}
                 >
                   {isSubmitting
                     ? 'Saving...'

@@ -4,8 +4,9 @@
  *              section framing, shaded section headers, stepper-style section
  *              tabs, elevated form controls, dashed upload dropzones, document
  *              preview & mismatch warning styling, Office Use panel styling,
- *              centered status/error popups, centered OK/No confirmation modal,
- *              and responsive mobile/tablet grids (zero inline CSS).
+ *              centered OK/No confirmation modal, and responsive mobile/tablet
+ *              grids (zero inline CSS). Popup toast rules live in
+ *              StudentNoticePopup.css.
  * ============================================================================ */
 
 .sfs-page-wrapper {
@@ -134,7 +135,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
 
 .sfs-inline-pill {
@@ -173,16 +174,17 @@
 }
 
 .sfs-inline-notice-title {
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   font-size: 16px;
   font-weight: 800;
+  line-height: 1.4;
   color: #0f172a;
 }
 
 .sfs-inline-notice-text {
   margin: 0;
   font-size: 13.5px;
-  line-height: 1.5;
+  line-height: 1.65;
   color: #334155;
 }
 
@@ -204,14 +206,23 @@
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 }
 
 .sfs-inline-cta-btn.is-success {
   background-color: #047857;
 }
 
+.sfs-inline-cta-btn.is-success:hover {
+  background-color: #065f46;
+}
+
 .sfs-inline-cta-btn.is-guest {
   background-color: #1e3a8a;
+}
+
+.sfs-inline-cta-btn.is-guest:hover {
+  background-color: #1d4ed8;
 }
 
 .sfs-inline-dismiss-btn {
@@ -431,12 +442,12 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.sfs-category-card > .sfs-grid-2 + .sfs-grid-2,
-.sfs-category-card > .sfs-grid-2 + .sfs-grid-3,
-.sfs-category-card > .sfs-grid-3 + .sfs-grid-3,
-.sfs-category-card > .sfs-grid-3 + .sfs-grid-4,
-.sfs-category-card > .sfs-grid-4 + .sfs-grid-3,
-.sfs-category-card > .sfs-grid-4 + .sfs-grid-2,
+.sfs-category-card>.sfs-grid-2+.sfs-grid-2,
+.sfs-category-card>.sfs-grid-2+.sfs-grid-3,
+.sfs-category-card>.sfs-grid-3+.sfs-grid-3,
+.sfs-category-card>.sfs-grid-3+.sfs-grid-4,
+.sfs-category-card>.sfs-grid-4+.sfs-grid-3,
+.sfs-category-card>.sfs-grid-4+.sfs-grid-2,
 .sfs-row-gap {
   margin-top: 18px;
   padding-top: 18px;
@@ -1083,73 +1094,6 @@
   text-align: center;
 }
 
-.sfs-grid-toast-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  background: rgba(15, 23, 42, 0.36);
-  backdrop-filter: blur(1.5px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  animation: sfsToastFadeIn 0.15s ease-out;
-}
-
-.sfs-grid-toast {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 10000;
-  max-width: 540px;
-  width: calc(100vw - 40px);
-  max-height: calc(100vh - 40px);
-  overflow-y: auto;
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 20px 22px;
-  border-radius: 14px;
-  box-shadow: 0 22px 48px rgba(15, 23, 42, 0.28);
-  animation: sfsCenterPopIn 0.16s ease-out;
-}
-
-.sfs-grid-toast.is-success {
-  background: #e6f7ef;
-  border: 1.5px solid #4cc38a;
-  border-left: 6px solid #0b6e4f;
-}
-
-.sfs-grid-toast.is-error {
-  background: #fef2f2;
-  border: 1.5px solid #f87171;
-  border-left: 6px solid #dc2626;
-}
-
-.sfs-inline-notice-icon.is-error {
-  background: #dc2626;
-  color: #ffffff;
-}
-
-.sfs-inline-pill.is-error {
-  background: #dc2626;
-  color: #ffffff;
-}
-
-.sfs-inline-notice-title.is-error {
-  color: #7f1d1d;
-}
-
-.sfs-inline-notice-text.is-error {
-  color: #991b1b;
-}
-
-.sfs-inline-dismiss-btn.is-error {
-  border-color: #fca5a5;
-  color: #b91c1c;
-}
-
 .sdt-confirm-backdrop {
   position: fixed;
   inset: 0;
@@ -1287,18 +1231,6 @@
 
   to {
     opacity: 1;
-  }
-}
-
-@keyframes sfsCenterPopIn {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -54%) scale(0.96);
-  }
-
-  to {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
   }
 }
 

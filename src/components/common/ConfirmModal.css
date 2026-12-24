@@ -1,3 +1,9 @@
+/* ============================================================================
+ * @file ConfirmModal.css
+ * @description Styles for the bilingual ConfirmModal dialog, including variant
+ *              headers, countdown pill, progress bar, and footer actions.
+ * ============================================================================ */
+
 .cbc-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -24,9 +30,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 14px 18px;
   background: #0f294a;
   color: #ffffff;
+}
+
+.cbc-modal-header.is-danger {
+  background: #991b1b;
+}
+
+.cbc-modal-header.is-success {
+  background: #14532d;
 }
 
 .cbc-modal-title {
@@ -36,10 +51,28 @@
 }
 
 .cbc-modal-subtitle-bi {
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 400;
-  opacity: 0.9;
+  opacity: 0.92;
   margin-top: 2px;
+}
+
+.cbc-modal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cbc-modal-timer-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
 }
 
 .cbc-modal-close {
@@ -57,11 +90,32 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
+.cbc-modal-progress-track {
+  width: 100%;
+  height: 4px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.cbc-modal-progress-bar {
+  height: 100%;
+  background: #0f294a;
+  transition: width 100ms linear;
+}
+
+.cbc-modal-progress-bar.is-danger {
+  background: #b91c1c;
+}
+
+.cbc-modal-progress-bar.is-success {
+  background: #16a34a;
+}
+
 .cbc-modal-body {
   padding: 18px;
   color: #1e293b;
   font-size: 0.95rem;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .cbc-modal-body p {
@@ -69,8 +123,8 @@
 }
 
 .cbc-modal-text-bi {
-  margin-top: 8px !important;
-  padding-top: 8px;
+  margin-top: 10px !important;
+  padding-top: 10px;
   border-top: 1px dashed #cbd5e1;
   color: #334155;
 }
@@ -85,12 +139,24 @@
 }
 
 .cbc-modal-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   padding: 8px 16px;
   border-radius: 8px;
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
+  line-height: 1.2;
+}
+
+.cbc-modal-btn-sub {
+  font-size: 0.74rem;
+  font-weight: 500;
+  opacity: 0.92;
+  margin-top: 2px;
 }
 
 .cbc-modal-btn:disabled {
@@ -111,5 +177,10 @@
 
 .cbc-modal-btn.is-danger {
   background: #b91c1c;
+  color: #ffffff;
+}
+
+.cbc-modal-btn.is-success {
+  background: #15803d;
   color: #ffffff;
 }

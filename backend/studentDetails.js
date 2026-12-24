@@ -74,6 +74,46 @@ const requiresExtendedDetails = (courseValue) => {
   return Boolean(normalized && normalized !== 'BTC');
 };
 
+const sanitizeRollToken = (raw, fallback = 'COURSE') => {
+  const cleaned = String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || fallback;
+};
+
+const extractBatchNumber = (batchLabel) => {
+  const raw = String(batchLabel || '').trim();
+  if (!raw || /^(pending|to be assigned|unassigned|all)$/i.test(raw)) {
+    return 'PENDING';
+  }
+  const match = raw.match(/\d+/);
+  if (!match) return sanitizeRollToken(raw, 'PENDING');
+  return match[0].padStart(2, '0');
+};
+
+const buildStudentRollNo = ({
+  studentId,
+  courseCode,
+  batchLabel,
+  year = new Date().getFullYear(),
+}) => {
+  const id = Number(studentId);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+
+  if (!requiresExtendedDetails(courseCode)) {
+    const batchNumber = extractBatchNumber(batchLabel);
+    return `BTC_${batchNumber}_${id}`;
+  }
+
+  const courseToken = sanitizeRollToken(courseCode, 'COURSE');
+  const yearToken = /^\d{4}$/.test(String(year || '').trim())
+    ? String(year).trim()
+    : String(new Date().getFullYear());
+  return `CBC_${courseToken}_${yearToken}_${id}`;
+};
+
 const calculateCompletedAge = (dobString) => {
   if (!dobString) return null;
   const parts = String(dobString).trim().split('-');
@@ -1376,11 +1416,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
 
       const createdStudent = await executeWithRollNoRetry(
         async () => {
-          const nextRollNo =
-            data.roll_no !== undefined && String(data.roll_no).trim()
-              ? String(data.roll_no).trim()
-              : null;
-
           const insRes = await client.query(
             `INSERT INTO public.students (
                title_prefix, first_name, last_name, phone, email,
@@ -1393,14 +1428,14 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
              )
              VALUES (
                $1, $2, $3, $4, $5,
-               $6, $7, $8,
-               $9, $10, $11, $12,
-               $13, $14, $15,
-               $16, $17, $18,
-               $19, $20, $21,
-               $22, $22
+               $6, $7, NULL,
+               $8, $9, $10, $11,
+               $12, $13, $14,
+               $15, $16, $17,
+               $18, $19, $20,
+               $21, $21
              )
-             RETURNING id, admission_status_id;`,
+             RETURNING id, admission_status_id, created_at;`,
             [
               titlePrefix || null,
               firstName,
@@ -1409,7 +1444,6 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
               cleanEmail,
               courseRef.id ?? null,
               isExtended ? null : batchRef.id ?? null,
-              nextRollNo,
               ext.date_of_birth,
               ext.mother_tongue,
               ext.other_languages,
@@ -1426,7 +1460,33 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
               actorUserId,
             ]
           );
-          return insRes.rows[0];
+
+          const createdRow = insRes.rows[0];
+          const explicitRollNo =
+            data.roll_no !== undefined && String(data.roll_no).trim()
+              ? String(data.roll_no).trim()
+              : null;
+          const computedRollNo =
+            explicitRollNo ||
+            buildStudentRollNo({
+              studentId: createdRow.id,
+              courseCode,
+              batchLabel: batchRef.label || rawBatchInput,
+              year: createdRow.created_at
+                ? new Date(createdRow.created_at).getFullYear()
+                : new Date().getFullYear(),
+            });
+
+          if (computedRollNo) {
+            await client.query(
+              `UPDATE public.students
+               SET roll_no = $1, updated_by_user_id = $2
+               WHERE id = $3`,
+              [computedRollNo, actorUserId, createdRow.id]
+            );
+          }
+
+          return createdRow;
         },
         5,
         client

@@ -46,6 +46,13 @@ const isBtcValue = (rawCourse, trackKey = '') => {
   return /\bbtc\b/.test(combined) || combined.includes('bible_training');
 };
 
+const formatBatchToken = (rawToken) => {
+  const clean = String(rawToken || '').trim();
+  if (!clean || /^pending$/i.test(clean)) return 'PENDING';
+  if (/^\d+$/.test(clean)) return clean.padStart(2, '0');
+  return clean;
+};
+
 const extractBatchNumber = (batchRow) => {
   if (!batchRow) return '';
   const candidates = [
@@ -55,7 +62,7 @@ const extractBatchNumber = (batchRow) => {
   ];
   for (const raw of candidates) {
     const match = String(raw || '').match(/(\d+)/);
-    if (match) return String(Number(match[1]));
+    if (match) return formatBatchToken(match[1]);
   }
   return '';
 };
@@ -175,33 +182,29 @@ async function resolveAdmissionStatusId(client, explicitId, explicitCode) {
   return byCode.rows[0]?.id ?? null;
 }
 
-async function generateNextRollNo(client, prefix, excludeStudentId) {
-  const likePattern = `${prefix}%`;
-  const existingRes = await client.query(
-    `
-    SELECT roll_no
-    FROM public.students
-    WHERE roll_no ILIKE $1
-      AND id <> $2
-      AND deleted_at IS NULL
-    `,
-    [likePattern, excludeStudentId]
-  );
-
-  let maxSeq = 0;
-  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const seqRegex = new RegExp(`^${escapedPrefix}(\\d+)$`, 'i');
-
-  for (const r of existingRes.rows) {
-    const match = String(r.roll_no || '').trim().match(seqRegex);
-    if (match) {
-      const n = Number(match[1]);
-      if (Number.isSafeInteger(n) && n > maxSeq) maxSeq = n;
-    }
+/**
+ * Formats roll numbers strictly as:
+ * - BTC: BTC_<2DigitBatchNumber>_<Student_ID> (e.g., BTC_08_24)
+ * - Non-BTC: CBC_<Course>_<Year>_<Student_ID>
+ */
+function buildStudentRollNo({
+  studentId,
+  isBtc,
+  batchNumber,
+  courseCode,
+  year,
+}) {
+  const id = Number(studentId);
+  if (!Number.isSafeInteger(id) || id <= 0) return '';
+  if (isBtc) {
+    const batchToken = formatBatchToken(batchNumber);
+    return `BTC_${batchToken}_${id}`;
   }
-
-  const nextSeq = String(maxSeq + 1).padStart(2, '0');
-  return `${prefix}${nextSeq}`;
+  const courseToken = buildNonBtcCourseCode(courseCode, '');
+  const yearToken = /^\d{4}$/.test(String(year || '').trim())
+    ? String(year).trim()
+    : String(new Date().getFullYear());
+  return `CBC_${courseToken}_${yearToken}_${id}`;
 }
 
 async function handleStudentAdmitRoute(req, res, url, parseBody) {
@@ -371,31 +374,41 @@ async function handleStudentAdmitRoute(req, res, url, parseBody) {
     if (normalizedDecision !== 'Rejected') {
       if (rowIsBtc && resolvedBatchId) {
         const batchNum = extractBatchNumber(resolvedBatchRow);
-        if (batchNum) {
-          const expectedPrefix = `BTC_${batchNum}_`;
-          const needsNewRoll =
-            courseChanged ||
-            batchChanged ||
-            !previousRollNo ||
-            !previousRollNo.toUpperCase().startsWith(expectedPrefix);
-
-          if (needsNewRoll) {
-            nextRollNo = await generateNextRollNo(client, expectedPrefix, studentId);
-          }
+        const normalizedBatchPrefix = formatBatchToken(batchNum);
+        const expectedRoll = buildStudentRollNo({
+          studentId,
+          isBtc: true,
+          batchNumber: normalizedBatchPrefix,
+        });
+        if (
+          courseChanged ||
+          batchChanged ||
+          !previousRollNo ||
+          /^BTC_PENDING_/i.test(previousRollNo) ||
+          !previousRollNo.toUpperCase().startsWith(`BTC_${normalizedBatchPrefix}_`)
+        ) {
+          nextRollNo = expectedRoll;
         }
       } else if (!rowIsBtc) {
-        const year = existing.created_at
-          ? new Date(existing.created_at).getFullYear()
-          : new Date().getFullYear();
+        const year = existing.admitted_at
+          ? new Date(existing.admitted_at).getFullYear()
+          : existing.created_at
+            ? new Date(existing.created_at).getFullYear()
+            : new Date().getFullYear();
         const courseCode = buildNonBtcCourseCode(resolvedCourseName, resolvedTrackKey);
-        const expectedPrefix = `CBC_${courseCode}_${year}_`;
-        const needsNewRoll =
+        const expectedRoll = buildStudentRollNo({
+          studentId,
+          isBtc: false,
+          courseCode,
+          year,
+        });
+        if (
           courseChanged ||
           !previousRollNo ||
-          !previousRollNo.toUpperCase().startsWith(expectedPrefix);
-
-        if (needsNewRoll) {
-          nextRollNo = await generateNextRollNo(client, expectedPrefix, studentId);
+          /^BTC_/i.test(previousRollNo) ||
+          !previousRollNo.toUpperCase().startsWith(`CBC_${courseCode}_`)
+        ) {
+          nextRollNo = expectedRoll;
         }
       }
     }

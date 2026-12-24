@@ -51,7 +51,6 @@ const {
   upsertSemesterFeePlan,
   seedFourSemesterPlan,
   recordInstallmentPayment,
-  getCourseCurriculum,
 } = require('./backend/feePayments');
 
 if (!process.env.VERCEL) {
@@ -482,15 +481,8 @@ const requestHandler = async (req, res) => {
       return await Promise.resolve(recordInstallmentPayment(req, res, url, parseBody));
     }
 
-    if (url.pathname === '/api/course-curriculum' && req.method === 'GET') {
-      req.query = Object.fromEntries(url.searchParams.entries());
-      attachResponseHelpers(res, () => isTimedOut);
-      return await Promise.resolve(getCourseCurriculum(req, res, url));
-    }
-
     if (await handleDigitalLibraryRoutes(req, res, url)) return;
     if (await handleBatchRoutes(req, res, url, parseBody)) return;
-    // Register /api/course-curriculum before handleCurriculumRoutes so feePayments owns it
     if (await handleCurriculumRoutes(req, res, url)) return;
     if (await handleAuthRoutes(req, res, url, parseBody)) return;
     // Register /api/students/:id/admit before generic /api/students routes

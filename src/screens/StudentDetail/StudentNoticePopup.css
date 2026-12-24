@@ -1,0 +1,146 @@
+/* ============================================================================
+ * @file src/screens/StudentDetail/StudentNoticePopup.css
+ * @description Styles for centered bilingual notice popups (success & error),
+ *              countdown badges, progress bars, sentence spacing, and
+ *              high-contrast OK / సరే controls.
+ * ============================================================================ */
+
+.sfs-grid-toast-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(15, 23, 42, 0.36);
+    backdrop-filter: blur(1.5px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    animation: sfsToastFadeIn 0.15s ease-out;
+}
+
+.sfs-grid-toast {
+    position: relative;
+    z-index: 10000;
+    max-width: 560px;
+    width: calc(100vw - 40px);
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 22px 24px;
+    border-radius: 14px;
+    box-shadow: 0 22px 48px rgba(15, 23, 42, 0.28);
+    animation: sfsModalPopIn 0.16s ease-out;
+}
+
+.sfs-grid-toast.is-success {
+    background: #e6f7ef;
+    border: 1.5px solid #4cc38a;
+    border-left: 6px solid #0b6e4f;
+}
+
+.sfs-grid-toast.is-error {
+    background: #fef2f2;
+    border: 1.5px solid #f87171;
+    border-left: 6px solid #dc2626;
+}
+
+.sfs-inline-notice-icon.is-error {
+    background: #dc2626;
+    color: #ffffff;
+}
+
+.sfs-inline-pill.is-error {
+    background: #dc2626;
+    color: #ffffff;
+}
+
+.sfs-toast-timer-pill {
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    background-color: #ffffff;
+    color: #065f46;
+    border: 1px solid #34d399;
+}
+
+.sfs-toast-timer-pill.is-error {
+    background-color: #ffffff;
+    color: #991b1b;
+    border-color: #f87171;
+}
+
+.sfs-toast-progress-track {
+    margin-top: 12px;
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background-color: rgba(4, 120, 87, 0.16);
+    overflow: hidden;
+}
+
+.sfs-toast-progress-track.is-error {
+    background-color: rgba(220, 38, 38, 0.18);
+}
+
+.sfs-toast-progress-bar {
+    height: 100%;
+    background-color: #047857;
+    transition: width 100ms linear;
+}
+
+.sfs-toast-progress-bar.is-error {
+    background-color: #dc2626;
+}
+
+.sfs-inline-notice-title.is-error {
+    color: #7f1d1d;
+}
+
+.sfs-inline-notice-text.is-error {
+    color: #991b1b;
+}
+
+.sfs-sentence-gap {
+    margin-bottom: 10px;
+}
+
+.sfs-inline-cta-btn.is-error {
+    background-color: #dc2626;
+    color: #ffffff;
+    border: 1px solid #991b1b;
+}
+
+.sfs-inline-cta-btn.is-error:hover {
+    background-color: #b91c1c;
+}
+
+.sfs-inline-dismiss-btn.is-error {
+    border-color: #fca5a5;
+    color: #b91c1c;
+}
+
+@keyframes sfsToastFadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes sfsModalPopIn {
+    from {
+        opacity: 0;
+        transform: translateY(-8px) scale(0.96);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}

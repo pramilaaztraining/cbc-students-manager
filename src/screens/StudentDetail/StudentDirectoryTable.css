@@ -5,8 +5,9 @@
  *              admin/faculty and 7-column student/guest views), a fixed-track
  *              single-line Actions grid with custom select arrows,
  *              `.sfs-reset-filters-btn` empty-state reset styling, standard +
- *              WebKit line clamping, `.sdt-confirm-*` confirmation modal
- *              styles, and a watermarked in-app document viewer modal.
+ *              WebKit line clamping, and a watermarked in-app document viewer
+ *              modal. (`.sdt-confirm-*` rules live canonically in
+ *              `StudentFormScreen.css` to avoid cascade conflicts.)
  * ============================================================================ */
 
 .sfs-directory-card {
@@ -47,7 +48,9 @@
 }
 
 .sfs-filter-search {
-  min-width: 260px;
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sfs-filter-select {
@@ -660,105 +663,6 @@
   .sfs-table {
     min-width: 1140px;
   }
-}
-
-/* Confirmation Modal (.sdt-confirm-*) — self-contained fallback styling */
-.sdt-confirm-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 9997;
-  background: rgba(15, 23, 42, 0.62);
-  backdrop-filter: blur(2px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-
-.sdt-confirm-modal {
-  width: 100%;
-  max-width: 420px;
-  background: #ffffff;
-  border-radius: 12px;
-  padding: 20px;
-  box-shadow: 0 20px 40px rgba(15, 23, 42, 0.25);
-  border: 1px solid #e2e8f0;
-}
-
-.sdt-confirm-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.sdt-confirm-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  flex-shrink: 0;
-}
-
-.sdt-confirm-icon.is-admit {
-  background: #dcfce7;
-  color: #047857;
-}
-
-.sdt-confirm-icon.is-reject,
-.sdt-confirm-icon.is-delete {
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-.sdt-confirm-title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.sdt-confirm-message {
-  margin: 0 0 18px;
-  font-size: 0.88rem;
-  line-height: 1.45;
-  color: #334155;
-}
-
-.sdt-confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.sdt-confirm-btn {
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 7px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-  border: 1px solid transparent;
-}
-
-.sdt-confirm-btn.is-no {
-  background: #f1f5f9;
-  border-color: #cbd5e1;
-  color: #334155;
-}
-
-.sdt-confirm-btn.is-ok.is-admit {
-  background: #047857;
-  color: #ffffff;
-}
-
-.sdt-confirm-btn.is-ok.is-reject,
-.sdt-confirm-btn.is-ok.is-delete {
-  background: #dc2626;
-  color: #ffffff;
 }
 
 /* Watermarked In-App Document Viewer Modal */
