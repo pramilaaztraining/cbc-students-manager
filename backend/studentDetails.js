@@ -4,8 +4,8 @@
  * @description Student profile CRUD, validation, duplicate detection, file
  * uploads, educational qualifications & referral source persistence, role-based
  * access isolation, normalized `admission_statuses` lookup & lifecycle
- * transitions, `is_read_only` enforcement, Office Use review controls, and
- * BTC / non-BTC inline admission/rejection workflows.
+ * transitions, `is_read_only` enforcement, Office Use review controls,
+ * BTC / non-BTC inline admission/rejection workflows, and admin soft-delete.
  *
  * Updates:
  * - Removed `DRAFT` status support; all new applications require mandatory
@@ -15,6 +15,8 @@
  *   detection (`409 Conflict`), child table syncing, and status history.
  * - Registered `PUT /api/students/:id`, preserving `existing.email` when blank
  *   and keeping validation relaxed for legacy partial edits.
+ * - Registered `DELETE /api/students/:id` for admin-only soft deletion with
+ *   transactional audit actor tracking.
  * - Single Family Table: Reads/writes via `public.student_family_members`.
  * - Per-field upload size & MIME limits: 1 MB (`photo`), 4 MB (`aadhar_card`,
  *   `education_document`).
@@ -1793,6 +1795,76 @@ const handleStudentRoutes = async (req, res, url, parseBody) => {
       await client.query('ROLLBACK').catch(() => {});
       throw err;
     } finally {
+      client.release();
+    }
+  }
+
+  // =========================================================================
+  // DELETE /api/students/:id
+  // Soft-deletes a student record inside a PostgreSQL transaction with audit
+  // actor context so deleted rows remain excluded from active directory queries.
+  // =========================================================================
+  const deleteMatch = url.pathname.match(/^\/api\/students\/(\d+)$/);
+  if (deleteMatch && req.method === 'DELETE') {
+    // Enforce admin-only access for destructive student deletion.
+    const authorized = authorizeRoles(req, res, 'admin');
+    if (!authorized) return true;
+
+    // Validate that the URL path parameter is a positive integer ID.
+    const studentId = parsePositiveStudentId(deleteMatch[1]);
+    if (!studentId) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid student ID.' }));
+      return true;
+    }
+
+    const actorUserId = Number(authorized.userId) || null;
+    const client = await pool.connect();
+
+    try {
+      await client.query('BEGIN');
+
+      // Record the acting admin user ID for database audit triggers.
+      await setAuditActor(client, actorUserId);
+
+      // Perform a soft delete so historical references stay intact.
+      const delRes = await client.query(
+        `UPDATE public.students
+         SET deleted_at = NOW(),
+             deleted_by_user_id = $1,
+             updated_at = NOW(),
+             updated_by_user_id = $1
+         WHERE id = $2
+           AND deleted_at IS NULL
+         RETURNING id;`,
+        [actorUserId, studentId]
+      );
+
+      // Return 404 if no active student matched the requested ID.
+      if (delRes.rows.length === 0) {
+        await client.query('ROLLBACK');
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Student record not found.' }));
+        return true;
+      }
+
+      await client.query('COMMIT');
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          success: true,
+          deleted: true,
+          id: delRes.rows[0].id,
+        })
+      );
+      return true;
+    } catch (err) {
+      // Roll back safely if any statement or audit trigger fails.
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      // Always release the pooled PostgreSQL client back to the pool.
       client.release();
     }
   }

@@ -1597,7 +1597,7 @@ function AppContent() {
         title: 'Permission Denied',
         message: 'Only Admin users can delete student records.',
       });
-      return;
+      return false;
     }
 
     const targetStudent = rows.find((r) => String(r.id) === String(id));
@@ -1631,6 +1631,7 @@ function AppContent() {
           : `ID-${id}`,
         isGuest: false,
       });
+      return true;
     } catch (err) {
       console.error('Error deleting student:', err);
       setGridErrorNotice({
@@ -1638,6 +1639,7 @@ function AppContent() {
         message:
           err?.message || 'Unable to delete this student record. Please try again.',
       });
+      return false;
     }
   };
 
