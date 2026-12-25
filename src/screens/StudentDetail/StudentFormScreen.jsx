@@ -611,7 +611,11 @@ export default function StudentFormScreen({
     if (!chosenFile) return;
 
     const otherFileBytes = formData.photo instanceof File ? formData.photo.size : 0;
-    const validation = validateSupportingDocUpload(chosenFile, otherFileBytes);
+    const validation = validateSupportingDocUpload(
+      chosenFile,
+      otherFileBytes,
+      formData.course
+    );
 
     if (validation) {
       setErrors((prev) => ({ ...prev, document: validation.error }));

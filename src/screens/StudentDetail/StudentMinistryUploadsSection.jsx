@@ -3,13 +3,14 @@
  * @file src/screens/StudentDetail/StudentMinistryUploadsSection.jsx
  * @description Ministry interests and verification document upload/preview
  *              section extracted from StudentFormScreen for modular reuse and
- *              zero inline CSS.
+ *              zero inline CSS. Shows "Aadhaar Card or 10th Class Certificate"
+ *              as the supporting document requirement for BTC courses.
  * ============================================================================
  */
 
 import React from 'react';
 import { SUPPORTED_DOC_ACCEPT } from './certificateVerifier';
-import { INTEREST_OPTIONS } from './StudentFormConstants';
+import { INTEREST_OPTIONS, isBtcCourse } from './StudentFormConstants';
 
 export default function StudentMinistryUploadsSection({
     sectionNumber,
@@ -35,6 +36,14 @@ export default function StudentMinistryUploadsSection({
     onClearCertificate,
     onToggleDocPreview,
 }) {
+    const isBtc = isBtcCourse(formData?.course);
+    const supportingDocLabel = isBtc
+        ? 'Supporting Document (Aadhaar Card or 10th Class Certificate)'
+        : 'Supporting Document';
+    const supportingDocButtonText = isBtc
+        ? 'Add Aadhaar / 10th Certificate'
+        : 'Add Supporting Document';
+
     return (
         <section className="sfs-category-card">
             <div className="sfs-category-header">
@@ -112,14 +121,14 @@ export default function StudentMinistryUploadsSection({
                 </div>
 
                 <div className="sfs-field">
-                    <label className="sfs-label">Supporting Document</label>
+                    <label className="sfs-label">{supportingDocLabel}</label>
                     <div
                         className={`sfs-upload-box ${errors.document ? 'sfs-input-error' : ''}`}
                     >
                         <div className="sfs-upload-controls">
                             <div className="sfs-upload-btn-row">
                                 <label className="sfs-upload-btn">
-                                    Add Supporting Document
+                                    {supportingDocButtonText}
                                     <input
                                         type="file"
                                         accept={SUPPORTED_DOC_ACCEPT}
@@ -173,7 +182,11 @@ export default function StudentMinistryUploadsSection({
                             {docPreviewOpen && docPreviewSrc && isDocImage && (
                                 <img
                                     src={docPreviewSrc}
-                                    alt="Supporting document preview"
+                                    alt={
+                                        isBtc
+                                            ? 'Aadhaar Card or 10th Class Certificate preview'
+                                            : 'Supporting document preview'
+                                    }
                                     className="sfs-photo-preview"
                                 />
                             )}
@@ -181,7 +194,11 @@ export default function StudentMinistryUploadsSection({
                             {docPreviewOpen && docPreviewSrc && isDocPdf && (
                                 <iframe
                                     src={docPreviewSrc}
-                                    title="Supporting document PDF preview"
+                                    title={
+                                        isBtc
+                                            ? 'Aadhaar Card or 10th Class Certificate PDF preview'
+                                            : 'Supporting document PDF preview'
+                                    }
                                     className="sfs-doc-preview-frame"
                                 />
                             )}

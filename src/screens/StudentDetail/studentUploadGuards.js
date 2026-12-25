@@ -2,7 +2,8 @@
  * ============================================================================
  * @file src/screens/StudentDetail/studentUploadGuards.js
  * @description Shared upload size, MIME/extension, and combined-payload guard
- *              helpers for student photos and supporting documents.
+ *              helpers for student photos and supporting documents. Uses
+ *              "Aadhaar Card or 10th Class Certificate" wording for BTC courses.
  * ============================================================================
  */
 
@@ -10,6 +11,7 @@ import {
   MAX_CERTIFICATE_SIZE_BYTES,
   formatFileSize,
 } from './certificateVerifier';
+import { isBtcCourse } from './StudentFormConstants';
 import { validateStudentUploadLimits } from './studentFormValidation';
 import { UPLOAD_LIMITS } from '../../App';
 
@@ -29,19 +31,24 @@ export function validatePassportPhotoUpload(file, otherFileBytes = 0) {
   });
 }
 
-export function validateSupportingDocUpload(file, otherFileBytes = 0) {
+export function validateSupportingDocUpload(file, otherFileBytes = 0, course = '') {
   if (!file) return null;
   const maxDocBytes = Math.min(
     MAX_CERTIFICATE_SIZE_BYTES,
     UPLOAD_LIMITS.DOC_MAX_BYTES
   );
+  const isBtc = isBtcCourse(course);
   return validateStudentUploadLimits({
     file,
     maxPerFileBytes: maxDocBytes,
     otherFileBytes,
     totalMaxBytes: UPLOAD_LIMITS.TOTAL_MAX_BYTES,
-    labelEn: 'Supporting document',
-    labelTe: 'సపోర్టింగ్ డాక్యుమెంట్',
+    labelEn: isBtc
+      ? 'Aadhaar Card or 10th Class Certificate'
+      : 'Supporting document',
+    labelTe: isBtc
+      ? 'ఆధార్ కార్డ్ లేదా 10వ తరగతి సర్టిఫికెట్'
+      : 'సపోర్టింగ్ డాక్యుమెంట్',
   });
 }
 
