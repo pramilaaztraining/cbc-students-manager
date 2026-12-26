@@ -9,7 +9,8 @@
  * ============================================================================
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useDismissablePopover } from '../../hooks/useDismissablePopover';
 import './StudentEducationSection.css';
 
 // Default 4 blank qualification rows displayed on a new student form
@@ -42,9 +43,20 @@ export const QUALIFICATION_OPTIONS = [
 // Earliest selectable passing year for the calendar picker and validator.
 export const MIN_PASSING_YEAR = 1950;
 
-// Computes the starting year of a 10-year decade block
 function getDecadeStart(year, fallbackYear) {
   return Math.floor((year || fallbackYear) / 10) * 10;
+}
+
+function parseQualificationsInput(rawQualifications) {
+  if (typeof rawQualifications === 'string') {
+    try {
+      const parsed = JSON.parse(rawQualifications);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(rawQualifications) ? rawQualifications : [];
 }
 
 /**
@@ -55,17 +67,7 @@ export function normalizeQualifications(
   rawQualifications,
   minRows = DEFAULT_QUALIFICATION_ROWS.length
 ) {
-  let parsed = rawQualifications;
-
-  if (typeof parsed === 'string') {
-    try {
-      parsed = JSON.parse(parsed);
-    } catch {
-      parsed = [];
-    }
-  }
-
-  const list = Array.isArray(parsed) ? parsed : [];
+  const list = parseQualificationsInput(rawQualifications);
   const padded = [...list];
 
   while (padded.length < minRows) {
@@ -80,15 +82,21 @@ export function normalizeQualifications(
 }
 
 /**
- * Validates student qualification rows and enforces at least one complete
- * qualification entry when `requireAtLeastOne` is true (e.g., non-BTC courses).
+ * Validates student qualification rows and returns both a summary
+ * `errors.qualifications` message and per-row `rowErrors` for highlighting
+ * the exact missing Qualification or Year cell.
  */
 export function validateEducationDetails(
   data,
   { requireAtLeastOne = false, minYear = MIN_PASSING_YEAR } = {}
 ) {
   const errors = {};
-  const rows = normalizeQualifications(data.qualifications);
+  const rowErrors = {};
+  const rawList = parseQualificationsInput(data?.qualifications);
+  const rows = normalizeQualifications(
+    rawList,
+    Math.max(DEFAULT_QUALIFICATION_ROWS.length, rawList.length)
+  );
   const currentYear = new Date().getFullYear();
 
   let completedCount = 0;
@@ -97,17 +105,30 @@ export function validateEducationDetails(
     const degree = String(row.degree || '').trim();
     const year = String(row.year || '').trim();
 
-    const hasAnyValue = Boolean(degree || year);
-    if (!hasAnyValue) return;
+    if (!degree && !year) return;
 
-    if (!degree || !year) {
-      errors.qualifications = `Row ${index + 1}: Please select both Qualification and Year (or clear the row).`;
-      return;
-    }
-
+    const degreeMissing = !degree;
+    const yearMissing = !year;
     const yearNum = Number(year);
-    if (!/^(19|20)\d{2}$/.test(year) || yearNum < minYear || yearNum > currentYear) {
-      errors.qualifications = `Row ${index + 1}: Select a valid 4-digit Year between ${minYear} and ${currentYear}.`;
+    const yearInvalid =
+      !yearMissing &&
+      (!/^(19|20)\d{2}$/.test(year) || yearNum < minYear || yearNum > currentYear);
+
+    if (degreeMissing || yearMissing || yearInvalid) {
+      const message =
+        degreeMissing || yearMissing
+          ? `Row ${index + 1}: Please select both Qualification and Year (or clear the row).`
+          : `Row ${index + 1}: Select a valid 4-digit Year between ${minYear} and ${currentYear}.`;
+
+      rowErrors[index] = {
+        degree: degreeMissing,
+        year: yearMissing || yearInvalid,
+        message,
+      };
+
+      if (!errors.qualifications) {
+        errors.qualifications = message;
+      }
       return;
     }
 
@@ -119,23 +140,23 @@ export function validateEducationDetails(
       'Please enter at least one Educational Qualification (Qualification and Year).';
   }
 
+  if (Object.keys(rowErrors).length > 0) {
+    errors.qualificationRowErrors = rowErrors;
+  }
+
   return errors;
 }
 
-/**
- * Interactive Decade-Based Calendar Year Picker.
- * Renders a button trigger inside the table cell and opens a 12-year calendar
- * grid popover with previous/next decade controls, current-year shortcut, and clear.
- */
 function YearCalendarPicker({
   value,
   onChange,
   ariaLabel,
+  disabled = false,
+  hasError = false,
   minYear = MIN_PASSING_YEAR,
 }) {
   const currentYear = new Date().getFullYear();
 
-  // Memoize parsed year so reopening/re-rendering the popover stays lightweight.
   const parsedSelected = useMemo(
     () => (/^\d{4}$/.test(String(value || '').trim()) ? Number(value) : null),
     [value]
@@ -147,36 +168,17 @@ function YearCalendarPicker({
   );
   const pickerRef = useRef(null);
 
-  // Align the visible decade grid with the currently selected year whenever opened
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !disabled) {
       setDecadeStart(getDecadeStart(parsedSelected, currentYear));
     }
-  }, [isOpen, parsedSelected, currentYear]);
+  }, [isOpen, disabled, parsedSelected, currentYear]);
 
-  // Close the calendar popover on outside clicks or Escape key
-  useEffect(() => {
-    if (!isOpen) return undefined;
+  const closePicker = useCallback(() => {
+    setIsOpen(false);
+  }, []);
 
-    const handleOutsideClick = (event) => {
-      if (pickerRef.current && !pickerRef.current.contains(event.target)) {
-        setIsOpen(false);
-      }
-    };
-
-    const handleEscape = (event) => {
-      if (event.key === 'Escape') {
-        setIsOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleOutsideClick);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('mousedown', handleOutsideClick);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [isOpen]);
+  useDismissablePopover(isOpen && !disabled, closePicker, pickerRef);
 
   const yearsGrid = Array.from({ length: 12 }, (_, idx) => decadeStart - 1 + idx);
 
@@ -189,10 +191,14 @@ function YearCalendarPicker({
     <div className="sfs-edu-year-picker" ref={pickerRef}>
       <button
         type="button"
+        disabled={disabled}
         aria-label={ariaLabel}
         aria-expanded={isOpen}
-        onClick={() => setIsOpen((prev) => !prev)}
-        className={`sfs-edu-year-trigger ${parsedSelected ? 'has-value' : ''}`}
+        aria-invalid={hasError || undefined}
+        onClick={() => !disabled && setIsOpen((prev) => !prev)}
+        className={`sfs-edu-year-trigger ${parsedSelected ? 'has-value' : ''} ${
+          hasError ? 'is-cell-error' : ''
+        }`}
       >
         <span>{parsedSelected || 'YYYY'}</span>
         <span className="sfs-edu-year-icon" aria-hidden="true">
@@ -200,7 +206,7 @@ function YearCalendarPicker({
         </span>
       </button>
 
-      {isOpen && (
+      {isOpen && !disabled && (
         <div
           className="sfs-edu-year-popover"
           role="dialog"
@@ -242,8 +248,9 @@ function YearCalendarPicker({
                   type="button"
                   disabled={isOutOfBounds}
                   onClick={() => handleSelectYear(yr)}
-                  className={`sfs-edu-year-cell ${isSelected ? 'is-selected' : ''} ${isOutsideDecade ? 'is-muted' : ''
-                    }`}
+                  className={`sfs-edu-year-cell ${isSelected ? 'is-selected' : ''} ${
+                    isOutsideDecade ? 'is-muted' : ''
+                  }`}
                 >
                   {yr}
                 </button>
@@ -284,57 +291,82 @@ export default function StudentEducationSection({
   setFormData,
   errors = {},
   isExtendedCourse = false,
+  isReadOnly = false,
   qualificationOptions = QUALIFICATION_OPTIONS,
   minRows = DEFAULT_QUALIFICATION_ROWS.length,
   onClearError,
 }) {
-  const qualifications = normalizeQualifications(formData.qualifications, minRows);
+  const rawList = parseQualificationsInput(formData?.qualifications);
+  const qualifications = normalizeQualifications(
+    rawList,
+    Math.max(minRows, rawList.length)
+  );
   const resolvedOptions = Array.isArray(qualificationOptions)
     ? qualificationOptions
     : QUALIFICATION_OPTIONS;
 
-  // Clears any existing qualifications validation error when rows change
+  // Compute fallback row errors even if caller only passed `errors.qualifications`
+  const rowErrors = useMemo(() => {
+    if (errors?.qualificationRowErrors && typeof errors.qualificationRowErrors === 'object') {
+      return errors.qualificationRowErrors;
+    }
+    if (!errors?.qualifications) return {};
+    const computed = validateEducationDetails(
+      { qualifications },
+      { requireAtLeastOne: false }
+    );
+    return computed.qualificationRowErrors || {};
+  }, [errors?.qualificationRowErrors, errors?.qualifications, qualifications]);
+
   const clearQualificationsError = () => {
     if (typeof onClearError === 'function') {
       onClearError('qualifications');
+      onClearError('qualificationRowErrors');
     }
   };
 
-  // Updates a single field (`degree` or `year`) on a qualification row
   const handleRowChange = (rowIndex, field, value) => {
+    if (isReadOnly) return;
     clearQualificationsError();
-    const updated = qualifications.map((row, idx) =>
-      idx === rowIndex ? { ...row, [field]: value } : row
-    );
-
-    setFormData((prev) => ({
-      ...prev,
-      qualifications: updated,
-    }));
+    setFormData((prev) => {
+      const prevList = parseQualificationsInput(prev?.qualifications);
+      const base = normalizeQualifications(prevList, Math.max(minRows, prevList.length));
+      const updated = base.map((row, idx) =>
+        idx === rowIndex ? { ...row, [field]: value } : row
+      );
+      return { ...prev, qualifications: updated };
+    });
   };
 
-  // Appends a new blank qualification row
   const handleAddRow = () => {
+    if (isReadOnly) return;
     clearQualificationsError();
-    setFormData((prev) => ({
-      ...prev,
-      qualifications: [...qualifications, { degree: '', institution: '', year: '' }],
-    }));
+    setFormData((prev) => {
+      const prevList = parseQualificationsInput(prev?.qualifications);
+      const base = normalizeQualifications(prevList, Math.max(minRows, prevList.length));
+      return {
+        ...prev,
+        qualifications: [...base, { degree: '', institution: '', year: '' }],
+      };
+    });
   };
 
-  // Removes an extra qualification row beyond the initial `minRows` rows
   const handleRemoveRow = (rowIndex) => {
-    if (qualifications.length <= minRows) return;
+    if (isReadOnly) return;
     clearQualificationsError();
-    const updated = qualifications.filter((_, idx) => idx !== rowIndex);
-    setFormData((prev) => ({
-      ...prev,
-      qualifications: updated,
-    }));
+    setFormData((prev) => {
+      const prevList = parseQualificationsInput(prev?.qualifications);
+      const base = normalizeQualifications(prevList, Math.max(minRows, prevList.length));
+      if (base.length <= minRows) return prev;
+      return {
+        ...prev,
+        qualifications: base.filter((_, idx) => idx !== rowIndex),
+      };
+    });
   };
 
-  // Updates how the applicant learned about Christ Bible College
   const handleReferralChange = (e) => {
+    if (isReadOnly) return;
     setFormData((prev) => ({
       ...prev,
       how_did_you_know_cbc: e.target.value,
@@ -361,6 +393,7 @@ export default function StudentEducationSection({
           </label>
           <button
             type="button"
+            disabled={isReadOnly}
             onClick={handleAddRow}
             className="sfs-edu-add-btn"
           >
@@ -369,8 +402,9 @@ export default function StudentEducationSection({
         </div>
 
         <div
-          className={`sfs-edu-table-wrap ${errors.qualifications ? 'sfs-input-error' : ''
-            }`}
+          className={`sfs-edu-table-wrap ${
+            errors.qualifications ? 'sfs-input-error' : ''
+          }`}
         >
           <table className="sfs-edu-table">
             <thead>
@@ -387,19 +421,29 @@ export default function StudentEducationSection({
                 const hasLegacyCustomValue =
                   currentDegree !== '' &&
                   !resolvedOptions.some((opt) => opt.value === currentDegree);
+                const rowErr = rowErrors[index] || null;
+                const degreeError = Boolean(rowErr?.degree);
+                const yearError = Boolean(rowErr?.year);
 
                 return (
-                  <tr key={index}>
+                  <tr
+                    key={index}
+                    className={rowErr ? 'sfs-edu-row-error' : ''}
+                  >
                     <td className="sfs-edu-sno">{index + 1}</td>
 
-                    <td>
+                    <td className={degreeError ? 'sfs-edu-cell-error-wrap' : ''}>
                       <select
+                        disabled={isReadOnly}
                         aria-label={`Qualification Row ${index + 1}`}
+                        aria-invalid={degreeError || undefined}
                         value={currentDegree}
                         onChange={(e) =>
                           handleRowChange(index, 'degree', e.target.value)
                         }
-                        className="sfs-edu-cell-select"
+                        className={`sfs-edu-cell-select ${
+                          degreeError ? 'is-cell-error' : ''
+                        }`}
                       >
                         <option value="">
                           Select Qualification (10th, 12th, Degree, PG)...
@@ -415,9 +459,15 @@ export default function StudentEducationSection({
                       </select>
                     </td>
 
-                    <td className="sfs-edu-year-cell-wrap">
+                    <td
+                      className={`sfs-edu-year-cell-wrap ${
+                        yearError ? 'sfs-edu-cell-error-wrap' : ''
+                      }`}
+                    >
                       <YearCalendarPicker
+                        disabled={isReadOnly}
                         ariaLabel={`Passing Year Row ${index + 1}`}
+                        hasError={yearError}
                         value={row.year}
                         onChange={(selectedYear) =>
                           handleRowChange(index, 'year', selectedYear)
@@ -429,6 +479,7 @@ export default function StudentEducationSection({
                       <td className="sfs-edu-act-cell">
                         <button
                           type="button"
+                          disabled={isReadOnly}
                           onClick={() => handleRemoveRow(index)}
                           className="sfs-edu-remove-btn"
                           title="Remove row"
@@ -456,10 +507,11 @@ export default function StudentEducationSection({
         <textarea
           name="how_did_you_know_cbc"
           rows={2}
+          readOnly={isReadOnly}
           value={formData.how_did_you_know_cbc || ''}
           onChange={handleReferralChange}
           placeholder="e.g., Through Pastor, Church announcement, Alumni, Friends, Website, Social Media..."
-          className="sfs-input sfs-textarea"
+          className={`sfs-input sfs-textarea ${isReadOnly ? 'sfs-input-readonly' : ''}`}
         />
       </div>
     </section>

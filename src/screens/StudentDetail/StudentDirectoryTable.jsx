@@ -7,12 +7,15 @@
  *              filters (consuming active DB batches from BatchesContext with
  *              CurriculumContext course catalog), stale-draft pruning when rows
  *              refresh/delete, backend-authoritative roll_no synchronization
- *              when course or batch changes, manual refresh, watermarked in-app
- *              document viewing with binary verification, and zero inline CSS.
+ *              when course or batch changes, manual refresh, row-anchored
+ *              watermarked in-app document viewing via React Portal with binary
+ *              verification, row-anchored error/confirmation popups, and zero
+ *              inline CSS.
  * ============================================================================
  */
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import AdminStudentFilterBar from '../../components/common/AdminStudentFilterBar';
 import { useCurriculum } from '../../context/CurriculumContext';
 import { useBatches } from '../../context/BatchesContext';
@@ -258,6 +261,42 @@ async function fetchVerifiedPreviewBlob(url, expectedType) {
   };
 }
 
+function computeRowAnchorStyle(event) {
+  if (typeof window === 'undefined') return null;
+  const currentTarget = event?.currentTarget;
+  const rowEl = currentTarget?.closest?.('tr') || currentTarget;
+  const rect = rowEl?.getBoundingClientRect?.();
+  if (!rect) return null;
+
+  const margin = 16;
+  const viewportW = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const viewportH = window.innerHeight || document.documentElement.clientHeight || 768;
+
+  const paneWidth = Math.min(860, Math.max(280, viewportW - margin * 2));
+  const estimatedPaneHeight = Math.min(540, Math.max(260, viewportH - margin * 2));
+
+  const left = Math.min(
+    Math.max(margin, rect.left),
+    Math.max(margin, viewportW - paneWidth - margin)
+  );
+
+  // Open right over/above the clicked row; flip up if it would overflow the bottom edge
+  let top = rect.top - 12;
+  if (top + estimatedPaneHeight > viewportH - margin) {
+    top = rect.bottom - estimatedPaneHeight + 12;
+  }
+  top = Math.min(
+    Math.max(margin, top),
+    Math.max(margin, viewportH - estimatedPaneHeight - margin)
+  );
+
+  return {
+    '--sfs-viewer-top': `${Math.round(top)}px`,
+    '--sfs-viewer-left': `${Math.round(left)}px`,
+    '--sfs-viewer-width': `${Math.round(paneWidth)}px`,
+  };
+}
+
 export default function StudentDirectoryTable({
   rows = [],
   activeStudentId,
@@ -460,7 +499,7 @@ export default function StudentDirectoryTable({
     }
   };
 
-  const openDocumentViewer = async ({ title, url, fileName }) => {
+  const openDocumentViewer = async ({ title, url, fileName, anchorStyle }) => {
     if (!url) return;
     const requestId = ++previewRequestIdRef.current;
     const resolvedName = fileName || extractUploadedFileName(url) || 'document';
@@ -477,6 +516,7 @@ export default function StudentDirectoryTable({
       blobUrl: '',
       fileName: resolvedName,
       fileType: expectedType,
+      anchorStyle: anchorStyle || null,
       isLoading: true,
       error: '',
     });
@@ -643,7 +683,7 @@ export default function StudentDirectoryTable({
 
   const executeConfirmAction = async (modal) => {
     if (!modal || busyRowIds[modal.rowId]) return;
-    const { row, action, payload, actionLabel, fullName } = modal;
+    const { row, action, payload, actionLabel, fullName, anchorStyle } = modal;
     closeConfirmModal();
 
     setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
@@ -653,11 +693,11 @@ export default function StudentDirectoryTable({
         onGridError?.({
           title: `${actionLabel} Failed`,
           message: `Could not ${actionLabel.toLowerCase()} ${fullName}. Please try again.`,
+          anchorStyle,
         });
         return;
       }
 
-      // Prefer backend-authoritative fields (roll_no, course, batch, IDs) when course/batch changes
       const serverStudent =
         updatedRecord && typeof updatedRecord === 'object'
           ? updatedRecord.student || updatedRecord.data || (updatedRecord.id ? updatedRecord : null)
@@ -700,6 +740,7 @@ export default function StudentDirectoryTable({
       onGridError?.({
         title: `${actionLabel} Failed`,
         message: err?.message || `Unable to ${actionLabel.toLowerCase()} ${fullName}.`,
+        anchorStyle,
       });
     } finally {
       setBusyRowIds((prev) => {
@@ -712,7 +753,7 @@ export default function StudentDirectoryTable({
 
   const executeDeleteAction = async (modal) => {
     if (!modal || busyRowIds[modal.rowId]) return;
-    const { row, fullName } = modal;
+    const { row, fullName, anchorStyle } = modal;
     closeConfirmModal();
 
     setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
@@ -722,12 +763,14 @@ export default function StudentDirectoryTable({
         onGridError?.({
           title: 'Delete Failed',
           message: `Could not delete ${fullName || 'this student'}. Please try again.`,
+          anchorStyle,
         });
       }
     } catch (err) {
       onGridError?.({
         title: 'Delete Failed',
         message: err?.message || `Unable to delete ${fullName || 'this student'}.`,
+        anchorStyle,
       });
     } finally {
       setBusyRowIds((prev) => {
@@ -738,11 +781,21 @@ export default function StudentDirectoryTable({
     }
   };
 
-  const onClickInlineAdmit = (row, rowIsBtc, draftBatch, draftCourse, isAlreadyAdmitted) => {
+  const onClickInlineAdmit = (
+    event,
+    row,
+    rowIsBtc,
+    draftBatch,
+    draftCourse,
+    isAlreadyAdmitted
+  ) => {
+    const anchorStyle = computeRowAnchorStyle(event);
+
     if (!isAdmin) {
       onGridError?.({
         title: 'Permission Denied',
         message: 'Only Admin users can admit or update student applications.',
+        anchorStyle,
       });
       return;
     }
@@ -762,6 +815,7 @@ export default function StudentDirectoryTable({
       onGridError?.({
         title: 'Batch Required',
         message: `Please select an active batch before admitting ${fullName} (${rollNo}).`,
+        anchorStyle,
       });
       return;
     }
@@ -791,17 +845,21 @@ export default function StudentDirectoryTable({
       actionLabel,
       fullName,
       payload,
+      anchorStyle,
       variant: 'admit',
       title: `${actionLabel} Student`,
       message: `Are you sure you want to ${actionLabel} ${fullName} (${rollNo}) for ${programLabel}?`,
     });
   };
 
-  const onClickInlineReject = (row) => {
+  const onClickInlineReject = (event, row) => {
+    const anchorStyle = computeRowAnchorStyle(event);
+
     if (!isAdmin) {
       onGridError?.({
         title: 'Permission Denied',
         message: 'Only Admin users can reject student applications.',
+        anchorStyle,
       });
       return;
     }
@@ -829,17 +887,21 @@ export default function StudentDirectoryTable({
       actionLabel: 'Reject',
       fullName,
       payload,
+      anchorStyle,
       variant: 'reject',
       title: 'Reject Application',
       message: `Are you sure you want to Reject ${fullName} (${rollNo}) for ${courseLabel}?`,
     });
   };
 
-  const onClickRowDelete = (row) => {
+  const onClickRowDelete = (event, row) => {
+    const anchorStyle = computeRowAnchorStyle(event);
+
     if (!isAdmin) {
       onGridError?.({
         title: 'Permission Denied',
         message: 'Only Admin users can delete student records.',
+        anchorStyle,
       });
       return;
     }
@@ -853,6 +915,7 @@ export default function StudentDirectoryTable({
       rowId: row.id,
       fullName,
       action: 'delete',
+      anchorStyle,
       variant: 'delete',
       title: 'Delete Student Record',
       message: `Are you sure you want to delete ${fullName} (${rollNo})?`,
@@ -887,6 +950,8 @@ export default function StudentDirectoryTable({
     batchFilter !== 'ALL' ||
     statusFilter !== 'ALL' ||
     selectedStudentId !== 'ALL';
+
+  const portalTarget = typeof document !== 'undefined' ? document.body : null;
 
   return (
     <div className="sfs-directory-card">
@@ -1230,11 +1295,12 @@ export default function StudentDirectoryTable({
                               <div className="sfs-doc-cell">
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={(e) =>
                                     openDocumentViewer({
                                       title: `ID Proof — ${fullName}`,
                                       url: idProofLink,
                                       fileName: idProofFileName,
+                                      anchorStyle: computeRowAnchorStyle(e),
                                     })
                                   }
                                   className="sfs-doc-link aadhar sfs-nowrap"
@@ -1254,11 +1320,12 @@ export default function StudentDirectoryTable({
                               <div className="sfs-doc-cell">
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={(e) =>
                                     openDocumentViewer({
                                       title: `Education Document — ${fullName}`,
                                       url: educationDocLink,
                                       fileName: educationDocFileName,
+                                      anchorStyle: computeRowAnchorStyle(e),
                                     })
                                   }
                                   className="sfs-doc-link education sfs-nowrap"
@@ -1330,8 +1397,9 @@ export default function StudentDirectoryTable({
                                 <button
                                   type="button"
                                   disabled={isRowBusy || !isAdmin}
-                                  onClick={() =>
+                                  onClick={(e) =>
                                     onClickInlineAdmit(
+                                      e,
                                       row,
                                       rowIsBtc,
                                       draftBatch,
@@ -1359,7 +1427,7 @@ export default function StudentDirectoryTable({
                                   <button
                                     type="button"
                                     disabled={isRowBusy || !isAdmin}
-                                    onClick={() => onClickInlineReject(row)}
+                                    onClick={(e) => onClickInlineReject(e, row)}
                                     className="sfs-act-btn sfs-btn-reject"
                                     title={isAdmin ? 'Reject / Place On Hold' : 'Admin only'}
                                   >
@@ -1389,7 +1457,7 @@ export default function StudentDirectoryTable({
                               <button
                                 type="button"
                                 disabled={isRowBusy}
-                                onClick={() => onClickRowDelete(row)}
+                                onClick={(e) => onClickRowDelete(e, row)}
                                 className="sfs-act-btn sfs-btn-delete"
                                 title="Delete Student Record"
                               >
@@ -1422,162 +1490,182 @@ export default function StudentDirectoryTable({
         </table>
       </div>
 
-      {confirmModal && (
-        <div
-          className="sdt-confirm-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="sdt-confirm-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !busyRowIds[confirmModal.rowId]) {
-              closeConfirmModal();
-            }
-          }}
-        >
-          <div className={`sdt-confirm-modal is-${confirmModal.variant}`}>
-            <div className="sdt-confirm-header">
-              <div
-                className={`sdt-confirm-icon is-${confirmModal.variant}`}
-                aria-hidden="true"
-              >
-                {confirmModal.variant === 'admit' ? '✓' : '!'}
-              </div>
-              <h4 id="sdt-confirm-title" className="sdt-confirm-title">
-                {confirmModal.title}
-              </h4>
-            </div>
-            <p className="sdt-confirm-message">{confirmModal.message}</p>
-            <div className="sdt-confirm-actions">
-              <button
-                type="button"
-                className="sdt-confirm-btn is-no"
-                disabled={Boolean(busyRowIds[confirmModal.rowId])}
-                onClick={closeConfirmModal}
-              >
-                No
-              </button>
-              <button
-                type="button"
-                className={`sdt-confirm-btn is-ok is-${confirmModal.variant}`}
-                disabled={Boolean(busyRowIds[confirmModal.rowId])}
-                onClick={() =>
-                  confirmModal.action === 'delete'
-                    ? executeDeleteAction(confirmModal)
-                    : executeConfirmAction(confirmModal)
-                }
-              >
-                OK
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {previewDoc && (
-        <div
-          className="sfs-viewer-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="sfs-viewer-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closeDocumentViewer();
-          }}
-        >
-          <div className="sfs-viewer-pane">
-            <div className="sfs-viewer-header">
-              <div className="sfs-viewer-meta">
-                <h4 id="sfs-viewer-title" className="sfs-viewer-title">
-                  {previewDoc.title}
+      {confirmModal &&
+        portalTarget &&
+        createPortal(
+          <div
+            className={`sdt-confirm-backdrop ${
+              confirmModal.anchorStyle ? 'is-anchored' : ''
+            }`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sdt-confirm-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !busyRowIds[confirmModal.rowId]) {
+                closeConfirmModal();
+              }
+            }}
+          >
+            <div
+              className={`sdt-confirm-modal is-${confirmModal.variant} ${
+                confirmModal.anchorStyle ? 'is-anchored' : ''
+              }`}
+              style={confirmModal.anchorStyle || undefined}
+            >
+              <div className="sdt-confirm-header">
+                <div
+                  className={`sdt-confirm-icon is-${confirmModal.variant}`}
+                  aria-hidden="true"
+                >
+                  {confirmModal.variant === 'admit' ? '✓' : '!'}
+                </div>
+                <h4 id="sdt-confirm-title" className="sdt-confirm-title">
+                  {confirmModal.title}
                 </h4>
-                <span className="sfs-viewer-filename" title={previewDoc.fileName}>
-                  {previewDoc.fileName}
-                </span>
               </div>
-
-              <div className="sfs-viewer-actions">
+              <p className="sdt-confirm-message">{confirmModal.message}</p>
+              <div className="sdt-confirm-actions">
                 <button
                   type="button"
-                  onClick={handleDownloadPreviewedDoc}
-                  disabled={isDownloadingDoc || Boolean(previewDoc.error)}
-                  className="sfs-viewer-download-btn"
+                  className="sdt-confirm-btn is-no"
+                  disabled={Boolean(busyRowIds[confirmModal.rowId])}
+                  onClick={closeConfirmModal}
                 >
-                  {isDownloadingDoc ? 'Downloading...' : '⬇ Download'}
+                  No
                 </button>
                 <button
                   type="button"
-                  onClick={closeDocumentViewer}
-                  className="sfs-viewer-close-btn"
-                  aria-label="Close document preview"
+                  className={`sdt-confirm-btn is-ok is-${confirmModal.variant}`}
+                  disabled={Boolean(busyRowIds[confirmModal.rowId])}
+                  onClick={() =>
+                    confirmModal.action === 'delete'
+                      ? executeDeleteAction(confirmModal)
+                      : executeConfirmAction(confirmModal)
+                  }
                 >
-                  ✕ Close
+                  OK
                 </button>
               </div>
             </div>
+          </div>,
+          portalTarget
+        )}
 
-            <div className="sfs-viewer-body">
-              {previewDoc.isLoading && (
-                <div className="sfs-viewer-fallback">
-                  <p className="sfs-viewer-fallback-title">Loading document preview...</p>
+      {previewDoc &&
+        portalTarget &&
+        createPortal(
+          <div
+            className={`sfs-modal-backdrop sfs-viewer-backdrop ${
+              previewDoc.anchorStyle ? 'is-anchored' : ''
+            }`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sfs-viewer-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closeDocumentViewer();
+            }}
+          >
+            <div
+              className={`sfs-viewer-pane ${
+                previewDoc.anchorStyle ? 'is-anchored' : ''
+              }`}
+              style={previewDoc.anchorStyle || undefined}
+            >
+              <div className="sfs-viewer-header">
+                <div className="sfs-viewer-meta">
+                  <h4 id="sfs-viewer-title" className="sfs-viewer-title">
+                    {previewDoc.title}
+                  </h4>
+                  <span className="sfs-viewer-filename" title={previewDoc.fileName}>
+                    {previewDoc.fileName}
+                  </span>
                 </div>
-              )}
 
-              {!previewDoc.isLoading && previewDoc.error && (
-                <div className="sfs-viewer-fallback" role="alert">
-                  <p className="sfs-viewer-fallback-title">Preview unavailable</p>
-                  <p className="sfs-viewer-fallback-sub">{previewDoc.error}</p>
+                <div className="sfs-viewer-actions">
+                  <button
+                    type="button"
+                    onClick={handleDownloadPreviewedDoc}
+                    disabled={isDownloadingDoc || Boolean(previewDoc.error)}
+                    className="sfs-viewer-download-btn"
+                  >
+                    {isDownloadingDoc ? 'Downloading...' : '⬇ Download'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeDocumentViewer}
+                    className="sfs-viewer-close-btn"
+                    aria-label="Close document preview"
+                  >
+                    ✕ Close
+                  </button>
                 </div>
-              )}
+              </div>
 
-              {!previewDoc.isLoading &&
-                !previewDoc.error &&
-                previewDoc.fileType === 'image' && (
-                  <div className="sfs-viewer-media-stage">
-                    <img
-                      src={previewDoc.blobUrl || previewDoc.url}
-                      alt={previewDoc.fileName}
-                      className="sfs-viewer-image"
-                    />
-                    <div className="sfs-viewer-watermark" aria-hidden="true">
-                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                    </div>
-                  </div>
-                )}
-
-              {!previewDoc.isLoading &&
-                !previewDoc.error &&
-                previewDoc.fileType === 'pdf' && (
-                  <div className="sfs-viewer-pdf-stage">
-                    <iframe
-                      src={safePdfIframeSrc}
-                      title={previewDoc.fileName}
-                      className="sfs-viewer-iframe"
-                    />
-                    <div className="sfs-viewer-watermark" aria-hidden="true">
-                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                      <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
-                    </div>
-                  </div>
-                )}
-
-              {!previewDoc.isLoading &&
-                !previewDoc.error &&
-                previewDoc.fileType === 'other' && (
+              <div className="sfs-viewer-body">
+                {previewDoc.isLoading && (
                   <div className="sfs-viewer-fallback">
-                    <p className="sfs-viewer-fallback-title">
-                      Inline preview is not available for this file format ({previewDoc.fileName}).
-                    </p>
-                    <p className="sfs-viewer-fallback-sub">
-                      Click <strong>Download</strong> above to save and open the file on your device.
-                    </p>
+                    <p className="sfs-viewer-fallback-title">Loading document preview...</p>
                   </div>
                 )}
+
+                {!previewDoc.isLoading && previewDoc.error && (
+                  <div className="sfs-viewer-fallback" role="alert">
+                    <p className="sfs-viewer-fallback-title">Preview unavailable</p>
+                    <p className="sfs-viewer-fallback-sub">{previewDoc.error}</p>
+                  </div>
+                )}
+
+                {!previewDoc.isLoading &&
+                  !previewDoc.error &&
+                  previewDoc.fileType === 'image' && (
+                    <div className="sfs-viewer-media-stage">
+                      <img
+                        src={previewDoc.blobUrl || previewDoc.url}
+                        alt={previewDoc.fileName}
+                        className="sfs-viewer-image"
+                      />
+                      <div className="sfs-viewer-watermark" aria-hidden="true">
+                        <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                        <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                        <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                      </div>
+                    </div>
+                  )}
+
+                {!previewDoc.isLoading &&
+                  !previewDoc.error &&
+                  previewDoc.fileType === 'pdf' && (
+                    <div className="sfs-viewer-pdf-stage">
+                      <iframe
+                        src={safePdfIframeSrc}
+                        title={previewDoc.fileName}
+                        className="sfs-viewer-iframe"
+                      />
+                      <div className="sfs-viewer-watermark" aria-hidden="true">
+                        <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                        <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                        <span>CHRIST BIBLE COLLEGE (CBC) • OFFICIAL RECORD</span>
+                      </div>
+                    </div>
+                  )}
+
+                {!previewDoc.isLoading &&
+                  !previewDoc.error &&
+                  previewDoc.fileType === 'other' && (
+                    <div className="sfs-viewer-fallback">
+                      <p className="sfs-viewer-fallback-title">
+                        Inline preview is not available for this file format ({previewDoc.fileName}).
+                      </p>
+                      <p className="sfs-viewer-fallback-sub">
+                        Click <strong>Download</strong> above to save and open the file on your device.
+                      </p>
+                    </div>
+                  )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          portalTarget
+        )}
     </div>
   );
 }

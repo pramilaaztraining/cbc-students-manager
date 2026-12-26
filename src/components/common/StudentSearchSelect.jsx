@@ -27,21 +27,23 @@ export default function StudentSearchSelect({
   const wrapperRef = useRef(null);
   const searchInputRef = useRef(null);
 
-  const listboxId = `${inputId}-listbox`;
-
-  // Resolve selected record by internal ID while keeping database IDs hidden in the UI
-  const selectedStudent = useMemo(
-    () => students.find((s) => String(s.id) === String(selectedStudentId)),
-    [students, selectedStudentId]
+  const safeStudents = useMemo(
+    () => (Array.isArray(students) ? students : []),
+    [students]
   );
 
-  // Normalize roll number across possible student record property names
+  const listboxId = `${inputId}-listbox`;
+
+  const selectedStudent = useMemo(
+    () => safeStudents.find((s) => String(s.id) === String(selectedStudentId)),
+    [safeStudents, selectedStudentId]
+  );
+
   const getRollNo = useCallback(
     (s) => String(s.roll_no || s.rollNo || s.roll_number || '').trim(),
     []
   );
 
-  // Build readable student full name from structured fields or fallback display name
   const getFullName = useCallback(
     (s) =>
       [s.title_prefix, s.first_name, s.last_name]
@@ -54,7 +56,6 @@ export default function StudentSearchSelect({
     []
   );
 
-  // Format option text as "Roll No — Full Name (District)" with no internal DB ID prefix
   const formatStudentOption = useCallback(
     (s) => {
       const rollNo = getRollNo(s);
@@ -79,11 +80,10 @@ export default function StudentSearchSelect({
     return selectedStudent ? formatStudentOption(selectedStudent) : '';
   }, [isAllSelected, allOptionLabel, selectedStudent, formatStudentOption]);
 
-  // Filter matching students by roll number, name, district, city, or phone
   const filteredStudents = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter((s) => {
+    if (!q) return safeStudents;
+    return safeStudents.filter((s) => {
       const rollNo = getRollNo(s).toLowerCase();
       const fullName = getFullName(s).toLowerCase();
       return (
@@ -100,9 +100,8 @@ export default function StudentSearchSelect({
           .includes(q)
       );
     });
-  }, [students, searchTerm, getRollNo, getFullName]);
+  }, [safeStudents, searchTerm, getRollNo, getFullName]);
 
-  // Close dropdown and clear search query when clicking outside the selector
   useEffect(() => {
     const handleOutsideClick = (event) => {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
@@ -114,7 +113,6 @@ export default function StudentSearchSelect({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // Focus the search field automatically whenever the dropdown opens
   useEffect(() => {
     if (isOpen && searchInputRef.current) {
       searchInputRef.current.focus();
@@ -143,7 +141,6 @@ export default function StudentSearchSelect({
         </label>
       )}
 
-      {/* Non-editable combobox trigger so filtering occurs inside the dropdown menu */}
       <div
         id={inputId}
         role="combobox"
@@ -188,7 +185,6 @@ export default function StudentSearchSelect({
         </div>
       </div>
 
-      {/* Dropdown menu containing search input and filtered student options */}
       {isOpen && (
         <div id={listboxId} role="listbox" className="sss-menu">
           <div className="sss-search-wrap">

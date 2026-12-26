@@ -19,6 +19,9 @@
  *  - Optional Email Fix: Explicitly runs `ALTER TABLE public.students ALTER
  *    COLUMN email DROP NOT NULL` inside `initDatabase()` so legacy databases
  *    allow blank/`NULL` emails without throwing PostgreSQL error `23502`.
+ *  - Course Eligibility & No-Draft Lifecycle: Ensures `public.courses` has
+ *    `eligibility_requirement`, `min_ministry_years`, and
+ *    `supporting_doc_label`, and deactivates any `DRAFT` admission status.
  * ============================================================================
  */
 
@@ -222,19 +225,18 @@ const initDatabase = async () => {
     await client.query(`
       INSERT INTO public.admission_statuses (
         code, label_en, label_te, description, badge_variant,
-        step_order, can_access_portal, can_take_exam, is_read_only, is_terminal
+        step_order, can_access_portal, can_take_exam, is_read_only, is_terminal, is_active
       )
       VALUES
-        ('DRAFT', 'Saved Draft', 'డ్రాఫ్ట్', 'Application saved partially by applicant', 'neutral', 1, TRUE, FALSE, FALSE, FALSE),
-        ('PENDING_ADMISSION', 'Pending Admission', 'అడ్మిషన్ పెండింగ్', 'Submitted and awaiting admin document verification', 'warning', 2, TRUE, FALSE, FALSE, FALSE),
-        ('DOCS_REQUIRED', 'Corrections Needed', 'సవరణ అవసరం', 'Admin requested re-upload or correction of documents', 'danger', 3, TRUE, FALSE, FALSE, FALSE),
-        ('ADMITTED_FEE_PENDING', 'Admitted (Fee Pending)', 'ఫీజు పెండింగ్', 'Approved for paid course; awaiting 1st fee installment or waiver', 'info', 4, TRUE, FALSE, FALSE, FALSE),
-        ('ACTIVE_ENROLLED', 'Active / Enrolled', 'చురుకైన విద్యార్థి', 'Roll number active; attending classes, devotions, and evaluations', 'primary', 5, TRUE, FALSE, FALSE, FALSE),
-        ('EXAM_ELIGIBLE', 'Exam Eligible', 'పరీక్షకు అర్హులు', 'Attendance, notes, and fee dues cleared for semester exams', 'success', 6, TRUE, TRUE, FALSE, FALSE),
-        ('EXAM_COMPLETED', 'Exams Completed', 'పరీక్షలు పూర్తయ్యాయి', 'Semester exams submitted and scores locked', 'info', 7, TRUE, FALSE, FALSE, FALSE),
-        ('GRADUATION_CLEARED', 'Ready for Graduation', 'పట్టాకు సిద్ధం', 'All semesters passed and cleared for convocation', 'purple', 8, TRUE, FALSE, FALSE, FALSE),
-        ('PASSED_OUT', 'Passed Out / Alumni', 'ఉత్తీర్ణులయ్యారు', 'Graduated from college; portal switched to read-only alumni mode', 'teal', 9, TRUE, FALSE, TRUE, TRUE),
-        ('ON_HOLD', 'On Hold / Discontinued', 'నిలిపివేయబడింది', 'Enrollment paused or discontinued by administration', 'muted', 10, FALSE, FALSE, TRUE, TRUE)
+        ('PENDING_ADMISSION', 'Pending Admission', 'అడ్మిషన్ పెండింగ్', 'Submitted and awaiting admin document verification', 'warning', 1, TRUE, FALSE, FALSE, FALSE, TRUE),
+        ('DOCS_REQUIRED', 'Corrections Needed', 'సవరణ అవసరం', 'Admin requested re-upload or correction of documents', 'danger', 2, TRUE, FALSE, FALSE, FALSE, TRUE),
+        ('ADMITTED_FEE_PENDING', 'Admitted (Fee Pending)', 'ఫీజు పెండింగ్', 'Approved for paid course; awaiting 1st fee installment or waiver', 'info', 3, TRUE, FALSE, FALSE, FALSE, TRUE),
+        ('ACTIVE_ENROLLED', 'Active / Enrolled', 'చురుకైన విద్యార్థి', 'Roll number active; attending classes, devotions, and evaluations', 'primary', 4, TRUE, FALSE, FALSE, FALSE, TRUE),
+        ('EXAM_ELIGIBLE', 'Exam Eligible', 'పరీక్షకు అర్హులు', 'Attendance, notes, and fee dues cleared for semester exams', 'success', 5, TRUE, TRUE, FALSE, FALSE, TRUE),
+        ('EXAM_COMPLETED', 'Exams Completed', 'పరీక్షలు పూర్తయ్యాయి', 'Semester exams submitted and scores locked', 'info', 6, TRUE, FALSE, FALSE, FALSE, TRUE),
+        ('GRADUATION_CLEARED', 'Ready for Graduation', 'పట్టాకు సిద్ధం', 'All semesters passed and cleared for convocation', 'purple', 7, TRUE, FALSE, FALSE, FALSE, TRUE),
+        ('PASSED_OUT', 'Passed Out / Alumni', 'ఉత్తీర్ణులయ్యారు', 'Graduated from college; portal switched to read-only alumni mode', 'teal', 8, TRUE, FALSE, TRUE, TRUE, TRUE),
+        ('ON_HOLD', 'On Hold / Discontinued', 'నిలిపివేయబడింది', 'Enrollment paused or discontinued by administration', 'muted', 9, FALSE, FALSE, TRUE, TRUE, TRUE)
       ON CONFLICT (code) DO UPDATE SET
         label_en = EXCLUDED.label_en,
         label_te = EXCLUDED.label_te,
@@ -244,7 +246,14 @@ const initDatabase = async () => {
         can_access_portal = EXCLUDED.can_access_portal,
         can_take_exam = EXCLUDED.can_take_exam,
         is_read_only = EXCLUDED.is_read_only,
-        is_terminal = EXCLUDED.is_terminal;
+        is_terminal = EXCLUDED.is_terminal,
+        is_active = EXCLUDED.is_active;
+    `);
+
+    await client.query(`
+      UPDATE public.admission_statuses
+      SET is_active = FALSE
+      WHERE UPPER(code) = 'DRAFT';
     `);
 
     await client.query(`
@@ -590,10 +599,22 @@ const initDatabase = async () => {
         title VARCHAR(150) NOT NULL,
         subtitle VARCHAR(200),
         course_aliases TEXT[] NOT NULL DEFAULT '{}',
+        eligibility_requirement TEXT,
+        min_ministry_years INT NOT NULL DEFAULT 0,
+        supporting_doc_label VARCHAR(150),
         display_order INT NOT NULL DEFAULT 0,
         is_active BOOLEAN NOT NULL DEFAULT TRUE,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+    `);
+
+    await client.query(`
+      ALTER TABLE public.courses
+        ADD COLUMN IF NOT EXISTS track_key VARCHAR(30),
+        ADD COLUMN IF NOT EXISTS course_aliases TEXT[] NOT NULL DEFAULT '{}',
+        ADD COLUMN IF NOT EXISTS eligibility_requirement TEXT,
+        ADD COLUMN IF NOT EXISTS min_ministry_years INT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS supporting_doc_label VARCHAR(150);
     `);
 
     await client.query(`
@@ -626,11 +647,6 @@ const initDatabase = async () => {
         FOREIGN KEY (track_key, section_key)
           REFERENCES public.course_sections(track_key, section_key) ON DELETE CASCADE
       );
-    `);
-
-    await client.query(`
-      ALTER TABLE public.courses
-      ADD COLUMN IF NOT EXISTS track_key VARCHAR(30);
     `);
 
     await client.query(`

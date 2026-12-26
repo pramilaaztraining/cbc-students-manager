@@ -5,14 +5,17 @@
  *              tabs, elevated form controls, dashed upload dropzones, document
  *              preview & mismatch warning styling, Office Use panel styling,
  *              centered OK/No confirmation modal, and responsive mobile/tablet
- *              grids (zero inline CSS). Popup toast rules live in
+ *              grids (zero inline CSS). Popup toast rules & canonical modal
+ *              keyframes live in StudentDetailShared.css and
  *              StudentNoticePopup.css.
  * ============================================================================ */
 
+@import './StudentDetailShared.css';
+
 .sfs-page-wrapper {
-  max-width: 1220px;
-  width: calc(100% - 48px);
-  margin: 22px auto 40px;
+  max-width: 1360px;
+  width: calc(100% - 36px);
+  margin: 20px auto 36px;
 }
 
 .sfs-unified-shell {
@@ -442,12 +445,12 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.sfs-category-card>.sfs-grid-2+.sfs-grid-2,
-.sfs-category-card>.sfs-grid-2+.sfs-grid-3,
-.sfs-category-card>.sfs-grid-3+.sfs-grid-3,
-.sfs-category-card>.sfs-grid-3+.sfs-grid-4,
-.sfs-category-card>.sfs-grid-4+.sfs-grid-3,
-.sfs-category-card>.sfs-grid-4+.sfs-grid-2,
+.sfs-category-card > .sfs-grid-2 + .sfs-grid-2,
+.sfs-category-card > .sfs-grid-2 + .sfs-grid-3,
+.sfs-category-card > .sfs-grid-3 + .sfs-grid-3,
+.sfs-category-card > .sfs-grid-3 + .sfs-grid-4,
+.sfs-category-card > .sfs-grid-4 + .sfs-grid-3,
+.sfs-category-card > .sfs-grid-4 + .sfs-grid-2,
 .sfs-row-gap {
   margin-top: 18px;
   padding-top: 18px;
@@ -532,6 +535,20 @@
   border: 1px solid #e2e8f0;
 }
 
+.sfs-form-section .sfs-inline-doc-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background-color: #f0fdf4;
+  border: 1px solid #86efac;
+  border-left: 4px solid #16a34a;
+}
+
 .sfs-radio-group {
   display: flex;
   align-items: center;
@@ -586,11 +603,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 14px 16px;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 16px 18px;
   border: 2px dashed #94a3b8;
   border-radius: 11px;
   background-color: #f8fafc;
+  min-width: 0;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
@@ -601,34 +620,44 @@
 
 .sfs-upload-controls {
   display: flex;
+  flex: 1 1 320px;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
+  min-width: 0;
 }
 
 .sfs-upload-btn-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .sfs-upload-btn {
+  appearance: none;
+  border: none;
   display: inline-flex;
   align-items: center;
   padding: 8px 14px;
   border-radius: 8px;
   background-color: #1e3a8a;
   color: #ffffff;
+  font-family: inherit;
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
   transition: background-color 0.15s ease;
 }
 
-.sfs-upload-btn:hover {
+.sfs-upload-btn:hover:not(:disabled) {
   background-color: #1d4ed8;
+}
+
+.sfs-upload-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .sfs-clear-file-btn {
@@ -644,8 +673,13 @@
   cursor: pointer;
 }
 
-.sfs-clear-file-btn:hover {
+.sfs-clear-file-btn:hover:not(:disabled) {
   background-color: #fee2e2;
+}
+
+.sfs-clear-file-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .sfs-file-status {
@@ -1094,28 +1128,24 @@
   text-align: center;
 }
 
+/* Confirmation modal backdrop: inherits viewport centering from .sfs-modal-backdrop */
 .sdt-confirm-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  background: rgba(15, 23, 42, 0.52);
-  backdrop-filter: blur(2px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  animation: sfsToastFadeIn 0.16s ease-out;
+  --sfs-backdrop-z: 2147483000;
 }
 
+/* Confirmation modal dialog: kept centered and scrollable on small viewports */
 .sdt-confirm-modal {
+  position: relative;
   width: 100%;
   max-width: 460px;
+  margin: auto;
   background: #ffffff;
   border-radius: 14px;
   border-top: 5px solid #1e3a8a;
   padding: 22px 24px;
   box-shadow: 0 20px 44px rgba(15, 23, 42, 0.28);
-  animation: sdtPopIn 0.18s ease-out;
+  overflow-y: auto;
+  animation: sfsModalPopIn 0.18s ease-out;
 }
 
 .sdt-confirm-modal.is-admit {
@@ -1222,26 +1252,4 @@
 .sdt-confirm-btn:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
-}
-
-@keyframes sfsToastFadeIn {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes sdtPopIn {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(-6px);
-  }
-
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
 }

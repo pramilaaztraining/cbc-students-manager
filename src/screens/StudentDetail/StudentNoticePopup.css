@@ -1,29 +1,34 @@
 /* ============================================================================
  * @file src/screens/StudentDetail/StudentNoticePopup.css
- * @description Styles for centered bilingual notice popups (success & error),
+ * @description Styles for bilingual notice popups (success & error), supporting
+ *              both centered modal display and row-anchored fixed positioning,
  *              countdown badges, progress bars, sentence spacing, and
  *              high-contrast OK / సరే controls.
  * ============================================================================ */
 
+@import './StudentDetailShared.css';
+
 .sfs-grid-toast-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 9999;
-    background: rgba(15, 23, 42, 0.36);
-    backdrop-filter: blur(1.5px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-    animation: sfsToastFadeIn 0.15s ease-out;
+    --sfs-backdrop-z: 2147483000;
+    --sfs-backdrop-bg: rgba(15, 23, 42, 0.36);
+    --sfs-backdrop-blur: blur(1.5px);
+}
+
+/* When anchored to a clicked row, keep backdrop non-blocking or subtle */
+.sfs-modal-backdrop.sfs-grid-toast-backdrop.is-anchored {
+    display: block;
+    padding: 0;
+    overflow: hidden;
+    background: rgba(15, 23, 42, 0.14);
+    backdrop-filter: none;
 }
 
 .sfs-grid-toast {
     position: relative;
-    z-index: 10000;
+    z-index: 2147483001;
     max-width: 560px;
     width: calc(100vw - 40px);
-    max-height: calc(100vh - 40px);
+    max-height: calc(100dvh - 40px);
     overflow-y: auto;
     display: flex;
     align-items: flex-start;
@@ -31,7 +36,18 @@
     padding: 22px 24px;
     border-radius: 14px;
     box-shadow: 0 22px 48px rgba(15, 23, 42, 0.28);
+    box-sizing: border-box;
     animation: sfsModalPopIn 0.16s ease-out;
+}
+
+.sfs-grid-toast.is-anchored {
+    position: fixed;
+    top: var(--sfs-viewer-top, 16px);
+    left: var(--sfs-viewer-left, 16px);
+    width: min(560px, var(--sfs-viewer-width, calc(100vw - 32px)));
+    max-width: calc(100vw - 32px);
+    max-height: calc(100dvh - 32px);
+    margin: 0;
 }
 
 .sfs-grid-toast.is-success {
@@ -46,14 +62,9 @@
     border-left: 6px solid #dc2626;
 }
 
-.sfs-inline-notice-icon.is-error {
-    background: #dc2626;
-    color: #ffffff;
-}
-
+.sfs-inline-notice-icon.is-error,
 .sfs-inline-pill.is-error {
     background: #dc2626;
-    color: #ffffff;
 }
 
 .sfs-toast-timer-pill {
@@ -68,7 +79,6 @@
 }
 
 .sfs-toast-timer-pill.is-error {
-    background-color: #ffffff;
     color: #991b1b;
     border-color: #f87171;
 }
@@ -121,26 +131,4 @@
 .sfs-inline-dismiss-btn.is-error {
     border-color: #fca5a5;
     color: #b91c1c;
-}
-
-@keyframes sfsToastFadeIn {
-    from {
-        opacity: 0;
-    }
-
-    to {
-        opacity: 1;
-    }
-}
-
-@keyframes sfsModalPopIn {
-    from {
-        opacity: 0;
-        transform: translateY(-8px) scale(0.96);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
 }

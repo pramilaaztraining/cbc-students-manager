@@ -107,7 +107,7 @@ async function loadCourseFeeSchedules(client = pool, { forceRefresh = false } = 
   const { rows } = await client.query(`
     SELECT
       cfs.id AS schedule_id,
-      cfs.course_id,
+      c.id AS course_id,
       c.course_name,
       c.title,
       c.subtitle,
@@ -127,7 +127,13 @@ async function loadCourseFeeSchedules(client = pool, { forceRefresh = false } = 
       cfs.updated_at
     FROM public.course_fee_schedules cfs
     JOIN public.courses c
-      ON c.id = cfs.course_id
+      ON (
+        cfs.course_id = c.id
+        OR (
+          cfs.course_id IS NULL
+          AND LOWER(TRIM(COALESCE(cfs.track_key, ''))) = LOWER(TRIM(COALESCE(c.track_key, '')))
+        )
+      )
     WHERE COALESCE(cfs.is_active, TRUE) = TRUE
       AND COALESCE(c.is_active, TRUE) = TRUE
       AND (cfs.effective_from IS NULL OR cfs.effective_from <= CURRENT_DATE)
@@ -427,7 +433,6 @@ async function getSemesterFees(req, res, url) {
       null;
     const activeSchedule = isFreeScheduleRow(matchedSchedule) ? null : matchedSchedule;
 
-    // Always expose course fee structures (`schedules`) even when no students/records exist.
     return writeResponse(res, 200, {
       success: true,
       records,

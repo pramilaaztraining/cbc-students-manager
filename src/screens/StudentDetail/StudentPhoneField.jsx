@@ -8,7 +8,7 @@
  * ============================================================================
  */
 
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useCallback } from 'react';
 import { Country } from 'country-state-city';
 import {
   isValidPhoneNumber,
@@ -16,6 +16,7 @@ import {
   getExampleNumber,
 } from 'libphonenumber-js/max';
 import examples from 'libphonenumber-js/mobile/examples';
+import { useDismissablePopover } from '../../hooks/useDismissablePopover';
 import './StudentPhoneField.css';
 
 // Minimum and maximum allowed national phone digits across countries
@@ -303,17 +304,13 @@ export default function StudentPhoneField({
     );
   }, [searchTerm]);
 
-  // Close the dial-code dropdown when clicking outside
-  useEffect(() => {
-    const handleOutsideClick = (event) => {
-      if (containerRef.current && !containerRef.current.contains(event.target)) {
-        setDropdownOpen(false);
-        setSearchTerm('');
-      }
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  const closeDropdown = useCallback(() => {
+    setDropdownOpen(false);
+    setSearchTerm('');
   }, []);
+
+  // Close the dial-code dropdown when clicking outside or pressing Escape
+  useDismissablePopover(dropdownOpen, closeDropdown, containerRef);
 
   // Sanitize digits and clamp length to the selected country's max digits
   const handleDigitsInput = (e) => {

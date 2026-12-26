@@ -6,9 +6,26 @@ export function formatFileSizeMB(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function validateSelectedFile(file, maxSizeMB = MAX_DOCUMENT_SIZE_MB) {
+export function validateSelectedFile(
+  file,
+  maxSizeMB = MAX_DOCUMENT_SIZE_MB,
+  allowedMimeTypes = null
+) {
   if (!file) {
     return { valid: false, error: 'No file selected.' };
+  }
+
+  if (
+    allowedMimeTypes &&
+    file.type &&
+    !(allowedMimeTypes instanceof Set
+      ? allowedMimeTypes.has(file.type)
+      : Array.isArray(allowedMimeTypes) && allowedMimeTypes.includes(file.type))
+  ) {
+    return {
+      valid: false,
+      error: `"${file.name}" has an unsupported file type (${file.type}).`,
+    };
   }
 
   const maxBytes = maxSizeMB * 1024 * 1024;

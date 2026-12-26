@@ -88,6 +88,39 @@ function startsWithBytes(bytes, signature, offset = 0) {
   return signature.every((byte, idx) => bytes[offset + idx] === byte);
 }
 
+const SIGNATURE_RULES = [
+  {
+    exts: ['pdf'],
+    mime: 'application/pdf',
+    extLabel: '.pdf',
+    typeLabel: 'PDF',
+    matches: (header) => startsWithBytes(header, PDF_MAGIC),
+  },
+  {
+    exts: ['jpg', 'jpeg'],
+    mime: 'image/jpeg',
+    extLabel: '.jpg/.jpeg',
+    typeLabel: 'JPEG',
+    matches: (header) => startsWithBytes(header, JPEG_MAGIC),
+  },
+  {
+    exts: ['png'],
+    mime: 'image/png',
+    extLabel: '.png',
+    typeLabel: 'PNG',
+    matches: (header) => startsWithBytes(header, PNG_MAGIC),
+  },
+  {
+    exts: ['webp'],
+    mime: 'image/webp',
+    extLabel: '.webp',
+    typeLabel: 'WebP image',
+    matches: (header) =>
+      startsWithBytes(header, RIFF_MAGIC) &&
+      startsWithBytes(header, WEBP_MAGIC, 8),
+  },
+];
+
 /**
  * Returns true if a filename matches any known non-certificate pattern.
  *
@@ -172,26 +205,18 @@ export async function inspectCertificateFile(
     }
   }
 
-  if (startsWithBytes(header, PDF_MAGIC)) {
-    signals.magicType = 'application/pdf';
-  } else if (startsWithBytes(header, PNG_MAGIC)) {
-    signals.magicType = 'image/png';
-  } else if (startsWithBytes(header, JPEG_MAGIC)) {
-    signals.magicType = 'image/jpeg';
-  } else if (startsWithBytes(header, RIFF_MAGIC) && startsWithBytes(header, WEBP_MAGIC, 8)) {
-    signals.magicType = 'image/webp';
+  const detectedRule = SIGNATURE_RULES.find((rule) => rule.matches(header));
+  if (detectedRule) {
+    signals.magicType = detectedRule.mime;
   }
 
   // Verify that the file extension matches the detected binary signature.
   const ext = getFileExtension(file.name);
-  if (ext === 'pdf' && signals.magicType !== 'application/pdf') {
-    reasons.push('File extension is .pdf, but the file header is not a valid PDF.');
-  } else if ((ext === 'jpg' || ext === 'jpeg') && signals.magicType !== 'image/jpeg') {
-    reasons.push('File extension is .jpg/.jpeg, but the file header is not a valid JPEG.');
-  } else if (ext === 'png' && signals.magicType !== 'image/png') {
-    reasons.push('File extension is .png, but the file header is not a valid PNG.');
-  } else if (ext === 'webp' && signals.magicType !== 'image/webp') {
-    reasons.push('File extension is .webp, but the file header is not a valid WebP image.');
+  const expectedRule = SIGNATURE_RULES.find((rule) => rule.exts.includes(ext));
+  if (expectedRule && signals.magicType !== expectedRule.mime) {
+    reasons.push(
+      `File extension is ${expectedRule.extLabel}, but the file header is not a valid ${expectedRule.typeLabel}.`
+    );
   } else if (signals.magicType === 'unknown' && file.size > 0) {
     reasons.push('Unsupported file format. Upload a PDF, JPG, PNG, or WebP certificate.');
   }

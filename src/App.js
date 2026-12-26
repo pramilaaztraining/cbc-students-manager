@@ -6,11 +6,12 @@
  *
  * Updates in this revision:
  *  - Guarded `loadAdmissionStatuses` catch fallback so failed API responses
- *    cleanly fall back without secondary errors.
- *  - Forces anonymous/guest saves (POST & PUT) into DRAFT (when explicitly
- *    requested) or PENDING_ADMISSION (step_order 2), with is_batch_admitted =
- *    false and office_decision = 'Pending' so un-admitted guest records do
- *    not stay stuck on ACTIVE_ENROLLED.
+ *    cleanly fall back without secondary errors, and stripped any legacy
+ *    `DRAFT` status rows.
+ *  - Forces anonymous/guest and new student saves (POST & PUT) into
+ *    `PENDING_ADMISSION` (no `DRAFT` option), with `is_batch_admitted = false`
+ *    and `office_decision = 'Pending'` so un-admitted records do not stay
+ *    stuck on `ACTIVE_ENROLLED`.
  *  - Hardened the pre-submit `GET /api/students/check-exists` check inside
  *    `handleSubmit` to tolerate a `404` against older backend deployments so
  *    server-side `409` uniqueness handling remains intact.
@@ -127,6 +128,12 @@ export const ALLOWED_DOC_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ]);
 
+function filterNonDraftStatuses(list = []) {
+  return (Array.isArray(list) ? list : []).filter(
+    (st) => String(st?.code || '').trim().toUpperCase() !== 'DRAFT'
+  );
+}
+
 function formatMb(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '')} MB`;
 }
@@ -195,10 +202,11 @@ function normalizeCourseForSelect(rawCourse, dbCourseOptions = []) {
 }
 
 function findAdmissionStatusMeta(statuses = [], { id, code } = {}) {
-  const list =
+  const list = filterNonDraftStatuses(
     Array.isArray(statuses) && statuses.length > 0
       ? statuses
-      : DEFAULT_ADMISSION_STATUSES;
+      : DEFAULT_ADMISSION_STATUSES
+  );
   const upperCode = String(code || '').trim().toUpperCase();
 
   return (
@@ -266,8 +274,10 @@ function AppContent() {
   const { user: currentUser, token, login: authLogin, logout: authLogout } = useAuth();
 
   const [admissionStatuses, setAdmissionStatuses] = useState(() => {
-    const runtimeRows = getAdmissionStatuses();
-    return runtimeRows.length > 0 ? runtimeRows : DEFAULT_ADMISSION_STATUSES;
+    const runtimeRows = filterNonDraftStatuses(getAdmissionStatuses());
+    return runtimeRows.length > 0
+      ? runtimeRows
+      : filterNonDraftStatuses(DEFAULT_ADMISSION_STATUSES);
   });
   const [ownStudentRecord, setOwnStudentRecord] = useState(null);
   const [rows, setRows] = useState([]);
@@ -300,8 +310,10 @@ function AppContent() {
     const loadAdmissionStatuses = async () => {
       try {
         const data = await apiFetch('/api/admission-statuses');
-        const list = Array.isArray(data) ? data : data?.data;
-        if (isMounted && Array.isArray(list) && list.length > 0) {
+        const list = filterNonDraftStatuses(
+          Array.isArray(data) ? data : data?.data
+        );
+        if (isMounted && list.length > 0) {
           setRuntimeAdmissionStatuses(list);
           setAdmissionStatuses(list);
         }
@@ -310,8 +322,8 @@ function AppContent() {
           err instanceof Error ? err.message : String(err || 'Unknown error');
         console.warn('Using fallback DEFAULT_ADMISSION_STATUSES:', message);
         if (isMounted) {
-          const runtimeList = getAdmissionStatuses();
-          if (Array.isArray(runtimeList) && runtimeList.length > 0) {
+          const runtimeList = filterNonDraftStatuses(getAdmissionStatuses());
+          if (runtimeList.length > 0) {
             setAdmissionStatuses(runtimeList);
           }
         }
@@ -1151,9 +1163,6 @@ function AppContent() {
 
     const targetData = customPayload || formData;
     const isUpdate = Boolean(targetData.id && Number(targetData.id) > 0);
-    const isDraftSave =
-      Boolean(targetData.save_as_draft) ||
-      String(targetData.status_code || '').trim().toUpperCase() === 'DRAFT';
     const targetIsBtc = isBtcCourse(targetData.course);
     const isGuestUser = userRole === 'anonymous' || Boolean(currentUser?.is_anonymous);
 
@@ -1166,18 +1175,14 @@ function AppContent() {
       .toUpperCase();
 
     const enforcedStatusCode = isStaffRole
-      ? isDraftSave
-        ? 'DRAFT'
-        : targetData.admission_status_code || 'PENDING_ADMISSION'
+      ? existingStatusCode && existingStatusCode !== 'DRAFT'
+        ? existingStatusCode
+        : 'PENDING_ADMISSION'
       : isGuestUser
-        ? isDraftSave
-          ? 'DRAFT'
-          : 'PENDING_ADMISSION'
-        : isDraftSave
-          ? 'DRAFT'
-          : isUpdate && existingStatusCode && existingStatusCode !== 'DRAFT'
-            ? existingStatusCode
-            : 'PENDING_ADMISSION';
+        ? 'PENDING_ADMISSION'
+        : isUpdate && existingStatusCode && existingStatusCode !== 'DRAFT'
+          ? existingStatusCode
+          : 'PENDING_ADMISSION';
 
     const enforcedStatusMeta = findAdmissionStatusMeta(admissionStatuses, {
       code: enforcedStatusCode,
@@ -1317,7 +1322,7 @@ function AppContent() {
             admission_status_code: enforcedStatusCode,
           }
         : {
-            admission_status_id: enforcedStatusMeta?.id ?? 2,
+            admission_status_id: enforcedStatusMeta?.id ?? 1,
             admission_status_code: enforcedStatusCode,
             office_decision: 'Pending',
             is_batch_admitted: false,
@@ -1377,10 +1382,6 @@ function AppContent() {
         }
         fd.append('course', targetData.course || '');
         fd.append('interest', JSON.stringify(targetData.interest || []));
-        if (isDraftSave) {
-          fd.append('save_as_draft', 'true');
-          fd.append('status_code', 'DRAFT');
-        }
 
         Object.entries(extendedFields).forEach(([key, val]) => {
           fd.append(key, val ?? '');
@@ -1426,8 +1427,6 @@ function AppContent() {
           phone_country_code: targetData.phone_country_code || '+91',
           ...(cleanEmail ? { email: cleanEmail } : !isUpdate ? { email: null } : {}),
           course: targetData.course || '',
-          save_as_draft: isDraftSave,
-          ...(isDraftSave ? { status_code: 'DRAFT' } : {}),
           ...extendedFields,
           ...officeUseFields,
           ...lifecyclePayload,
@@ -1482,7 +1481,7 @@ function AppContent() {
           ? apiStudent?.office_decision || targetData.office_decision || 'Pending'
           : 'Pending',
         admission_status_id:
-          finalStatusMeta?.id ?? apiStudent?.admission_status_id ?? 2,
+          finalStatusMeta?.id ?? apiStudent?.admission_status_id ?? 1,
         admission_status_code: finalStatusCode,
         admission_status_en:
           finalStatusMeta?.label_en ??

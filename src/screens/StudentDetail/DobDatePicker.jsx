@@ -10,8 +10,9 @@
  * ============================================================================
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { MIN_ELIGIBLE_AGE, MAX_ELIGIBLE_AGE } from './StudentFormConstants';
+import { useDismissablePopover } from '../../hooks/useDismissablePopover';
 import './DobDatePicker.css';
 
 const MONTH_LABELS = [
@@ -85,25 +86,11 @@ export default function DobDatePicker({
     }
   }, [selectedParsed]);
 
-  useEffect(() => {
-    if (!isOpen) return undefined;
+  const closePicker = useCallback(() => {
+    setIsOpen(false);
+  }, []);
 
-    const handleOutsideClick = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        setIsOpen(false);
-      }
-    };
-    const handleEscape = (e) => {
-      if (e.key === 'Escape') setIsOpen(false);
-    };
-
-    document.addEventListener('mousedown', handleOutsideClick);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('mousedown', handleOutsideClick);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [isOpen]);
+  useDismissablePopover(isOpen, closePicker, containerRef);
 
   const yearOptions = useMemo(() => {
     const nowYear = new Date().getFullYear();

@@ -6,6 +6,13 @@
  *              resolution, active BTC batch validation, automatic roll-number
  *              recomputation on course/batch change, office review upsert, and
  *              status history) from general CRUD in backend/studentDetails.js.
+ *
+ * Updates in this revision:
+ *  - Enforces explicit soft-delete guard (`AND deleted_at IS NULL`) on the
+ *    `UPDATE public.students` statement so soft-deleted rows cannot be
+ *    mutated during an admission transition.
+ *  - Rejects legacy `DRAFT` admission status codes (`400`) in favor of
+ *    `PENDING_ADMISSION`.
  * ============================================================================
  */
 
@@ -166,17 +173,19 @@ async function resolveAdmissionStatusId(client, explicitId, explicitCode) {
   const numericId = toPositiveIntOrNull(explicitId);
   if (numericId) {
     const check = await client.query(
-      `SELECT id FROM public.admission_statuses WHERE id = $1 LIMIT 1`,
+      `SELECT id, code FROM public.admission_statuses WHERE id = $1 LIMIT 1`,
       [numericId]
     );
-    if (check.rows[0]?.id) return check.rows[0].id;
+    if (check.rows[0]?.id && String(check.rows[0]?.code || '').toUpperCase() !== 'DRAFT') {
+      return check.rows[0].id;
+    }
   }
 
   const code = String(explicitCode || '').trim().toUpperCase();
-  if (!code) return null;
+  if (!code || code === 'DRAFT') return null;
 
   const byCode = await client.query(
-    `SELECT id FROM public.admission_statuses WHERE UPPER(TRIM(code)) = $1 LIMIT 1`,
+    `SELECT id FROM public.admission_statuses WHERE UPPER(TRIM(code)) = $1 AND COALESCE(is_active, TRUE) = TRUE LIMIT 1`,
     [code]
   );
   return byCode.rows[0]?.id ?? null;
@@ -235,6 +244,20 @@ async function handleStudentAdmitRoute(req, res, url, parseBody) {
     return true;
   }
 
+  const safeBody = body && typeof body === 'object' ? body : {};
+  const requestedStatusCode = String(
+    safeBody.admission_status_code || safeBody.status_code || ''
+  )
+    .trim()
+    .toUpperCase();
+
+  if (requestedStatusCode === 'DRAFT') {
+    sendJson(res, 400, {
+      error: 'DRAFT admission status is no longer supported; use PENDING_ADMISSION.',
+    });
+    return true;
+  }
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -269,7 +292,6 @@ async function handleStudentAdmitRoute(req, res, url, parseBody) {
     }
 
     const existing = existingRes.rows[0];
-    const safeBody = body && typeof body === 'object' ? body : {};
 
     const hasCourseInput =
       Object.prototype.hasOwnProperty.call(safeBody, 'course_id') ||
@@ -433,7 +455,7 @@ async function handleStudentAdmitRoute(req, res, url, parseBody) {
         safeBody.admission_status_code
       )) || existing.admission_status_id;
 
-    await client.query(
+    const updateRes = await client.query(
       `
       UPDATE public.students
       SET
@@ -446,6 +468,8 @@ async function handleStudentAdmitRoute(req, res, url, parseBody) {
         updated_at = NOW(),
         updated_by_user_id = $7
       WHERE id = $8
+        AND deleted_at IS NULL
+      RETURNING id
       `,
       [
         resolvedCourseId,
@@ -458,6 +482,12 @@ async function handleStudentAdmitRoute(req, res, url, parseBody) {
         studentId,
       ]
     );
+
+    if (updateRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      sendJson(res, 404, { error: 'Student not found or already deleted.' });
+      return true;
+    }
 
     const reviewerName =
       adminUser.full_name || adminUser.name || adminUser.email || 'Admin';
@@ -557,6 +587,7 @@ async function handleStudentAdmitRoute(req, res, url, parseBody) {
       LEFT JOIN public.admission_statuses st ON st.id = s.admission_status_id
       LEFT JOIN public.student_office_reviews r ON r.student_id = s.id
       WHERE s.id = $1
+        AND s.deleted_at IS NULL
       LIMIT 1
       `,
       [studentId]

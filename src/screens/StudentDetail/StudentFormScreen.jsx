@@ -2,10 +2,13 @@
  * ============================================================================
  * @file src/screens/StudentDetail/StudentFormScreen.jsx
  * @description Unified single-block Student Registration & Profile screen
- *              with EligibilityGate disabled for guest/student registration,
- *              delegated bilingual popup notices (StudentNoticePopup),
+ *              with delegated bilingual popup notices (StudentNoticePopup),
  *              centralized upload guards (studentUploadGuards.js), and modular
- *              Ministry Uploads & Office Use sections.
+ *              Ministry Uploads & Office Use sections. Displays DB-driven
+ *              eligibility criteria, fee structure (including total fee), and
+ *              upfront eligibility document upload for non-BTC programmes
+ *              directly in Section 1. Zero hardcoding for eligibility or fees.
+ *              Syncs normalized course_id and batch_id foreign keys.
  * ============================================================================
  */
 
@@ -23,6 +26,7 @@ import StudentPhoneField, {
   getPostalCodeRule,
 } from './StudentPhoneField';
 import EligibilityGate from './EligibilityGate';
+import NonBtcEligibilityPrompt from './NonBtcEligibilityPrompt';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import {
   formatFileSize,
@@ -31,6 +35,7 @@ import {
 import {
   SECTION_ERROR_KEYS,
   getStudentSectionErrors,
+  hasSupportingDocument as hasSupportingDocumentInForm,
   sanitizeStudentEmail,
   validateStudentForm,
 } from './studentFormValidation';
@@ -52,6 +57,7 @@ import {
   isPendingBatchAssignment,
   isExtendedCourse,
   calculateAgeFromDob,
+  evaluateCourseEligibility,
   getMinEligibleDob,
   getMaxEligibleDob,
   resolveMediaUrl,
@@ -63,9 +69,103 @@ import {
 } from './StudentFormConstants';
 import { useCurriculum, normalizeCourseKey } from '../../context/CurriculumContext';
 import { useBatches } from '../../context/BatchesContext';
+import { useObjectUrl } from '../../hooks/useObjectUrl';
+import './EligibilityGate.css';
 import './StudentFormScreen.css';
 
-const ENABLE_ELIGIBILITY_GATE = false;
+const ENABLE_ELIGIBILITY_GATE = true;
+
+function formatFeeAmount(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return num.toLocaleString('en-IN');
+}
+
+/**
+ * Shared catalog lookup matching by exact name, case-insensitive match,
+ * normalized track key, or configured aliases.
+ */
+function findCatalogCourse(courseValue, courseCatalog = []) {
+  const raw = String(courseValue || '').trim();
+  if (!raw) return null;
+
+  const targetKey = normalizeCourseKey(raw) || raw.toLowerCase();
+
+  return (
+    (Array.isArray(courseCatalog) ? courseCatalog : []).find((row) => {
+      if (!row || typeof row !== 'object') return false;
+      const aliases = Array.isArray(row.course_aliases) ? row.course_aliases : [];
+      const candidates = [
+        row.course_name,
+        row.title,
+        row.track_key,
+        row.course_code,
+        row.value,
+        row.name,
+        ...aliases,
+      ];
+      return candidates.some((candidate) => {
+        const s = String(candidate || '').trim();
+        if (!s) return false;
+        return (
+          s.toLowerCase() === raw.toLowerCase() ||
+          normalizeCourseKey(s) === targetKey
+        );
+      });
+    }) || null
+  );
+}
+
+/**
+ * Resolves eligibility criteria, supporting document label, and fee schedule
+ * strictly from DB course records (public.courses + public.course_fee_schedules).
+ */
+function getCourseEligibilityFromDb(courseValue, courseCatalog = []) {
+  const raw = String(courseValue || '').trim();
+  if (!raw || isBtcCourse(raw)) return null;
+
+  const match = findCatalogCourse(raw, courseCatalog);
+  if (!match) return null;
+
+  const appFee = Number(match.application_fee ?? 0);
+  const tuitionFee = Number(match.monthly_tuition_fee ?? 0);
+  const gradFee = Number(match.graduation_fee ?? 0);
+  const totalFeeNum =
+    match.total_fee !== undefined && match.total_fee !== null
+      ? Number(match.total_fee)
+      : appFee + tuitionFee + gradFee;
+
+  const requirement = String(match.eligibility_requirement || '').trim();
+  const supportingDocLabel = String(match.supporting_doc_label || '').trim();
+  const formattedApp = formatFeeAmount(appFee);
+  const formattedTuition = formatFeeAmount(tuitionFee);
+  const formattedGrad = formatFeeAmount(gradFee);
+  const formattedTotal = formatFeeAmount(totalFeeNum);
+
+  if (
+    !requirement &&
+    !supportingDocLabel &&
+    !formattedApp &&
+    !formattedTuition &&
+    !formattedGrad &&
+    !formattedTotal
+  ) {
+    return null;
+  }
+
+  return {
+    label: String(match.course_name || match.title || raw).trim(),
+    requirement,
+    supportingDocLabel,
+    minMinistryYears: Number(match.min_ministry_years ?? 0),
+    isFree: Boolean(match.is_free),
+    applicationFee: formattedApp,
+    monthlyTuitionFee: formattedTuition,
+    graduationFee: formattedGrad,
+    totalFee: formattedTotal,
+    currency: String(match.currency || 'INR').trim(),
+  };
+}
 
 function getTodayIsoDate() {
   const now = new Date();
@@ -129,8 +229,18 @@ export default function StudentFormScreen({
   onDismissGuestWelcome,
   onNavigateToLogin,
 }) {
-  const { courseOptions: ctxCourseOptions = [], btcBatches: ctxBtcBatches = [] } =
-    useCurriculum();
+  const curriculum = useCurriculum();
+  const courseCatalog = useMemo(
+    () =>
+      Array.isArray(curriculum?.courseCatalog)
+        ? curriculum.courseCatalog
+        : Array.isArray(curriculum?.courses)
+          ? curriculum.courses
+          : [],
+    [curriculum?.courseCatalog, curriculum?.courses]
+  );
+  const ctxCourseOptions = curriculum?.courseOptions ?? [];
+  const ctxBtcBatches = curriculum?.btcBatches ?? [];
   const { activeBatches: ctxActiveBatches = [] } = useBatches();
 
   const uploadLimitsSummary = useMemo(() => buildUploadLimitsSummary(), []);
@@ -211,10 +321,16 @@ export default function StudentFormScreen({
   const isExistingRecord = Boolean(isEditing && formData.id);
 
   const [eligibilityGateDismissed, setEligibilityGateDismissed] = useState(false);
+  const [nonBtcEligibilityAck, setNonBtcEligibilityAck] = useState(false);
+  const [showNonBtcGateError, setShowNonBtcGateError] = useState(false);
   const [docPreviewOpen, setDocPreviewOpen] = useState(false);
-  const [docBlobUrl, setDocBlobUrl] = useState('');
-  const [photoBlobUrl, setPhotoBlobUrl] = useState('');
   const [bilingualPopup, setBilingualPopup] = useState(null);
+
+  useEffect(() => {
+    if (isExistingRecord) {
+      setEligibilityGateDismissed(true);
+    }
+  }, [isExistingRecord]);
 
   const showEligibilityGate =
     ENABLE_ELIGIBILITY_GATE &&
@@ -245,7 +361,19 @@ export default function StudentFormScreen({
   }, [formData, effectiveStatuses, isGuestUser]);
 
   const isBatchLockedForGuest = isGuestUser;
-  const showBatchField = isBtcCourse(resolvedCourseSelectValue || formData.course);
+  const activeCourseValue = resolvedCourseSelectValue || formData.course;
+  const showBatchField = isBtcCourse(activeCourseValue);
+  const showExtendedCourseFields = isExtendedCourse(activeCourseValue);
+
+  useEffect(() => {
+    setNonBtcEligibilityAck(false);
+    setShowNonBtcGateError(false);
+  }, [formData.course]);
+
+  const nonBtcEligibility = useMemo(
+    () => getCourseEligibilityFromDb(activeCourseValue, courseCatalog),
+    [activeCourseValue, courseCatalog]
+  );
 
   const activeRollNo = useMemo(() => {
     if (!isExistingRecord) return '';
@@ -299,10 +427,6 @@ export default function StudentFormScreen({
       currentStatusMeta,
       effectiveStatuses,
     ]
-  );
-
-  const showExtendedCourseFields = isExtendedCourse(
-    resolvedCourseSelectValue || formData.course
   );
 
   const sectionTabs = useMemo(() => {
@@ -361,9 +485,9 @@ export default function StudentFormScreen({
 
   const hasPhotoSelected = Boolean(
     formData.photo instanceof File ||
-    formData.photoUrl ||
-    formData.photo_url ||
-    formData.photoLink
+      formData.photoUrl ||
+      formData.photo_url ||
+      formData.photoLink
   );
 
   const activeDocFile =
@@ -380,25 +504,17 @@ export default function StudentFormScreen({
     formData.supporting_doc_url ||
     '';
 
-  useEffect(() => {
-    if (!(formData.photo instanceof File)) {
-      setPhotoBlobUrl('');
-      return undefined;
-    }
-    const url = URL.createObjectURL(formData.photo);
-    setPhotoBlobUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [formData.photo]);
+  const photoBlobUrl = useObjectUrl(
+    formData.photo instanceof File ? formData.photo : null
+  );
+  const docBlobUrl = useObjectUrl(activeDocFile);
+  const prevDocFileRef = useRef(null);
 
   useEffect(() => {
-    if (!activeDocFile) {
-      setDocBlobUrl('');
-      setDocPreviewOpen(false);
-      return undefined;
+    if (prevDocFileRef.current !== activeDocFile) {
+      prevDocFileRef.current = activeDocFile;
+      if (!activeDocFile) setDocPreviewOpen(false);
     }
-    const url = URL.createObjectURL(activeDocFile);
-    setDocBlobUrl(url);
-    return () => URL.revokeObjectURL(url);
   }, [activeDocFile]);
 
   const verifiedGridRows = useMemo(() => {
@@ -443,14 +559,14 @@ export default function StudentFormScreen({
   useEffect(() => {
     if (!showBatchField) {
       if (!isExistingRecord && String(formData.batch || '').trim() !== '') {
-        setFormData((prev) => ({ ...prev, batch: '' }));
+        setFormData((prev) => ({ ...prev, batch: '', batch_id: null }));
       }
       return;
     }
 
     if (isGuestUser && !isExistingRecord) {
       if (formData.batch !== PENDING_BATCH_VALUE) {
-        setFormData((prev) => ({ ...prev, batch: PENDING_BATCH_VALUE }));
+        setFormData((prev) => ({ ...prev, batch: PENDING_BATCH_VALUE, batch_id: null }));
       }
       return;
     }
@@ -460,7 +576,7 @@ export default function StudentFormScreen({
       !isExistingRecord &&
       !String(formData.batch || '').trim()
     ) {
-      setFormData((prev) => ({ ...prev, batch: PENDING_BATCH_VALUE }));
+      setFormData((prev) => ({ ...prev, batch: PENDING_BATCH_VALUE, batch_id: null }));
     }
   }, [
     formData.batch,
@@ -561,15 +677,44 @@ export default function StudentFormScreen({
   const onFieldChange = useCallback(
     (e) => {
       const fieldName = e.target?.name;
+      const fieldValue = e.target?.value;
+
       if (fieldName) {
         clearFieldError(fieldName);
-        if (fieldName === 'course' && !isBtcCourse(e.target.value)) {
-          clearFieldError('batch');
+
+        if (fieldName === 'course') {
+          const matchedCourse = findCatalogCourse(fieldValue, courseCatalog);
+          const nextCourseId =
+            Number(matchedCourse?.course_id ?? matchedCourse?.id) || null;
+          setFormData((prev) => ({
+            ...prev,
+            course: fieldValue,
+            course_id: nextCourseId,
+            ...(!isBtcCourse(fieldValue) ? { batch: '', batch_id: null } : {}),
+          }));
+          if (!isBtcCourse(fieldValue)) clearFieldError('batch');
+          return;
+        }
+
+        if (fieldName === 'batch') {
+          const matchedBatch = (Array.isArray(ctxActiveBatches) ? ctxActiveBatches : []).find(
+            (b) =>
+              String(b?.batch_name || b?.batch_code || b?.batch || '').trim().toLowerCase() ===
+              String(fieldValue || '').trim().toLowerCase()
+          );
+          const nextBatchId = Number(matchedBatch?.id ?? matchedBatch?.batch_id) || null;
+          setFormData((prev) => ({
+            ...prev,
+            batch: fieldValue,
+            batch_id: nextBatchId,
+          }));
+          return;
         }
       }
+
       handleChange(e);
     },
-    [clearFieldError, handleChange]
+    [clearFieldError, handleChange, courseCatalog, ctxActiveBatches, setFormData]
   );
 
   const handlePhotoUploadChange = (e) => {
@@ -689,7 +834,7 @@ export default function StudentFormScreen({
       feeRaw.includes('paid') ||
       feeRaw.includes('receipt');
 
-    const isFreeCourse = !isExtendedCourse(formData.course);
+    const isFreeCourse = !showExtendedCourseFields;
     const targetCode =
       decisionValue === 'Approved'
         ? isFreeCourse || feeLooksPaid
@@ -781,6 +926,14 @@ export default function StudentFormScreen({
     const currentErrs = getStudentSectionErrors(resolvedActiveTabKey, formData);
     setValidatedTabs((prev) => ({ ...prev, [resolvedActiveTabKey]: true }));
 
+    if (resolvedActiveTabKey === 'course' && showExtendedCourseFields && !nonBtcEligibilityAck) {
+      setShowNonBtcGateError(true);
+      if (Object.keys(currentErrs).length > 0) {
+        setErrors((prev) => ({ ...prev, ...currentErrs }));
+      }
+      return;
+    }
+
     if (Object.keys(currentErrs).length > 0) {
       setErrors((prev) => ({ ...prev, ...currentErrs }));
       return;
@@ -795,6 +948,13 @@ export default function StudentFormScreen({
     e.preventDefault();
     setSubmitAttempted(true);
 
+    if (showExtendedCourseFields && !nonBtcEligibilityAck) {
+      setShowNonBtcGateError(true);
+      setActiveTabKey('course');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     const { errors: validationErrors, firstInvalidTabKey } = validateStudentForm(
       sectionTabs,
       formData
@@ -808,6 +968,29 @@ export default function StudentFormScreen({
       return;
     }
 
+    if (!isBtcCourse(formData.course)) {
+      const eligCheck = evaluateCourseEligibility({
+        course: formData.course,
+        dateOfBirth: formData.date_of_birth,
+        ministryYears: formData.ministry_experience_years,
+        eligibilityConfirmed: true,
+        hasCertificate: hasSupportingDocumentInForm(formData),
+        isExistingRecord,
+      });
+
+      if (!eligCheck.eligible) {
+        setBilingualPopup({
+          variant: 'danger',
+          title: 'Eligibility Criteria Not Met',
+          secondaryTitle: 'అర్హత నియమాలు పూర్తి కాలేదు',
+          message: eligCheck.reasons.join(' '),
+          secondaryMessage: 'దయచేసి అవసరమైన వివరాలు మరియు సర్టిఫికెట్ అప్‌లోడ్ చేయండి.',
+          confirmLabel: 'OK / సరే',
+        });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
       const result = await handleSubmit(e);
@@ -815,6 +998,8 @@ export default function StudentFormScreen({
         setSubmitAttempted(false);
         setErrors({});
         setValidatedTabs({});
+        setNonBtcEligibilityAck(false);
+        setShowNonBtcGateError(false);
         didSanitizeNewEmailRef.current = false;
         const todayIso = getTodayIsoDate();
         const pendingStatus =
@@ -824,22 +1009,23 @@ export default function StudentFormScreen({
         setFormData((prev) =>
           !prev.id
             ? {
-              ...prev,
-              email: '',
-              batch:
-                isBtcCourse(prev.course) && isSelfApplicantRole
-                  ? PENDING_BATCH_VALUE
-                  : '',
-              country: 'India',
-              phone_country_code: '+91',
-              admission_status_id: pendingStatus.id ?? null,
-              admission_status_code: pendingStatus.code ?? 'PENDING_ADMISSION',
-              admission_status_en: pendingStatus.label_en ?? 'Pending Admission',
-              admission_status_te: pendingStatus.label_te ?? 'అడ్మిషన్ పెండింగ్',
-              office_application_received: todayIso,
-              office_decision_date: todayIso,
-              office_photograph_received: '',
-            }
+                ...prev,
+                email: '',
+                batch:
+                  isBtcCourse(prev.course) && isSelfApplicantRole
+                    ? PENDING_BATCH_VALUE
+                    : '',
+                batch_id: null,
+                country: 'India',
+                phone_country_code: '+91',
+                admission_status_id: pendingStatus.id ?? null,
+                admission_status_code: pendingStatus.code ?? 'PENDING_ADMISSION',
+                admission_status_en: pendingStatus.label_en ?? 'Pending Admission',
+                admission_status_te: pendingStatus.label_te ?? 'అడ్మిషన్ పెండింగ్',
+                office_application_received: todayIso,
+                office_decision_date: todayIso,
+                office_photograph_received: '',
+              }
             : prev
         );
         if (!isExistingRecord) setActiveTabKey('course');
@@ -862,15 +1048,19 @@ export default function StudentFormScreen({
 
   const handleCancelEdit = () => {
     setIsEditing(false);
+    setEligibilityGateDismissed(false);
     setSubmitAttempted(false);
     setErrors({});
     setValidatedTabs({});
+    setNonBtcEligibilityAck(false);
+    setShowNonBtcGateError(false);
     didSanitizeNewEmailRef.current = false;
     setActiveTabKey('course');
     const todayIso = getTodayIsoDate();
     setFormData({
       ...EMPTY_RESET_STATE,
       batch: isSelfApplicantRole ? PENDING_BATCH_VALUE : '',
+      batch_id: null,
       country: 'India',
       phone_country_code: '+91',
       office_application_received: todayIso,
@@ -938,7 +1128,7 @@ export default function StudentFormScreen({
     /\.(png|jpe?g|webp|gif)(\?|$)/i.test(docPreviewSrc || selectedDocName);
 
   const isSuspiciousDocName = isSuspiciousCertificateFilename(selectedDocName);
-  const hasSupportingDocument = Boolean(activeDocFile || existingDocUrl);
+  const hasSupportingDocument = hasSupportingDocumentInForm(formData);
 
   const showPendingBatchNote =
     showBatchField &&
@@ -1101,8 +1291,9 @@ export default function StudentFormScreen({
                     role="tab"
                     aria-selected={isTabActive}
                     onClick={() => handleSelectTab(tab.key)}
-                    className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${showTabError ? 'has-error' : ''
-                      } ${showTabValid ? 'is-valid' : ''}`}
+                    className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${
+                      showTabError ? 'has-error' : ''
+                    } ${showTabValid ? 'is-valid' : ''}`}
                   >
                     <span>{tab.label}</span>
                     {showTabError && (
@@ -1139,8 +1330,9 @@ export default function StudentFormScreen({
                       value={resolvedCourseSelectValue}
                       onChange={onFieldChange}
                       disabled={isReadOnly}
-                      className={`sfs-input ${isReadOnly ? 'sfs-input-readonly' : ''
-                        } ${errors.course ? 'sfs-input-error' : ''}`}
+                      className={`sfs-input ${
+                        isReadOnly ? 'sfs-input-readonly' : ''
+                      } ${errors.course ? 'sfs-input-error' : ''}`}
                     >
                       <option value="">Select Course...</option>
                       {effectiveCourseOptions.map((c) => (
@@ -1166,10 +1358,11 @@ export default function StudentFormScreen({
                         }
                         onChange={onFieldChange}
                         disabled={isBatchLockedForGuest || isReadOnly}
-                        className={`sfs-input ${isBatchLockedForGuest || isReadOnly
+                        className={`sfs-input ${
+                          isBatchLockedForGuest || isReadOnly
                             ? 'sfs-input-readonly'
                             : ''
-                          } ${errors.batch ? 'sfs-input-error' : ''}`}
+                        } ${errors.batch ? 'sfs-input-error' : ''}`}
                       >
                         <option value="">Select Batch...</option>
                         <option value={PENDING_BATCH_VALUE}>{PENDING_BATCH_LABEL}</option>
@@ -1201,6 +1394,67 @@ export default function StudentFormScreen({
                     </div>
                   )}
                 </div>
+
+                {!showBatchField && activeCourseValue && (
+                  <NonBtcEligibilityPrompt
+                    course={activeCourseValue}
+                    dbEligibility={nonBtcEligibility}
+                    formData={formData}
+                    acknowledged={nonBtcEligibilityAck}
+                    onAcknowledgeChange={(checked) => {
+                      setNonBtcEligibilityAck(checked);
+                      if (checked) setShowNonBtcGateError(false);
+                    }}
+                    showValidationError={showNonBtcGateError}
+                    onJumpToSection={(tabKey) => handleSelectTab(tabKey)}
+                  >
+                    <div className="sfs-field sfs-row-gap">
+                      <label className="sfs-label" htmlFor="upfront-eligibility-doc">
+                        Upload Eligibility Document (
+                        {nonBtcEligibility?.supportingDocLabel || 'Certificate / Marks Memo'})
+                      </label>
+
+                      <input
+                        id="upfront-eligibility-doc"
+                        type="file"
+                        accept=".pdf,image/jpeg,image/png,image/webp"
+                        disabled={isReadOnly}
+                        onChange={handleDocumentUploadChange}
+                        className={`sfs-input ${errors.document ? 'sfs-input-error' : ''}`}
+                      />
+
+                      {errors.document && (
+                        <span className="sfs-error-text">{errors.document}</span>
+                      )}
+
+                      {!hasSupportingDocument && uploadLimitsSummary && (
+                        <span className="sfs-field-hint">
+                          Max document size: {uploadLimitsSummary.docMaxLabel} (combined limit:{' '}
+                          {uploadLimitsSummary.totalMaxLabel})
+                        </span>
+                      )}
+
+                      {hasSupportingDocument && (
+                        <div className="sfs-inline-doc-status">
+                          <span className="sfs-field-hint">
+                            ✓ Uploaded: <strong>{selectedDocName}</strong>
+                            {docSizeLabel ? ` (${docSizeLabel})` : ''}
+                          </span>
+                          {!isReadOnly && (
+                            <button
+                              type="button"
+                              onClick={handleClearCertificate}
+                              className="sfs-clear-file-btn"
+                              title="Remove uploaded document"
+                            >
+                              Remove ✕
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </NonBtcEligibilityPrompt>
+                )}
               </section>
             )}
 
@@ -1274,6 +1528,7 @@ export default function StudentFormScreen({
                           value={formData.date_of_birth || ''}
                           min={minEligibleDob}
                           max={maxEligibleDob}
+                          disabled={isReadOnly}
                           onChange={handleDobChange}
                           hasError={Boolean(errors.date_of_birth)}
                         />
@@ -1290,8 +1545,9 @@ export default function StudentFormScreen({
                           value={formData.age || ''}
                           readOnly
                           placeholder="Select Date of Birth"
-                          className={`sfs-input sfs-input-readonly ${errors.age ? 'sfs-input-error' : ''
-                            }`}
+                          className={`sfs-input sfs-input-readonly ${
+                            errors.age ? 'sfs-input-error' : ''
+                          }`}
                         />
                         {errors.age && <span className="sfs-error-text">{errors.age}</span>}
                       </div>
@@ -1299,8 +1555,9 @@ export default function StudentFormScreen({
                       <div className="sfs-field">
                         <label className="sfs-label">Gender</label>
                         <div
-                          className={`sfs-radio-group ${errors.gender ? 'sfs-input-error' : ''
-                            }`}
+                          className={`sfs-radio-group ${
+                            errors.gender ? 'sfs-input-error' : ''
+                          }`}
                         >
                           {GENDER_OPTIONS.map((g) => (
                             <label key={g} className="sfs-radio-option">
@@ -1330,8 +1587,9 @@ export default function StudentFormScreen({
                           onChange={onFieldChange}
                           readOnly={isReadOnly}
                           placeholder="Enter nationality..."
-                          className={`sfs-input ${errors.nationality ? 'sfs-input-error' : ''
-                            }`}
+                          className={`sfs-input ${
+                            errors.nationality ? 'sfs-input-error' : ''
+                          }`}
                         />
                         {errors.nationality && (
                           <span className="sfs-error-text">{errors.nationality}</span>
@@ -1349,8 +1607,9 @@ export default function StudentFormScreen({
                           onChange={onFieldChange}
                           readOnly={isReadOnly}
                           placeholder="e.g., Telugu, Kannada, Tamil..."
-                          className={`sfs-input ${errors.mother_tongue ? 'sfs-input-error' : ''
-                            }`}
+                          className={`sfs-input ${
+                            errors.mother_tongue ? 'sfs-input-error' : ''
+                          }`}
                         />
                         {errors.mother_tongue && (
                           <span className="sfs-error-text">{errors.mother_tongue}</span>
@@ -1381,8 +1640,9 @@ export default function StudentFormScreen({
                           onChange={onFieldChange}
                           readOnly={isReadOnly}
                           placeholder="e.g., Pastor, Evangelist, Teacher, Student..."
-                          className={`sfs-input ${errors.occupation ? 'sfs-input-error' : ''
-                            }`}
+                          className={`sfs-input ${
+                            errors.occupation ? 'sfs-input-error' : ''
+                          }`}
                         />
                         {errors.occupation && (
                           <span className="sfs-error-text">{errors.occupation}</span>
@@ -1438,8 +1698,9 @@ export default function StudentFormScreen({
                       value={formData.marital_status || ''}
                       onChange={handleMaritalStatusChange}
                       disabled={isReadOnly}
-                      className={`sfs-input ${errors.marital_status ? 'sfs-input-error' : ''
-                        }`}
+                      className={`sfs-input ${
+                        errors.marital_status ? 'sfs-input-error' : ''
+                      }`}
                     >
                       <option value="">Select Marital Status...</option>
                       {MARITAL_STATUS_OPTIONS.map((status) => (
@@ -1479,8 +1740,9 @@ export default function StudentFormScreen({
                         onChange={onFieldChange}
                         readOnly={isReadOnly}
                         placeholder={spouseLabels.namePlaceholder}
-                        className={`sfs-input ${errors.spouse_name ? 'sfs-input-error' : ''
-                          }`}
+                        className={`sfs-input ${
+                          errors.spouse_name ? 'sfs-input-error' : ''
+                        }`}
                       />
                       {errors.spouse_name && (
                         <span className="sfs-error-text">{errors.spouse_name}</span>
@@ -1517,6 +1779,7 @@ export default function StudentFormScreen({
                     phone={formData.phone || ''}
                     dialCode={activeDialCode}
                     countryName={selectedCountryName}
+                    disabled={isReadOnly}
                     onPhoneChange={(digits) => {
                       clearFieldError('phone');
                       setFormData((prev) => ({ ...prev, phone: digits }));
@@ -1653,8 +1916,9 @@ export default function StudentFormScreen({
                     value={formData.permanent_address || ''}
                     onChange={onFieldChange}
                     readOnly={isReadOnly}
-                    className={`sfs-input ${errors.permanent_address ? 'sfs-input-error' : ''
-                      }`}
+                    className={`sfs-input ${
+                      errors.permanent_address ? 'sfs-input-error' : ''
+                    }`}
                   />
                   {errors.permanent_address && (
                     <span className="sfs-error-text">{errors.permanent_address}</span>
@@ -1670,6 +1934,7 @@ export default function StudentFormScreen({
                 setFormData={setFormData}
                 errors={errors}
                 isExtendedCourse={showExtendedCourseFields}
+                isReadOnly={isReadOnly}
                 onClearError={clearFieldError}
               />
             )}
@@ -1745,8 +2010,9 @@ export default function StudentFormScreen({
                 <button
                   type="submit"
                   disabled={isSubmitting || (isReadOnly && !canManageDirectory)}
-                  className={`sfs-submit-btn ${isEditing && canSubmitEdit ? 'update-mode' : ''
-                    }`}
+                  className={`sfs-submit-btn ${
+                    isEditing && canSubmitEdit ? 'update-mode' : ''
+                  }`}
                 >
                   {isSubmitting
                     ? 'Saving...'

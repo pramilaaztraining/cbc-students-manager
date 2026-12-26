@@ -98,10 +98,6 @@ export const isClosedHistoricalBatch = (batchOrObj, explicitStatus = '') => {
   return false;
 };
 
-/**
- * Returns `true` only when a batch record from `public.batches` is explicitly
- * active (and not closed, archived, completed, blocked, or inactive).
- */
 export const isActiveBatchRecord = (batchOrObj) => {
   if (!batchOrObj) return false;
 

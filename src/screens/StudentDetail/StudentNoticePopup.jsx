@@ -1,14 +1,17 @@
 /**
  * ============================================================================
  * @file src/screens/StudentDetail/StudentNoticePopup.jsx
- * @description Centered bilingual (English + Telugu) popup notice for
- *              submission confirmations and grid/form errors, with pause-on-hover,
+ * @description Bilingual (English + Telugu) popup notice for submission
+ *              confirmations and grid/form errors. Supports row-anchored
+ *              fixed positioning (via notice.anchorStyle) and centered modal
+ *              fallback, portaled to document.body with pause-on-hover,
  *              countdown badge, progress bar, Escape dismissal, and high-contrast
  *              OK / సరే actions.
  * ============================================================================
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
     AUTO_DISMISS_ERROR_MS,
     AUTO_DISMISS_SUCCESS_MS,
@@ -17,6 +20,7 @@ import {
     buildBilingualSuccessCopy,
     shouldShowBatchTagInSuccess,
 } from './studentNoticeCopy';
+import { useDismissablePopover } from '../../hooks/useDismissablePopover';
 import './StudentNoticePopup.css';
 
 export default function StudentNoticePopup({
@@ -26,13 +30,14 @@ export default function StudentNoticePopup({
     onDismissGridError,
     onNavigateToLogin,
 }) {
-    const hasActivePopup = Boolean(saveSuccessNotice || gridErrorNotice);
+    const activeNotice = gridErrorNotice || saveSuccessNotice || null;
+    const hasActivePopup = Boolean(activeNotice);
+    const anchorStyle = activeNotice?.anchorStyle || null;
 
     const [isPopupPaused, setIsPopupPaused] = useState(false);
     const [popupRemainingMs, setPopupRemainingMs] = useState(0);
     const [popupTotalMs, setPopupTotalMs] = useState(0);
 
-    // Initialize / reset countdown timer for active popup notices.
     useEffect(() => {
         if (gridErrorNotice) {
             setPopupTotalMs(AUTO_DISMISS_ERROR_MS);
@@ -49,7 +54,6 @@ export default function StudentNoticePopup({
         return undefined;
     }, [saveSuccessNotice, gridErrorNotice]);
 
-    // Auto-dismiss active popup notices when their duration is configured.
     useEffect(() => {
         if (!hasActivePopup || popupTotalMs <= 0 || isPopupPaused) return undefined;
         const timer = window.setInterval(() => {
@@ -73,17 +77,15 @@ export default function StudentNoticePopup({
         onDismissSaveNotice,
     ]);
 
-    // Allow dismissing active popup notices via Escape key.
-    useEffect(() => {
-        if (!hasActivePopup) return undefined;
-        const onKeyDown = (event) => {
-            if (event.key !== 'Escape') return;
-            if (gridErrorNotice) onDismissGridError?.();
-            else onDismissSaveNotice?.();
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [hasActivePopup, gridErrorNotice, onDismissGridError, onDismissSaveNotice]);
+    const dismissActiveNotice = useCallback(() => {
+        if (gridErrorNotice) onDismissGridError?.();
+        else onDismissSaveNotice?.();
+    }, [gridErrorNotice, onDismissGridError, onDismissSaveNotice]);
+
+    useDismissablePopover(hasActivePopup, dismissActiveNotice, [], {
+        escapeKey: true,
+        eventName: 'keydown',
+    });
 
     const errorCopy = useMemo(
         () => buildBilingualErrorCopy(gridErrorNotice),
@@ -94,7 +96,8 @@ export default function StudentNoticePopup({
         [saveSuccessNotice]
     );
 
-    if (!hasActivePopup) return null;
+    const portalTarget = typeof document !== 'undefined' ? document.body : null;
+    if (!hasActivePopup || !portalTarget) return null;
 
     const popupRemainingSec = Math.ceil(popupRemainingMs / 1000);
     const popupProgressPct =
@@ -102,9 +105,11 @@ export default function StudentNoticePopup({
             ? Math.max(0, Math.min(100, (popupRemainingMs / popupTotalMs) * 100))
             : 0;
 
-    return (
+    return createPortal(
         <div
-            className="sfs-grid-toast-backdrop"
+            className={`sfs-modal-backdrop sfs-grid-toast-backdrop ${
+                anchorStyle ? 'is-anchored' : ''
+            }`}
             onClick={() => {
                 if (gridErrorNotice) onDismissGridError?.();
                 else onDismissSaveNotice?.();
@@ -112,7 +117,8 @@ export default function StudentNoticePopup({
         >
             {gridErrorNotice ? (
                 <aside
-                    className="sfs-grid-toast is-error"
+                    className={`sfs-grid-toast is-error ${anchorStyle ? 'is-anchored' : ''}`}
+                    style={anchorStyle || undefined}
                     role="alert"
                     aria-live="assertive"
                     onMouseEnter={() => setIsPopupPaused(true)}
@@ -176,7 +182,8 @@ export default function StudentNoticePopup({
                 </aside>
             ) : (
                 <aside
-                    className="sfs-grid-toast is-success"
+                    className={`sfs-grid-toast is-success ${anchorStyle ? 'is-anchored' : ''}`}
+                    style={anchorStyle || undefined}
                     role="status"
                     aria-live="polite"
                     onMouseEnter={() => setIsPopupPaused(true)}
@@ -263,6 +270,7 @@ export default function StudentNoticePopup({
                     </div>
                 </aside>
             )}
-        </div>
+        </div>,
+        portalTarget
     );
 }

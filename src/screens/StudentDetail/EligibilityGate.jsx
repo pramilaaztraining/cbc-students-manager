@@ -7,10 +7,9 @@
  *              (BTC / C.Th), live age calculation & age 18–100 check via
  *              DobDatePicker for extended programmes, file/content verification
  *              via certificateVerifier.js (including WebP), guaranteed blob-URL
- *              cleanup on unmount (ref-tracked to prevent double-revocation or
- *              stale-closure leaks), inline preview with key-forced remounting
- *              on file change, checklist, and hard-disabled CTA until every
- *              condition is satisfied.
+ *              cleanup via useObjectUrl, inline preview with key-forced
+ *              remounting on file change, checklist, and hard-disabled CTA until
+ *              every condition is satisfied.
  * ============================================================================
  */
 
@@ -35,6 +34,7 @@ import {
   formatFileSize,
   inspectCertificateFile,
 } from './certificateVerifier';
+import { useObjectUrl } from '../../hooks/useObjectUrl';
 import './EligibilityGate.css';
 
 // Derived digit ceiling from MAX_MINISTRY_YEARS_EXCLUSIVE to avoid hardcoding lengths.
@@ -69,6 +69,19 @@ function sanitizeNumericOnly(rawValue) {
     .slice(0, MAX_MINISTRY_YEARS_DIGITS);
 }
 
+/**
+ * Extracts a safe lowercase pathname from a URL or filename for preview detection.
+ */
+function getSafePath(target) {
+  const raw = String(target || '').trim();
+  if (!raw) return '';
+  try {
+    return new URL(raw, 'http://localhost').pathname.toLowerCase();
+  } catch {
+    return raw.split('?')[0].toLowerCase();
+  }
+}
+
 export default function EligibilityGate({
   formData,
   isBatchLockedForGuest = false,
@@ -93,9 +106,6 @@ export default function EligibilityGate({
   const [pendingSelectionName, setPendingSelectionName] = useState('');
   const [certInspection, setCertInspection] = useState(null);
   const [isInspectingCert, setIsInspectingCert] = useState(false);
-  const [blobPreviewUrl, setBlobPreviewUrl] = useState('');
-  // Tracks the active object URL across renders so unmount cleanup never relies on stale state.
-  const latestBlobUrlRef = useRef('');
 
   useEffect(() => {
     const incoming = formData?.ministry_experience_years;
@@ -119,12 +129,23 @@ export default function EligibilityGate({
         ? formData.aadhar_card
         : null;
 
-  const existingCertUrl =
-    formData?.education_doc_url ||
-    formData?.aadhar_card_url ||
-    formData?.document_url ||
-    formData?.supporting_doc_url ||
-    '';
+  const existingCertUrl = useMemo(() => {
+    const candidates = [
+      formData?.education_doc_url,
+      formData?.aadhar_card_url,
+      formData?.document_url,
+      formData?.supporting_doc_url,
+    ];
+    const found = candidates.find(
+      (val) => typeof val === 'string' && val.trim() !== ''
+    );
+    return found ? found.trim() : '';
+  }, [
+    formData?.education_doc_url,
+    formData?.aadhar_card_url,
+    formData?.document_url,
+    formData?.supporting_doc_url,
+  ]);
 
   // Reset confirmation checkboxes when switching between existing server documents.
   useEffect(() => {
@@ -134,43 +155,19 @@ export default function EligibilityGate({
     }
   }, [activeCertFile, existingCertUrl]);
 
-  // Manage object URL creation and deterministic revocation whenever the selected file changes.
+  // Manage object URL creation and deterministic revocation via useObjectUrl.
+  const blobPreviewUrl = useObjectUrl(activeCertFile);
+  const prevCertFileRef = useRef(null);
+
   useEffect(() => {
-    if (!activeCertFile) {
-      if (latestBlobUrlRef.current) {
-        URL.revokeObjectURL(latestBlobUrlRef.current);
-        latestBlobUrlRef.current = '';
+    if (prevCertFileRef.current !== activeCertFile) {
+      prevCertFileRef.current = activeCertFile;
+      if (activeCertFile) {
+        setUploadAttachIssue('');
+        setPendingSelectionName('');
       }
-      setBlobPreviewUrl('');
-      return undefined;
     }
-
-    setUploadAttachIssue('');
-    setPendingSelectionName('');
-    const url = URL.createObjectURL(activeCertFile);
-    if (latestBlobUrlRef.current) {
-      URL.revokeObjectURL(latestBlobUrlRef.current);
-    }
-    latestBlobUrlRef.current = url;
-    setBlobPreviewUrl(url);
-
-    return () => {
-      URL.revokeObjectURL(url);
-      if (latestBlobUrlRef.current === url) {
-        latestBlobUrlRef.current = '';
-      }
-    };
   }, [activeCertFile]);
-
-  // Revoke any active preview blob URL when the gate unmounts.
-  useEffect(() => {
-    return () => {
-      if (latestBlobUrlRef.current) {
-        URL.revokeObjectURL(latestBlobUrlRef.current);
-        latestBlobUrlRef.current = '';
-      }
-    };
-  }, []);
 
   // Surface a friendly error if the browser/parent fails to attach a selected file in time.
   useEffect(() => {
@@ -184,13 +181,14 @@ export default function EligibilityGate({
   const previewUrl =
     blobPreviewUrl || (existingCertUrl ? resolveMediaUrl(existingCertUrl) : '');
 
+  const previewPath = getSafePath(previewUrl || activeCertFile?.name || '');
+
   const isPdfPreview =
-    activeCertFile?.type === 'application/pdf' ||
-    /\.pdf(\?|$)/i.test(previewUrl || activeCertFile?.name || '');
+    activeCertFile?.type === 'application/pdf' || previewPath.endsWith('.pdf');
 
   const isImagePreview =
     Boolean(activeCertFile?.type?.startsWith('image/')) ||
-    /\.(png|jpe?g|webp|gif)(\?|$)/i.test(previewUrl || activeCertFile?.name || '');
+    /\.(png|jpe?g|webp|gif)$/.test(previewPath);
 
   // Run asynchronous binary-header and PDF keyword verification on newly selected files.
   useEffect(() => {

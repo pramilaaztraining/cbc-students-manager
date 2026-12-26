@@ -5,13 +5,6 @@
  *              the application. Re-exports batch/course helpers (including
  *              `fetchDbBatches` backed by PostgreSQL `public.batches`) from
  *              `courseBatchUtils.js` to avoid duplicate logic.
- *
- * Updates in this revision:
- *  - Passed `batchStatus` into `getDisplayBatch` inside `getStudentBasicDetails`
- *    so closed/inactive batch metadata is evaluated consistently.
- *  - Added `isLegacyRollPlaceholder` and filtered out `*_NEW_*` placeholder
- *    roll numbers (e.g., `BTC_NEW_01`) inside `getStudentRollNumber` so
- *    unassigned students display `Pending` instead of colliding roll numbers.
  * ============================================================================
  */
 
@@ -28,27 +21,11 @@ import {
 
 export { isBtcCourse, getDisplayBatch, formatCourseAndBatch, fetchDbBatches };
 
-/**
- * Checks whether a roll number is a legacy unassigned placeholder
- * such as `BTC_NEW_01`.
- *
- * @param {string|null|undefined} value
- * @returns {boolean}
- */
 export const isLegacyRollPlaceholder = (value) => {
   if (!value) return false;
   return /^[A-Z]+_NEW_\d+$/i.test(String(value).trim());
 };
 
-/**
- * Resolves a student's formatted roll number from common record field names.
- * Filters out legacy `*_NEW_*` placeholders so unassigned students do not
- * display colliding values like `BTC_NEW_01`.
- *
- * @param {object|null|undefined} record
- * @param {string} [fallback='Pending']
- * @returns {string}
- */
 export const getStudentRollNumber = (record, fallback = 'Pending') => {
   if (!record || typeof record !== 'object') return fallback;
 
@@ -82,13 +59,6 @@ export const getStudentRollNumber = (record, fallback = 'Pending') => {
   return fallback;
 };
 
-/**
- * Formats the student's full name cleanly WITHOUT appending ID or Roll Number.
- *
- * @param {object|null|undefined} record
- * @param {string} [fallback='Student']
- * @returns {string}
- */
 export const getStudentFullName = (record, fallback = 'Student') => {
   if (!record || typeof record !== 'object') return fallback;
 
@@ -106,39 +76,30 @@ export const getStudentFullName = (record, fallback = 'Student') => {
   return String(singleNameField || '').trim() || fallback;
 };
 
-/**
- * Builds a normalized basic-details object with separate identity fields so
- * tables, cards, dropdowns, and PDFs can display Roll Number and Name
- * side-by-side or in separate columns without concatenating them.
- * Supports DB-backed batch fields (`batch`, `batch_name`, `batch_code`).
- *
- * @param {object} [record={}]
- * @param {object} [options={}]
- * @returns {object}
- */
 export const getStudentBasicDetails = (record = {}, options = {}) => {
+  const safeRecord = record && typeof record === 'object' ? record : {};
   const {
     fallbackName = 'Student',
     fallbackRoll = 'Pending',
     fallbackCourse = '—',
     nonBtcBatchFallback = '',
-  } = options;
+  } = options || {};
 
-  const fullName = getStudentFullName(record, fallbackName);
-  const rollNumber = getStudentRollNumber(record, fallbackRoll);
+  const fullName = getStudentFullName(safeRecord, fallbackName);
+  const rollNumber = getStudentRollNumber(safeRecord, fallbackRoll);
   const course =
-    String(record?.course || fallbackCourse).trim() || fallbackCourse;
+    String(safeRecord.course || fallbackCourse).trim() || fallbackCourse;
   const isBtc = isBtcCourse(course);
 
   const rawBatch =
-    record?.batch || record?.batch_name || record?.batchName || '';
+    safeRecord.batch || safeRecord.batch_name || safeRecord.batchName || '';
   const batchCode = String(
-    record?.batch_code || record?.batchCode || ''
+    safeRecord.batch_code || safeRecord.batchCode || ''
   ).trim();
   const batchStatus = String(
-    record?.batch_status ||
-      (typeof record?.is_closed === 'boolean'
-        ? record.is_closed
+    safeRecord.batch_status ||
+      (typeof safeRecord.is_closed === 'boolean'
+        ? safeRecord.is_closed
           ? 'closed'
           : 'open'
         : '')
@@ -153,7 +114,7 @@ export const getStudentBasicDetails = (record = {}, options = {}) => {
   const courseAndBatch = formatCourseAndBatch(course, rawBatch);
 
   return {
-    id: record?.id ?? record?.student_id ?? null,
+    id: safeRecord.id ?? safeRecord.student_id ?? null,
     rollNumber,
     fullName,
     course,
@@ -162,8 +123,8 @@ export const getStudentBasicDetails = (record = {}, options = {}) => {
     batchCode,
     batchStatus,
     courseAndBatch,
-    phone: String(record?.phone || record?.mobile || '—').trim() || '—',
-    email: String(record?.email || '').trim(),
-    district: String(record?.district || '—').trim() || '—',
+    phone: String(safeRecord.phone || safeRecord.mobile || '—').trim() || '—',
+    email: String(safeRecord.email || '').trim(),
+    district: String(safeRecord.district || '—').trim() || '—',
   };
 };

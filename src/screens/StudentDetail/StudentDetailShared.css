@@ -1,0 +1,87 @@
+/* ============================================================================
+ * @file src/screens/StudentDetail/StudentDetailShared.css
+ * @description Canonical shared primitives for StudentDetail screens.
+ * ============================================================================ */
+
+.sfs-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: var(--sfs-backdrop-z, 2147483000);
+  background: var(--sfs-backdrop-bg, rgba(15, 23, 42, 0.56));
+  backdrop-filter: var(--sfs-backdrop-blur, blur(2px));
+  display: grid;
+  place-items: center;
+  align-content: center;
+  padding: max(16px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  transform: none;
+  contain: none;
+  animation: sfsToastFadeIn 0.16s ease-out;
+}
+
+.sfs-modal-backdrop > * {
+  position: relative;
+  margin: auto;
+  max-width: min(100%, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+}
+
+.sfs-popover-surface {
+  position: absolute;
+  top: calc(100% + var(--sfs-popover-offset, 6px));
+  left: 0;
+  z-index: var(--sfs-popover-z, 60);
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.18);
+  box-sizing: border-box;
+}
+
+.sfs-doc-link {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e40af;
+  transition: all 0.14s ease;
+}
+
+.sfs-doc-link:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+@keyframes sfsToastFadeIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sfsModalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

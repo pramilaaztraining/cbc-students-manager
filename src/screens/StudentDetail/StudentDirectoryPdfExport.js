@@ -20,6 +20,7 @@ import {
   resolveEffectiveOfficeDecision,
   resolveMediaUrl,
 } from './StudentFormConstants';
+import { sanitizeStudentEmail } from './studentFormValidation';
 
 // Watermark label applied across printed landscape directory and portrait profile pages
 const WATERMARK_LABEL = 'CHRIST BIBLE COLLEGE (CBC)';
@@ -47,11 +48,7 @@ const STATUS_FILTER_LABELS = {
 /**
  * Hides synthetic guest session emails (e.g., "anon_36968a1a-...") from exported PDFs.
  */
-const formatDisplayEmail = (rawEmail) => {
-  const clean = String(rawEmail || '').trim();
-  if (!clean || /^anon_/i.test(clean)) return '—';
-  return clean;
-};
+const formatDisplayEmail = (rawEmail) => sanitizeStudentEmail(rawEmail) || '—';
 
 /**
  * Resolves the absolute URL to the external print stylesheet in `public/`.
@@ -138,6 +135,23 @@ const formatCourseLabel = (student = {}) => {
     return `${course} (${student.batch})`;
   }
   return course;
+};
+
+/**
+ * Normalizes stored qualifications (array or JSON string) into non-empty entries.
+ */
+const parseQualificationRows = (rawQualifications) => {
+  let parsed = rawQualifications;
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      parsed = [];
+    }
+  }
+  return Array.isArray(parsed)
+    ? parsed.filter((q) => q && (q.degree || q.institution || q.year))
+    : [];
 };
 
 /**
@@ -376,20 +390,7 @@ export function downloadSingleStudentPdf(row, isAdmin = false) {
     ? row.interest.join(', ')
     : row.interest || '—';
 
-  // Parse educational qualifications whether stored as an array or JSON string
-  let parsedQualifications = row.qualifications;
-  if (typeof parsedQualifications === 'string') {
-    try {
-      parsedQualifications = JSON.parse(parsedQualifications);
-    } catch {
-      parsedQualifications = [];
-    }
-  }
-  const qualificationRows = Array.isArray(parsedQualifications)
-    ? parsedQualifications.filter(
-        (q) => q && (q.degree || q.institution || q.year)
-      )
-    : [];
+  const qualificationRows = parseQualificationRows(row.qualifications);
 
   const qualificationTableHtml =
     qualificationRows.length > 0

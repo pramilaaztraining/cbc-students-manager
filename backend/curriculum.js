@@ -1,12 +1,15 @@
 /**
  * ============================================================================
  * @file backend/curriculum.js
- * @description Curriculum, course track, section, subject, and optional
- *              semester / academic-year metadata routes for CBC Manager.
+ * @description Curriculum, course track, section, subject, fee-schedule, and
+ *              optional semester / academic-year metadata routes for CBC Manager.
  *
  *              - Avoids repeating `42P01` console warnings when optional
  *                tables (`public.semesters`, `public.academic_years`) are not
  *                present in the PostgreSQL database.
+ *              - Joins active `public.course_fee_schedules` and course
+ *                eligibility metadata onto `public.courses` so clients receive
+ *                DB-driven fees and document requirements in one payload.
  *              - Works with native Node `http` (`url` + `parseBody`) as well
  *                as Express-style `req.query` callers.
  * ============================================================================
@@ -70,6 +73,13 @@ function deriveSemesterNumber(sectionKey, semesterLabel) {
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
 }
 
+function normalizeSupportingDocLabel(rawLabel) {
+  const clean = String(rawLabel || '').trim();
+  if (!clean) return '';
+  if (/^not\s+required\b/i.test(clean)) return '';
+  return clean;
+}
+
 function writeJson(res, statusCode, payload) {
   if (typeof res.status === 'function' && typeof res.json === 'function') {
     return res.status(statusCode).json(payload);
@@ -118,6 +128,88 @@ async function fetchOptionalAcademicYears() {
   }
 }
 
+async function fetchCoursesWithSchedules() {
+  try {
+    const res = await pool.query(`
+      SELECT
+        c.id AS course_id,
+        c.id,
+        c.track_key,
+        c.course_name,
+        c.title,
+        c.subtitle,
+        c.course_aliases,
+        c.eligibility_requirement,
+        COALESCE(c.min_ministry_years, 0)::int AS min_ministry_years,
+        c.supporting_doc_label,
+        c.display_order,
+        COALESCE(c.is_active, TRUE) AS is_active,
+        COALESCE(f.application_fee, 0)::numeric AS application_fee,
+        COALESCE(f.monthly_tuition_fee, 0)::numeric AS monthly_tuition_fee,
+        COALESCE(f.graduation_fee, 0)::numeric AS graduation_fee,
+        COALESCE(
+          f.total_course_fee,
+          COALESCE(f.application_fee, 0)
+          + COALESCE(f.monthly_tuition_fee, 0)
+          + COALESCE(f.graduation_fee, 0)
+        )::numeric AS total_fee,
+        COALESCE(f.is_free, LOWER(TRIM(c.track_key)) = 'btc') AS is_free,
+        COALESCE(f.currency, 'INR') AS currency
+      FROM public.courses c
+      LEFT JOIN LATERAL (
+        SELECT
+          cfs.application_fee,
+          cfs.monthly_tuition_fee,
+          cfs.graduation_fee,
+          cfs.total_course_fee,
+          cfs.is_free,
+          cfs.currency
+        FROM public.course_fee_schedules cfs
+        WHERE (
+            cfs.course_id = c.id
+            OR (
+              cfs.course_id IS NULL
+              AND LOWER(TRIM(COALESCE(cfs.track_key, ''))) = LOWER(TRIM(COALESCE(c.track_key, '')))
+            )
+          )
+          AND COALESCE(cfs.is_active, TRUE) = TRUE
+          AND (cfs.effective_from IS NULL OR cfs.effective_from <= CURRENT_DATE)
+        ORDER BY cfs.effective_from DESC NULLS LAST, cfs.id DESC
+        LIMIT 1
+      ) f ON TRUE
+      WHERE COALESCE(c.is_active, TRUE) = TRUE
+      ORDER BY c.display_order ASC, c.id ASC
+    `);
+    return (res.rows || []).map((row) => ({
+      ...row,
+      supporting_doc_label: normalizeSupportingDocLabel(row.supporting_doc_label),
+    }));
+  } catch (err) {
+    if (err?.code !== '42703' && err?.code !== '42P01') throw err;
+    const fallback = await pool.query(`
+      SELECT
+        c.id AS course_id,
+        c.id,
+        c.track_key,
+        c.course_name,
+        c.title,
+        c.subtitle,
+        c.eligibility_requirement,
+        COALESCE(c.min_ministry_years, 0)::int AS min_ministry_years,
+        c.supporting_doc_label,
+        c.display_order,
+        COALESCE(c.is_active, TRUE) AS is_active
+      FROM public.courses c
+      WHERE COALESCE(c.is_active, TRUE) = TRUE
+      ORDER BY c.display_order ASC, c.id ASC
+    `);
+    return (fallback.rows || []).map((row) => ({
+      ...row,
+      supporting_doc_label: normalizeSupportingDocLabel(row.supporting_doc_label),
+    }));
+  }
+}
+
 async function handleCurriculumRoutes(req, res, url) {
   if (req.method !== 'GET') return false;
 
@@ -160,24 +252,12 @@ async function handleCurriculumRoutes(req, res, url) {
       return true;
     }
 
-    const coursesRes = await pool.query(`
-      SELECT
-        id,
-        track_key,
-        course_name,
-        title,
-        subtitle,
-        display_order,
-        COALESCE(is_active, TRUE) AS is_active
-      FROM public.courses
-      WHERE COALESCE(is_active, TRUE) = TRUE
-      ORDER BY display_order ASC, id ASC
-    `);
+    const coursesRows = await fetchCoursesWithSchedules();
 
     if (isTracksRoute) {
       writeJson(res, 200, {
         success: true,
-        courses: coursesRes.rows || [],
+        courses: coursesRows,
       });
       return true;
     }
@@ -220,7 +300,7 @@ async function handleCurriculumRoutes(req, res, url) {
 
     const subjectsRes = await pool.query(
       `
-      SELECT
+      SELECT DISTINCT ON (cs.id)
         cs.id,
         COALESCE(c.course_name, cs.track_key) AS course,
         cs.track_key,
@@ -232,12 +312,12 @@ async function handleCurriculumRoutes(req, res, url) {
         cs.credit_hours,
         cs.display_order
       FROM public.course_subjects cs
-      LEFT JOIN public.courses c ON c.track_key = cs.track_key
+      LEFT JOIN public.courses c ON LOWER(TRIM(c.track_key)) = LOWER(TRIM(cs.track_key))
       LEFT JOIN public.course_sections sec
-        ON sec.track_key = cs.track_key
+        ON LOWER(TRIM(sec.track_key)) = LOWER(TRIM(cs.track_key))
        AND sec.section_key = cs.section_key
       ${subjectsWhere}
-      ORDER BY cs.track_key ASC, cs.display_order ASC, cs.id ASC
+      ORDER BY cs.id ASC, cs.track_key ASC, cs.display_order ASC
       `,
       subjectsParams
     );
@@ -265,7 +345,7 @@ async function handleCurriculumRoutes(req, res, url) {
 
     writeJson(res, 200, {
       success: true,
-      courses: coursesRes.rows || [],
+      courses: coursesRows,
       sections: sectionsRes.rows || [],
       subjects,
       semesters,

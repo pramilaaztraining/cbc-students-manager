@@ -35,7 +35,6 @@ export default function CourseSubjectSelector({
     getYearSemestersForCourse,
   } = useCurriculum();
 
-  // Deduplicate course entries by normalized code to prevent duplicate keys
   const courseOptions = useMemo(() => {
     const seen = new Set();
     const list = [];
@@ -54,19 +53,16 @@ export default function CourseSubjectSelector({
     return list;
   }, [courses]);
 
-  // Subjects filtered dynamically for the currently selected course
-  const courseSubjects = useMemo(
-    () => getSubjectsForCourse(course),
-    [getSubjectsForCourse, course]
-  );
+  const courseSubjects = useMemo(() => {
+    const list = getSubjectsForCourse?.(course);
+    return Array.isArray(list) ? list : [];
+  }, [getSubjectsForCourse, course]);
 
-  // Deduplicated Year & Semester options for the currently selected course
-  const yearSemOptions = useMemo(
-    () => buildUniqueYearSemOptions(getYearSemestersForCourse(course)),
-    [getYearSemestersForCourse, course]
-  );
+  const yearSemOptions = useMemo(() => {
+    const list = getYearSemestersForCourse?.(course);
+    return buildUniqueYearSemOptions(Array.isArray(list) ? list : []);
+  }, [getYearSemestersForCourse, course]);
 
-  // Update subject selection and auto-sync matching Year & Semester when available
   const handleSubjectChange = (nextSubjectName) => {
     onSubjectChange?.(nextSubjectName);
     if (onYearSemesterChange) {
@@ -84,12 +80,11 @@ export default function CourseSubjectSelector({
 
   return (
     <>
-      {/* Course Dropdown */}
       <div className="fr-field">
         <label htmlFor="db-course-select">Course {required ? '*' : ''}</label>
         <select
           id="db-course-select"
-          value={course}
+          value={course || ''}
           disabled={loading}
           onChange={(e) => {
             onCourseChange?.(e.target.value);
@@ -107,7 +102,6 @@ export default function CourseSubjectSelector({
         </select>
       </div>
 
-      {/* Subject Dropdown / Datalist */}
       {onSubjectChange && (
         <div className="fr-field">
           <label htmlFor="db-subject-select">
@@ -123,7 +117,7 @@ export default function CourseSubjectSelector({
                     ? 'Loading subjects...'
                     : `Select or type ${course} subject`
                 }
-                value={subject}
+                value={subject || ''}
                 disabled={loading || !course || course === 'ALL'}
                 onChange={(e) => handleSubjectChange(e.target.value)}
                 required={required}
@@ -143,7 +137,7 @@ export default function CourseSubjectSelector({
           ) : (
             <select
               id="db-subject-select"
-              value={subject}
+              value={subject || ''}
               disabled={loading || !course || course === 'ALL'}
               onChange={(e) => handleSubjectChange(e.target.value)}
               required={required}
@@ -169,19 +163,18 @@ export default function CourseSubjectSelector({
         </div>
       )}
 
-      {/* Year & Semester Dropdown */}
       {onYearSemesterChange && (
         <div className="fr-field">
           <label htmlFor="db-year-sem-select">Year &amp; Semester</label>
           <select
             id="db-year-sem-select"
-            value={yearSemester}
+            value={yearSemester || ''}
             disabled={loading}
             onChange={(e) => onYearSemesterChange(e.target.value)}
           >
             <option value="">-- Select Year &amp; Semester --</option>
-            {yearSemOptions.map((opt) => (
-              <option key={opt.canonicalKey} value={opt.value}>
+            {yearSemOptions.map((opt, idx) => (
+              <option key={`${opt.canonicalKey}-${idx}`} value={opt.value}>
                 {opt.label}
               </option>
             ))}

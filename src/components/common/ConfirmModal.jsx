@@ -7,12 +7,12 @@
  * ============================================================================
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import './ConfirmModal.css';
 
 export default function ConfirmModal({
   isOpen,
-  mode = 'confirm', // 'confirm' | 'alert'
+  mode = 'confirm',
   title = 'Confirm Action',
   secondaryTitle = 'చర్యను నిర్ధారించండి',
   message = '',
@@ -22,9 +22,9 @@ export default function ConfirmModal({
   cancelLabel,
   secondaryCancelLabel = '',
   busyLabel = 'Please wait... / దయచేసి వేచి ఉండండి...',
-  variant = 'primary', // 'primary' | 'danger' | 'success'
+  variant = 'primary',
   isBusy = false,
-  autoCloseMs = 0, // e.g., 3500 for 3.5s auto-dismiss timer (0 = disabled)
+  autoCloseMs = 0,
   pauseOnHover = true,
   showCountdown = true,
   onConfirm,
@@ -38,9 +38,10 @@ export default function ConfirmModal({
 
   const [remainingMs, setRemainingMs] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
+  const hasFiredTimeoutRef = useRef(false);
 
-  // Initialize / reset countdown timer when modal opens or duration changes
   useEffect(() => {
+    hasFiredTimeoutRef.current = false;
     if (!isOpen || !autoCloseMs || autoCloseMs <= 0) {
       setRemainingMs(0);
       return undefined;
@@ -48,7 +49,6 @@ export default function ConfirmModal({
     setRemainingMs(autoCloseMs);
   }, [isOpen, autoCloseMs]);
 
-  // Tick countdown timer (pauses on hover or while busy)
   useEffect(() => {
     if (!isOpen || !autoCloseMs || autoCloseMs <= 0) return undefined;
     if (isBusy || (pauseOnHover && isHovered)) return undefined;
@@ -57,9 +57,9 @@ export default function ConfirmModal({
     const id = window.setInterval(() => {
       setRemainingMs((prev) => {
         const next = Math.max(0, prev - intervalMs);
-        if (next === 0) {
+        if (next === 0 && !hasFiredTimeoutRef.current) {
+          hasFiredTimeoutRef.current = true;
           window.clearInterval(id);
-          // Trigger dismiss/confirm callback on timer completion
           if (isAlert && onConfirm) {
             onConfirm();
           } else {
@@ -82,7 +82,6 @@ export default function ConfirmModal({
     onCancel,
   ]);
 
-  // Escape key dismissal
   useEffect(() => {
     if (!isOpen) return undefined;
     const onKeyDown = (e) => {

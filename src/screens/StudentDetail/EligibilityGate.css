@@ -3,7 +3,9 @@
  * @file src/screens/StudentDetail/EligibilityGate.css
  * @description External stylesheet for the pre-registration EligibilityGate
  *              component. Uses CSS classes exclusively (zero inline CSS).
- *              Shared button styles like .sfs-clear-file-btn live in
+ *              Shared layout/upload styles (.sfs-grid-1, .sfs-grid-2,
+ *              .sfs-upload-btn-row, .sfs-upload-format-hint,
+ *              .sfs-clear-file-btn, .sfs-category-header) live in
  *              StudentFormScreen.css.
  * ============================================================================
  */
@@ -11,51 +13,48 @@
 .sfs-eligibility-gate {
   display: flex;
   flex-direction: column;
-  gap: 1.35rem;
-  padding: 0 26px 26px;
-  margin-top: 1.15rem;
-  margin-bottom: 1.75rem;
+  gap: 16px;
+  padding: 20px;
+  margin: 16px 0 4px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 14px;
+  overflow: hidden;
 }
 
-.sfs-eligibility-gate .sfs-category-header {
-  margin: 0 -26px 0.25rem;
-  padding: 16px 26px;
-}
-
-.sfs-grid-1 {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1.25rem;
-}
-
-.sfs-grid-2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.25rem 1.5rem;
+.sfs-eligibility-gate *,
+.sfs-eligibility-gate *::before,
+.sfs-eligibility-gate *::after {
+  box-sizing: border-box;
 }
 
 @media (max-width: 720px) {
   .sfs-eligibility-gate {
-    padding: 0 16px 20px;
-  }
-
-  .sfs-eligibility-gate .sfs-category-header {
-    margin: 0 -16px 0.25rem;
-    padding: 14px 16px;
-  }
-
-  .sfs-grid-2 {
-    grid-template-columns: 1fr;
+    padding: 14px;
+    gap: 12px;
   }
 }
 
+/* Main Eligibility Criteria Card */
 .sfs-eligibility-rule-box {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border-radius: 12px;
   background-color: #ffffff;
-  border: 1.5px solid #93c5fd;
-  border-left: 5px solid #1e3a8a;
-  box-shadow: 0 6px 18px rgba(30, 58, 138, 0.06);
+  border: 1px solid #bfdbfe;
+  box-shadow: 0 4px 12px rgba(30, 58, 138, 0.05);
   overflow: hidden;
+}
+
+/* Prevent .sfs-row-gap's dashed top border from doubling up on the card header */
+.sfs-eligibility-rule-box.sfs-row-gap {
+  border-top: 1px solid #bfdbfe;
+  padding-top: 0;
 }
 
 .sfs-eligibility-rule-top {
@@ -63,31 +62,32 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 10px 18px;
-  background: linear-gradient(90deg, #1e3a8a 0%, #1d4ed8 100%);
+  padding: 12px 18px;
+  background: linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%);
   color: #ffffff;
 }
 
 .sfs-eligibility-rule-badge {
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: 999px;
-  background-color: #fde68a;
-  color: #78350f;
+  background-color: #fef08a;
+  color: #713f12;
   font-size: 11px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.45px;
+  white-space: nowrap;
 }
 
 .sfs-eligibility-rule-title {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 700;
   color: #ffffff;
 }
 
 .sfs-eligibility-rule-main {
-  padding: 14px 18px 10px;
+  padding: 16px 18px 10px;
 }
 
 .sfs-eligibility-rule-kicker {
@@ -95,15 +95,16 @@
   font-size: 11px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: #1e3a8a;
-  margin-bottom: 3px;
+  letter-spacing: 0.6px;
+  color: #1d4ed8;
+  margin-bottom: 4px;
 }
 
 .sfs-eligibility-rule-text {
   margin: 0;
-  font-size: 14.5px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
   color: #0f172a;
 }
 
@@ -117,37 +118,187 @@
 .sfs-rule-chip {
   display: inline-flex;
   align-items: center;
-  padding: 4px 10px;
+  gap: 5px;
+  padding: 5px 12px;
   border-radius: 999px;
   background-color: #eff6ff;
-  border: 1px solid #bfdbfe;
+  border: 1px solid #93c5fd;
   color: #1e3a8a;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
-.sfs-eligibility-gate .sfs-upload-box {
-  padding: 18px 20px;
+/* Layman Fee Breakdown Card (NonBtcEligibilityPrompt) */
+.sfs-fee-breakdown-box {
+  margin: 0 18px 16px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+}
+
+.sfs-fee-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.sfs-fee-breakdown-item {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.sfs-fee-breakdown-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+.sfs-fee-breakdown-meta {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #475569;
+}
+
+.sfs-fee-breakdown-box .sfs-field-hint {
+  margin-top: 10px;
+  background-color: #fffbeb;
+  border-color: #fcd34d;
+  color: #78350f;
+}
+
+@media (max-width: 680px) {
+  .sfs-fee-breakdown-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Keep embedded upload field inside NonBtcEligibilityPrompt aligned with card gutters */
+.sfs-eligibility-rule-box > .sfs-field {
+  margin: 0 18px 16px;
+  padding: 14px 16px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+/* Upload Card — clean white surface with safe inner width */
+.sfs-eligibility-gate .sfs-field {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 16px 18px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
   border-radius: 12px;
+  overflow: hidden;
+}
+
+.sfs-eligibility-rule-box > .sfs-field {
+  width: auto;
+}
+
+.sfs-eligibility-gate .sfs-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 6px;
+}
+
+.sfs-eligibility-gate .sfs-upload-box {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background-color: #f8fafc;
+  border: 1.5px dashed #94a3b8;
 }
 
 .sfs-eligibility-gate .sfs-upload-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
   gap: 8px;
 }
 
-.sfs-upload-btn-row {
-  display: flex;
+/* Uploaded File Status Row — soft green success tint + zero clipping */
+.sfs-eligibility-gate .sfs-inline-doc-status,
+.sfs-eligibility-rule-box .sfs-inline-doc-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 10px;
+  padding: 10px 14px;
+  background-color: #f0fdf4;
+  border: 1px solid #86efac;
+  border-left: 4px solid #16a34a;
+  border-radius: 10px;
+  color: #166534;
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.sfs-upload-format-hint {
-  font-size: 0.8rem;
-  color: #64748b;
-  line-height: 1.45;
+.sfs-inline-doc-status > span,
+.sfs-inline-doc-status > div {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+.sfs-inline-doc-status .sfs-clear-file-btn,
+.sfs-inline-doc-status button {
+  width: auto;
+  min-width: max-content;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid #fca5a5;
+  background-color: #fef2f2;
+  color: #b91c1c;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sfs-inline-doc-status .sfs-clear-file-btn:hover,
+.sfs-inline-doc-status button:hover {
+  background-color: #fee2e2;
+  border-color: #f87171;
+}
+
+@media (max-width: 520px) {
+  .sfs-eligibility-gate .sfs-inline-doc-status,
+  .sfs-eligibility-rule-box .sfs-inline-doc-status {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+
+  .sfs-inline-doc-status > span,
+  .sfs-inline-doc-status > div {
+    white-space: normal;
+    word-break: break-word;
+  }
+}
+
+/* Document Preview Card */
 .sfs-cert-preview-card {
   margin-top: 0.65rem;
   border: 1px solid #cbd5e1;
@@ -160,8 +311,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.5rem;
-  padding: 0.6rem 0.9rem;
+  padding: 0.65rem 0.95rem;
   background-color: #e2e8f0;
   font-size: 0.8125rem;
   font-weight: 600;
@@ -207,18 +359,102 @@
   background-color: #ffffff;
 }
 
+/* Pending Checklist — soft amber so users immediately spot what to finish */
+.sfs-eligibility-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.sfs-eligibility-checklist {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background-color: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-left: 5px solid #d97706;
+  color: #78350f;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.sfs-eligibility-rule-box > .sfs-eligibility-checklist {
+  width: auto;
+  margin: 0 18px 16px;
+}
+
+.sfs-checklist-title {
+  font-weight: 800;
+  color: #92400e;
+  font-size: 13.5px;
+}
+
+.sfs-checklist-list {
+  margin: 10px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sfs-checklist-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: #78350f;
+}
+
+.sfs-checklist-list button {
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid #f59e0b;
+  background-color: #ffffff;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sfs-checklist-list button:hover {
+  background-color: #fef3c7;
+  color: #78350f;
+}
+
+/* Confirmation Checkbox Card — calm blue highlight */
 .sfs-eligibility-confirm {
   display: flex;
   align-items: flex-start;
-  gap: 0.75rem;
-  padding: 0.85rem 1rem;
-  border-radius: 10px;
-  background-color: #f8fafc;
-  border: 1px solid #cbd5e1;
-  font-size: 0.9rem;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background-color: #eff6ff;
+  border: 1.5px solid #93c5fd;
+  font-size: 13.5px;
+  font-weight: 600;
   line-height: 1.5;
-  color: #1f2933;
+  color: #1e3a8a;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sfs-eligibility-rule-box > .sfs-eligibility-confirm {
+  width: auto;
+  margin: 0 18px 18px;
+}
+
+.sfs-eligibility-confirm:hover:not(.is-disabled) {
+  background-color: #dbeafe;
+  border-color: #60a5fa;
 }
 
 .sfs-eligibility-confirm.is-disabled {
@@ -227,35 +463,12 @@
 }
 
 .sfs-eligibility-confirm input[type='checkbox'] {
-  margin-top: 0.25rem;
-}
-
-.sfs-eligibility-notices {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.sfs-eligibility-checklist {
-  padding: 0.85rem 1.05rem;
-  border-radius: 10px;
-  background-color: #f8fafc;
-  border: 1px solid #cbd5e1;
-  color: #334155;
-  font-size: 0.875rem;
-}
-
-.sfs-checklist-title {
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.sfs-checklist-list {
-  margin: 0.45rem 0 0;
-  padding-left: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  accent-color: #1d4ed8;
+  flex-shrink: 0;
+  cursor: pointer;
 }
 
 .sfs-eligibility-actions {
@@ -299,7 +512,7 @@
 }
 
 .sfs-eligibility-alert {
-  padding: 0.85rem 1.05rem;
+  padding: 0.9rem 1.15rem;
   border-radius: 10px;
   font-size: 0.875rem;
   line-height: 1.5;
@@ -336,4 +549,9 @@
   border: 1px solid #86efac;
   border-left: 4px solid #16a34a;
   color: #166534;
+}
+
+.sfs-eligibility-gate .sfs-upload-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }

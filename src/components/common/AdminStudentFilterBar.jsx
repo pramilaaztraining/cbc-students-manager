@@ -25,7 +25,6 @@ import {
 import StudentSearchSelect from './StudentSearchSelect';
 import './AdminStudentFilterBar.css';
 
-// Strip trailing "Subjects" wording so course dropdowns show program names
 function sanitizeCourseOptionLabel(rawLabel, code) {
   const cleanLabel = String(rawLabel || code || '')
     .replace(/\s*[-—–]?\s*subjects\s*$/i, '')
@@ -48,10 +47,10 @@ export default function AdminStudentFilterBar({
   inputId = 'admin-student-filter',
 }) {
   const { courses, loading } = useCurriculum();
+  const safeStudents = Array.isArray(students) ? students : [];
 
   const normalize = (val) => String(val || '').trim().toUpperCase();
 
-  // Deduplicate course options by normalized code so combined tracks never produce duplicate keys
   const courseOptions = useMemo(() => {
     const seen = new Set();
     const list = [];
@@ -75,21 +74,25 @@ export default function AdminStudentFilterBar({
     [selectedCourse]
   );
 
-  // Scope students to the selected course first so batch and student lists stay aligned
   const courseFilteredStudents = useMemo(() => {
     if (!selectedCourse || normalize(selectedCourse) === 'ALL') {
-      return students;
+      return safeStudents;
     }
-    return students.filter((s) => {
+    const matchedCourseObj = (Array.isArray(courses) ? courses : []).find(
+      (c) =>
+        normalize(getCourseCodeFromRecord(c)) === normalize(selectedCourse)
+    );
+    return safeStudents.filter((s) => {
       const studentCourse = s.course || s.course_code || s.program || '';
       return (
         normalize(studentCourse) === normalize(selectedCourse) ||
-        doesCourseMatch(studentCourse, selectedCourse)
+        (matchedCourseObj
+          ? doesCourseMatch(matchedCourseObj, studentCourse)
+          : false)
       );
     });
-  }, [students, selectedCourse]);
+  }, [safeStudents, selectedCourse, courses]);
 
-  // Use active non-closed batches when supplied; otherwise extract unique active batches from BTC students
   const batchOptions = useMemo(() => {
     if (!showBatchDropdown) return [];
 
@@ -146,21 +149,20 @@ export default function AdminStudentFilterBar({
     );
   }, [showBatchDropdown, batches, courseFilteredStudents]);
 
-  // Reset stale batch filters whenever the active batch list no longer contains selectedBatch
   useEffect(() => {
     if (!showBatchDropdown) return;
     if (
       selectedBatch &&
       normalize(selectedBatch) !== 'ALL' &&
       !batchOptions.some(
-        (opt) => opt.value.toLowerCase() === String(selectedBatch).trim().toLowerCase()
+        (opt) =>
+          opt.value.toLowerCase() === String(selectedBatch).trim().toLowerCase()
       )
     ) {
       onBatchChange?.('ALL');
     }
   }, [showBatchDropdown, batchOptions, selectedBatch, onBatchChange]);
 
-  // Apply selected batch filter on top of course-filtered students
   const filteredStudents = useMemo(() => {
     return courseFilteredStudents.filter((s) => {
       const courseVal = s.course || s.course_code || s.program || '';
@@ -170,14 +172,12 @@ export default function AdminStudentFilterBar({
     });
   }, [courseFilteredStudents, selectedBatch]);
 
-  // Reset downstream batch and student selections whenever the course changes
   const handleCourseSelect = (nextCourse) => {
     onCourseChange?.(nextCourse);
     onBatchChange?.('ALL');
     onStudentChange?.(allowAllStudents ? 'ALL' : '');
   };
 
-  // Reset student selection whenever the batch changes
   const handleBatchSelect = (nextBatch) => {
     onBatchChange?.(nextBatch);
     onStudentChange?.(allowAllStudents ? 'ALL' : '');
@@ -185,7 +185,6 @@ export default function AdminStudentFilterBar({
 
   return (
     <div className="asfb-card">
-      {/* Course selector populated from CurriculumContext */}
       <div className="asfb-field asfb-field--course">
         <label htmlFor={`${inputId}-course`} className="asfb-label">
           Course
@@ -206,7 +205,6 @@ export default function AdminStudentFilterBar({
         </select>
       </div>
 
-      {/* Batch selector scoped to active BTC batches */}
       {showBatchDropdown && (
         <div className="asfb-field asfb-field--batch">
           <label htmlFor={`${inputId}-batch`} className="asfb-label">
@@ -229,7 +227,6 @@ export default function AdminStudentFilterBar({
         </div>
       )}
 
-      {/* Searchable student selector showing Roll No and Student Name without DB IDs */}
       <div className="asfb-field asfb-field--student">
         <StudentSearchSelect
           inputId={`${inputId}-student`}

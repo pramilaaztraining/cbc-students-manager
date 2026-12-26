@@ -14,6 +14,8 @@
  *  - Exposed both `courseOptions` (string names) and `courseCatalog` (`{ value, label }`).
  *  - Resets `selectedBatch` to `'ALL'` whenever `!showBatchDropdown` and
  *    passes `stu?.batch_status` into `matchesBatchFilter()`.
+ *  - Guarded `students` as an array in `filteredStudents` and synced
+ *    `selectedCourse` resets cleanly when `initialCourse` changes.
  * ============================================================================
  */
 
@@ -77,6 +79,8 @@ export function useCourseBatchStudentFilter({
     if (lastInitialCourseRef.current !== initialCourse) {
       lastInitialCourseRef.current = initialCourse;
       setSelectedCourse(initialCourse);
+      setSelectedBatch('ALL');
+      setSelectedStudentId('');
     }
   }, [initialCourse]);
 
@@ -145,6 +149,7 @@ export function useCourseBatchStudentFilter({
   const batchOptions = useMemo(() => {
     if (!showBatchDropdown) return [];
 
+    const safeStudents = Array.isArray(students) ? students : [];
     const hasDbRows = dbBatches.length > 0;
     const closedSet = new Set();
     const openDbNames = [];
@@ -162,13 +167,15 @@ export function useCourseBatchStudentFilter({
     });
 
     const seedBatches = openDbNames.length > 0 ? openDbNames : dbBtcBatches;
-    const activeBatches = extractBtcBatches(students, seedBatches).filter((b) => {
-      const key = String(b || '').trim().toLowerCase();
-      if (hasDbRows) {
-        return !closedSet.has(key);
+    const activeBatches = extractBtcBatches(safeStudents, seedBatches).filter(
+      (b) => {
+        const key = String(b || '').trim().toLowerCase();
+        if (hasDbRows) {
+          return !closedSet.has(key);
+        }
+        return !isClosedHistoricalBatch(b);
       }
-      return !isClosedHistoricalBatch(b);
-    });
+    );
 
     return ['ALL', ...activeBatches];
   }, [showBatchDropdown, students, dbBtcBatches, dbBatches]);
@@ -186,7 +193,8 @@ export function useCourseBatchStudentFilter({
   }, [showBatchDropdown, batchOptions, selectedBatch]);
 
   const filteredStudents = useMemo(() => {
-    return students
+    const safeStudents = Array.isArray(students) ? students : [];
+    return safeStudents
       .filter((stu) => {
         const stuBatch =
           stu?.batch || stu?.batch_name || stu?.batch_code || '';

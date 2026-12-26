@@ -14,6 +14,12 @@ import {
 } from '../../utils/fileValidation';
 import './DocumentUploadField.css';
 
+const ALLOWED_DOC_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+]);
+
 export default function DocumentUploadField({
   label,
   secondaryLabel = '',
@@ -26,7 +32,6 @@ export default function DocumentUploadField({
   const [secondaryError, setSecondaryError] = useState('');
   const [selectedName, setSelectedName] = useState('');
 
-  // Validate selected file before notifying parent; reset input on failure
   const handleFileChange = (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) {
@@ -36,7 +41,11 @@ export default function DocumentUploadField({
       return;
     }
 
-    const { valid, error } = validateSelectedFile(file, MAX_DOCUMENT_SIZE_MB);
+    const { valid, error } = validateSelectedFile(
+      file,
+      MAX_DOCUMENT_SIZE_MB,
+      ALLOWED_DOC_MIME_TYPES
+    );
     if (!valid) {
       setFileError(error);
       setSecondaryError(

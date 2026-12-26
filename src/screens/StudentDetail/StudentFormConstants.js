@@ -6,6 +6,7 @@
  *              age helpers, media URL resolvers, roll-number formatters, and
  *              initial reset state used across StudentFormScreen,
  *              EligibilityGate, and StudentDirectoryTable. Zero inline CSS.
+ *              Strictly DB-driven: no hardcoded course eligibility or fees.
  * ============================================================================
  */
 
@@ -25,6 +26,36 @@ const normalizeKey = (val) =>
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
 
+const replaceArrayInPlace = (target, items) => {
+  if (Array.isArray(target)) {
+    target.splice(0, target.length, ...items);
+  }
+  return items;
+};
+
+const parseCalendarIsoDate = (dobString) => {
+  if (!dobString) return null;
+  const match = String(dobString)
+    .trim()
+    .match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const dob = new Date(year, month - 1, day);
+
+  if (
+    Number.isNaN(dob.getTime()) ||
+    dob.getFullYear() !== year ||
+    dob.getMonth() !== month - 1 ||
+    dob.getDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month, day, date: dob };
+};
+
 export const setRuntimeCourseCatalog = (courses = []) => {
   runtimeCourses = Array.isArray(courses)
     ? courses
@@ -34,6 +65,7 @@ export const setRuntimeCourseCatalog = (courses = []) => {
           ).trim();
           if (!courseName) return null;
           return {
+            id: Number(c?.course_id ?? c?.id) || null,
             code: String(c?.code || courseName).trim(),
             course_name: courseName,
             title: String(c?.title || '').trim(),
@@ -80,6 +112,7 @@ export const setRuntimeBatchCatalog = (batches = []) => {
     if (label && !seen.has(label.toLowerCase())) {
       seen.add(label.toLowerCase());
       items.push({
+        id: Number(b.id ?? b.batch_id) || null,
         value: label,
         label,
         isBlocked: isClosed,
@@ -88,10 +121,7 @@ export const setRuntimeBatchCatalog = (batches = []) => {
   });
 
   runtimeClosedBatchKeys = closed;
-  runtimeBatchItems = items;
-  if (Array.isArray(ALL_BATCH_ITEMS)) {
-    ALL_BATCH_ITEMS.splice(0, ALL_BATCH_ITEMS.length, ...items);
-  }
+  runtimeBatchItems = replaceArrayInPlace(ALL_BATCH_ITEMS, items);
 };
 
 export const setRuntimeAdmissionStatuses = (statuses = []) => {
@@ -115,15 +145,10 @@ export const setRuntimeAdmissionStatuses = (statuses = []) => {
         .sort((a, b) => a.step_order - b.step_order)
     : [];
 
-  runtimeAdmissionStatuses = normalized;
-
-  if (Array.isArray(DEFAULT_ADMISSION_STATUSES)) {
-    DEFAULT_ADMISSION_STATUSES.splice(
-      0,
-      DEFAULT_ADMISSION_STATUSES.length,
-      ...normalized
-    );
-  }
+  runtimeAdmissionStatuses = replaceArrayInPlace(
+    DEFAULT_ADMISSION_STATUSES,
+    normalized
+  );
 };
 
 export const getAdmissionStatuses = () => runtimeAdmissionStatuses;
@@ -255,13 +280,24 @@ export const isExtendedCourse = (courseValue) => {
   return Boolean(normalized && !isBtcCourse(courseValue));
 };
 
+/**
+ * Looks up course eligibility strictly from the DB-backed runtime registry
+ * (`public.courses` joined with `public.course_fee_schedules`).
+ * No hardcoded course rules or fees are kept in client code.
+ */
 export const getCourseEligibilityRule = (course = '') => {
   const target = normalizeKey(course);
   if (!target) return null;
-  const entry = Object.entries(runtimeCourseEligibilityRules).find(
-    ([key]) => normalizeKey(key) === target
-  );
-  return entry ? entry[1] : null;
+
+  const entries = Object.entries(runtimeCourseEligibilityRules);
+  const exact = entries.find(([key]) => normalizeKey(key) === target);
+  if (exact) return exact[1];
+
+  const fuzzy = entries.find(([key]) => {
+    const k = normalizeKey(key);
+    return k && (k.startsWith(target) || target.startsWith(k));
+  });
+  return fuzzy ? fuzzy[1] : null;
 };
 
 export const isStudentAdmitted = (
@@ -438,30 +474,14 @@ export const matchesStudentStatusFilter = (
 };
 
 export const calculateAgeFromDob = (dobString) => {
-  if (!dobString) return '';
-  const match = String(dobString)
-    .trim()
-    .match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return '';
+  const parsed = parseCalendarIsoDate(dobString);
+  if (!parsed) return '';
 
-  const year = Number(match[1]);
-  const month = Number(match[2]) - 1;
-  const day = Number(match[3]);
-  const dob = new Date(year, month, day);
-
-  if (
-    Number.isNaN(dob.getTime()) ||
-    dob.getFullYear() !== year ||
-    dob.getMonth() !== month ||
-    dob.getDate() !== day
-  ) {
-    return '';
-  }
-
+  const { year, month, day } = parsed;
   const today = new Date();
-  let age = today.getFullYear() - dob.getFullYear();
-  const monthDiff = today.getMonth() - dob.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+  let age = today.getFullYear() - year;
+  const monthDiff = today.getMonth() - (month - 1);
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < day)) {
     age -= 1;
   }
   return age >= 0 ? String(age) : '';
@@ -474,27 +494,20 @@ export const getDobValidationError = (
   const raw = String(dobString || '').trim();
   if (!raw) return 'Date of Birth is required.';
 
-  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return 'Enter a valid Date of Birth (YYYY-MM-DD).';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return 'Enter a valid Date of Birth (YYYY-MM-DD).';
+  }
 
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
+  const parsed = parseCalendarIsoDate(raw);
+  if (!parsed) {
+    return 'Enter a valid calendar Date of Birth.';
+  }
+
   const minYear = new Date().getFullYear() - MAX_ELIGIBLE_AGE;
   const maxYear = new Date().getFullYear() - MIN_ELIGIBLE_AGE;
 
-  if (year < minYear || year > maxYear) {
+  if (parsed.year < minYear || parsed.year > maxYear) {
     return `Birth year must be between ${minYear} and ${maxYear} (ages ${MIN_ELIGIBLE_AGE}–${MAX_ELIGIBLE_AGE}).`;
-  }
-
-  const dob = new Date(year, month - 1, day);
-  if (
-    Number.isNaN(dob.getTime()) ||
-    dob.getFullYear() !== year ||
-    dob.getMonth() !== month - 1 ||
-    dob.getDate() !== day
-  ) {
-    return 'Enter a valid calendar Date of Birth.';
   }
 
   if (requireAgeRange) {
@@ -510,8 +523,17 @@ export const getDobValidationError = (
   return '';
 };
 
-/** Eligibility criteria bypassed for now so guest registration is never blocked. */
-export function evaluateCourseEligibility({ course = '' } = {}) {
+/**
+ * Evaluates admission eligibility strictly from DB-supplied rules.
+ */
+export function evaluateCourseEligibility({
+  course = '',
+  dateOfBirth = '',
+  ministryYears = '',
+  eligibilityConfirmed = false,
+  hasCertificate = false,
+  isExistingRecord = false,
+} = {}) {
   const normalizedCourse = String(course || '').trim();
   const rule = getCourseEligibilityRule(normalizedCourse);
 
@@ -520,17 +542,54 @@ export function evaluateCourseEligibility({ course = '' } = {}) {
       status: 'idle',
       eligible: false,
       rule: null,
-      reasons: [],
+      reasons: ['Please select a programme first.'],
       warnings: [],
     };
   }
 
+  const reasons = [];
+  const warnings = [];
+
+  if (isExtendedCourse(normalizedCourse)) {
+    const dobErr = getDobValidationError(dateOfBirth, { requireAgeRange: true });
+    if (dobErr) reasons.push(dobErr);
+  }
+
+  const minReq = Number(rule?.minMinistryYears ?? rule?.min_ministry_years ?? 0);
+  if (minReq > 0 || rule?.requiresMinistryExperience) {
+    const rawYears = String(ministryYears ?? '').trim();
+    const parsed = Number(rawYears);
+
+    if (rawYears === '' || !/^\d+$/.test(rawYears) || !Number.isFinite(parsed)) {
+      reasons.push(`Enter at least ${minReq} years of ministry experience (numbers only).`);
+    } else if (parsed < minReq) {
+      reasons.push(
+        `At least ${minReq} years of ministry experience is required for ${rule?.label || normalizedCourse}.`
+      );
+    } else if (parsed >= MAX_MINISTRY_YEARS_EXCLUSIVE) {
+      reasons.push(`Ministry experience must be less than ${MAX_MINISTRY_YEARS_EXCLUSIVE} years.`);
+    }
+  }
+
+  const docLabel =
+    rule?.certificateLabel ||
+    rule?.supporting_doc_label ||
+    'supporting eligibility certificate';
+
+  if (!hasCertificate && !isExistingRecord) {
+    reasons.push(`Upload your ${docLabel}.`);
+  }
+
+  if (!eligibilityConfirmed && !isExistingRecord) {
+    reasons.push('Please tick the eligibility confirmation box to continue.');
+  }
+
   return {
-    status: 'eligible',
-    eligible: true,
+    status: reasons.length === 0 ? 'eligible' : 'ineligible',
+    eligible: reasons.length === 0,
     rule,
-    reasons: [],
-    warnings: [],
+    reasons,
+    warnings,
   };
 }
 
@@ -676,8 +735,12 @@ export const EMPTY_RESET_STATE = {
   last_name: '',
   email: '',
   course: '',
+  course_id: null,
   batch: '',
+  batch_id: null,
+  // Kept for UI eligibility check only when DB course sets min_ministry_years > 0
   ministry_experience_years: '',
+  // Maps to public.student_addresses
   district: '',
   state: '',
   country: 'India',
@@ -693,6 +756,7 @@ export const EMPTY_RESET_STATE = {
   city: '',
   pin_code: '',
   nationality: 'Indian',
+  // Maps to public.student_family_members
   father_name: '',
   mother_name: '',
   marital_status: '',
@@ -700,6 +764,7 @@ export const EMPTY_RESET_STATE = {
   spouse_occupation: '',
   children_count: '0',
   occupation: '',
+  // Maps to public.student_qualifications
   qualifications: [
     { degree: '', institution: '', year: '' },
     { degree: '', institution: '', year: '' },
@@ -707,6 +772,7 @@ export const EMPTY_RESET_STATE = {
     { degree: '', institution: '', year: '' },
   ],
   how_did_you_know_cbc: '',
+  // Maps to public.student_office_reviews
   office_application_received: '',
   office_application_fee_received: '',
   office_photograph_received: '',
@@ -714,6 +780,7 @@ export const EMPTY_RESET_STATE = {
   office_decision: 'Pending',
   office_decision_date: '',
   office_remarks: '',
+  // Maps to public.students.admission_status_id / status_remarks
   admission_status_id: null,
   admission_status_code: '',
   admission_status_en: '',
@@ -721,6 +788,7 @@ export const EMPTY_RESET_STATE = {
   status_remarks: '',
   can_take_exam: false,
   is_read_only: false,
+  // Maps to public.student_interests
   interest: [],
   photo: null,
   photoLink: '',

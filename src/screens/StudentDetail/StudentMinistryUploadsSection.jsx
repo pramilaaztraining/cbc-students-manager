@@ -44,6 +44,10 @@ export default function StudentMinistryUploadsSection({
         ? 'Add Aadhaar / 10th Certificate'
         : 'Add Supporting Document';
 
+    const photoMaxLabel = uploadLimitsSummary?.photoMaxLabel || '2.00 MB';
+    const docMaxLabel = uploadLimitsSummary?.docMaxLabel || '10.00 MB';
+    const totalMaxLabel = uploadLimitsSummary?.totalMaxLabel || '10.00 MB';
+
     return (
         <section className="sfs-category-card">
             <div className="sfs-category-header">
@@ -106,7 +110,7 @@ export default function StudentMinistryUploadsSection({
                             <span className="sfs-file-status">
                                 {photoPreviewSrc
                                     ? `Passport photo ready${photoSizeLabel ? ` (${photoSizeLabel})` : ''}`
-                                    : `No photo chosen (max ${uploadLimitsSummary.photoMaxLabel})`}
+                                    : `No photo chosen (max ${photoMaxLabel})`}
                             </span>
                         </div>
                         {photoPreviewSrc && (
@@ -150,7 +154,7 @@ export default function StudentMinistryUploadsSection({
                             <span className="sfs-file-status">
                                 {selectedDocName
                                     ? `${selectedDocName}${docSizeLabel ? ` (${docSizeLabel})` : ''}`
-                                    : `No file chosen (max ${uploadLimitsSummary.docMaxLabel}, combined ${uploadLimitsSummary.totalMaxLabel})`}
+                                    : `No file chosen (max ${docMaxLabel}, combined ${totalMaxLabel})`}
                             </span>
 
                             {docPreviewSrc && (

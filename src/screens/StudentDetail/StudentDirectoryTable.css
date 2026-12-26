@@ -6,15 +6,20 @@
  *              single-line Actions grid with custom select arrows,
  *              `.sfs-reset-filters-btn` empty-state reset styling, standard +
  *              WebKit line clamping, and a watermarked in-app document viewer
- *              modal. (`.sdt-confirm-*` rules live canonically in
- *              `StudentFormScreen.css` to avoid cascade conflicts.)
+ *              modal (supports both centered and row-anchored positioning).
+ *              Shared primitives (.sfs-modal-backdrop, .sfs-doc-link,
+ *              keyframes) live in `StudentDetailShared.css`; (`.sdt-confirm-*`
+ *              rules live canonically in `StudentFormScreen.css` to avoid
+ *              cascade conflicts.)
  * ============================================================================ */
+
+@import './StudentDetailShared.css';
 
 .sfs-directory-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
-  padding: 16px 18px;
+  padding: 18px 20px;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
 }
 
@@ -44,7 +49,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  width: 100%;
+  gap: 10px;
 }
 
 .sfs-filter-search {
@@ -54,8 +60,8 @@
 }
 
 .sfs-filter-select {
-  height: 36px;
-  padding: 0 10px;
+  height: 38px;
+  padding: 0 12px;
   font-size: 0.82rem;
   border-radius: 8px;
   border: 1px solid #cbd5e1;
@@ -113,7 +119,7 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   text-align: left;
-  padding: 10px 7px;
+  padding: 11px 9px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -122,7 +128,7 @@
 
 /* Proportional Column Widths (8-Column Admin/Faculty View = 100% exactly) */
 .sfs-table.has-review-col .sfs-th-student {
-  width: 15%;
+  width: 16%;
 }
 
 .sfs-table.has-review-col .sfs-th-contact {
@@ -134,11 +140,11 @@
 }
 
 .sfs-table.has-review-col .sfs-th-status {
-  width: 11.5%;
+  width: 12.5%;
 }
 
 .sfs-table.has-review-col .sfs-th-review {
-  width: 7.5%;
+  width: 8.5%;
 }
 
 .sfs-table.has-review-col .sfs-th-location {
@@ -150,7 +156,7 @@
 }
 
 .sfs-table.has-review-col .sfs-th-actions {
-  width: 31%;
+  width: 28%;
 }
 
 /* Proportional Column Widths (7-Column Student/Guest View = 100%) */
@@ -205,7 +211,7 @@
 }
 
 .sfs-table td {
-  padding: 8px 7px;
+  padding: 11px 9px;
   vertical-align: middle;
   overflow: hidden;
   box-sizing: border-box;
@@ -438,23 +444,6 @@
   min-width: 0;
 }
 
-.sfs-doc-link {
-  padding: 2px 7px;
-  border-radius: 5px;
-  font-size: 0.69rem;
-  font-weight: 600;
-  cursor: pointer;
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #1e40af;
-  transition: all 0.14s ease;
-}
-
-.sfs-doc-link:hover {
-  background: #eff6ff;
-  border-color: #93c5fd;
-}
-
 .sfs-doc-filename {
   font-size: 0.66rem;
   color: #64748b;
@@ -472,17 +461,17 @@
 .sfs-actions-inline-bar {
   display: grid;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   width: 100%;
   box-sizing: border-box;
-  padding: 3px 4px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  padding: 5px 6px;
+  background: transparent;
+  border: none;
   border-radius: 8px;
 }
 
 .sfs-actions-inline-bar.is-admin-grid {
-  grid-template-columns: 1.55fr 0.92fr 0.82fr 0.68fr 0.82fr 0.62fr;
+  grid-template-columns: minmax(92px, 1.35fr) repeat(5, minmax(0, 1fr));
 }
 
 .sfs-actions-inline-bar.is-faculty-grid {
@@ -506,7 +495,7 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 25px;
+  height: 28px;
   box-sizing: border-box;
   border-radius: 5px;
   background: #f1f5f9;
@@ -520,7 +509,7 @@
 .sfs-slot-placeholder {
   display: block;
   width: 100%;
-  height: 25px;
+  height: 28px;
 }
 
 /* Custom chevron keeps compact grid selects from colliding with native arrows */
@@ -529,16 +518,16 @@
   -webkit-appearance: none;
   width: 100%;
   min-width: 0;
-  height: 25px;
+  height: 28px;
   box-sizing: border-box;
-  padding: 0 16px 0 6px;
-  font-size: 0.69rem;
+  padding: 0 18px 0 6px;
+  font-size: 0.72rem;
   font-weight: 600;
   color: #0f172a;
   background-color: #ffffff;
   background-image: linear-gradient(45deg, transparent 50%, #64748b 50%),
     linear-gradient(135deg, #64748b 50%, transparent 50%);
-  background-position: calc(100% - 9px) 10px, calc(100% - 5px) 10px;
+  background-position: calc(100% - 9px) 12px, calc(100% - 5px) 12px;
   background-size: 4px 4px, 4px 4px;
   background-repeat: no-repeat;
   border: 1px solid #cbd5e1;
@@ -561,11 +550,11 @@
   justify-content: center;
   width: 100%;
   min-width: 0;
-  height: 25px;
+  height: 28px;
   box-sizing: border-box;
-  padding: 0 3px;
+  padding: 0 6px;
   border-radius: 5px;
-  font-size: 0.69rem;
+  font-size: 0.72rem;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -659,35 +648,51 @@
   color: #0f172a;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1280px) {
   .sfs-table {
-    min-width: 1140px;
+    min-width: 1180px;
   }
 }
 
 /* Watermarked In-App Document Viewer Modal */
-.sfs-viewer-backdrop {
+.sfs-modal-backdrop.sfs-viewer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 9998;
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(2px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  --sfs-backdrop-z: 2147483000;
+  --sfs-backdrop-bg: rgba(15, 23, 42, 0.72);
+  z-index: var(--sfs-backdrop-z);
+}
+
+/* Anchored mode: opens directly over/near the clicked row */
+.sfs-modal-backdrop.sfs-viewer-backdrop.is-anchored {
+  display: block;
+  padding: 0;
+  overflow: hidden;
 }
 
 .sfs-viewer-pane {
-  width: 100%;
-  max-width: 860px;
-  max-height: 90vh;
+  width: min(860px, 100%);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
   background: #ffffff;
   border-radius: 12px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   box-shadow: 0 24px 48px rgba(15, 23, 42, 0.28);
+}
+
+.sfs-viewer-pane.is-anchored {
+  position: fixed;
+  top: var(--sfs-viewer-top, 16px);
+  left: var(--sfs-viewer-left, 16px);
+  width: var(--sfs-viewer-width, min(860px, calc(100vw - 32px)));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: 0;
 }
 
 .sfs-viewer-header {

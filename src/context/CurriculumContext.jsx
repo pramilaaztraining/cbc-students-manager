@@ -3,9 +3,12 @@
  * @file src/context/CurriculumContext.jsx
  * @description React Context provider exposing courses, course_name-based
  *              dropdown options, expanded course tracks, year/semester sections,
- *              deduplicated subjects, and active BTC batches loaded from
- *              `/api/curriculum` (`public.courses`, `public.course_sections`,
- *              `public.course_subjects`, and `public.batches`). Also hydrates
+ *              deduplicated subjects, course fee/eligibility metadata, and
+ *              active BTC batches loaded from `/api/curriculum`
+ *              (`public.courses`, `public.course_fee_schedules`,
+ *              `public.course_sections`, `public.course_subjects`, and
+ *              `public.batches`). Enforces deterministic ordering
+ *              (BTC -> D.Th -> B.Th -> M.Min / M.Div -> M.Th) and hydrates
  *              runtime DB registries in `StudentFormConstants.js`.
  * ============================================================================
  */
@@ -43,6 +46,35 @@ import {
 } from '../screens/StudentDetail/StudentFormConstants';
 
 const CurriculumContext = createContext(null);
+
+const DESIRED_COURSE_ORDER = [
+  'btc',
+  'dth',
+  'bth',
+  'mdiv_mmin',
+  'mth',
+];
+
+const cleanDocLabel = (rawLabel) => {
+  const clean = String(rawLabel || '').trim();
+  if (!clean) return '';
+  if (/^not\s+required\b/i.test(clean)) return '';
+  return clean;
+};
+
+const getCourseOrderRank = (course) => {
+  const explicitOrder = Number(course?.display_order);
+  if (Number.isFinite(explicitOrder) && explicitOrder > 0) {
+    return explicitOrder;
+  }
+  const key = String(
+    course?.track_key || normalizeCourseKey(course?.course_code || course?.course_name || '')
+  )
+    .trim()
+    .toLowerCase();
+  const idx = DESIRED_COURSE_ORDER.indexOf(key);
+  return idx === -1 ? Number.MAX_SAFE_INTEGER : idx + 1;
+};
 
 const isBatchClosedByFlags = (item, label) => {
   if (!item || typeof item !== 'object') {
@@ -143,12 +175,17 @@ const expandCourseOptions = (courses = []) => {
       track_key: rawKey || dedupeKey,
       course_name: resolvedName,
       label: resolvedName,
+      supporting_doc_label: cleanDocLabel(c?.supporting_doc_label),
       has_batches:
         typeof c?.has_batches === 'boolean' ? c.has_batches : isBtcCourse(c),
     });
   });
 
-  return expanded;
+  return expanded.sort(
+    (a, b) =>
+      getCourseOrderRank(a) - getCourseOrderRank(b) ||
+      String(a.course_name || '').localeCompare(String(b.course_name || ''))
+  );
 };
 
 const deduplicateSubjectsByTrack = (subjects = []) => {
@@ -328,11 +365,21 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
   const courseOptions = useMemo(
     () =>
       catalog.expandedCourses.map((c) => ({
-        id: c.id,
+        id: c.id ?? c.course_id,
         value: c.course_name,
         label: c.course_name,
         track_key: c.track_key,
+        display_order: c.display_order ?? null,
         has_batches: c.has_batches,
+        eligibility_requirement: c.eligibility_requirement ?? '',
+        min_ministry_years: c.min_ministry_years ?? 0,
+        supporting_doc_label: cleanDocLabel(c.supporting_doc_label),
+        application_fee: c.application_fee ?? null,
+        monthly_tuition_fee: c.monthly_tuition_fee ?? null,
+        graduation_fee: c.graduation_fee ?? null,
+        total_fee: c.total_fee ?? null,
+        is_free: Boolean(c.is_free),
+        currency: c.currency ?? 'INR',
       })),
     [catalog.expandedCourses]
   );
@@ -340,6 +387,7 @@ export function CurriculumProvider({ children, authorizedApiFetch }) {
   const value = useMemo(
     () => ({
       courses: catalog.courses,
+      courseCatalog: catalog.courses,
       courseOptions,
       expandedCourses: catalog.expandedCourses,
       sections: catalog.sections,
