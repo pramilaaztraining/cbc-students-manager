@@ -26,13 +26,6 @@ const normalizeKey = (val) =>
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
 
-const replaceArrayInPlace = (target, items) => {
-  if (Array.isArray(target)) {
-    target.splice(0, target.length, ...items);
-  }
-  return items;
-};
-
 const parseCalendarIsoDate = (dobString) => {
   if (!dobString) return null;
   const match = String(dobString)
@@ -121,11 +114,11 @@ export const setRuntimeBatchCatalog = (batches = []) => {
   });
 
   runtimeClosedBatchKeys = closed;
-  runtimeBatchItems = replaceArrayInPlace(ALL_BATCH_ITEMS, items);
+  runtimeBatchItems = items;
 };
 
 export const setRuntimeAdmissionStatuses = (statuses = []) => {
-  const normalized = Array.isArray(statuses)
+  runtimeAdmissionStatuses = Array.isArray(statuses)
     ? statuses
         .filter((s) => s && typeof s === 'object')
         .map((s, idx) => ({
@@ -144,11 +137,6 @@ export const setRuntimeAdmissionStatuses = (statuses = []) => {
         }))
         .sort((a, b) => a.step_order - b.step_order)
     : [];
-
-  runtimeAdmissionStatuses = replaceArrayInPlace(
-    DEFAULT_ADMISSION_STATUSES,
-    normalized
-  );
 };
 
 export const getAdmissionStatuses = () => runtimeAdmissionStatuses;
@@ -235,7 +223,21 @@ export const getMaxEligibleDob = ({ strictOver18 = false } = {}) =>
 export const getMinEligibleDob = () =>
   formatIsoDateOffsetYears(MAX_ELIGIBLE_AGE, 0);
 
-export const COURSE_ELIGIBILITY_RULES = runtimeCourseEligibilityRules;
+export const COURSE_ELIGIBILITY_RULES = new Proxy(
+  {},
+  {
+    get(_target, prop) {
+      return runtimeCourseEligibilityRules[prop];
+    },
+    ownKeys() {
+      return Reflect.ownKeys(runtimeCourseEligibilityRules);
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Object.getOwnPropertyDescriptor(runtimeCourseEligibilityRules, prop);
+    },
+  }
+);
+
 export const DEFAULT_ADMISSION_STATUSES = [];
 export const PENDING_BATCH_VALUE = 'To Be Assigned';
 export const PENDING_BATCH_LABEL = 'To Be Assigned by Office (New Applicant)';
@@ -280,11 +282,6 @@ export const isExtendedCourse = (courseValue) => {
   return Boolean(normalized && !isBtcCourse(courseValue));
 };
 
-/**
- * Looks up course eligibility strictly from the DB-backed runtime registry
- * (`public.courses` joined with `public.course_fee_schedules`).
- * No hardcoded course rules or fees are kept in client code.
- */
 export const getCourseEligibilityRule = (course = '') => {
   const target = normalizeKey(course);
   if (!target) return null;
@@ -523,9 +520,6 @@ export const getDobValidationError = (
   return '';
 };
 
-/**
- * Evaluates admission eligibility strictly from DB-supplied rules.
- */
 export function evaluateCourseEligibility({
   course = '',
   dateOfBirth = '',
@@ -738,9 +732,7 @@ export const EMPTY_RESET_STATE = {
   course_id: null,
   batch: '',
   batch_id: null,
-  // Kept for UI eligibility check only when DB course sets min_ministry_years > 0
   ministry_experience_years: '',
-  // Maps to public.student_addresses
   district: '',
   state: '',
   country: 'India',
@@ -756,7 +748,6 @@ export const EMPTY_RESET_STATE = {
   city: '',
   pin_code: '',
   nationality: 'Indian',
-  // Maps to public.student_family_members
   father_name: '',
   mother_name: '',
   marital_status: '',
@@ -764,7 +755,6 @@ export const EMPTY_RESET_STATE = {
   spouse_occupation: '',
   children_count: '0',
   occupation: '',
-  // Maps to public.student_qualifications
   qualifications: [
     { degree: '', institution: '', year: '' },
     { degree: '', institution: '', year: '' },
@@ -772,7 +762,6 @@ export const EMPTY_RESET_STATE = {
     { degree: '', institution: '', year: '' },
   ],
   how_did_you_know_cbc: '',
-  // Maps to public.student_office_reviews
   office_application_received: '',
   office_application_fee_received: '',
   office_photograph_received: '',
@@ -780,7 +769,6 @@ export const EMPTY_RESET_STATE = {
   office_decision: 'Pending',
   office_decision_date: '',
   office_remarks: '',
-  // Maps to public.students.admission_status_id / status_remarks
   admission_status_id: null,
   admission_status_code: '',
   admission_status_en: '',
@@ -788,7 +776,6 @@ export const EMPTY_RESET_STATE = {
   status_remarks: '',
   can_take_exam: false,
   is_read_only: false,
-  // Maps to public.student_interests
   interest: [],
   photo: null,
   photoLink: '',

@@ -23,6 +23,19 @@ import {
 import { useDismissablePopover } from '../../hooks/useDismissablePopover';
 import './StudentNoticePopup.css';
 
+function sanitizeAnchorStyle(anchorStyle) {
+    if (!anchorStyle || typeof anchorStyle !== 'object') return undefined;
+    const next = { ...anchorStyle };
+    // Prevent stale/narrow --sfs-viewer-width from collapsing the popup into a strip.
+    if (next['--sfs-viewer-width']) {
+        const parsed = parseFloat(String(next['--sfs-viewer-width']));
+        if (Number.isFinite(parsed) && parsed < 320) {
+            delete next['--sfs-viewer-width'];
+        }
+    }
+    return next;
+}
+
 export default function StudentNoticePopup({
     saveSuccessNotice = null,
     gridErrorNotice = null,
@@ -32,14 +45,23 @@ export default function StudentNoticePopup({
 }) {
     const activeNotice = gridErrorNotice || saveSuccessNotice || null;
     const hasActivePopup = Boolean(activeNotice);
-    const anchorStyle = activeNotice?.anchorStyle || null;
+    const isError = Boolean(gridErrorNotice);
+    const anchorStyle = useMemo(
+        () => sanitizeAnchorStyle(activeNotice?.anchorStyle),
+        [activeNotice?.anchorStyle]
+    );
 
     const [isPopupPaused, setIsPopupPaused] = useState(false);
     const [popupRemainingMs, setPopupRemainingMs] = useState(0);
     const [popupTotalMs, setPopupTotalMs] = useState(0);
 
+    const dismissActiveNotice = useCallback(() => {
+        if (isError) onDismissGridError?.();
+        else onDismissSaveNotice?.();
+    }, [isError, onDismissGridError, onDismissSaveNotice]);
+
     useEffect(() => {
-        if (gridErrorNotice) {
+        if (isError) {
             setPopupTotalMs(AUTO_DISMISS_ERROR_MS);
             setPopupRemainingMs(AUTO_DISMISS_ERROR_MS);
             return undefined;
@@ -52,7 +74,7 @@ export default function StudentNoticePopup({
         setPopupTotalMs(0);
         setPopupRemainingMs(0);
         return undefined;
-    }, [saveSuccessNotice, gridErrorNotice]);
+    }, [isError, saveSuccessNotice]);
 
     useEffect(() => {
         if (!hasActivePopup || popupTotalMs <= 0 || isPopupPaused) return undefined;
@@ -61,26 +83,13 @@ export default function StudentNoticePopup({
                 const next = Math.max(0, prev - POPUP_TICK_MS);
                 if (next === 0) {
                     window.clearInterval(timer);
-                    if (gridErrorNotice) onDismissGridError?.();
-                    else onDismissSaveNotice?.();
+                    dismissActiveNotice();
                 }
                 return next;
             });
         }, POPUP_TICK_MS);
         return () => window.clearInterval(timer);
-    }, [
-        hasActivePopup,
-        popupTotalMs,
-        isPopupPaused,
-        gridErrorNotice,
-        onDismissGridError,
-        onDismissSaveNotice,
-    ]);
-
-    const dismissActiveNotice = useCallback(() => {
-        if (gridErrorNotice) onDismissGridError?.();
-        else onDismissSaveNotice?.();
-    }, [gridErrorNotice, onDismissGridError, onDismissSaveNotice]);
+    }, [hasActivePopup, popupTotalMs, isPopupPaused, dismissActiveNotice]);
 
     useDismissablePopover(hasActivePopup, dismissActiveNotice, [], {
         escapeKey: true,
@@ -105,162 +114,165 @@ export default function StudentNoticePopup({
             ? Math.max(0, Math.min(100, (popupRemainingMs / popupTotalMs) * 100))
             : 0;
 
+    const showDismissControls = isError
+        ? Boolean(onDismissGridError)
+        : Boolean(onDismissSaveNotice);
+
+    const showCreateAccountCta =
+        !isError &&
+        saveSuccessNotice?.source !== 'grid' &&
+        saveSuccessNotice?.isGuest &&
+        typeof onNavigateToLogin === 'function';
+
     return createPortal(
         <div
             className={`sfs-modal-backdrop sfs-grid-toast-backdrop ${
                 anchorStyle ? 'is-anchored' : ''
             }`}
-            onClick={() => {
-                if (gridErrorNotice) onDismissGridError?.();
-                else onDismissSaveNotice?.();
-            }}
+            onClick={dismissActiveNotice}
         >
-            {gridErrorNotice ? (
-                <aside
-                    className={`sfs-grid-toast is-error ${anchorStyle ? 'is-anchored' : ''}`}
-                    style={anchorStyle || undefined}
-                    role="alert"
-                    aria-live="assertive"
-                    onMouseEnter={() => setIsPopupPaused(true)}
-                    onMouseLeave={() => setIsPopupPaused(false)}
-                    onClick={(e) => e.stopPropagation()}
-                >
-                    <div className="sfs-inline-notice-icon is-error" aria-hidden="true">
-                        ⚠️
+            <aside
+                className={`sfs-grid-toast ${isError ? 'is-error' : 'is-success'} ${
+                    anchorStyle ? 'is-anchored' : ''
+                }`}
+                style={anchorStyle}
+                role={isError ? 'alert' : 'status'}
+                aria-live={isError ? 'assertive' : 'polite'}
+                onMouseEnter={() => setIsPopupPaused(true)}
+                onMouseLeave={() => setIsPopupPaused(false)}
+                onClick={(e) => e.stopPropagation()}
+            >
+                <div className="sfs-grid-toast-top">
+                    <div
+                        className={`sfs-inline-notice-icon ${isError ? 'is-error' : ''}`}
+                        aria-hidden="true"
+                    >
+                        {isError ? '⚠️' : '✅'}
                     </div>
+
                     <div className="sfs-inline-notice-body">
                         <div className="sfs-inline-notice-badges">
-                            <span className="sfs-inline-pill is-error">
-                                ACTION FAILED • చర్య విఫలమైంది
+                            <span
+                                className={`sfs-inline-pill ${
+                                    isError ? 'is-error' : 'is-success'
+                                }`}
+                            >
+                                {isError
+                                    ? 'ACTION FAILED • చర్య విఫలమైంది'
+                                    : `${successCopy.pillEn} • ${successCopy.pillTe}`}
                             </span>
-                            {AUTO_DISMISS_ERROR_MS > 0 && (
+
+                            {((isError && AUTO_DISMISS_ERROR_MS > 0) || !isError) && (
                                 <span
-                                    className="sfs-toast-timer-pill is-error"
+                                    className={`sfs-toast-timer-pill ${
+                                        isError ? 'is-error' : ''
+                                    }`}
                                     title="Auto-close timer / స్వయంచాలక టైమర్"
                                 >
                                     {isPopupPaused ? 'Paused' : `${popupRemainingSec}s`}
                                 </span>
                             )}
-                        </div>
-                        <h3 className="sfs-inline-notice-title is-error">{errorCopy.titleEn}</h3>
-                        <p className="sfs-inline-notice-text is-error sfs-sentence-gap">
-                            {errorCopy.titleTe}
-                        </p>
-                        <p className="sfs-inline-notice-text is-error sfs-sentence-gap">
-                            {errorCopy.messageEn}
-                        </p>
-                        <p className="sfs-inline-notice-text is-error">{errorCopy.messageTe}</p>
-                        {AUTO_DISMISS_ERROR_MS > 0 && (
-                            <div className="sfs-toast-progress-track is-error" aria-hidden="true">
-                                <div
-                                    className="sfs-toast-progress-bar is-error"
-                                    style={{ width: `${popupProgressPct}%` }}
-                                />
-                            </div>
-                        )}
-                    </div>
-                    {onDismissGridError && (
-                        <div className="sfs-inline-notice-actions">
-                            <button
-                                type="button"
-                                className="sfs-inline-cta-btn is-error"
-                                onClick={onDismissGridError}
-                            >
-                                OK / సరే
-                            </button>
-                            <button
-                                type="button"
-                                className="sfs-inline-dismiss-btn is-error"
-                                onClick={onDismissGridError}
-                                aria-label="Dismiss error message"
-                                title="Dismiss"
-                            >
-                                ✕
-                            </button>
-                        </div>
-                    )}
-                </aside>
-            ) : (
-                <aside
-                    className={`sfs-grid-toast is-success ${anchorStyle ? 'is-anchored' : ''}`}
-                    style={anchorStyle || undefined}
-                    role="status"
-                    aria-live="polite"
-                    onMouseEnter={() => setIsPopupPaused(true)}
-                    onMouseLeave={() => setIsPopupPaused(false)}
-                    onClick={(e) => e.stopPropagation()}
-                >
-                    <div className="sfs-inline-notice-icon" aria-hidden="true">
-                        ✅
-                    </div>
-                    <div className="sfs-inline-notice-body">
-                        <div className="sfs-inline-notice-badges">
-                            <span className="sfs-inline-pill is-success">
-                                {successCopy.pillEn} • {successCopy.pillTe}
-                            </span>
-                            <span
-                                className="sfs-toast-timer-pill"
-                                title="Auto-close timer / స్వయంచాలక టైమర్"
-                            >
-                                {isPopupPaused ? 'Paused' : `${popupRemainingSec}s`}
-                            </span>
-                            {saveSuccessNotice.rollNo && (
+
+                            {!isError && saveSuccessNotice?.rollNo && (
                                 <span className="sfs-inline-tag is-success">
                                     Roll No / రోల్ నం: {saveSuccessNotice.rollNo}
                                 </span>
                             )}
-                            {saveSuccessNotice.course && (
+                            {!isError && saveSuccessNotice?.course && (
                                 <span className="sfs-inline-tag is-success">
                                     Course / కోర్సు: {saveSuccessNotice.course}
                                 </span>
                             )}
-                            {shouldShowBatchTagInSuccess(saveSuccessNotice) && (
+                            {!isError && shouldShowBatchTagInSuccess(saveSuccessNotice) && (
                                 <span className="sfs-inline-tag is-success">
                                     Batch / బ్యాచ్: {saveSuccessNotice.batch}
                                 </span>
                             )}
                         </div>
-                        <h3 className="sfs-inline-notice-title">{successCopy.titleEn}</h3>
-                        <p className="sfs-inline-notice-text sfs-sentence-gap">
-                            {successCopy.titleTe}
+
+                        <h3
+                            className={`sfs-inline-notice-title ${
+                                isError ? 'is-error' : ''
+                            }`}
+                        >
+                            {isError ? errorCopy.titleEn : successCopy.titleEn}
+                        </h3>
+
+                        <p
+                            className={`sfs-inline-notice-text sfs-sentence-gap ${
+                                isError ? 'is-error' : ''
+                            }`}
+                        >
+                            {isError ? errorCopy.titleTe : successCopy.titleTe}
                         </p>
-                        <p className="sfs-inline-notice-text sfs-sentence-gap">
-                            {successCopy.bodyEn}
+
+                        <p
+                            className={`sfs-inline-notice-text sfs-sentence-gap ${
+                                isError ? 'is-error' : ''
+                            }`}
+                        >
+                            {isError ? errorCopy.messageEn : successCopy.bodyEn}
                         </p>
-                        <p className="sfs-inline-notice-text">{successCopy.bodyTe}</p>
-                        <div className="sfs-toast-progress-track" aria-hidden="true">
+
+                        <p
+                            className={`sfs-inline-notice-text ${
+                                isError ? 'is-error' : ''
+                            }`}
+                        >
+                            {isError ? errorCopy.messageTe : successCopy.bodyTe}
+                        </p>
+
+                        {((isError && AUTO_DISMISS_ERROR_MS > 0) || !isError) && (
                             <div
-                                className="sfs-toast-progress-bar"
-                                style={{ width: `${popupProgressPct}%` }}
-                            />
-                        </div>
+                                className={`sfs-toast-progress-track ${
+                                    isError ? 'is-error' : ''
+                                }`}
+                                aria-hidden="true"
+                            >
+                                <div
+                                    className={`sfs-toast-progress-bar ${
+                                        isError ? 'is-error' : ''
+                                    }`}
+                                    style={{ width: `${popupProgressPct}%` }}
+                                />
+                            </div>
+                        )}
                     </div>
-                    <div className="sfs-inline-notice-actions">
-                        {saveSuccessNotice.source !== 'grid' &&
-                            saveSuccessNotice.isGuest &&
-                            onNavigateToLogin && (
-                                <button
-                                    type="button"
-                                    className="sfs-inline-cta-btn is-success"
-                                    onClick={onNavigateToLogin}
-                                >
-                                    Create Account / ఖాతా సృష్టించండి →
-                                </button>
-                            )}
-                        {onDismissSaveNotice && (
+                </div>
+
+                {(showCreateAccountCta || showDismissControls) && (
+                    <div className="sfs-inline-notice-actions sfs-grid-toast-actions">
+                        {showCreateAccountCta && (
+                            <button
+                                type="button"
+                                className="sfs-inline-cta-btn is-success"
+                                onClick={onNavigateToLogin}
+                            >
+                                Create Account / ఖాతా సృష్టించండి →
+                            </button>
+                        )}
+                        {showDismissControls && (
                             <>
                                 <button
                                     type="button"
-                                    className="sfs-inline-cta-btn is-success"
-                                    onClick={onDismissSaveNotice}
+                                    className={`sfs-inline-cta-btn ${
+                                        isError ? 'is-error' : 'is-success'
+                                    }`}
+                                    onClick={dismissActiveNotice}
                                 >
                                     OK / సరే
                                 </button>
                                 <button
                                     type="button"
-                                    className="sfs-inline-dismiss-btn"
-                                    onClick={onDismissSaveNotice}
-                                    aria-label="Dismiss popup message"
+                                    className={`sfs-inline-dismiss-btn ${
+                                        isError ? 'is-error' : ''
+                                    }`}
+                                    onClick={dismissActiveNotice}
+                                    aria-label={
+                                        isError
+                                            ? 'Dismiss error message'
+                                            : 'Dismiss popup message'
+                                    }
                                     title="Dismiss"
                                 >
                                     ✕
@@ -268,8 +280,8 @@ export default function StudentNoticePopup({
                             </>
                         )}
                     </div>
-                </aside>
-            )}
+                )}
+            </aside>
         </div>,
         portalTarget
     );

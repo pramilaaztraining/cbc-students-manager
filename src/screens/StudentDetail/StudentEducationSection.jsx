@@ -13,7 +13,6 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useDismissablePopover } from '../../hooks/useDismissablePopover';
 import './StudentEducationSection.css';
 
-// Default 4 blank qualification rows displayed on a new student form
 export const DEFAULT_QUALIFICATION_ROWS = [
   { degree: '', institution: '', year: '' },
   { degree: '', institution: '', year: '' },
@@ -21,7 +20,6 @@ export const DEFAULT_QUALIFICATION_ROWS = [
   { degree: '', institution: '', year: '' },
 ];
 
-// Standardized qualification options for the Degree / Qualification dropdown
 export const QUALIFICATION_OPTIONS = [
   { value: '10th (SSC)', label: '10th (SSC)' },
   { value: '12th (Intermediate / +2)', label: '12th (Intermediate / +2)' },
@@ -40,7 +38,6 @@ export const QUALIFICATION_OPTIONS = [
   { value: 'Other', label: 'Other' },
 ];
 
-// Earliest selectable passing year for the calendar picker and validator.
 export const MIN_PASSING_YEAR = 1950;
 
 function getDecadeStart(year, fallbackYear) {
@@ -59,10 +56,6 @@ function parseQualificationsInput(rawQualifications) {
   return Array.isArray(rawQualifications) ? rawQualifications : [];
 }
 
-/**
- * Normalizes student qualification records (array or JSON string from PostgreSQL)
- * into at least `minRows` editable rows for the form UI.
- */
 export function normalizeQualifications(
   rawQualifications,
   minRows = DEFAULT_QUALIFICATION_ROWS.length
@@ -81,11 +74,6 @@ export function normalizeQualifications(
   }));
 }
 
-/**
- * Validates student qualification rows and returns both a summary
- * `errors.qualifications` message and per-row `rowErrors` for highlighting
- * the exact missing Qualification or Year cell.
- */
 export function validateEducationDetails(
   data,
   { requireAtLeastOne = false, minYear = MIN_PASSING_YEAR } = {}
@@ -219,6 +207,7 @@ function YearCalendarPicker({
               disabled={decadeStart - 10 < minYear}
               onClick={() => setDecadeStart((d) => Math.max(minYear, d - 10))}
               title="Previous Decade"
+              aria-label="Previous Decade"
             >
               ‹
             </button>
@@ -231,6 +220,7 @@ function YearCalendarPicker({
               disabled={decadeStart + 10 > currentYear}
               onClick={() => setDecadeStart((d) => d + 10)}
               title="Next Decade"
+              aria-label="Next Decade"
             >
               ›
             </button>
@@ -305,7 +295,6 @@ export default function StudentEducationSection({
     ? qualificationOptions
     : QUALIFICATION_OPTIONS;
 
-  // Compute fallback row errors even if caller only passed `errors.qualifications`
   const rowErrors = useMemo(() => {
     if (errors?.qualificationRowErrors && typeof errors.qualificationRowErrors === 'object') {
       return errors.qualificationRowErrors;
@@ -483,6 +472,7 @@ export default function StudentEducationSection({
                           onClick={() => handleRemoveRow(index)}
                           className="sfs-edu-remove-btn"
                           title="Remove row"
+                          aria-label={`Remove qualification row ${index + 1}`}
                         >
                           &times;
                         </button>
@@ -501,10 +491,11 @@ export default function StudentEducationSection({
       </div>
 
       <div className="sfs-field sfs-edu-referral-field">
-        <label className="sfs-label">
+        <label className="sfs-label" htmlFor="how_did_you_know_cbc">
           How did you know about Christ Bible College?
         </label>
         <textarea
+          id="how_did_you_know_cbc"
           name="how_did_you_know_cbc"
           rows={2}
           readOnly={isReadOnly}

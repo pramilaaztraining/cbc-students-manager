@@ -5,12 +5,12 @@
  *              admin/faculty and 7-column student/guest views), a fixed-track
  *              single-line Actions grid with custom select arrows,
  *              `.sfs-reset-filters-btn` empty-state reset styling, standard +
- *              WebKit line clamping, and a watermarked in-app document viewer
- *              modal (supports both centered and row-anchored positioning).
- *              Shared primitives (.sfs-modal-backdrop, .sfs-doc-link,
- *              keyframes) live in `StudentDetailShared.css`; (`.sdt-confirm-*`
- *              rules live canonically in `StudentFormScreen.css` to avoid
- *              cascade conflicts.)
+ *              WebKit line clamping, and a viewport-centered watermarked
+ *              in-app document viewer modal. Shared primitives
+ *              (.sfs-modal-backdrop, .sfs-doc-link, keyframes) live in
+ *              `StudentDetailShared.css`; (`.sdt-confirm-*` rules live
+ *              canonically in `StudentFormScreen.css` to avoid cascade
+ *              conflicts.)
  * ============================================================================ */
 
 @import './StudentDetailShared.css';
@@ -654,28 +654,39 @@
   }
 }
 
-/* Watermarked In-App Document Viewer Modal */
-.sfs-modal-backdrop.sfs-viewer-backdrop {
+/* Viewport-Centered Confirmation Modal Backdrop */
+.sfs-modal-backdrop.sdt-confirm-backdrop {
   position: fixed;
   inset: 0;
-  display: grid;
-  place-items: center;
-  align-content: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
   --sfs-backdrop-z: 2147483000;
-  --sfs-backdrop-bg: rgba(15, 23, 42, 0.72);
   z-index: var(--sfs-backdrop-z);
 }
 
-/* Anchored mode: opens directly over/near the clicked row */
-.sfs-modal-backdrop.sfs-viewer-backdrop.is-anchored {
-  display: block;
-  padding: 0;
-  overflow: hidden;
+/* Watermarked In-App Document Viewer Modal (Viewport-Centered) */
+.sfs-modal-backdrop.sfs-viewer-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+  --sfs-backdrop-z: 2147483000;
+  --sfs-backdrop-bg: rgba(15, 23, 42, 0.72);
+  background: var(--sfs-backdrop-bg);
+  z-index: var(--sfs-backdrop-z);
 }
 
 .sfs-viewer-pane {
   width: min(860px, 100%);
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - 40px);
   margin: auto;
   background: #ffffff;
   border-radius: 12px;
@@ -683,16 +694,6 @@
   display: flex;
   flex-direction: column;
   box-shadow: 0 24px 48px rgba(15, 23, 42, 0.28);
-}
-
-.sfs-viewer-pane.is-anchored {
-  position: fixed;
-  top: var(--sfs-viewer-top, 16px);
-  left: var(--sfs-viewer-left, 16px);
-  width: var(--sfs-viewer-width, min(860px, calc(100vw - 32px)));
-  max-width: calc(100vw - 32px);
-  max-height: calc(100dvh - 32px);
-  margin: 0;
 }
 
 .sfs-viewer-header {

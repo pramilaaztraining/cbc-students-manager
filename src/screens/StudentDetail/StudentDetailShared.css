@@ -1,87 +1,121 @@
 /* ============================================================================
- * @file src/screens/StudentDetail/StudentDetailShared.css
- * @description Canonical shared primitives for StudentDetail screens.
+ * @file StudentDetailShared.css
+ * @description Shared modal, backdrop, animation, and notice styles for
+ *              StudentFormScreen, StudentDirectoryTable, and
+ *              StudentNoticePopup. Ensures all popups/modals remain viewport-
+ *              centered even when triggered inside scrolled or transformed
+ *              grid containers.
  * ============================================================================ */
 
-.sfs-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
-  z-index: var(--sfs-backdrop-z, 2147483000);
-  background: var(--sfs-backdrop-bg, rgba(15, 23, 42, 0.56));
-  backdrop-filter: var(--sfs-backdrop-blur, blur(2px));
-  display: grid;
-  place-items: center;
-  align-content: center;
-  padding: max(16px, env(safe-area-inset-top))
-    max(16px, env(safe-area-inset-right))
-    max(16px, env(safe-area-inset-bottom))
-    max(16px, env(safe-area-inset-left));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  box-sizing: border-box;
-  transform: none;
-  contain: none;
-  animation: sfsToastFadeIn 0.16s ease-out;
-}
-
-.sfs-modal-backdrop > * {
-  position: relative;
-  margin: auto;
-  max-width: min(100%, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
-  box-sizing: border-box;
-}
-
-.sfs-popover-surface {
-  position: absolute;
-  top: calc(100% + var(--sfs-popover-offset, 6px));
-  left: 0;
-  z-index: var(--sfs-popover-z, 60);
-  background-color: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.18);
-  box-sizing: border-box;
-}
-
-.sfs-doc-link {
-  padding: 2px 7px;
-  border-radius: 5px;
-  font-size: 0.69rem;
-  font-weight: 600;
-  cursor: pointer;
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #1e40af;
-  transition: all 0.14s ease;
-}
-
-.sfs-doc-link:hover {
-  background: #eff6ff;
-  border-color: #93c5fd;
-}
-
-@keyframes sfsToastFadeIn {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
 @keyframes sfsModalPopIn {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(-8px) scale(0.96);
+    transform: translateY(10px) scale(0.97);
   }
-
-  to {
+  100% {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sfsToastSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Viewport-fixed centering backdrop for every modal & popup in StudentDetail */
+.sfs-modal-backdrop,
+.sdt-confirm-backdrop,
+.sdt-modal-backdrop,
+.sfs-popup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--sfs-backdrop-z, 2147483000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background-color: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(2px);
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+/* Centered modal / popup cards */
+.sfs-modal-card,
+.sfs-popup-card,
+.sdt-confirm-modal {
+  position: relative;
+  margin: auto;
+  width: 100%;
+  max-width: min(520px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  animation: sfsModalPopIn 0.18s ease-out;
+}
+
+/* Shared floating / inline notice toast helpers */
+.sfs-notice-toast {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background-color: #ffffff;
+  box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.22);
+  animation: sfsToastSlideIn 0.18s ease-out;
+}
+
+.sfs-notice-toast.is-success {
+  border-color: #10b981;
+  border-left: 5px solid #047857;
+  background-color: #ecfdf5;
+  color: #065f46;
+}
+
+.sfs-notice-toast.is-error {
+  border-color: #f87171;
+  border-left: 5px solid #dc2626;
+  background-color: #fef2f2;
+  color: #991b1b;
+}
+
+.sfs-notice-progress {
+  width: 100%;
+  height: 4px;
+  margin-top: 10px;
+  border-radius: 999px;
+  background-color: rgba(15, 23, 42, 0.12);
+  overflow: hidden;
+}
+
+.sfs-notice-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background-color: currentColor;
+  transition: width 0.1s linear;
+}
+
+@media (max-width: 640px) {
+  .sfs-modal-backdrop,
+  .sdt-confirm-backdrop,
+  .sdt-modal-backdrop,
+  .sfs-popup-backdrop {
+    padding: 12px;
+  }
+
+  .sfs-modal-card,
+  .sfs-popup-card,
+  .sdt-confirm-modal {
+    max-height: calc(100dvh - 24px);
   }
 }

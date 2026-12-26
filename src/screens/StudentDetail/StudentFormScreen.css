@@ -509,8 +509,10 @@
   cursor: not-allowed;
 }
 
+.sfs-form-section .sfs-input.sfs-input-error,
+.sfs-form-section .sfs-radio-group.sfs-input-error,
 .sfs-input-error {
-  border-color: #dc2626 !important;
+  border-color: #dc2626;
   background-color: #fef2f2;
 }
 

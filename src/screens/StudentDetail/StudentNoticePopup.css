@@ -14,40 +14,90 @@
     --sfs-backdrop-blur: blur(1.5px);
 }
 
-/* When anchored to a clicked row, keep backdrop non-blocking or subtle */
+/* When anchored to a clicked row, keep backdrop subtle and non-collapsing */
 .sfs-modal-backdrop.sfs-grid-toast-backdrop.is-anchored {
-    display: block;
-    padding: 0;
-    overflow: hidden;
-    background: rgba(15, 23, 42, 0.14);
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    overflow-y: auto;
+    background: rgba(15, 23, 42, 0.18);
     backdrop-filter: none;
 }
 
 .sfs-grid-toast {
     position: relative;
     z-index: 2147483001;
-    max-width: 560px;
-    width: calc(100vw - 40px);
-    max-height: calc(100dvh - 40px);
+    width: min(560px, calc(100vw - 32px));
+    min-width: min(320px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+    max-height: calc(100dvh - 32px);
     overflow-y: auto;
     display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    padding: 22px 24px;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px 22px;
     border-radius: 14px;
     box-shadow: 0 22px 48px rgba(15, 23, 42, 0.28);
     box-sizing: border-box;
     animation: sfsModalPopIn 0.16s ease-out;
 }
 
-.sfs-grid-toast.is-anchored {
+.sfs-modal-backdrop.is-anchored > .sfs-grid-toast.is-anchored {
     position: fixed;
-    top: var(--sfs-viewer-top, 16px);
-    left: var(--sfs-viewer-left, 16px);
-    width: min(560px, var(--sfs-viewer-width, calc(100vw - 32px)));
+    top: var(--sfs-viewer-top, 24px);
+    left: var(--sfs-viewer-left, 50%);
+    width: clamp(320px, var(--sfs-viewer-width, 560px), calc(100vw - 32px));
     max-width: calc(100vw - 32px);
     max-height: calc(100dvh - 32px);
     margin: 0;
+}
+
+.sfs-grid-toast-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    width: 100%;
+    min-width: 0;
+}
+
+.sfs-grid-toast .sfs-inline-notice-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+.sfs-grid-toast .sfs-inline-notice-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.sfs-grid-toast .sfs-inline-pill,
+.sfs-grid-toast .sfs-inline-tag,
+.sfs-grid-toast .sfs-toast-timer-pill {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.sfs-grid-toast .sfs-inline-notice-title,
+.sfs-grid-toast .sfs-inline-notice-text {
+    max-width: 100%;
+    overflow-wrap: break-word;
+}
+
+.sfs-grid-toast-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    padding-top: 12px;
+    border-top: 1px solid rgba(15, 23, 42, 0.1);
 }
 
 .sfs-grid-toast.is-success {
@@ -76,6 +126,7 @@
     background-color: #ffffff;
     color: #065f46;
     border: 1px solid #34d399;
+    flex-shrink: 0;
 }
 
 .sfs-toast-timer-pill.is-error {
@@ -131,4 +182,82 @@
 .sfs-inline-dismiss-btn.is-error {
     border-color: #fca5a5;
     color: #b91c1c;
+}
+
+/* ============================================================================
+ * Responsive & Multi-Device Anchored Rules for StudentNoticePopup.css
+ * ============================================================================ */
+
+/* Tablet / small laptop: keep anchored toast clamped inside viewport */
+@media (max-width: 1024px) {
+    .sfs-modal-backdrop.is-anchored > .sfs-grid-toast.is-anchored {
+        top: clamp(12px, var(--sfs-viewer-top, 24px), calc(100dvh - 24px));
+        left: 16px;
+        right: 16px;
+        width: auto;
+        min-width: 0;
+        max-width: calc(100vw - 32px);
+    }
+}
+
+/* Mobile / narrow screens (e.g. 360px - 640px): center safely, stack icon & body */
+@media (max-width: 640px) {
+    .sfs-grid-toast {
+        position: fixed;
+        top: auto;
+        bottom: max(12px, env(safe-area-inset-bottom));
+        left: 12px;
+        right: 12px;
+        width: auto;
+        min-width: 0;
+        max-width: calc(100vw - 24px);
+        max-height: calc(100dvh - 24px);
+        padding: 16px;
+        gap: 12px;
+        border-radius: 12px;
+    }
+
+    .sfs-modal-backdrop.is-anchored > .sfs-grid-toast.is-anchored {
+        position: fixed;
+        top: clamp(12px, var(--sfs-viewer-top, 16px), calc(100dvh - 220px));
+        bottom: auto;
+        left: 12px;
+        right: 12px;
+        width: auto;
+        min-width: 0;
+        max-width: calc(100vw - 24px);
+        max-height: calc(100dvh - 24px);
+        margin: 0;
+    }
+
+    .sfs-grid-toast-top {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+    }
+
+    .sfs-grid-toast .sfs-inline-notice-icon {
+        width: 34px;
+        height: 34px;
+        font-size: 16px;
+    }
+
+    .sfs-grid-toast-actions {
+        justify-content: stretch;
+    }
+
+    .sfs-grid-toast-actions .sfs-inline-cta-btn {
+        flex: 1 1 auto;
+        text-align: center;
+    }
+}
+
+/* Short landscape viewports: avoid clipping top/bottom controls */
+@media (max-height: 540px) {
+    .sfs-grid-toast,
+    .sfs-modal-backdrop.is-anchored > .sfs-grid-toast.is-anchored {
+        top: 10px;
+        bottom: 10px;
+        max-height: calc(100dvh - 20px);
+    }
 }

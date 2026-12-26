@@ -2,14 +2,14 @@
  * ============================================================================
  * @file src/screens/StudentDetail/EligibilityGate.jsx
  * @description Pre-registration eligibility gate shown before opening the
- *              tabbed student form. Enforces course selection, strictly
- *              numeric-only (digits 0–9) input for Years of Ministry Experience
- *              (BTC / C.Th), live age calculation & age 18–100 check via
- *              DobDatePicker for extended programmes, file/content verification
- *              via certificateVerifier.js (including WebP), guaranteed blob-URL
- *              cleanup via useObjectUrl, inline preview with key-forced
- *              remounting on file change, checklist, and hard-disabled CTA until
- *              every condition is satisfied.
+ *              tabbed student form. Enforces course selection ("Course"),
+ *              strictly numeric-only (digits 0–9) input for Years of Ministry
+ *              Experience (BTC / C.Th), live age calculation & age 18–100 check
+ *              via DobDatePicker for extended programmes, file/content
+ *              verification via certificateVerifier.js (including WebP),
+ *              guaranteed blob-URL cleanup via useObjectUrl, inline preview
+ *              with key-forced remounting on file change, checklist, and
+ *              hard-disabled CTA until every condition is satisfied.
  * ============================================================================
  */
 
@@ -34,6 +34,7 @@ import {
   formatFileSize,
   inspectCertificateFile,
 } from './certificateVerifier';
+import { hasSupportingDocument as hasSupportingDocumentInForm } from './studentFormValidation';
 import { useObjectUrl } from '../../hooks/useObjectUrl';
 import './EligibilityGate.css';
 
@@ -87,6 +88,7 @@ export default function EligibilityGate({
   isBatchLockedForGuest = false,
   isExistingRecord = false,
   courseOptions = COURSE_OPTIONS,
+  courseCatalog = [],
   onFieldChange,
   onDobChange,
   onCertificateChange,
@@ -114,10 +116,76 @@ export default function EligibilityGate({
     setMinistryYears((prev) => (prev === normalized ? prev : normalized));
   }, [formData?.ministry_experience_years]);
 
-  const activeRule = useMemo(
-    () => getCourseEligibilityRule(formData?.course),
-    [formData?.course]
-  );
+  const activeRule = useMemo(() => {
+    const rawCourse = String(formData?.course || '').trim();
+    if (!rawCourse) return null;
+
+    const rule = getCourseEligibilityRule(rawCourse);
+    const catalogMatch = (Array.isArray(courseCatalog) ? courseCatalog : []).find(
+      (row) => {
+        if (!row || typeof row !== 'object') return false;
+        const aliases = Array.isArray(row.course_aliases) ? row.course_aliases : [];
+        const names = [
+          row.course_name,
+          row.title,
+          row.course_code,
+          row.track_key,
+          row.value,
+          ...aliases,
+        ];
+        return names.some(
+          (n) => String(n || '').trim().toLowerCase() === rawCourse.toLowerCase()
+        );
+      }
+    );
+
+    if (rule) {
+      return {
+        ...rule,
+        label:
+          catalogMatch?.course_name ||
+          catalogMatch?.title ||
+          rule.label ||
+          rawCourse,
+        requirement:
+          catalogMatch?.eligibility_requirement ||
+          rule.requirement ||
+          'Eligibility criteria apply.',
+        certificateLabel:
+          catalogMatch?.supporting_doc_label ||
+          rule.certificateLabel ||
+          'Supporting Document',
+        minMinistryYears:
+          catalogMatch?.min_ministry_years ?? rule.minMinistryYears ?? 0,
+        requiresMinistryExperience: Boolean(
+          catalogMatch?.min_ministry_years > 0 || rule.requiresMinistryExperience
+        ),
+      };
+    }
+
+    if (catalogMatch) {
+      const minYrs = Number(catalogMatch.min_ministry_years ?? 0);
+      return {
+        label: catalogMatch.course_name || catalogMatch.title || rawCourse,
+        requirement:
+          catalogMatch.eligibility_requirement ||
+          'Meet course admission requirements.',
+        certificateLabel:
+          catalogMatch.supporting_doc_label || 'Supporting Document',
+        minMinistryYears: minYrs,
+        requiresMinistryExperience: minYrs > 0,
+      };
+    }
+
+    return {
+      label: rawCourse,
+      requirement: 'Meet course admission requirements.',
+      certificateLabel: 'Supporting Document',
+      minMinistryYears: 0,
+      requiresMinistryExperience: false,
+    };
+  }, [formData?.course, courseCatalog]);
+
   const showExtendedCourseFields = isExtendedCourse(formData?.course);
   const minEligibleDob = useMemo(() => getMinEligibleDob(), []);
   const maxEligibleDob = useMemo(() => getMaxEligibleDob(), []);
@@ -241,7 +309,9 @@ export default function EligibilityGate({
     computedAgeNum >= MIN_ELIGIBLE_AGE &&
     computedAgeNum <= MAX_ELIGIBLE_AGE;
 
-  const hasCertificate = Boolean(activeCertFile || existingCertUrl);
+  const hasCertificate =
+    Boolean(activeCertFile || existingCertUrl) ||
+    hasSupportingDocumentInForm(formData);
   const selectedCertName =
     activeCertFile?.name ||
     (existingCertUrl ? existingCertUrl.split('/').pop() : '');
@@ -514,7 +584,7 @@ export default function EligibilityGate({
       <div className={activeRule ? 'sfs-grid-2' : 'sfs-grid-1'}>
         <div className="sfs-field">
           <label className="sfs-label" htmlFor="gate-course-select">
-            Programme <span className="sfs-req">*</span>
+            Course <span className="sfs-req">*</span>
           </label>
           <select
             id="gate-course-select"

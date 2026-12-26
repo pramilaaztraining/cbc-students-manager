@@ -4,11 +4,11 @@
  * @description Unified single-block Student Registration & Profile screen
  *              with delegated bilingual popup notices (StudentNoticePopup),
  *              centralized upload guards (studentUploadGuards.js), and modular
- *              Ministry Uploads & Office Use sections. Displays DB-driven
- *              eligibility criteria, fee structure (including total fee), and
- *              upfront eligibility document upload for non-BTC programmes
- *              directly in Section 1. Zero hardcoding for eligibility or fees.
- *              Syncs normalized course_id and batch_id foreign keys.
+ *              Ministry Uploads & Office Use sections. Uses the exact same
+ *              tabbed UI and eligibility/fee rendering for anonymous and
+ *              non-BTC applicants as the Admin role. Zero hardcoding for
+ *              eligibility or fees. Syncs normalized course_id and batch_id
+ *              foreign keys.
  * ============================================================================
  */
 
@@ -57,7 +57,6 @@ import {
   isPendingBatchAssignment,
   isExtendedCourse,
   calculateAgeFromDob,
-  evaluateCourseEligibility,
   getMinEligibleDob,
   getMaxEligibleDob,
   resolveMediaUrl,
@@ -73,7 +72,8 @@ import { useObjectUrl } from '../../hooks/useObjectUrl';
 import './EligibilityGate.css';
 import './StudentFormScreen.css';
 
-const ENABLE_ELIGIBILITY_GATE = true;
+// Disabled so anonymous/guest and non-BTC users enter the exact same tabs as Admin.
+const ENABLE_ELIGIBILITY_GATE = false;
 
 function formatFeeAmount(value) {
   const num = Number(value);
@@ -81,10 +81,6 @@ function formatFeeAmount(value) {
   return num.toLocaleString('en-IN');
 }
 
-/**
- * Shared catalog lookup matching by exact name, case-insensitive match,
- * normalized track key, or configured aliases.
- */
 function findCatalogCourse(courseValue, courseCatalog = []) {
   const raw = String(courseValue || '').trim();
   if (!raw) return null;
@@ -116,10 +112,6 @@ function findCatalogCourse(courseValue, courseCatalog = []) {
   );
 }
 
-/**
- * Resolves eligibility criteria, supporting document label, and fee schedule
- * strictly from DB course records (public.courses + public.course_fee_schedules).
- */
 function getCourseEligibilityFromDb(courseValue, courseCatalog = []) {
   const raw = String(courseValue || '').trim();
   if (!raw || isBtcCourse(raw)) return null;
@@ -409,26 +401,6 @@ export default function StudentFormScreen({
     [selectedCountryName, activeDialCode]
   );
 
-  const effectiveOfficeDecision = useMemo(
-    () =>
-      resolveEffectiveOfficeDecision(
-        {
-          is_batch_admitted: formData.is_batch_admitted,
-          batch: formData.batch,
-          office_decision: formData.office_decision,
-          admission_status_code: currentStatusMeta?.code,
-        },
-        effectiveStatuses
-      ),
-    [
-      formData.is_batch_admitted,
-      formData.batch,
-      formData.office_decision,
-      currentStatusMeta,
-      effectiveStatuses,
-    ]
-  );
-
   const sectionTabs = useMemo(() => {
     if (showExtendedCourseFields) {
       return [
@@ -626,6 +598,7 @@ export default function StudentFormScreen({
   ]);
 
   useEffect(() => {
+    if (!isAdmin) return;
     const todayIso = getTodayIsoDate();
     if (!formData.office_application_received || !formData.office_decision_date) {
       setFormData((prev) => ({
@@ -634,7 +607,7 @@ export default function StudentFormScreen({
         office_decision_date: prev.office_decision_date || todayIso,
       }));
     }
-  }, [formData.office_application_received, formData.office_decision_date, setFormData]);
+  }, [isAdmin, formData.office_application_received, formData.office_decision_date, setFormData]);
 
   useEffect(() => {
     if (
@@ -926,14 +899,6 @@ export default function StudentFormScreen({
     const currentErrs = getStudentSectionErrors(resolvedActiveTabKey, formData);
     setValidatedTabs((prev) => ({ ...prev, [resolvedActiveTabKey]: true }));
 
-    if (resolvedActiveTabKey === 'course' && showExtendedCourseFields && !nonBtcEligibilityAck) {
-      setShowNonBtcGateError(true);
-      if (Object.keys(currentErrs).length > 0) {
-        setErrors((prev) => ({ ...prev, ...currentErrs }));
-      }
-      return;
-    }
-
     if (Object.keys(currentErrs).length > 0) {
       setErrors((prev) => ({ ...prev, ...currentErrs }));
       return;
@@ -948,7 +913,7 @@ export default function StudentFormScreen({
     e.preventDefault();
     setSubmitAttempted(true);
 
-    if (showExtendedCourseFields && !nonBtcEligibilityAck) {
+    if (!showBatchField && activeCourseValue && nonBtcEligibility && !nonBtcEligibilityAck) {
       setShowNonBtcGateError(true);
       setActiveTabKey('course');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -966,29 +931,6 @@ export default function StudentFormScreen({
       setActiveTabKey(firstInvalidTabKey);
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
-    }
-
-    if (!isBtcCourse(formData.course)) {
-      const eligCheck = evaluateCourseEligibility({
-        course: formData.course,
-        dateOfBirth: formData.date_of_birth,
-        ministryYears: formData.ministry_experience_years,
-        eligibilityConfirmed: true,
-        hasCertificate: hasSupportingDocumentInForm(formData),
-        isExistingRecord,
-      });
-
-      if (!eligCheck.eligible) {
-        setBilingualPopup({
-          variant: 'danger',
-          title: 'Eligibility Criteria Not Met',
-          secondaryTitle: 'అర్హత నియమాలు పూర్తి కాలేదు',
-          message: eligCheck.reasons.join(' '),
-          secondaryMessage: 'దయచేసి అవసరమైన వివరాలు మరియు సర్టిఫికెట్ అప్‌లోడ్ చేయండి.',
-          confirmLabel: 'OK / సరే',
-        });
-        return;
-      }
     }
 
     setIsSubmitting(true);
@@ -1063,8 +1005,8 @@ export default function StudentFormScreen({
       batch_id: null,
       country: 'India',
       phone_country_code: '+91',
-      office_application_received: todayIso,
-      office_decision_date: todayIso,
+      office_application_received: isAdmin ? todayIso : '',
+      office_decision_date: isAdmin ? todayIso : '',
       office_photograph_received: '',
     });
   };
@@ -1229,6 +1171,7 @@ export default function StudentFormScreen({
           <EligibilityGate
             formData={formData}
             courseOptions={effectiveCourseOptions}
+            courseCatalog={courseCatalog}
             isBatchLockedForGuest={isBatchLockedForGuest}
             isExistingRecord={isExistingRecord}
             onFieldChange={onFieldChange}
@@ -1381,13 +1324,13 @@ export default function StudentFormScreen({
                       )}
                       {!errors.batch && isBatchLockedForGuest && (
                         <span className="sfs-field-hint">
-                          🔒 Batch selection is locked in <strong>Guest Mode</strong> and
+                          Batch selection is locked in <strong>Guest Mode</strong> and
                           set to <strong>To Be Assigned by Office</strong>.
                         </span>
                       )}
                       {!errors.batch && !isBatchLockedForGuest && showPendingBatchNote && (
                         <span className="sfs-field-hint">
-                          ℹ️ Select your active batch if known, or keep{' '}
+                          Select your active batch if known, or keep{' '}
                           <strong>To Be Assigned by Office</strong>.
                         </span>
                       )}
@@ -1395,7 +1338,7 @@ export default function StudentFormScreen({
                   )}
                 </div>
 
-                {!showBatchField && activeCourseValue && (
+                {!showBatchField && activeCourseValue && nonBtcEligibility && (
                   <NonBtcEligibilityPrompt
                     course={activeCourseValue}
                     dbEligibility={nonBtcEligibility}
@@ -1969,13 +1912,15 @@ export default function StudentFormScreen({
                 {isAdmin && (
                   <StudentOfficeUseSection
                     formData={formData}
-                    todayIsoDate={getTodayIsoDate()}
-                    effectiveOfficeDecision={effectiveOfficeDecision}
-                    currentStatusMeta={currentStatusMeta}
-                    effectiveStatuses={effectiveStatuses}
+                    setFormData={setFormData}
+                    admissionStatuses={effectiveStatuses}
                     onFieldChange={onFieldChange}
-                    onOfficeDecisionChange={handleOfficeDecisionChange}
-                    onAdmissionStatusSelectChange={handleAdmissionStatusSelectChange}
+                    onDecisionChange={handleOfficeDecisionChange}
+                    onAdmissionStatusChange={(matched) =>
+                      handleAdmissionStatusSelectChange({
+                        target: { value: String(matched.id) },
+                      })
+                    }
                   />
                 )}
               </>

@@ -7,10 +7,10 @@
  *              filters (consuming active DB batches from BatchesContext with
  *              CurriculumContext course catalog), stale-draft pruning when rows
  *              refresh/delete, backend-authoritative roll_no synchronization
- *              when course or batch changes, manual refresh, row-anchored
+ *              when course or batch changes, manual refresh, viewport-centered
  *              watermarked in-app document viewing via React Portal with binary
- *              verification, row-anchored error/confirmation popups, and zero
- *              inline CSS.
+ *              verification, viewport-centered error/confirmation popups, and
+ *              zero inline CSS.
  * ============================================================================
  */
 
@@ -74,10 +74,10 @@ const isActiveBatchObj = (b) => {
 const resolveRowCourseRaw = (row = {}) =>
   String(
     row.course ||
-      row.course_name ||
-      row.course_code ||
-      row.track_key ||
-      ''
+    row.course_name ||
+    row.course_code ||
+    row.track_key ||
+    ''
   ).trim();
 
 const isRowBtcCourse = (row = {}) => {
@@ -258,42 +258,6 @@ async function fetchVerifiedPreviewBlob(url, expectedType) {
       : contentType.includes('pdf')
         ? 'pdf'
         : expectedType,
-  };
-}
-
-function computeRowAnchorStyle(event) {
-  if (typeof window === 'undefined') return null;
-  const currentTarget = event?.currentTarget;
-  const rowEl = currentTarget?.closest?.('tr') || currentTarget;
-  const rect = rowEl?.getBoundingClientRect?.();
-  if (!rect) return null;
-
-  const margin = 16;
-  const viewportW = window.innerWidth || document.documentElement.clientWidth || 1024;
-  const viewportH = window.innerHeight || document.documentElement.clientHeight || 768;
-
-  const paneWidth = Math.min(860, Math.max(280, viewportW - margin * 2));
-  const estimatedPaneHeight = Math.min(540, Math.max(260, viewportH - margin * 2));
-
-  const left = Math.min(
-    Math.max(margin, rect.left),
-    Math.max(margin, viewportW - paneWidth - margin)
-  );
-
-  // Open right over/above the clicked row; flip up if it would overflow the bottom edge
-  let top = rect.top - 12;
-  if (top + estimatedPaneHeight > viewportH - margin) {
-    top = rect.bottom - estimatedPaneHeight + 12;
-  }
-  top = Math.min(
-    Math.max(margin, top),
-    Math.max(margin, viewportH - estimatedPaneHeight - margin)
-  );
-
-  return {
-    '--sfs-viewer-top': `${Math.round(top)}px`,
-    '--sfs-viewer-left': `${Math.round(left)}px`,
-    '--sfs-viewer-width': `${Math.round(paneWidth)}px`,
   };
 }
 
@@ -499,7 +463,7 @@ export default function StudentDirectoryTable({
     }
   };
 
-  const openDocumentViewer = async ({ title, url, fileName, anchorStyle }) => {
+  const openDocumentViewer = async ({ title, url, fileName }) => {
     if (!url) return;
     const requestId = ++previewRequestIdRef.current;
     const resolvedName = fileName || extractUploadedFileName(url) || 'document';
@@ -516,7 +480,6 @@ export default function StudentDirectoryTable({
       blobUrl: '',
       fileName: resolvedName,
       fileType: expectedType,
-      anchorStyle: anchorStyle || null,
       isLoading: true,
       error: '',
     });
@@ -535,12 +498,12 @@ export default function StudentDirectoryTable({
       setPreviewDoc((prev) =>
         prev
           ? {
-              ...prev,
-              isLoading: false,
-              blobUrl: check.blobUrl,
-              fileType: check.detectedType,
-              error: '',
-            }
+            ...prev,
+            isLoading: false,
+            blobUrl: check.blobUrl,
+            fileType: check.detectedType,
+            error: '',
+          }
           : null
       );
     } catch {
@@ -548,10 +511,10 @@ export default function StudentDirectoryTable({
       setPreviewDoc((prev) =>
         prev
           ? {
-              ...prev,
-              isLoading: false,
-              error: 'Unable to fetch this document. Please check your connection.',
-            }
+            ...prev,
+            isLoading: false,
+            error: 'Unable to fetch this document. Please check your connection.',
+          }
           : null
       );
     }
@@ -683,7 +646,7 @@ export default function StudentDirectoryTable({
 
   const executeConfirmAction = async (modal) => {
     if (!modal || busyRowIds[modal.rowId]) return;
-    const { row, action, payload, actionLabel, fullName, anchorStyle } = modal;
+    const { row, action, payload, actionLabel, fullName } = modal;
     closeConfirmModal();
 
     setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
@@ -693,7 +656,6 @@ export default function StudentDirectoryTable({
         onGridError?.({
           title: `${actionLabel} Failed`,
           message: `Could not ${actionLabel.toLowerCase()} ${fullName}. Please try again.`,
-          anchorStyle,
         });
         return;
       }
@@ -705,21 +667,21 @@ export default function StudentDirectoryTable({
 
       const nextPatch = serverStudent
         ? {
-            ...payload,
-            ...serverStudent,
-            course: serverStudent.course ?? payload.course ?? row.course,
-            batch: serverStudent.batch ?? payload.batch ?? row.batch,
-            roll_no: serverStudent.roll_no ?? row.roll_no,
-          }
+          ...payload,
+          ...serverStudent,
+          course: serverStudent.course ?? payload.course ?? row.course,
+          batch: serverStudent.batch ?? payload.batch ?? row.batch,
+          roll_no: serverStudent.roll_no ?? row.roll_no,
+        }
         : action === 'admit'
           ? {
-              ...payload,
-              admitted_at: row.admitted_at || new Date().toISOString(),
-              roll_no:
-                payload.is_batch_admitted && payload.batch && payload.batch !== row.batch
-                  ? formatStudentRollNo({ ...row, batch: payload.batch, roll_no: '' })
-                  : row.roll_no,
-            }
+            ...payload,
+            admitted_at: row.admitted_at || new Date().toISOString(),
+            roll_no:
+              payload.is_batch_admitted && payload.batch && payload.batch !== row.batch
+                ? formatStudentRollNo({ ...row, batch: payload.batch, roll_no: '' })
+                : row.roll_no,
+          }
           : payload;
 
       setOptimisticOverrides((prev) => ({ ...prev, [String(row.id)]: nextPatch }));
@@ -740,7 +702,6 @@ export default function StudentDirectoryTable({
       onGridError?.({
         title: `${actionLabel} Failed`,
         message: err?.message || `Unable to ${actionLabel.toLowerCase()} ${fullName}.`,
-        anchorStyle,
       });
     } finally {
       setBusyRowIds((prev) => {
@@ -753,7 +714,7 @@ export default function StudentDirectoryTable({
 
   const executeDeleteAction = async (modal) => {
     if (!modal || busyRowIds[modal.rowId]) return;
-    const { row, fullName, anchorStyle } = modal;
+    const { row, fullName } = modal;
     closeConfirmModal();
 
     setBusyRowIds((prev) => ({ ...prev, [row.id]: true }));
@@ -763,14 +724,12 @@ export default function StudentDirectoryTable({
         onGridError?.({
           title: 'Delete Failed',
           message: `Could not delete ${fullName || 'this student'}. Please try again.`,
-          anchorStyle,
         });
       }
     } catch (err) {
       onGridError?.({
         title: 'Delete Failed',
         message: err?.message || `Unable to delete ${fullName || 'this student'}.`,
-        anchorStyle,
       });
     } finally {
       setBusyRowIds((prev) => {
@@ -782,20 +741,16 @@ export default function StudentDirectoryTable({
   };
 
   const onClickInlineAdmit = (
-    event,
     row,
     rowIsBtc,
     draftBatch,
     draftCourse,
     isAlreadyAdmitted
   ) => {
-    const anchorStyle = computeRowAnchorStyle(event);
-
     if (!isAdmin) {
       onGridError?.({
         title: 'Permission Denied',
         message: 'Only Admin users can admit or update student applications.',
-        anchorStyle,
       });
       return;
     }
@@ -815,7 +770,6 @@ export default function StudentDirectoryTable({
       onGridError?.({
         title: 'Batch Required',
         message: `Please select an active batch before admitting ${fullName} (${rollNo}).`,
-        anchorStyle,
       });
       return;
     }
@@ -845,21 +799,17 @@ export default function StudentDirectoryTable({
       actionLabel,
       fullName,
       payload,
-      anchorStyle,
       variant: 'admit',
       title: `${actionLabel} Student`,
       message: `Are you sure you want to ${actionLabel} ${fullName} (${rollNo}) for ${programLabel}?`,
     });
   };
 
-  const onClickInlineReject = (event, row) => {
-    const anchorStyle = computeRowAnchorStyle(event);
-
+  const onClickInlineReject = (row) => {
     if (!isAdmin) {
       onGridError?.({
         title: 'Permission Denied',
         message: 'Only Admin users can reject student applications.',
-        anchorStyle,
       });
       return;
     }
@@ -887,21 +837,17 @@ export default function StudentDirectoryTable({
       actionLabel: 'Reject',
       fullName,
       payload,
-      anchorStyle,
       variant: 'reject',
       title: 'Reject Application',
       message: `Are you sure you want to Reject ${fullName} (${rollNo}) for ${courseLabel}?`,
     });
   };
 
-  const onClickRowDelete = (event, row) => {
-    const anchorStyle = computeRowAnchorStyle(event);
-
+  const onClickRowDelete = (row) => {
     if (!isAdmin) {
       onGridError?.({
         title: 'Permission Denied',
         message: 'Only Admin users can delete student records.',
-        anchorStyle,
       });
       return;
     }
@@ -915,7 +861,6 @@ export default function StudentDirectoryTable({
       rowId: row.id,
       fullName,
       action: 'delete',
-      anchorStyle,
       variant: 'delete',
       title: 'Delete Student Record',
       message: `Are you sure you want to delete ${fullName} (${rollNo})?`,
@@ -1029,16 +974,16 @@ export default function StudentDirectoryTable({
 
             {(typeof onRefreshStudents === 'function' ||
               typeof batchesCtx?.refreshBatches === 'function') && (
-              <button
-                type="button"
-                className="sfs-btn-edit"
-                disabled={isRefreshing}
-                onClick={handleManualRefresh}
-                title="Reload student records and active batches from database"
-              >
-                {isRefreshing ? 'Refreshing...' : 'Refresh'}
-              </button>
-            )}
+                <button
+                  type="button"
+                  className="sfs-btn-edit"
+                  disabled={isRefreshing}
+                  onClick={handleManualRefresh}
+                  title="Reload student records and active batches from database"
+                >
+                  {isRefreshing ? 'Refreshing...' : 'Refresh'}
+                </button>
+              )}
 
             <button
               type="button"
@@ -1189,9 +1134,8 @@ export default function StudentDirectoryTable({
                   return (
                     <tr
                       key={row.id}
-                      className={`${
-                        Number(activeStudentId) === Number(row.id) ? 'sfs-active-row' : ''
-                      } ${isRowBusy ? 'sfs-row-busy' : ''}`}
+                      className={`${Number(activeStudentId) === Number(row.id) ? 'sfs-active-row' : ''
+                        } ${isRowBusy ? 'sfs-row-busy' : ''}`}
                     >
                       <td className="sfs-cell-student">
                         <div className="sfs-student-identity">
@@ -1295,12 +1239,11 @@ export default function StudentDirectoryTable({
                               <div className="sfs-doc-cell">
                                 <button
                                   type="button"
-                                  onClick={(e) =>
+                                  onClick={() =>
                                     openDocumentViewer({
                                       title: `ID Proof — ${fullName}`,
                                       url: idProofLink,
                                       fileName: idProofFileName,
-                                      anchorStyle: computeRowAnchorStyle(e),
                                     })
                                   }
                                   className="sfs-doc-link aadhar sfs-nowrap"
@@ -1320,12 +1263,11 @@ export default function StudentDirectoryTable({
                               <div className="sfs-doc-cell">
                                 <button
                                   type="button"
-                                  onClick={(e) =>
+                                  onClick={() =>
                                     openDocumentViewer({
                                       title: `Education Document — ${fullName}`,
                                       url: educationDocLink,
                                       fileName: educationDocFileName,
-                                      anchorStyle: computeRowAnchorStyle(e),
                                     })
                                   }
                                   className="sfs-doc-link education sfs-nowrap"
@@ -1397,9 +1339,8 @@ export default function StudentDirectoryTable({
                                 <button
                                   type="button"
                                   disabled={isRowBusy || !isAdmin}
-                                  onClick={(e) =>
+                                  onClick={() =>
                                     onClickInlineAdmit(
-                                      e,
                                       row,
                                       rowIsBtc,
                                       draftBatch,
@@ -1407,9 +1348,8 @@ export default function StudentDirectoryTable({
                                       admitted
                                     )
                                   }
-                                  className={`sfs-act-btn sfs-btn-admit ${
-                                    admitted ? 'is-admitted' : ''
-                                  }`}
+                                  className={`sfs-act-btn sfs-btn-admit ${admitted ? 'is-admitted' : ''
+                                    }`}
                                   title={
                                     !isAdmin
                                       ? 'Admin only'
@@ -1427,7 +1367,7 @@ export default function StudentDirectoryTable({
                                   <button
                                     type="button"
                                     disabled={isRowBusy || !isAdmin}
-                                    onClick={(e) => onClickInlineReject(e, row)}
+                                    onClick={() => onClickInlineReject(row)}
                                     className="sfs-act-btn sfs-btn-reject"
                                     title={isAdmin ? 'Reject / Place On Hold' : 'Admin only'}
                                   >
@@ -1457,7 +1397,7 @@ export default function StudentDirectoryTable({
                               <button
                                 type="button"
                                 disabled={isRowBusy}
-                                onClick={(e) => onClickRowDelete(e, row)}
+                                onClick={() => onClickRowDelete(row)}
                                 className="sfs-act-btn sfs-btn-delete"
                                 title="Delete Student Record"
                               >
@@ -1494,9 +1434,7 @@ export default function StudentDirectoryTable({
         portalTarget &&
         createPortal(
           <div
-            className={`sdt-confirm-backdrop ${
-              confirmModal.anchorStyle ? 'is-anchored' : ''
-            }`}
+            className="sfs-modal-backdrop sdt-confirm-backdrop"
             role="dialog"
             aria-modal="true"
             aria-labelledby="sdt-confirm-title"
@@ -1506,12 +1444,7 @@ export default function StudentDirectoryTable({
               }
             }}
           >
-            <div
-              className={`sdt-confirm-modal is-${confirmModal.variant} ${
-                confirmModal.anchorStyle ? 'is-anchored' : ''
-              }`}
-              style={confirmModal.anchorStyle || undefined}
-            >
+            <div className={`sdt-confirm-modal is-${confirmModal.variant}`}>
               <div className="sdt-confirm-header">
                 <div
                   className={`sdt-confirm-icon is-${confirmModal.variant}`}
@@ -1555,9 +1488,7 @@ export default function StudentDirectoryTable({
         portalTarget &&
         createPortal(
           <div
-            className={`sfs-modal-backdrop sfs-viewer-backdrop ${
-              previewDoc.anchorStyle ? 'is-anchored' : ''
-            }`}
+            className="sfs-modal-backdrop sfs-viewer-backdrop"
             role="dialog"
             aria-modal="true"
             aria-labelledby="sfs-viewer-title"
@@ -1565,12 +1496,7 @@ export default function StudentDirectoryTable({
               if (e.target === e.currentTarget) closeDocumentViewer();
             }}
           >
-            <div
-              className={`sfs-viewer-pane ${
-                previewDoc.anchorStyle ? 'is-anchored' : ''
-              }`}
-              style={previewDoc.anchorStyle || undefined}
-            >
+            <div className="sfs-viewer-pane">
               <div className="sfs-viewer-header">
                 <div className="sfs-viewer-meta">
                   <h4 id="sfs-viewer-title" className="sfs-viewer-title">

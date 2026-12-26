@@ -5,7 +5,6 @@
  * college referral source textarea.
  * ========================================================================== */
 
-/* Wrapper for the qualification label, add-row action, and table */
 .sfs-edu-block {
   display: flex;
   flex-direction: column;
@@ -19,7 +18,6 @@
   gap: 10px;
 }
 
-/* Button to append an extra qualification row for a student */
 .sfs-edu-add-btn {
   padding: 5px 11px;
   border-radius: 7px;
@@ -30,7 +28,7 @@
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .sfs-edu-add-btn:hover:not(:disabled) {
@@ -53,7 +51,6 @@
   outline-offset: 2px;
 }
 
-/* Table wrapper allowing the Year Calendar popover to overflow cleanly */
 .sfs-edu-table-wrap {
   width: 100%;
   overflow: visible;
@@ -78,7 +75,7 @@
 }
 
 .sfs-edu-table th {
-  padding: 10px 10px;
+  padding: 10px;
   text-align: left;
   font-weight: 700;
   color: #1e293b;
@@ -106,7 +103,6 @@
   border-right: none;
 }
 
-/* Column widths for S. No, Degree/Qualification, Year, and optional Action */
 .sfs-edu-table .col-sno {
   width: 64px;
   text-align: center;
@@ -132,7 +128,6 @@
   background: #f8fafc;
 }
 
-/* Dropdown select inside each qualification row */
 .sfs-edu-cell-select {
   width: 100%;
   box-sizing: border-box;
@@ -144,7 +139,7 @@
   font-size: 13px;
   color: #0f172a;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .sfs-edu-cell-select:hover:not(:disabled) {
@@ -192,7 +187,7 @@
   justify-content: space-between;
   gap: 6px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .sfs-edu-year-trigger.has-value {
@@ -223,7 +218,6 @@
   line-height: 1;
 }
 
-/* Calendar Year Popover Dialog */
 .sfs-edu-year-popover {
   position: absolute;
   right: 0;
@@ -300,7 +294,7 @@
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.12s ease;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
 .sfs-edu-year-cell:hover:not(:disabled) {
@@ -362,7 +356,6 @@
   text-align: center;
 }
 
-/* Remove button shown on rows added beyond the initial 4 rows */
 .sfs-edu-remove-btn {
   width: 24px;
   height: 24px;
@@ -386,12 +379,10 @@
   cursor: not-allowed;
 }
 
-/* Spacing above the referral source textarea */
 .sfs-edu-referral-field {
   margin-top: 14px;
 }
 
-/* Responsive adjustments for smaller viewports */
 @media (max-width: 720px) {
   .sfs-edu-table-wrap {
     overflow-x: auto;
@@ -406,7 +397,6 @@
   }
 }
 
-/* Highlight row & missing/invalid cell (e.g., Row 3 Year set without Qualification) */
 .sfs-edu-row-error td {
   background: #fef2f2;
 }

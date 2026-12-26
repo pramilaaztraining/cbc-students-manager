@@ -1,14 +1,8 @@
-/**
- * ============================================================================
+/* ============================================================================
  * @file src/screens/StudentDetail/EligibilityGate.css
  * @description External stylesheet for the pre-registration EligibilityGate
  *              component. Uses CSS classes exclusively (zero inline CSS).
- *              Shared layout/upload styles (.sfs-grid-1, .sfs-grid-2,
- *              .sfs-upload-btn-row, .sfs-upload-format-hint,
- *              .sfs-clear-file-btn, .sfs-category-header) live in
- *              StudentFormScreen.css.
- * ============================================================================
- */
+ * ============================================================================ */
 
 .sfs-eligibility-gate {
   display: flex;
@@ -23,7 +17,7 @@
   background-color: #f8fafc;
   border: 1px solid #cbd5e1;
   border-radius: 14px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .sfs-eligibility-gate *,
@@ -39,7 +33,6 @@
   }
 }
 
-/* Main Eligibility Criteria Card */
 .sfs-eligibility-rule-box {
   width: 100%;
   max-width: 100%;
@@ -51,7 +44,6 @@
   overflow: hidden;
 }
 
-/* Prevent .sfs-row-gap's dashed top border from doubling up on the card header */
 .sfs-eligibility-rule-box.sfs-row-gap {
   border-top: 1px solid #bfdbfe;
   padding-top: 0;
@@ -128,7 +120,6 @@
   font-weight: 600;
 }
 
-/* Layman Fee Breakdown Card (NonBtcEligibilityPrompt) */
 .sfs-fee-breakdown-box {
   margin: 0 18px 16px;
   padding: 14px 16px;
@@ -180,7 +171,6 @@
   }
 }
 
-/* Keep embedded upload field inside NonBtcEligibilityPrompt aligned with card gutters */
 .sfs-eligibility-rule-box > .sfs-field {
   margin: 0 18px 16px;
   padding: 14px 16px;
@@ -189,7 +179,6 @@
   border-radius: 10px;
 }
 
-/* Upload Card — clean white surface with safe inner width */
 .sfs-eligibility-gate .sfs-field {
   width: 100%;
   max-width: 100%;
@@ -231,7 +220,6 @@
   gap: 8px;
 }
 
-/* Uploaded File Status Row — soft green success tint + zero clipping */
 .sfs-eligibility-gate .sfs-inline-doc-status,
 .sfs-eligibility-rule-box .sfs-inline-doc-status {
   display: grid;
@@ -298,7 +286,6 @@
   }
 }
 
-/* Document Preview Card */
 .sfs-cert-preview-card {
   margin-top: 0.65rem;
   border: 1px solid #cbd5e1;
@@ -359,7 +346,6 @@
   background-color: #ffffff;
 }
 
-/* Pending Checklist — soft amber so users immediately spot what to finish */
 .sfs-eligibility-notices {
   display: flex;
   flex-direction: column;
@@ -427,7 +413,6 @@
   color: #78350f;
 }
 
-/* Confirmation Checkbox Card — calm blue highlight */
 .sfs-eligibility-confirm {
   display: flex;
   align-items: flex-start;
@@ -481,7 +466,6 @@
   padding-top: 0.5rem;
 }
 
-/* Hard-disable the gate CTA until all eligibility & document checks pass. */
 .sfs-eligibility-actions .sfs-submit-btn:disabled,
 .sfs-eligibility-actions .sfs-submit-btn.is-disabled-gate {
   opacity: 0.45;

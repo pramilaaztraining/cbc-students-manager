@@ -45,6 +45,7 @@ export const SECTION_ERROR_KEYS = {
   ],
   education: [
     'qualifications',
+    'qualificationRowErrors',
     'education_level',
     'education_institution',
     'education_year',
@@ -167,6 +168,16 @@ export function validateStudentUploadLimits({
   return null;
 }
 
+function isValidPostalCode(pinValue, countryName) {
+  const trimmed = String(pinValue || '').trim();
+  if (!trimmed) return false;
+  const country = String(countryName || 'India').trim().toLowerCase();
+  if (country === 'india' || country === 'united states') {
+    return /^\d{5,6}$/.test(trimmed);
+  }
+  return /^[A-Za-z0-9\s-]{3,10}$/.test(trimmed);
+}
+
 // Option B: Matches backend validateStudentMandatoryFields before submitting.
 export function getStudentSectionErrors(sectionKey, data = {}) {
   const sectionErrs = {};
@@ -247,8 +258,8 @@ export function getStudentSectionErrors(sectionKey, data = {}) {
       requiredAddr.forEach(([key, msg]) => {
         if (!String(data[key] || '').trim()) sectionErrs[key] = msg;
       });
-      if (!/^\d{5,6}$/.test(String(data.pin_code || '').trim())) {
-        sectionErrs.pin_code = 'A valid 5 or 6-digit Pin Code is mandatory.';
+      if (!isValidPostalCode(data.pin_code, data.country)) {
+        sectionErrs.pin_code = 'Please enter a valid Pin / Postal Code.';
       }
     }
   }
