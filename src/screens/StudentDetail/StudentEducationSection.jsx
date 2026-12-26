@@ -182,7 +182,6 @@ function YearCalendarPicker({
         disabled={disabled}
         aria-label={ariaLabel}
         aria-expanded={isOpen}
-        aria-invalid={hasError || undefined}
         onClick={() => !disabled && setIsOpen((prev) => !prev)}
         className={`sfs-edu-year-trigger ${parsedSelected ? 'has-value' : ''} ${
           hasError ? 'is-cell-error' : ''

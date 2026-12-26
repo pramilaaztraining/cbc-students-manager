@@ -8,7 +8,8 @@
  *              tabbed UI and eligibility/fee rendering for anonymous and
  *              non-BTC applicants as the Admin role. Zero hardcoding for
  *              eligibility or fees. Syncs normalized course_id and batch_id
- *              foreign keys.
+ *              foreign keys. Memoizes curriculum context arrays to prevent
+ *              react-hooks/exhaustive-deps warnings in CI builds.
  * ============================================================================
  */
 
@@ -231,8 +232,14 @@ export default function StudentFormScreen({
           : [],
     [curriculum?.courseCatalog, curriculum?.courses]
   );
-  const ctxCourseOptions = curriculum?.courseOptions ?? [];
-  const ctxBtcBatches = curriculum?.btcBatches ?? [];
+  const ctxCourseOptions = useMemo(
+    () => (Array.isArray(curriculum?.courseOptions) ? curriculum.courseOptions : []),
+    [curriculum?.courseOptions]
+  );
+  const ctxBtcBatches = useMemo(
+    () => (Array.isArray(curriculum?.btcBatches) ? curriculum.btcBatches : []),
+    [curriculum?.btcBatches]
+  );
   const { activeBatches: ctxActiveBatches = [] } = useBatches();
 
   const uploadLimitsSummary = useMemo(() => buildUploadLimitsSummary(), []);
@@ -240,7 +247,7 @@ export default function StudentFormScreen({
   const effectiveCourseOptions = useMemo(() => {
     const map = new Map();
 
-    (Array.isArray(ctxCourseOptions) ? ctxCourseOptions : []).forEach((opt) => {
+    ctxCourseOptions.forEach((opt) => {
       const label =
         typeof opt === 'string'
           ? opt.trim()
@@ -282,7 +289,7 @@ export default function StudentFormScreen({
           String(b?.status || '').toLowerCase() === 'closed';
         addItem(name, name, closed);
       });
-    } else if (Array.isArray(ctxBtcBatches) && ctxBtcBatches.length > 0) {
+    } else if (ctxBtcBatches.length > 0) {
       ctxBtcBatches.forEach((name) => addItem(name, name, false));
     } else {
       ALL_BATCH_ITEMS.forEach((b) => addItem(b.value, b.label, b.isBlocked));
