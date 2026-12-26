@@ -47,7 +47,12 @@ export default function AdminStudentFilterBar({
   inputId = 'admin-student-filter',
 }) {
   const { courses, loading } = useCurriculum();
-  const safeStudents = Array.isArray(students) ? students : [];
+ 
+
+  const safeStudents = useMemo(
+  () => (Array.isArray(students) ? students : []),
+  [students]
+);
 
   const normalize = (val) => String(val || '').trim().toUpperCase();
 
