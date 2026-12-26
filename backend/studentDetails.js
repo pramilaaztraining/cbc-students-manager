@@ -20,6 +20,9 @@
  * - Single Family Table: Reads/writes via `public.student_family_members`.
  * - Per-field upload size & MIME limits: 1 MB (`photo`), 4 MB (`aadhar_card`,
  *   `education_document`).
+ * - Normalized `pin_code` by stripping whitespace/non-digits in both
+ *   `normalizeExtendedFields` and `validateStudentMandatoryFields` so valid
+ *   5- or 6-digit PIN codes (such as `500087`) are accepted reliably.
  * ============================================================================
  */
 
@@ -74,6 +77,14 @@ const isAdmittedStatusRow = (statusRow) => {
 const requiresExtendedDetails = (courseValue) => {
   const normalized = String(courseValue || '').trim().toUpperCase();
   return Boolean(normalized && normalized !== 'BTC');
+};
+
+const normalizePinCode = (rawPin) => {
+  if (Array.isArray(rawPin)) {
+    const firstNonEmpty = rawPin.find((v) => String(v || '').trim() !== '');
+    return String(firstNonEmpty || '').replace(/\D/g, '');
+  }
+  return String(rawPin ?? '').replace(/\D/g, '');
 };
 
 const sanitizeRollToken = (raw, fallback = 'COURSE') => {
@@ -943,6 +954,7 @@ const normalizeExtendedFields = (data) => {
   const isExtended = requiresExtendedDetails(data.course);
   const qualificationsJson = formatQualificationsForDb(data.qualifications);
   const howDidYouKnowCbc = String(data.how_did_you_know_cbc || '').trim() || null;
+  const cleanPinCode = normalizePinCode(data.pin_code) || null;
 
   if (!isExtended) {
     return {
@@ -956,7 +968,7 @@ const normalizeExtendedFields = (data) => {
       city: String(data.city || '').trim() || null,
       state: String(data.state || '').trim() || null,
       country: String(data.country || '').trim() || null,
-      pin_code: String(data.pin_code || '').trim() || null,
+      pin_code: cleanPinCode,
       nationality: null,
       father_name: '',
       mother_name: '',
@@ -997,7 +1009,7 @@ const normalizeExtendedFields = (data) => {
     city: String(data.city || '').trim() || null,
     state: String(data.state || '').trim() || null,
     country: String(data.country || '').trim() || 'India',
-    pin_code: String(data.pin_code || '').trim() || null,
+    pin_code: cleanPinCode,
     nationality: String(data.nationality || '').trim() || null,
     father_name: String(data.father_name || '').trim(),
     mother_name: String(data.mother_name || '').trim(),
@@ -1079,7 +1091,8 @@ const validateStudentMandatoryFields = (
     if (!String(data.city || '').trim()) return 'City is mandatory.';
     if (!String(data.state || '').trim()) return 'State is mandatory.';
     if (!String(data.country || '').trim()) return 'Country is mandatory.';
-    if (!/^\d{5,6}$/.test(String(data.pin_code || '').trim())) {
+    const cleanPinCode = normalizePinCode(data.pin_code);
+    if (!/^\d{5,6}$/.test(cleanPinCode)) {
       return 'A valid 5 or 6-digit Pin Code is mandatory.';
     }
     if (!String(data.nationality || '').trim()) return 'Nationality is mandatory.';

@@ -22,9 +22,14 @@
  *  - Updated `handleChange` and `handleSubmit` response normalization so
  *    changing `course` preserves other profile fields and does not revert
  *    saved course updates.
+ *  - Switched `FormData` writes in `handleSubmit` to `fd.set(...)` to prevent
+ *    duplicate keys across extended, office-use, and lifecycle payloads.
  *  - Removed the client-side First-Name-only shortcut in `handleSubmit` so
  *    full Option B validation (`studentFormValidation.js` + backend
  *    `validateStudentMandatoryFields`) runs consistently.
+ *  - Normalized `pin_code` digits before submitting both JSON and `FormData`
+ *    payloads so valid 5- or 6-digit PIN codes (e.g., `500087`) are sent
+ *    without stray whitespace.
  * ============================================================================
  */
 
@@ -1201,6 +1206,7 @@ function AppContent() {
       isStaffRole && targetIsBtc ? Boolean(targetData.is_batch_admitted) : false;
 
     const cleanEmail = sanitizeStudentEmail(targetData.email);
+    const cleanPinCode = String(targetData.pin_code || '').replace(/\D/g, '');
 
     if (!isStaffRole && isStudentRecordReadOnly) {
       setGridErrorNotice({
@@ -1306,6 +1312,7 @@ function AppContent() {
 
       const extendedFields = {
         ...buildExtendedFieldsPayload(targetData),
+        pin_code: cleanPinCode,
         father_name: String(targetData.father_name || '').trim(),
         mother_name: String(targetData.mother_name || '').trim(),
         spouse_name: String(targetData.spouse_name || '').trim(),
@@ -1371,49 +1378,49 @@ function AppContent() {
         }
 
         const fd = new FormData();
-        fd.append('title_prefix', targetData.title_prefix || '');
-        fd.append('first_name', targetData.first_name || '');
-        fd.append('last_name', targetData.last_name || '');
-        fd.append('district', targetData.district || '');
-        fd.append('phone', targetData.phone || '');
-        fd.append('phone_country_code', targetData.phone_country_code || '+91');
+        fd.set('title_prefix', targetData.title_prefix || '');
+        fd.set('first_name', targetData.first_name || '');
+        fd.set('last_name', targetData.last_name || '');
+        fd.set('district', targetData.district || '');
+        fd.set('phone', targetData.phone || '');
+        fd.set('phone_country_code', targetData.phone_country_code || '+91');
         if (!isUpdate || cleanEmail) {
-          fd.append('email', cleanEmail);
+          fd.set('email', cleanEmail);
         }
-        fd.append('course', targetData.course || '');
-        fd.append('interest', JSON.stringify(targetData.interest || []));
+        fd.set('course', targetData.course || '');
+        fd.set('interest', JSON.stringify(targetData.interest || []));
 
         Object.entries(extendedFields).forEach(([key, val]) => {
-          fd.append(key, val ?? '');
+          fd.set(key, val ?? '');
         });
 
         Object.entries(officeUseFields).forEach(([key, val]) => {
-          fd.append(key, val ?? '');
+          fd.set(key, val ?? '');
         });
 
         Object.entries(lifecyclePayload).forEach(([key, val]) => {
-          fd.append(key, val ?? '');
+          fd.set(key, val ?? '');
         });
 
-        fd.append('batch', resolvedBatch);
-        fd.append('is_batch_admitted', String(resolvedIsBatchAdmitted));
+        fd.set('batch', resolvedBatch);
+        fd.set('is_batch_admitted', String(resolvedIsBatchAdmitted));
 
         if (targetData.photo instanceof File) {
-          fd.append('photo', targetData.photo);
+          fd.set('photo', targetData.photo);
         } else if (targetData.photo_url || targetData.photoUrl) {
-          fd.append('photo_url', targetData.photo_url || targetData.photoUrl);
+          fd.set('photo_url', targetData.photo_url || targetData.photoUrl);
         }
 
         if (targetData.aadhar_card instanceof File) {
-          fd.append('aadhar_card', targetData.aadhar_card);
+          fd.set('aadhar_card', targetData.aadhar_card);
         } else if (targetData.aadhar_card_url) {
-          fd.append('aadhar_card_url', targetData.aadhar_card_url);
+          fd.set('aadhar_card_url', targetData.aadhar_card_url);
         }
 
         if (targetData.education_document instanceof File) {
-          fd.append('education_document', targetData.education_document);
+          fd.set('education_document', targetData.education_document);
         } else if (targetData.education_doc_url) {
-          fd.append('education_doc_url', targetData.education_doc_url);
+          fd.set('education_doc_url', targetData.education_doc_url);
         }
 
         savedRecord = await authorizedApiFetch(endpoint, { method, body: fd });
@@ -1712,7 +1719,6 @@ function AppContent() {
     </div>
   );
 
-  // Keep reference to getStudentSectionErrors active for shared section checks
   void getStudentSectionErrors;
 
   return (

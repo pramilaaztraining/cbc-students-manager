@@ -464,9 +464,9 @@ export default function StudentFormScreen({
 
   const hasPhotoSelected = Boolean(
     formData.photo instanceof File ||
-      formData.photoUrl ||
-      formData.photo_url ||
-      formData.photoLink
+    formData.photoUrl ||
+    formData.photo_url ||
+    formData.photoLink
   );
 
   const activeDocFile =
@@ -958,23 +958,23 @@ export default function StudentFormScreen({
         setFormData((prev) =>
           !prev.id
             ? {
-                ...prev,
-                email: '',
-                batch:
-                  isBtcCourse(prev.course) && isSelfApplicantRole
-                    ? PENDING_BATCH_VALUE
-                    : '',
-                batch_id: null,
-                country: 'India',
-                phone_country_code: '+91',
-                admission_status_id: pendingStatus.id ?? null,
-                admission_status_code: pendingStatus.code ?? 'PENDING_ADMISSION',
-                admission_status_en: pendingStatus.label_en ?? 'Pending Admission',
-                admission_status_te: pendingStatus.label_te ?? 'అడ్మిషన్ పెండింగ్',
-                office_application_received: todayIso,
-                office_decision_date: todayIso,
-                office_photograph_received: '',
-              }
+              ...prev,
+              email: '',
+              batch:
+                isBtcCourse(prev.course) && isSelfApplicantRole
+                  ? PENDING_BATCH_VALUE
+                  : '',
+              batch_id: null,
+              country: 'India',
+              phone_country_code: '+91',
+              admission_status_id: pendingStatus.id ?? null,
+              admission_status_code: pendingStatus.code ?? 'PENDING_ADMISSION',
+              admission_status_en: pendingStatus.label_en ?? 'Pending Admission',
+              admission_status_te: pendingStatus.label_te ?? 'అడ్మిషన్ పెండింగ్',
+              office_application_received: todayIso,
+              office_decision_date: todayIso,
+              office_photograph_received: '',
+            }
             : prev
         );
         if (!isExistingRecord) setActiveTabKey('course');
@@ -1241,9 +1241,8 @@ export default function StudentFormScreen({
                     role="tab"
                     aria-selected={isTabActive}
                     onClick={() => handleSelectTab(tab.key)}
-                    className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${
-                      showTabError ? 'has-error' : ''
-                    } ${showTabValid ? 'is-valid' : ''}`}
+                    className={`sfs-section-tab-btn ${isTabActive ? 'is-active' : ''} ${showTabError ? 'has-error' : ''
+                      } ${showTabValid ? 'is-valid' : ''}`}
                   >
                     <span>{tab.label}</span>
                     {showTabError && (
@@ -1280,9 +1279,8 @@ export default function StudentFormScreen({
                       value={resolvedCourseSelectValue}
                       onChange={onFieldChange}
                       disabled={isReadOnly}
-                      className={`sfs-input ${
-                        isReadOnly ? 'sfs-input-readonly' : ''
-                      } ${errors.course ? 'sfs-input-error' : ''}`}
+                      className={`sfs-input ${isReadOnly ? 'sfs-input-readonly' : ''
+                        } ${errors.course ? 'sfs-input-error' : ''}`}
                     >
                       <option value="">Select Course...</option>
                       {effectiveCourseOptions.map((c) => (
@@ -1308,11 +1306,10 @@ export default function StudentFormScreen({
                         }
                         onChange={onFieldChange}
                         disabled={isBatchLockedForGuest || isReadOnly}
-                        className={`sfs-input ${
-                          isBatchLockedForGuest || isReadOnly
+                        className={`sfs-input ${isBatchLockedForGuest || isReadOnly
                             ? 'sfs-input-readonly'
                             : ''
-                        } ${errors.batch ? 'sfs-input-error' : ''}`}
+                          } ${errors.batch ? 'sfs-input-error' : ''}`}
                       >
                         <option value="">Select Batch...</option>
                         <option value={PENDING_BATCH_VALUE}>{PENDING_BATCH_LABEL}</option>
@@ -1495,9 +1492,8 @@ export default function StudentFormScreen({
                           value={formData.age || ''}
                           readOnly
                           placeholder="Select Date of Birth"
-                          className={`sfs-input sfs-input-readonly ${
-                            errors.age ? 'sfs-input-error' : ''
-                          }`}
+                          className={`sfs-input sfs-input-readonly ${errors.age ? 'sfs-input-error' : ''
+                            }`}
                         />
                         {errors.age && <span className="sfs-error-text">{errors.age}</span>}
                       </div>
@@ -1505,9 +1501,8 @@ export default function StudentFormScreen({
                       <div className="sfs-field">
                         <label className="sfs-label">Gender</label>
                         <div
-                          className={`sfs-radio-group ${
-                            errors.gender ? 'sfs-input-error' : ''
-                          }`}
+                          className={`sfs-radio-group ${errors.gender ? 'sfs-input-error' : ''
+                            }`}
                         >
                           {GENDER_OPTIONS.map((g) => (
                             <label key={g} className="sfs-radio-option">
@@ -1537,9 +1532,8 @@ export default function StudentFormScreen({
                           onChange={onFieldChange}
                           readOnly={isReadOnly}
                           placeholder="Enter nationality..."
-                          className={`sfs-input ${
-                            errors.nationality ? 'sfs-input-error' : ''
-                          }`}
+                          className={`sfs-input ${errors.nationality ? 'sfs-input-error' : ''
+                            }`}
                         />
                         {errors.nationality && (
                           <span className="sfs-error-text">{errors.nationality}</span>
@@ -1557,9 +1551,8 @@ export default function StudentFormScreen({
                           onChange={onFieldChange}
                           readOnly={isReadOnly}
                           placeholder="e.g., Telugu, Kannada, Tamil..."
-                          className={`sfs-input ${
-                            errors.mother_tongue ? 'sfs-input-error' : ''
-                          }`}
+                          className={`sfs-input ${errors.mother_tongue ? 'sfs-input-error' : ''
+                            }`}
                         />
                         {errors.mother_tongue && (
                           <span className="sfs-error-text">{errors.mother_tongue}</span>
@@ -1590,9 +1583,8 @@ export default function StudentFormScreen({
                           onChange={onFieldChange}
                           readOnly={isReadOnly}
                           placeholder="e.g., Pastor, Evangelist, Teacher, Student..."
-                          className={`sfs-input ${
-                            errors.occupation ? 'sfs-input-error' : ''
-                          }`}
+                          className={`sfs-input ${errors.occupation ? 'sfs-input-error' : ''
+                            }`}
                         />
                         {errors.occupation && (
                           <span className="sfs-error-text">{errors.occupation}</span>
@@ -1648,9 +1640,8 @@ export default function StudentFormScreen({
                       value={formData.marital_status || ''}
                       onChange={handleMaritalStatusChange}
                       disabled={isReadOnly}
-                      className={`sfs-input ${
-                        errors.marital_status ? 'sfs-input-error' : ''
-                      }`}
+                      className={`sfs-input ${errors.marital_status ? 'sfs-input-error' : ''
+                        }`}
                     >
                       <option value="">Select Marital Status...</option>
                       {MARITAL_STATUS_OPTIONS.map((status) => (
@@ -1690,9 +1681,8 @@ export default function StudentFormScreen({
                         onChange={onFieldChange}
                         readOnly={isReadOnly}
                         placeholder={spouseLabels.namePlaceholder}
-                        className={`sfs-input ${
-                          errors.spouse_name ? 'sfs-input-error' : ''
-                        }`}
+                        className={`sfs-input ${errors.spouse_name ? 'sfs-input-error' : ''
+                          }`}
                       />
                       {errors.spouse_name && (
                         <span className="sfs-error-text">{errors.spouse_name}</span>
@@ -1866,9 +1856,8 @@ export default function StudentFormScreen({
                     value={formData.permanent_address || ''}
                     onChange={onFieldChange}
                     readOnly={isReadOnly}
-                    className={`sfs-input ${
-                      errors.permanent_address ? 'sfs-input-error' : ''
-                    }`}
+                    className={`sfs-input ${errors.permanent_address ? 'sfs-input-error' : ''
+                      }`}
                   />
                   {errors.permanent_address && (
                     <span className="sfs-error-text">{errors.permanent_address}</span>
@@ -1921,6 +1910,15 @@ export default function StudentFormScreen({
                     formData={formData}
                     setFormData={setFormData}
                     admissionStatuses={effectiveStatuses}
+                    isReadOnly={isReadOnly}
+                    course={activeCourseValue}
+                    courseMeta={nonBtcEligibility}
+                    attachmentMeta={{
+                      hasPhoto: hasPhotoSelected,
+                      fileName: selectedDocName,
+                      sizeLabel: docSizeLabel,
+                      previewUrl: docPreviewSrc,
+                    }}
                     onFieldChange={onFieldChange}
                     onDecisionChange={handleOfficeDecisionChange}
                     onAdmissionStatusChange={(matched) =>
@@ -1962,9 +1960,8 @@ export default function StudentFormScreen({
                 <button
                   type="submit"
                   disabled={isSubmitting || (isReadOnly && !canManageDirectory)}
-                  className={`sfs-submit-btn ${
-                    isEditing && canSubmitEdit ? 'update-mode' : ''
-                  }`}
+                  className={`sfs-submit-btn ${isEditing && canSubmitEdit ? 'update-mode' : ''
+                    }`}
                 >
                   {isSubmitting
                     ? 'Saving...'
