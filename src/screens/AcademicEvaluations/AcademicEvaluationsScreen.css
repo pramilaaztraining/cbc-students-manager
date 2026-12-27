@@ -294,6 +294,7 @@
   background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%);
   border-bottom: 1px solid #dbeafe;
   cursor: pointer;
+  user-select: none;
   gap: 10px;
 }
 

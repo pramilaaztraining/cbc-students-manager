@@ -9,7 +9,9 @@
  *                present in the PostgreSQL database.
  *              - Joins active `public.course_fee_schedules` and course
  *                eligibility metadata onto `public.courses` so clients receive
- *                DB-driven fees and document requirements in one payload.
+ *                DB-driven fees, aliases, and document requirements in one payload.
+ *              - Aligns track resolution with canonical `dth_bth` and `mdiv_mth`
+ *                tracks and exposes `aliases` on `course_subjects`.
  *              - Works with native Node `http` (`url` + `parseBody`) as well
  *                as Express-style `req.query` callers.
  * ============================================================================
@@ -51,11 +53,9 @@ function resolveTrackKey(courseOrTrack) {
 
   if (!compact) return '';
   if (compact === 'BTC' || compact.includes('BIBLETRAINING')) return 'btc';
-  if (['DTH', 'DTHBTH'].includes(compact)) return 'dth';
-  if (compact === 'BTH') return 'bth';
-  if (compact === 'MTH') return 'mth';
-  if (['MMIN', 'MDIV', 'MMINMDIV', 'MDIVMMIN'].includes(compact)) {
-    return 'mdiv_mmin';
+  if (['DTH', 'BTH', 'DTHBTH'].includes(compact)) return 'dth_bth';
+  if (['MMIN', 'MDIV', 'MTH', 'MMINMDIV', 'MDIVMMIN', 'MDIVMTH'].includes(compact)) {
+    return 'mdiv_mth';
   }
   return compact.toLowerCase();
 }
@@ -138,7 +138,7 @@ async function fetchCoursesWithSchedules() {
         c.course_name,
         c.title,
         c.subtitle,
-        c.course_aliases,
+        COALESCE(c.course_aliases, '{}'::text[]) AS course_aliases,
         c.eligibility_requirement,
         COALESCE(c.min_ministry_years, 0)::int AS min_ministry_years,
         c.supporting_doc_label,
@@ -194,6 +194,7 @@ async function fetchCoursesWithSchedules() {
         c.course_name,
         c.title,
         c.subtitle,
+        COALESCE(c.course_aliases, '{}'::text[]) AS course_aliases,
         c.eligibility_requirement,
         COALESCE(c.min_ministry_years, 0)::int AS min_ministry_years,
         c.supporting_doc_label,
@@ -310,6 +311,7 @@ async function handleCurriculumRoutes(req, res, url) {
         cs.subject_name,
         cs.semester,
         cs.credit_hours,
+        COALESCE(cs.aliases, '{}'::text[]) AS aliases,
         cs.display_order
       FROM public.course_subjects cs
       LEFT JOIN public.courses c ON LOWER(TRIM(c.track_key)) = LOWER(TRIM(cs.track_key))

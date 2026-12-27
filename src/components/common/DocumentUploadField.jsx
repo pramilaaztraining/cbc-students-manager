@@ -2,29 +2,29 @@
  * ============================================================================
  * @file DocumentUploadField.jsx
  * @description Reusable file-upload control with client-side size/type
- *              validation (`validateSelectedFile`), inline error alerts, and
- *              input reset on rejected files.
+ *              validation (`validateSelectedFile`), optional PDF magic-header
+ *              check, bilingual error alerts, and input reset on rejected files.
  * ============================================================================
  */
 
 import React, { useState } from 'react';
 import {
   validateSelectedFile,
+  validatePdfMagicHeader,
   MAX_DOCUMENT_SIZE_MB,
+  DEFAULT_DOCUMENT_MIME_TYPES,
 } from '../../utils/fileValidation';
 import './DocumentUploadField.css';
-
-const ALLOWED_DOC_MIME_TYPES = new Set([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-]);
 
 export default function DocumentUploadField({
   label,
   secondaryLabel = '',
   name,
   accept = '.pdf,.jpg,.jpeg,.png',
+  maxSizeMb = MAX_DOCUMENT_SIZE_MB,
+  allowedMimeTypes = DEFAULT_DOCUMENT_MIME_TYPES,
+  multiple = false,
+  requirePdfHeader = false,
   disabled = false,
   onValidFileSelected,
 }) {
@@ -32,34 +32,61 @@ export default function DocumentUploadField({
   const [secondaryError, setSecondaryError] = useState('');
   const [selectedName, setSelectedName] = useState('');
 
-  const handleFileChange = (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) {
+  const handleFileChange = async (e) => {
+    const fileList = Array.from(e.target.files || []);
+    if (fileList.length === 0) {
       setFileError('');
       setSecondaryError('');
       setSelectedName('');
       return;
     }
 
-    const { valid, error } = validateSelectedFile(
-      file,
-      MAX_DOCUMENT_SIZE_MB,
-      ALLOWED_DOC_MIME_TYPES
-    );
-    if (!valid) {
-      setFileError(error);
-      setSecondaryError(
-        `ఫైల్ పరిమాణ పరిమితి మించిపోయింది (గరిష్టం ${MAX_DOCUMENT_SIZE_MB} MB, PDF/JPG/PNG).`
-      );
-      setSelectedName('');
-      e.target.value = '';
-      return;
+    const validFiles = [];
+    const errors = [];
+
+    for (const file of fileList) {
+      const check = validateSelectedFile(file, maxSizeMb, allowedMimeTypes);
+      if (!check.valid) {
+        errors.push(check.error);
+        continue;
+      }
+
+      if (
+        requirePdfHeader ||
+        file.type === 'application/pdf' ||
+        String(file.name || '').toLowerCase().endsWith('.pdf')
+      ) {
+        const pdfCheck = await validatePdfMagicHeader(file);
+        if (!pdfCheck.valid) {
+          errors.push(pdfCheck.error);
+          continue;
+        }
+      }
+
+      validFiles.push(file);
     }
 
-    setFileError('');
-    setSecondaryError('');
-    setSelectedName(file.name);
-    onValidFileSelected?.(name, file);
+    if (errors.length > 0) {
+      setFileError(errors.join(' | '));
+      setSecondaryError(
+        `ఫైల్ పరిమాణ పరిమితి మించిపోయింది (గరిష్టం ${maxSizeMb} MB).`
+      );
+      if (validFiles.length === 0) {
+        setSelectedName('');
+        e.target.value = '';
+        return;
+      }
+    } else {
+      setFileError('');
+      setSecondaryError('');
+    }
+
+    setSelectedName(validFiles.map((f) => f.name).join(', '));
+    if (multiple) {
+      onValidFileSelected?.(name, validFiles);
+    } else {
+      onValidFileSelected?.(name, validFiles[0]);
+    }
   };
 
   return (
@@ -73,11 +100,12 @@ export default function DocumentUploadField({
         name={name}
         type="file"
         accept={accept}
+        multiple={multiple}
         disabled={disabled}
         onChange={handleFileChange}
       />
       <small className="doc-upload-hint">
-        Max allowed size: {MAX_DOCUMENT_SIZE_MB} MB (PDF, JPG, PNG) • గరిష్ట పరిమితి: {MAX_DOCUMENT_SIZE_MB} MB
+        Max allowed size: {maxSizeMb} MB • గరిష్ట పరిమితి: {maxSizeMb} MB
       </small>
       {selectedName && !fileError && (
         <small className="doc-upload-selected">

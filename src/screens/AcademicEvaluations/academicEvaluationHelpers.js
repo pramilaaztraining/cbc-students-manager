@@ -5,6 +5,8 @@
  *              - Reads courses, sections, subjects, batches, years, and
  *                semesters from database/catalog/student records rather than
  *                hardcoding track merges or fixed curriculum lists.
+ *              - Resolves legacy/short course names (e.g., `dth`, `bth`, `mth`)
+ *                to their canonical `track_key` using `catalog.courses` aliases.
  *              - Deduplicates subjects cleanly by normalized subject name/key
  *                so repeated rows never render twice.
  *              - Excludes blank / "To Be Assigned" batch placeholders and
@@ -14,10 +16,17 @@
  * ============================================================================
  */
 
-// File upload & permissions limits shared across evaluation components
-export const MAX_PROOF_FILE_MB = 25;
-export const MAX_PROOF_FILE_BYTES = MAX_PROOF_FILE_MB * 1024 * 1024;
-export const MAX_PERMISSIONS = 20;
+import {
+  MAX_PROOF_FILE_MB,
+  MAX_PROOF_FILE_BYTES,
+  MAX_PERMISSIONS,
+} from '../../utils/fileValidation';
+
+export {
+  MAX_PROOF_FILE_MB,
+  MAX_PROOF_FILE_BYTES,
+  MAX_PERMISSIONS,
+};
 
 // Fallback options used only when the database provides no rows yet
 const FALLBACK_YEARS_ASC = ['Year 1', 'Year 2'];
@@ -28,9 +37,6 @@ const FALLBACK_SEMESTERS_ASC = [
   'Semester 4',
 ];
 
-/**
- * Checks whether a batch label represents an unassigned or placeholder value.
- */
 export function isUnassignedBatchValue(batchLabel) {
   const value = String(batchLabel ?? '')
     .trim()
@@ -44,7 +50,6 @@ export function isUnassignedBatchValue(batchLabel) {
   );
 }
 
-// Identifies closed historical batches (Batch 1 through Batch 7)
 export function isClosedHistoricalBatch(batchLabel) {
   const match = String(batchLabel || '').trim().match(/^batch\s*(\d+)$/i);
   if (!match) return false;
@@ -52,7 +57,6 @@ export function isClosedHistoricalBatch(batchLabel) {
   return num >= 1 && num <= 7;
 }
 
-// Natural ascending string comparison for roll numbers, batches, and labels
 export function compareAscending(a, b) {
   return String(a ?? '').localeCompare(String(b ?? ''), undefined, {
     numeric: true,
@@ -60,7 +64,6 @@ export function compareAscending(a, b) {
   });
 }
 
-// Sorts courses so BTC appears first when present, followed by remaining DB courses
 export function compareCoursesBtcFirst(a, b) {
   const isBtcA = /^btc$/i.test(String(a ?? '').trim());
   const isBtcB = /^btc$/i.test(String(b ?? '').trim());
@@ -69,10 +72,6 @@ export function compareCoursesBtcFirst(a, b) {
   return compareAscending(a, b);
 }
 
-/**
- * Deduplicates and sorts active batch labels from DB/student data while
- * excluding unassigned placeholders and closed historical batches.
- */
 export function filterAssignedBatches(batches = []) {
   const seen = new Set();
   const result = [];
@@ -90,7 +89,6 @@ export function filterAssignedBatches(batches = []) {
   return result.sort(compareAscending);
 }
 
-// Normalizes a subject name/key for case- and whitespace-insensitive deduplication
 export function normalizeSubjectLookupKey(subOrKey) {
   if (subOrKey && typeof subOrKey === 'object') {
     const nameKey = String(subOrKey.subject_name || '')
@@ -109,7 +107,6 @@ export function normalizeSubjectLookupKey(subOrKey) {
     .replace(/\s+/g, ' ');
 }
 
-// Clamps subject permission counts to the allowed [0, MAX_PERMISSIONS] range
 export function clampPermissions(rawVal) {
   if (rawVal === '' || rawVal === null || rawVal === undefined) return '0';
   const parsed = parseInt(String(rawVal), 10);
@@ -118,13 +115,10 @@ export function clampPermissions(rawVal) {
   return String(parsed);
 }
 
-// Detects inline base64 data URLs so they are stripped from state & payloads
 function isInlineDataUrl(url) {
   return typeof url === 'string' && /^data:[^;]+;base64,/i.test(url.trim());
 }
 
-// Normalizes single legacy proof fields and multi-file arrays into metadata items
-// (strips inline base64 URLs and preserves storage_key / mime_type / size_bytes)
 export function normalizeProofFiles(item) {
   if (Array.isArray(item?.proof_files) && item.proof_files.length > 0) {
     return item.proof_files
@@ -159,15 +153,13 @@ export function normalizeProofFiles(item) {
   return [];
 }
 
-// Validates PDF notes proof client-side: MIME/extension, MAX_PROOF_FILE_BYTES, and %PDF- header
 export async function validatePdfProofFile(file) {
   if (!file) {
     return { ok: false, reason: 'No file selected.' };
   }
 
   const lowerName = String(file.name || '').toLowerCase();
-  const isPdf =
-    file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+  const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
   if (!isPdf) {
     return {
       ok: false,
@@ -194,7 +186,6 @@ export async function validatePdfProofFile(file) {
   return { ok: true };
 }
 
-// Normalizes a course or track identifier without merging distinct courses
 export function normalizeCourseTrackKey(courseOrTrack) {
   return String(courseOrTrack || '')
     .trim()
@@ -203,41 +194,99 @@ export function normalizeCourseTrackKey(courseOrTrack) {
     .replace(/^_+|_+$/g, '');
 }
 
-// Checks whether a DB row's track_key / course_name matches the selected course
-function matchesCourseTrack(item, targetCourseName) {
+function buildCourseAliasMap(catalogCourses = []) {
+  const aliasToTrack = new Map();
+
+  (Array.isArray(catalogCourses) ? catalogCourses : []).forEach((course) => {
+    const trackKey = normalizeCourseTrackKey(
+      course?.track_key || course?.course_name
+    );
+    if (!trackKey) return;
+
+    aliasToTrack.set(trackKey, trackKey);
+    const nameKey = normalizeCourseTrackKey(course?.course_name);
+    if (nameKey) aliasToTrack.set(nameKey, trackKey);
+
+    (Array.isArray(course?.course_aliases) ? course.course_aliases : []).forEach(
+      (alias) => {
+        const aliasKey = normalizeCourseTrackKey(alias);
+        if (aliasKey) aliasToTrack.set(aliasKey, trackKey);
+      }
+    );
+  });
+
+  if (!aliasToTrack.has('dth') && aliasToTrack.has('dth_bth')) {
+    aliasToTrack.set('dth', 'dth_bth');
+  }
+  if (!aliasToTrack.has('bth') && aliasToTrack.has('dth_bth')) {
+    aliasToTrack.set('bth', 'dth_bth');
+  }
+  if (!aliasToTrack.has('mth') && aliasToTrack.has('mdiv_mth')) {
+    aliasToTrack.set('mth', 'mdiv_mth');
+  }
+  if (!aliasToTrack.has('mdiv') && aliasToTrack.has('mdiv_mth')) {
+    aliasToTrack.set('mdiv', 'mdiv_mth');
+  }
+  if (!aliasToTrack.has('mmin') && aliasToTrack.has('mdiv_mth')) {
+    aliasToTrack.set('mmin', 'mdiv_mth');
+  }
+  if (!aliasToTrack.has('mdiv_mmin') && aliasToTrack.has('mdiv_mth')) {
+    aliasToTrack.set('mdiv_mmin', 'mdiv_mth');
+  }
+
+  return aliasToTrack;
+}
+
+function resolveCanonicalTrack(value, aliasMap) {
+  const raw = String(value || '').trim().toLowerCase();
+  if (!raw) return '';
+  const norm = normalizeCourseTrackKey(raw);
+  if (raw === 'btc' || norm === 'btc' || raw.includes('bible training')) {
+    return aliasMap.get('btc') || 'btc';
+  }
+  if (norm === 'dth' || norm === 'bth' || norm === 'dth_bth') {
+    return aliasMap.get('dth_bth') || 'dth_bth';
+  }
+  if (
+    norm === 'mmin' ||
+    norm === 'mdiv' ||
+    norm === 'mth' ||
+    norm === 'mdiv_mmin' ||
+    norm === 'mdiv_mth'
+  ) {
+    return aliasMap.get('mdiv_mth') || 'mdiv_mth';
+  }
+  return aliasMap.get(norm) || aliasMap.get(raw) || norm;
+}
+
+function matchesCourseTrack(item, targetCourseName, aliasMap) {
   const targetRaw = String(targetCourseName || '').trim().toLowerCase();
   if (!targetRaw || targetRaw === 'all') return true;
 
-  const targetNorm = normalizeCourseTrackKey(targetRaw);
-  const itemTrackRaw = String(item?.track_key || '').trim().toLowerCase();
-  const itemTrackNorm = normalizeCourseTrackKey(itemTrackRaw);
-  const itemCourseRaw = String(item?.course_name || item?.course || '')
-    .trim()
-    .toLowerCase();
-  const itemCourseNorm = normalizeCourseTrackKey(itemCourseRaw);
+  const targetTrack = resolveCanonicalTrack(targetRaw, aliasMap);
+  const itemTrack = resolveCanonicalTrack(item?.track_key, aliasMap);
+  const itemCourse = resolveCanonicalTrack(
+    item?.course_name || item?.course || item?.course_code,
+    aliasMap
+  );
+  const sectionKey = String(item?.section_key || '').trim().toLowerCase();
 
-  if (
-    targetRaw === 'btc' ||
-    targetNorm === 'btc' ||
-    targetRaw.includes('bible training')
-  ) {
+  if (targetTrack === 'btc') {
     return (
-      itemTrackRaw === 'btc' ||
-      itemTrackNorm === 'btc' ||
-      itemTrackRaw.includes('bible_training') ||
-      itemCourseRaw === 'btc' ||
-      itemCourseRaw.includes('bible training')
+      itemTrack === 'btc' ||
+      itemCourse === 'btc' ||
+      String(item?.track_key || '').toLowerCase().includes('btc') ||
+      String(item?.track_key || '').toLowerCase().includes('bible_training') ||
+      /^(ot|nt|loc|btc)_/i.test(sectionKey)
     );
   }
 
   return (
-    (itemTrackRaw && (itemTrackRaw === targetRaw || itemTrackNorm === targetNorm)) ||
-    (itemCourseRaw &&
-      (itemCourseRaw === targetRaw || itemCourseNorm === targetNorm))
+    (itemTrack && itemTrack === targetTrack) ||
+    (itemCourse && itemCourse === targetTrack)
   );
 }
 
-// Builds course filter options from active DB courses
 export function buildAscendingCourseOptions(catalogCourses = []) {
   const seen = new Map();
 
@@ -254,7 +303,6 @@ export function buildAscendingCourseOptions(catalogCourses = []) {
   return Array.from(seen.values()).sort(compareCoursesBtcFirst);
 }
 
-// Builds ascending Year options from non-BTC student/DB records (with fallback if none)
 export function buildAscendingYearOptions(enrichedStudents = []) {
   const seen = new Map();
   (Array.isArray(enrichedStudents) ? enrichedStudents : []).forEach((s) => {
@@ -272,7 +320,6 @@ export function buildAscendingYearOptions(enrichedStudents = []) {
   return Array.from(seen.values()).sort(compareAscending);
 }
 
-// Builds ascending Semester options from non-BTC student/DB records (with fallback if none)
 export function buildAscendingSemesterOptions(enrichedStudents = []) {
   const seen = new Map();
   (Array.isArray(enrichedStudents) ? enrichedStudents : []).forEach((s) => {
@@ -290,7 +337,6 @@ export function buildAscendingSemesterOptions(enrichedStudents = []) {
   return Array.from(seen.values()).sort(compareAscending);
 }
 
-// Resolves Year and Semester from student/evaluation records
 export function resolveStudentYearAndSem(student) {
   const course = String(student?.course || '').trim();
   const batch = String(student?.batch || '').trim();
@@ -372,15 +418,21 @@ export function resolveStudentYearAndSem(student) {
   };
 }
 
-// Groups active PostgreSQL sections and deduplicated subjects for a course
-export function buildCourseSectionsFromDb(catalog, targetCourseName) {
+export function buildCourseSectionsFromDb(
+  catalog,
+  targetCourseName,
+  catalogCourses = catalog?.courses
+) {
+  const aliasMap = buildCourseAliasMap(catalogCourses);
+
   const rawSections = (catalog?.sections || []).filter((sec) =>
-    matchesCourseTrack(sec, targetCourseName)
+    matchesCourseTrack(sec, targetCourseName, aliasMap)
   );
 
   const rawSubjects = (catalog?.subjects || []).filter(
     (sub) =>
-      sub?.is_active !== false && matchesCourseTrack(sub, targetCourseName)
+      sub?.is_active !== false &&
+      matchesCourseTrack(sub, targetCourseName, aliasMap)
   );
 
   const dbSections = rawSections.sort((a, b) => {
@@ -418,7 +470,7 @@ export function buildCourseSectionsFromDb(catalog, targetCourseName) {
 
   dbSubjects.forEach((sub, idx) => {
     const rawSecKey = String(
-      sub.section_key || sub.semester || 'GENERAL'
+      sub.section_key || sub.section_label || sub.semester || 'GENERAL'
     ).trim();
     const normSecKey = rawSecKey.toUpperCase();
     const dedupKey =
@@ -436,7 +488,8 @@ export function buildCourseSectionsFromDb(catalog, targetCourseName) {
       sectionMap.set(normSecKey, {
         sectionKey: rawSecKey,
         badgeCode: sub.badge_code || normSecKey.slice(0, 6),
-        formattedLabel: rawSecKey.replace(/_/g, ' '),
+        formattedLabel:
+          sub.section_label || sub.semester || rawSecKey.replace(/_/g, ' '),
         telugu_label: '',
         display_order: 99,
         subjects: [],

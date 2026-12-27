@@ -65,22 +65,18 @@ const resolveTrackKeyForCourse = (course) => {
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '');
 
-  if (normalized === 'BTC') return 'btc';
-  if (normalized === 'DTH') return 'dth';
-  if (normalized === 'BTH') return 'bth';
+  if (!normalized) return '';
+  if (normalized === 'BTC' || normalized.includes('BIBLETRAINING')) return 'btc';
+  if (['DTH', 'BTH', 'DTHBTH'].includes(compact)) return 'dth_bth';
   if (
-    normalized === 'MMIN' ||
-    normalized === 'MDIV' ||
-    normalized === 'MMINMDIV' ||
-    normalized === 'MDIVMMIN'
+    ['MMIN', 'MDIV', 'MTH', 'MMINMDIV', 'MDIVMMIN', 'MDIVMTH'].includes(
+      normalized
+    )
   ) {
-    return 'mdiv_mmin';
+    return 'mdiv_mth';
   }
-  if (normalized === 'MTH') return 'mth';
   return normalized.toLowerCase();
 };
-
-const isBtcCourse = (course) => resolveTrackKeyForCourse(course) === 'btc';
 
 const parsePositiveInt = (rawId) => {
   if (rawId === null || rawId === undefined) return null;
@@ -88,14 +84,6 @@ const parsePositiveInt = (rawId) => {
   if (!/^\d+$/.test(str)) return null;
   const num = Number(str);
   return Number.isSafeInteger(num) && num > 0 ? num : null;
-};
-
-const toSafeNumber = (val, fallback = 0) => {
-  if (val === null || val === undefined || String(val).trim() === '') {
-    return fallback;
-  }
-  const parsed = Number(val);
-  return Number.isFinite(parsed) ? parsed : fallback;
 };
 
 const clampPermissions = (rawVal) => {
@@ -178,7 +166,6 @@ const loadProofsBySubjectForStudent = async (studentId) => {
       map.set(key, list);
     }
   } catch {
-    // Fallback if deleted_at column is absent on older DB
     try {
       const res = await pool.query(
         `SELECT subject_id, subject_key, file_name, file_url
@@ -241,14 +228,23 @@ const resolveSubjectId = async (client, item) => {
   const subLabel = String(item?.subject_label || '').trim();
   if (!subKey && !subLabel) return null;
 
+  const lookup = subKey || subLabel;
   const res = await client.query(
     `SELECT id
      FROM public.course_subjects
-     WHERE LOWER(TRIM(subject_key)) = LOWER($1)
-        OR LOWER(TRIM(subject_name)) = LOWER($2)
+     WHERE COALESCE(is_active, TRUE) = TRUE
+       AND (
+         LOWER(TRIM(subject_key)) = LOWER($1)
+         OR LOWER(TRIM(subject_name)) = LOWER($2)
+         OR EXISTS (
+           SELECT 1
+           FROM unnest(COALESCE(aliases, '{}'::text[])) AS alias_item
+           WHERE LOWER(TRIM(alias_item)) IN (LOWER($1), LOWER($2))
+         )
+       )
      ORDER BY id ASC
      LIMIT 1`,
-    [subKey || subLabel, subLabel || subKey]
+    [lookup, subLabel || lookup]
   );
   return res.rows[0]?.id ?? null;
 };
@@ -533,7 +529,7 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
          se.student_id,
          se.subject_id,
          ${hasSubjectKey ? "COALESCE(se.subject_key, cs.subject_key, '') AS subject_key" : "COALESCE(cs.subject_key, '') AS subject_key"},
-         COALESCE(cs.subject_name, ${hasSubjectKey ? "se.subject_key" : "''"}, '') AS subject_label,
+         COALESCE(cs.subject_name, ${hasSubjectKey ? 'se.subject_key' : "''"}, '') AS subject_label,
          COALESCE(se.exam, FALSE) AS exam,
          COALESCE(se.notes, FALSE) AS notes,
          COALESCE(se.classes, FALSE) AS classes,
@@ -643,7 +639,7 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
                  notes = $2,
                  classes = $3,
                  video_file_name = $4,
-                 ${hasSubjectKey ? 'subject_key = COALESCE(NULLIF($5, \'\'), subject_key),' : ''}
+                 ${hasSubjectKey ? "subject_key = COALESCE(NULLIF($5, ''), subject_key)," : ''}
                  ${hasPermissions ? `permissions = $${hasSubjectKey ? 6 : 5},` : ''}
                  updated_at = NOW(),
                  updated_by_user_id = $${hasSubjectKey ? (hasPermissions ? 7 : 6) : (hasPermissions ? 6 : 5)}
@@ -757,7 +753,6 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
       client.release();
     }
 
-    // Re-read normalized rows so response matches DB state
     const colsAfter = await getEvaluationsColumns();
     const evalRes = await pool.query(
       `SELECT
@@ -765,7 +760,7 @@ const handleEvaluationRoutes = async (req, res, url, parseBody) => {
          se.student_id,
          se.subject_id,
          ${colsAfter.has('subject_key') ? "COALESCE(se.subject_key, cs.subject_key, '') AS subject_key" : "COALESCE(cs.subject_key, '') AS subject_key"},
-         COALESCE(cs.subject_name, ${colsAfter.has('subject_key') ? "se.subject_key" : "''"}, '') AS subject_label,
+         COALESCE(cs.subject_name, ${colsAfter.has('subject_key') ? 'se.subject_key' : "''"}, '') AS subject_label,
          COALESCE(se.exam, FALSE) AS exam,
          COALESCE(se.notes, FALSE) AS notes,
          COALESCE(se.classes, FALSE) AS classes,

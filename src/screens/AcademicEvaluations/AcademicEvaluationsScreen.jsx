@@ -330,7 +330,11 @@ export default function AcademicEvaluationsScreen({
   const structuredSections = useMemo(() => {
     if (!activeStudentDetails && selectedCourse === 'ALL') return [];
 
-    const dbSections = buildCourseSectionsFromDb(catalog, targetCourseName);
+    const dbSections = buildCourseSectionsFromDb(
+      catalog,
+      targetCourseName,
+      catalog.courses
+    );
     const statusQuery = statusFilter.toUpperCase();
     const textQuery = subjectSearchText.trim().toLowerCase();
 
@@ -603,30 +607,38 @@ export default function AcademicEvaluationsScreen({
     try {
       const allCourseSections = buildCourseSectionsFromDb(
         catalog,
-        targetCourseName
+        targetCourseName,
+        catalog.courses
       );
 
-      const mergedByKey = { ...evalBySubjectKey };
+      const courseSubjectKeys = new Set();
+      const mergedByKey = {};
+
       allCourseSections.forEach((sec) => {
         sec.subjects.forEach((sub) => {
           const key = String(sub.subject_key || sub.subject_name).trim();
-          if (!mergedByKey[key]) {
-            mergedByKey[key] = {
-              subject_id: sub.id ?? null,
-              subject_key: key,
-              subject_label: sub.subject_name,
-              notes: false,
-              notes_submitted: false,
-              classes: false,
-              exam: false,
-              exam_locked: false,
-              permissions: '0',
-              proof_files: [],
-              video_file_name: '',
-              proof_file_url: '',
-            };
-          }
+          courseSubjectKeys.add(key);
+          mergedByKey[key] = evalBySubjectKey[key] || {
+            subject_id: sub.id ?? null,
+            subject_key: key,
+            subject_label: sub.subject_name,
+            notes: false,
+            notes_submitted: false,
+            classes: false,
+            exam: false,
+            exam_locked: false,
+            permissions: '0',
+            proof_files: [],
+            video_file_name: '',
+            proof_file_url: '',
+          };
         });
+      });
+
+      Object.entries(evalBySubjectKey).forEach(([key, val]) => {
+        if (courseSubjectKeys.has(key)) {
+          mergedByKey[key] = val;
+        }
       });
 
       const evaluationsArray = Object.values(mergedByKey).map((item) => {

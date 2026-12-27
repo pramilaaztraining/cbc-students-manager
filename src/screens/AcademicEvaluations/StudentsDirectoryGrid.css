@@ -1,3 +1,9 @@
+/* ============================================================================
+ * @file src/screens/AcademicEvaluations/StudentsDirectoryGrid.css
+ * @description Independent student directory table, course filter tabs, and
+ *              search controls for AcademicEvaluationsScreen.
+ * ============================================================================ */
+
 .ae-dir-card {
   margin-top: 28px;
   background-color: #ffffff;
