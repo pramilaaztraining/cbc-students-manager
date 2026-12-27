@@ -30,6 +30,7 @@
  *  - Normalized `pin_code` digits before submitting both JSON and `FormData`
  *    payloads so valid 5- or 6-digit PIN codes (e.g., `500087`) are sent
  *    without stray whitespace.
+ *  - Restricted `facultyResources` strictly to `faculty` accounts.
  * ============================================================================
  */
 
@@ -388,6 +389,7 @@ function AppContent() {
   ).toLowerCase();
 
   const isStaffRole = userRole === 'admin' || userRole === 'faculty';
+  const isFacultyOnly = userRole === 'faculty';
   const canManageAdmissions = userRole === 'admin';
 
   const admissionStatusCode = String(
@@ -413,17 +415,17 @@ function AppContent() {
 
   const isBatchAdmitted = Boolean(
     ownStudentRecord &&
-      canAccessStudentPortal &&
-      (ownStudentRecord.is_batch_admitted || isOwnStatusAdmitted) &&
-      (!isBtcCourse(ownStudentRecord.course) || hasAssignedBatch(ownStudentRecord.batch))
+    canAccessStudentPortal &&
+    (ownStudentRecord.is_batch_admitted || isOwnStatusAdmitted) &&
+    (!isBtcCourse(ownStudentRecord.course) || hasAssignedBatch(ownStudentRecord.batch))
   );
 
   const isStudentApproved = Boolean(
     ownStudentRecord &&
-      canAccessStudentPortal &&
-      (isOwnStatusAdmitted ||
-        resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' ||
-        isBatchAdmitted)
+    canAccessStudentPortal &&
+    (isOwnStatusAdmitted ||
+      resolveEffectiveOfficeDecision(ownStudentRecord) === 'Approved' ||
+      isBatchAdmitted)
   );
 
   const canStudentTakeExam = Boolean(ownStudentRecord?.can_take_exam);
@@ -436,6 +438,8 @@ function AppContent() {
 
       if (screenName === 'cbc-digital-library') return canAccessDigitalLibrary;
       if (screenName === 'adminBatches') return userRole === 'admin';
+      // Faculty Resources is strictly restricted to faculty accounts only
+      if (screenName === 'facultyResources') return isFacultyOnly;
 
       if (isStaffRole) {
         return [
@@ -445,7 +449,6 @@ function AppContent() {
           'examinationScore',
           'stayCalendar',
           'fees',
-          'facultyResources',
         ].includes(screenName);
       }
 
@@ -474,6 +477,7 @@ function AppContent() {
     [
       currentUser,
       canAccessDigitalLibrary,
+      isFacultyOnly,
       isStaffRole,
       userRole,
       canAccessStudentPortal,
@@ -579,7 +583,7 @@ function AppContent() {
       spouse_occupation: existingStudent.spouse_occupation || '',
       children_count:
         existingStudent.children_count !== null &&
-        existingStudent.children_count !== undefined
+          existingStudent.children_count !== undefined
           ? String(existingStudent.children_count)
           : '',
       occupation: existingStudent.occupation || '',
@@ -777,8 +781,8 @@ function AppContent() {
       const apiStudent = data?.student || {};
       const desiredStatusCode = String(
         apiStudent.admission_status_code ??
-          admissionPayload.admission_status_code ??
-          fallbackStatusCode
+        admissionPayload.admission_status_code ??
+        fallbackStatusCode
       )
         .trim()
         .toUpperCase();
@@ -1099,15 +1103,15 @@ function AppContent() {
 
     const errorMessage = isDoc
       ? validateUploadFile(file, {
-          maxBytes: UPLOAD_LIMITS.DOC_MAX_BYTES,
-          allowedTypes: ALLOWED_DOC_TYPES,
-          label: 'Supporting Document',
-        })
+        maxBytes: UPLOAD_LIMITS.DOC_MAX_BYTES,
+        allowedTypes: ALLOWED_DOC_TYPES,
+        label: 'Supporting Document',
+      })
       : validateUploadFile(file, {
-          maxBytes: UPLOAD_LIMITS.PHOTO_MAX_BYTES,
-          allowedTypes: ALLOWED_PHOTO_TYPES,
-          label: 'Passport Photo',
-        });
+        maxBytes: UPLOAD_LIMITS.PHOTO_MAX_BYTES,
+        allowedTypes: ALLOWED_PHOTO_TYPES,
+        label: 'Passport Photo',
+      });
 
     if (errorMessage) {
       e.target.value = '';
@@ -1173,8 +1177,8 @@ function AppContent() {
 
     const existingStatusCode = String(
       ownStudentRecord?.admission_status_code ||
-        targetData.admission_status_code ||
-        ''
+      targetData.admission_status_code ||
+      ''
     )
       .trim()
       .toUpperCase();
@@ -1324,16 +1328,16 @@ function AppContent() {
 
       const lifecyclePayload = isStaffRole
         ? {
-            admission_status_id:
-              enforcedStatusMeta?.id ?? targetData.admission_status_id ?? null,
-            admission_status_code: enforcedStatusCode,
-          }
+          admission_status_id:
+            enforcedStatusMeta?.id ?? targetData.admission_status_id ?? null,
+          admission_status_code: enforcedStatusCode,
+        }
         : {
-            admission_status_id: enforcedStatusMeta?.id ?? 1,
-            admission_status_code: enforcedStatusCode,
-            office_decision: 'Pending',
-            is_batch_admitted: false,
-          };
+          admission_status_id: enforcedStatusMeta?.id ?? 1,
+          admission_status_code: enforcedStatusCode,
+          office_decision: 'Pending',
+          is_batch_admitted: false,
+        };
 
       const hasFileUpload =
         targetData.photo instanceof File ||
@@ -1466,8 +1470,8 @@ function AppContent() {
 
       const finalStatusCode = isStaffRole
         ? String(apiStudent?.admission_status_code || enforcedStatusCode)
-            .trim()
-            .toUpperCase()
+          .trim()
+          .toUpperCase()
         : enforcedStatusCode;
 
       const finalStatusMeta = findAdmissionStatusMeta(admissionStatuses, {
@@ -1609,13 +1613,13 @@ function AppContent() {
     const targetStudent = rows.find((r) => String(r.id) === String(id));
     const targetName = targetStudent
       ? [
-          targetStudent.title_prefix,
-          targetStudent.first_name,
-          targetStudent.last_name,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .trim()
+        targetStudent.title_prefix,
+        targetStudent.first_name,
+        targetStudent.last_name,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .trim()
       : `Student #${id}`;
 
     try {
@@ -1956,7 +1960,7 @@ function AppContent() {
                       authorizedApiFetch={authorizedApiFetch}
                     />
                   ) : (
-                    renderAccessDenied('Faculty or Admin')
+                    renderAccessDenied('Faculty')
                   ))}
 
                 {activeScreen === 'adminBatches' &&

@@ -3,13 +3,11 @@
  * @file FacultyResourcesScreen.jsx
  * @description Course Study Materials & Miscellaneous File Hub:
  *              - Deduplicates courses by normalized course code AND merges
- *                duplicate year/semester sections (`Y1-S1`, `Y1-S2`, etc.)
- *                so section banners and subjects never repeat
- *              - Single-row filtering by scenario, course, year/semester,
- *                upload status, and keyword search (`ResourceFilterBar`)
- *              - 2-column subject/category strip cards (`ResourceCategoryCard`)
- *                with multi-file upload, drag-and-drop, bulk delete, and
- *                watermarked binary downloads
+ *                duplicate year/semester sections so headers never repeat
+ *              - Keeps course, Year/Semester sections, and subjects in one
+ *                bracketed hierarchy matching the reference strip layout
+ *              - Single-row filtering via ResourceFilterBar
+ *              - Full-width subject strip rows via ResourceCategoryCard
  * ============================================================================
  */
 
@@ -74,7 +72,6 @@ export default function FacultyResourcesScreen({
   const [filterUploadStatus, setFilterUploadStatus] = useState('ALL');
   const [searchKeyword, setSearchKeyword] = useState('');
 
-  // Deduplicate curriculum courses by normalized course code
   const uniqueCourses = useMemo(() => {
     const seen = new Set();
     return (Array.isArray(courses) ? courses : []).filter((c) => {
@@ -87,7 +84,6 @@ export default function FacultyResourcesScreen({
     });
   }, [courses]);
 
-  // Build deduplicated year/semester filter options scoped to the selected course
   const availableYearSemFilters = useMemo(() => {
     const targetSections =
       !filterCourse || filterCourse === 'ALL'
@@ -120,7 +116,6 @@ export default function FacultyResourcesScreen({
     return Array.from(seen.values());
   }, [sections, filterCourse, getStructuredSectionsForCourse]);
 
-  // Reset year/semester filter if no longer valid for the active course filter
   useEffect(() => {
     if (filterYearSem === 'ALL') return;
     const stillValid = availableYearSemFilters.some(
@@ -129,7 +124,6 @@ export default function FacultyResourcesScreen({
     if (!stillValid) setFilterYearSem('ALL');
   }, [availableYearSemFilters, filterYearSem]);
 
-  // Group curriculum sections and subjects per course and attach matching documents
   const courseGroupedSections = useMemo(() => {
     if (filterScenario === 'MISCELLANEOUS' || uniqueCourses.length === 0) {
       return [];
@@ -172,7 +166,6 @@ export default function FacultyResourcesScreen({
                 return secKeyNorm === filterYearSem;
               });
 
-        // Merge duplicate section keys so subjects under the same section combine cleanly
         const mergedSectionMap = new Map();
         filteredSections.forEach((secRow, rawIdx) => {
           const normSecKey =
@@ -225,15 +218,15 @@ export default function FacultyResourcesScreen({
           return true;
         };
 
+        const seenSubjectNames = new Set();
         const subGroups = Array.from(mergedSectionMap.values())
           .map((secRow, idx) => {
             const secCode =
               secRow.badge_code ||
               secRow.code ||
               secRow.section_key ||
-              `SEC_${idx}`;
+              `SEM_${idx + 1}`;
             const subGroupKey = `${uniqueCourseId}_${secRow.normSecKey}`;
-            const seenSubjectNames = new Set();
 
             const rowsList = (secRow.subjects || [])
               .filter((sub) => {
@@ -302,7 +295,7 @@ export default function FacultyResourcesScreen({
           course: courseCode,
           courseTitle:
             courseObj.title || courseObj.course_name || `${courseCode} Subjects`,
-          courseSubtitle: courseObj.subtitle || '',
+          courseSubtitle: courseObj.telugu_title || courseObj.subtitle || '',
           subGroups,
           totalSubjects: allRows.length,
           uploadedSubjectsCount,
@@ -320,7 +313,6 @@ export default function FacultyResourcesScreen({
     getStructuredSectionsForCourse,
   ]);
 
-  // Build miscellaneous category rows when scenario/filters allow
   const miscCategoryRows = useMemo(() => {
     if (filterScenario === 'COURSE_SUBJECT' || filterYearSem !== 'ALL') {
       return [];
@@ -440,9 +432,8 @@ export default function FacultyResourcesScreen({
           <div className="fr-unified-header-left">
             <h2>Course Study Materials &amp; Miscellaneous Files</h2>
             <p className="subtitle">
-              Courses, sections, and subjects are loaded live from PostgreSQL.
-              Select or drop one or multiple files (max {MAX_FILE_SIZE_MB} MB
-              each).
+              Courses, Year/Semester categories, and subjects are grouped under
+              one roof from PostgreSQL. Max {MAX_FILE_SIZE_MB} MB per file.
             </p>
           </div>
           <span className="fr-access-badge">
@@ -496,101 +487,94 @@ export default function FacultyResourcesScreen({
 
               return (
                 <div key={sec.courseKey} className="fr-cat-course-block">
-                  <div className="fr-cat-course-header">
-                    <div className="fr-cat-course-left">
-                      <span className="fr-cat-dark-badge">{sec.course}</span>
-                      <div>
-                        <h4 className="fr-cat-course-title">
-                          {sec.courseTitle}
-                        </h4>
-                        {sec.courseSubtitle && (
+                  <div className="fr-cat-course-inner">
+                    <div className="fr-cat-course-header">
+                      <div className="fr-cat-course-header-left">
+                        <span className="fr-cat-dark-badge">{sec.course}</span>
+                        <div>
+                          <h4 className="fr-cat-course-title">
+                            {sec.courseTitle} — All Subjects
+                          </h4>
                           <p className="fr-cat-course-sub">
-                            {sec.courseSubtitle}
+                            {sec.totalSubjects} Core Foundation Subjects
+                            {sec.courseSubtitle ? ` • ${sec.courseSubtitle}` : ''}
                           </p>
-                        )}
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="fr-cat-course-right">
                       <span className="fr-cat-summary-pill">
-                        <span>
-                          {sec.uploadedSubjectsCount}/{sec.totalSubjects}{' '}
-                          Subjects
-                        </span>
+                        {sec.uploadedSubjectsCount}/{sec.totalSubjects} Uploaded
                         <progress
                           className="fr-course-progress"
                           max="100"
                           value={progressPct}
-                          aria-label={`${sec.course} study material completion ${progressPct}%`}
+                          aria-label={`${sec.course} completion ${progressPct}%`}
                         />
                       </span>
                     </div>
-                  </div>
 
-                  <div className="fr-cat-subgroups-stack">
-                    {sec.subGroups.map((grp) => (
-                      <div
-                        key={grp.groupKey}
-                        className={`fr-cat-subgroup-box ${grp.accentClass}`}
-                      >
-                        <div className="fr-cat-subgroup-header">
-                          <div className="fr-cat-subgroup-title-line">
-                            <span
-                              className={`fr-cat-group-tag ${grp.accentClass}`}
-                            >
-                              {grp.code}
-                            </span>
-                            <strong className="fr-cat-group-name">
-                              {grp.title}
-                            </strong>
-                            {grp.subtitle && (
-                              <span className="fr-cat-group-telugu">
-                                • {grp.subtitle}
+                    <div className="fr-cat-subgroups-stack">
+                      {sec.subGroups.map((grp) => (
+                        <div
+                          key={grp.groupKey}
+                          className={`fr-cat-subgroup-box ${grp.accentClass}`}
+                        >
+                          <div className="fr-cat-subgroup-header">
+                            <div className="fr-cat-subgroup-title-line">
+                              <span
+                                className={`fr-cat-group-tag ${grp.accentClass}`}
+                              >
+                                {grp.code}
                               </span>
-                            )}
-                          </div>
-
-                          <div className="fr-cat-subgroup-actions">
+                              <strong className="fr-cat-group-name">
+                                {grp.title}
+                              </strong>
+                              {grp.subtitle && (
+                                <span className="fr-cat-group-telugu">
+                                  • {grp.subtitle}
+                                </span>
+                              )}
+                            </div>
                             <span className="fr-cat-group-count">
                               {grp.rows.length}{' '}
                               {grp.rows.length === 1 ? 'Subject' : 'Subjects'}
                             </span>
                           </div>
-                        </div>
 
-                        <div className="fr-cat-strips-list">
-                          {grp.rows.map((row, rowIdx) => (
-                            <ResourceCategoryCard
-                              key={row.key}
-                              rowKey={row.key}
-                              rowIdx={rowIdx}
-                              title={row.subjectName}
-                              pillLabel={
-                                row.credits ? `${row.credits} Credits` : ''
-                              }
-                              emptyStatusText="No files yet • Drop or upload"
-                              docs={row.docs}
-                              targetMeta={{
-                                scenario: 'COURSE_SUBJECT',
-                                targetCourse: sec.course,
-                                targetSubject: row.subjectName,
-                                targetSem: row.fullYearSem,
-                              }}
-                              isExpanded={Boolean(expandedSubjectKeys[row.key])}
-                              onToggleExpand={toggleRowExpand}
-                              uploadingRowKey={uploadingRowKey}
-                              deletingDocId={deletingDocId}
-                              bulkDeleting={bulkDeleting}
-                              rowWarning={rowWarnings[row.key] || ''}
-                              onFileUpload={handleCardFileUpload}
-                              onDeleteDoc={deleteDocument}
-                              onDeleteMultipleDocs={deleteMultipleDocuments}
-                              onFetchBlob={fetchBinaryBlob}
-                            />
-                          ))}
+                          <div className="fr-cat-strips-list">
+                            {grp.rows.map((row, rowIdx) => (
+                              <ResourceCategoryCard
+                                key={row.key}
+                                rowKey={row.key}
+                                rowIdx={rowIdx}
+                                title={row.subjectName.toUpperCase()}
+                                pillLabel={`${grp.code} • ${row.docs.length}`}
+                                emptyStatusText="No files yet • Drop or upload"
+                                docs={row.docs}
+                                targetMeta={{
+                                  scenario: 'COURSE_SUBJECT',
+                                  targetCourse: sec.course,
+                                  targetSubject: row.subjectName,
+                                  targetSem: row.fullYearSem,
+                                }}
+                                isExpanded={Boolean(
+                                  expandedSubjectKeys[row.key]
+                                )}
+                                onToggleExpand={toggleRowExpand}
+                                uploadingRowKey={uploadingRowKey}
+                                deletingDocId={deletingDocId}
+                                bulkDeleting={bulkDeleting}
+                                rowWarning={rowWarnings[row.key] || ''}
+                                onFileUpload={handleCardFileUpload}
+                                onDeleteDoc={deleteDocument}
+                                onDeleteMultipleDocs={deleteMultipleDocuments}
+                                onFetchBlob={fetchBinaryBlob}
+                              />
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
                 </div>
               );
@@ -598,75 +582,66 @@ export default function FacultyResourcesScreen({
 
             {miscCategoryRows.length > 0 && (
               <div className="fr-cat-course-block">
-                <div className="fr-cat-course-header">
-                  <div className="fr-cat-course-left">
-                    <span className="fr-cat-dark-badge is-misc">MISC</span>
-                    <div>
-                      <h4 className="fr-cat-course-title">
-                        Miscellaneous &amp; General Files
-                      </h4>
-                      <p className="fr-cat-course-sub">
-                        Timetables, Exam Guidelines, Circulars, Devotion Rosters
-                        &amp; Handbooks
-                      </p>
-                    </div>
-                  </div>
-                  <div className="fr-cat-course-right">
-                    <span className="fr-cat-summary-pill">
-                      {
-                        miscCategoryRows.filter((r) => r.docs.length > 0)
-                          .length
-                      }
-                      /{miscCategoryRows.length} Categories
-                    </span>
-                  </div>
-                </div>
-
-                <div className="fr-cat-subgroups-stack">
-                  <div className="fr-cat-subgroup-box accent-purple">
-                    <div className="fr-cat-subgroup-header">
-                      <div className="fr-cat-subgroup-title-line">
-                        <span className="fr-cat-group-tag accent-purple">
-                          MISC
-                        </span>
-                        <strong className="fr-cat-group-name">
-                          General &amp; Administrative Categories
-                        </strong>
+                <div className="fr-cat-course-inner">
+                  <div className="fr-cat-course-header">
+                    <div className="fr-cat-course-header-left">
+                      <span className="fr-cat-dark-badge is-misc">MISC</span>
+                      <div>
+                        <h4 className="fr-cat-course-title">
+                          Miscellaneous &amp; General Files
+                        </h4>
+                        <p className="fr-cat-course-sub">
+                          {miscCategoryRows.length} General Categories •
+                          Timetables, Exam Guidelines, Circulars, Rosters &amp;
+                          Handbooks
+                        </p>
                       </div>
-                      <span className="fr-cat-group-count">
-                        {miscCategoryRows.length}{' '}
-                        {miscCategoryRows.length === 1
-                          ? 'Category'
-                          : 'Categories'}
-                      </span>
                     </div>
+                  </div>
 
-                    <div className="fr-cat-strips-list">
-                      {miscCategoryRows.map((row, rowIdx) => (
-                        <ResourceCategoryCard
-                          key={row.key}
-                          rowKey={row.key}
-                          rowIdx={rowIdx}
-                          title={row.categoryName}
-                          pillLabel={row.tag}
-                          emptyStatusText="No files yet"
-                          docs={row.docs}
-                          targetMeta={{
-                            scenario: 'MISCELLANEOUS',
-                            targetMiscCat: row.categoryName,
-                          }}
-                          isExpanded={Boolean(expandedSubjectKeys[row.key])}
-                          onToggleExpand={toggleRowExpand}
-                          uploadingRowKey={uploadingRowKey}
-                          deletingDocId={deletingDocId}
-                          bulkDeleting={bulkDeleting}
-                          rowWarning={rowWarnings[row.key] || ''}
-                          onFileUpload={handleCardFileUpload}
-                          onDeleteDoc={deleteDocument}
-                          onDeleteMultipleDocs={deleteMultipleDocuments}
-                          onFetchBlob={fetchBinaryBlob}
-                        />
-                      ))}
+                  <div className="fr-cat-subgroups-stack">
+                    <div className="fr-cat-subgroup-box accent-purple">
+                      <div className="fr-cat-subgroup-header">
+                        <div className="fr-cat-subgroup-title-line">
+                          <span className="fr-cat-group-tag accent-purple">
+                            MISC
+                          </span>
+                          <strong className="fr-cat-group-name">
+                            General &amp; Administrative Categories
+                          </strong>
+                        </div>
+                        <span className="fr-cat-group-count">
+                          {miscCategoryRows.length} Categories
+                        </span>
+                      </div>
+
+                      <div className="fr-cat-strips-list">
+                        {miscCategoryRows.map((row, rowIdx) => (
+                          <ResourceCategoryCard
+                            key={row.key}
+                            rowKey={row.key}
+                            rowIdx={rowIdx}
+                            title={row.categoryName.toUpperCase()}
+                            pillLabel={`${row.tag} • ${row.docs.length}`}
+                            emptyStatusText="No files yet"
+                            docs={row.docs}
+                            targetMeta={{
+                              scenario: 'MISCELLANEOUS',
+                              targetMiscCat: row.categoryName,
+                            }}
+                            isExpanded={Boolean(expandedSubjectKeys[row.key])}
+                            onToggleExpand={toggleRowExpand}
+                            uploadingRowKey={uploadingRowKey}
+                            deletingDocId={deletingDocId}
+                            bulkDeleting={bulkDeleting}
+                            rowWarning={rowWarnings[row.key] || ''}
+                            onFileUpload={handleCardFileUpload}
+                            onDeleteDoc={deleteDocument}
+                            onDeleteMultipleDocs={deleteMultipleDocuments}
+                            onFetchBlob={fetchBinaryBlob}
+                          />
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>

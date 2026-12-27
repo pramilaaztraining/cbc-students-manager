@@ -11,6 +11,9 @@
  *  - Clarified in SMTP email body that direct `/api/.../download` links
  *    require portal login (to avoid confusion with 401 in email clients).
  *  - Returns `404` on `DELETE /api/faculty-documents/:id` when no row matches.
+ *  - Enforces strict `faculty`-only RBAC on faculty document management and
+ *    batch email routes, and aligns recipient queries with normalized
+ *    `course_id` / `batch_id` joins (with legacy column fallback).
  * ============================================================================
  */
 
@@ -147,6 +150,33 @@ const matchesStudentCourse = (studentCourse, filterCourse) => {
   return s === f;
 };
 
+const queryStudentRecipients = async () => {
+  try {
+    const res = await pool.query(`
+      SELECT
+        s.id,
+        s.first_name,
+        s.last_name,
+        s.email,
+        COALESCE(c.course_name, c.track_key, '') AS course,
+        COALESCE(b.name, b.code, '') AS batch
+      FROM public.students s
+      LEFT JOIN public.courses c ON c.id = s.course_id
+      LEFT JOIN public.batches b ON b.id = s.batch_id
+      WHERE s.email IS NOT NULL AND TRIM(s.email) <> '' AND s.deleted_at IS NULL
+    `);
+    return res.rows || [];
+  } catch (err) {
+    if (err?.code !== '42703' && err?.code !== '42P01') throw err;
+    const fallback = await pool.query(`
+      SELECT id, first_name, last_name, email, course, batch
+      FROM public.students
+      WHERE email IS NOT NULL AND TRIM(email) <> ''
+    `);
+    return fallback.rows || [];
+  }
+};
+
 const createSmtpTransporter = () => {
   const host = process.env.SMTP_HOST;
   const port = Number(process.env.SMTP_PORT || 465);
@@ -178,7 +208,7 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
     await ensureFacultyDocsTable();
 
     if (pathname === '/api/faculty-documents' && req.method === 'GET') {
-      const authorized = authorizeRoles(req, res, 'faculty', 'admin');
+      const authorized = authorizeRoles(req, res, 'faculty');
       if (!authorized) return true;
 
       const result = await pool.query(
@@ -194,7 +224,7 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
     }
 
     if (pathname === '/api/faculty-documents' && req.method === 'POST') {
-      const authorized = authorizeRoles(req, res, 'faculty', 'admin');
+      const authorized = authorizeRoles(req, res, 'faculty');
       if (!authorized) return true;
 
       const { fields, file } = await parseMultipartFormData(req);
@@ -300,7 +330,7 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
 
     const emailMatch = pathname.match(/^\/api\/faculty-documents\/(\d+)\/send-email$/);
     if (emailMatch && req.method === 'POST') {
-      const authorized = authorizeRoles(req, res, 'faculty', 'admin');
+      const authorized = authorizeRoles(req, res, 'faculty');
       if (!authorized) return true;
 
       const docId = Number(emailMatch[1]);
@@ -321,13 +351,9 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
       const customMessage = String(body.customMessage || doc.description || '').trim();
       const attachFile = body.attachFile !== false;
 
-      const studentsRes = await pool.query(
-        `SELECT id, first_name, last_name, email, course, batch
-         FROM public.students
-         WHERE email IS NOT NULL AND TRIM(email) <> ''`
-      );
+      const studentRows = await queryStudentRecipients();
 
-      const recipients = studentsRes.rows
+      const recipients = studentRows
         .filter((stu) => matchesStudentCourse(stu.course, targetCourse))
         .filter(
           (stu) =>
@@ -408,7 +434,7 @@ const handleFacultyDocumentRoutes = async (req, res, url, parseBody) => {
 
     const deleteMatch = pathname.match(/^\/api\/faculty-documents\/(\d+)$/);
     if (deleteMatch && req.method === 'DELETE') {
-      const authorized = authorizeRoles(req, res, 'faculty', 'admin');
+      const authorized = authorizeRoles(req, res, 'faculty');
       if (!authorized) return true;
 
       const docId = Number(deleteMatch[1]);
